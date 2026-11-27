@@ -1,3 +1,10 @@
+/* @cypher schema=1 source_sha256=b837b9d17119afd749210ae1acd36e3c731d75e0272061c095540a2e449ee654
+MERGE (self:File {path:"crates/domain-defect/src/pg_service.rs"})
+MERGE (svc:Type {id:"crates/domain-defect/src/pg_service.rs::PgDefectService",kind:"struct"})
+MERGE (self)-[:DEFINES]->(svc)
+MERGE (svc)-[:CALLS]->(indep:Symbol {id:"crates/domain-defect/src/lib.rs::check_defect_verify_capability"})
+MERGE (svc)-[:CALLS]->(fixer:Symbol {id:"crates/domain-defect/src/lib.rs::resolve_fixer_identity"})
+@endcypher */
 //! 缺陷管理 PostgreSQL 持久化适配器（Phase A.2）
 //!
 //! 参考 `crates/infrastructure/src/run_task_card_pg.rs` 模式：
@@ -268,8 +275,8 @@ async fn transition_status_on_connection(
     }
 
     // 读取当前状态与版本（FOR UPDATE 行锁，防止并发修改）
-    let current: Option<(String, Uuid, Uuid, i32)> = sqlx::query_as(
-        r#"SELECT status, tenant_id, project_id, lifecycle_version
+    let current: Option<(String, Uuid, Uuid, i32, Option<Uuid>)> = sqlx::query_as(
+        r#"SELECT status, tenant_id, project_id, lifecycle_version, fixer_id
            FROM defect.work_items
            WHERE defect_id=$1 AND deleted_at IS NULL
            FOR UPDATE"#,
@@ -279,7 +286,7 @@ async fn transition_status_on_connection(
     .await
     .map_err(|e| DefectError::Internal(e.to_string()))?;
 
-    let (status_str, tenant_id, project_id, version) =
+    let (status_str, tenant_id, project_id, version, existing_fixer) =
         current.ok_or_else(|| DefectError::NotFound(defect_id.as_uuid().to_string()))?;
 
     if tenant_id != actor.tenant_id {
@@ -367,10 +374,30 @@ async fn transition_status_on_connection(
     } else {
         None
     };
-    // G-20 / FR-DI-018: 实际修复者 = 本次流转的**已验证会话**主体。
+    // G-20 / FR-DI-018: 实际修复者 = 进入 in_progress 的会话所声明的执行者。
+    // - in_progress: 可声明 fixer_id（缺省 = 经办人）；非管理员不得代他人声明。
+    // - pending_verify: 修复者已冻结，不得在此改写（防"改身份放行验证"）。
     // 与状态、fix_version 同一语句写入（保持 G-19 的原子性）。
     let fixer_to_write = if is_fix_transition {
-        Some(actor.user_id)
+        match cmd.target_status {
+            DefectStatus::InProgress => Some(crate::resolve_fixer_identity(actor, cmd.fixer_id)?),
+            DefectStatus::PendingVerify => {
+                if let Some(declared) = cmd.fixer_id {
+                    if existing_fixer.is_some() && existing_fixer != Some(declared) {
+                        return Err(DefectError::PermissionDenied(
+                            "修复者已在进入 in_progress 时固定；如需变更请先 Reopened 再重新进入 InProgress"
+                                .into(),
+                        ));
+                    }
+                }
+                if existing_fixer.is_none() {
+                    Some(crate::resolve_fixer_identity(actor, cmd.fixer_id)?)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
     } else {
         None
     };
@@ -396,11 +423,16 @@ async fn transition_status_on_connection(
     .map_err(|e| DefectError::Internal(e.to_string()))?;
 
     // audit
-    let audit_payload = serde_json::json!({
+    let mut audit_payload = serde_json::json!({
         "from": from_status.as_str(),
         "to": cmd.target_status.as_str(),
         "version": new_version,
     });
+    if let Some(fixer) = fixer_to_write {
+        // 代记事实必须留痕（per D-DI-02 例外须显式记录）。
+        audit_payload["fixer_id"] = serde_json::json!(fixer);
+        audit_payload["fixer_declared_by_actor"] = serde_json::json!(cmd.fixer_id.is_some());
+    }
     insert_defect_audit(connection, actor, project_id, defect_id, "defect.transitioned", audit_payload).await?;
     emit_defect_outbox(connection, "Defect", defect_id, "defect.transitioned", serde_json::json!({
         "defect_id": defect_id.as_uuid(),
@@ -472,22 +504,12 @@ async fn submit_verification_on_connection(
 
     // 验证独立性（per FR-DI-018 + D-DI-02）：基准是**实际修复者**，
     // 不是报告人。修复者由进入 in_progress/pending_verify 的那次流转写入。
-    let is_admin = actor.is_platform_admin()
-        || actor.has_role("tenant_admin")
-        || actor.has_role("project_admin");
-    let is_dev = actor.has_role("developer");
-    if !is_admin && !is_dev {
-        return Err(DefectError::PermissionDenied("当前角色无缺陷验证权限".into()));
-    }
-    let forbidden = fixer_id.or(Some(reporter_id));
-    if let Some(forbidden) = forbidden {
-        if actor.user_id == forbidden && !is_admin {
-            let basis = if fixer_id.is_some() { "实际修复者" } else { "缺陷报告人（尚无实际修复者记录）" };
-            return Err(DefectError::PermissionDenied(format!(
-                "验证独立性要求：验证人不能是{basis}"
-            )));
-        }
-    }
+    crate::check_defect_verify_capability(
+        actor,
+        reporter_id,
+        fixer_id,
+        cmd.exemption_reason.as_deref(),
+    )?;
 
     // fix_version 匹配
     if current_fix.is_none() {
@@ -566,11 +588,16 @@ async fn submit_verification_on_connection(
     } else {
         "defect.verification_failed"
     };
-    let audit_payload = serde_json::json!({
+    let mut audit_payload = serde_json::json!({
         "fix_version": cmd.fix_version,
         "result": result.as_str(),
         "verification_id": verification_id.as_uuid(),
     });
+    if let Some(reason) = &cmd.exemption_reason {
+        if !reason.trim().is_empty() {
+            audit_payload["exemption_reason"] = serde_json::json!(reason);
+        }
+    }
     insert_defect_audit(connection, actor, project_id, defect_id, event_type, audit_payload).await?;
     emit_defect_outbox(connection, "Defect", defect_id, "defect.verification_submitted", serde_json::json!({
         "defect_id": defect_id.as_uuid(),
