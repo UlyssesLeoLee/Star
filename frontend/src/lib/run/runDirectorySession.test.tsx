@@ -1,9 +1,10 @@
 /*
-@cypher schema=1 source_sha256=9cfd2d9ff5e2ae5877647cdc2e9e0d7fce6adc0c5f06dafff14846f23432e022
+@cypher schema=1 source_sha256=a4b0fa0f2a11b1b0d3796600ff79ebabcc49a71924e8ee21529b41bd18ddcd10
 MERGE (self:File {path:"frontend/src/lib/run/runDirectorySession.test.tsx"})
 MERGE (provider:Symbol {id:"frontend/src/lib/run/runDirectorySession.tsx::RunDirectoryProvider", kind:"function"})
 MERGE (hook:Symbol {id:"frontend/src/lib/run/runDirectorySession.tsx::useRunDirectory", kind:"function"})
 MERGE (client:Symbol {id:"frontend/src/lib/run/runDirectoryApi.ts::RunDirectoryApiClient.listProjects", kind:"method"})
+MERGE (store:File {path:"frontend/src/lib/store.ts"})
 MERGE (missing:Symbol {id:"frontend/src/lib/run/runDirectorySession.test.tsx::missing host session remains fail closed", kind:"test"})
 MERGE (missingToken:Symbol {id:"frontend/src/lib/run/runDirectorySession.test.tsx::missing host token invalidates the directory before fetching", kind:"test"})
 MERGE (ready:Symbol {id:"frontend/src/lib/run/runDirectorySession.test.tsx::host session exposes a ready client and Run focus", kind:"test"})
@@ -26,6 +27,7 @@ MERGE (ready)-[:TESTS]->(hook)
 MERGE (invalidated)-[:TESTS]->(provider)
 MERGE (invalidated)-[:TESTS]->(hook)
 MERGE (invalidated)-[:CALLS]->(client)
+MERGE (invalidated)-[:CALLS]->(store)
 MERGE (forbidden)-[:TESTS]->(provider)
 MERGE (forbidden)-[:TESTS]->(hook)
 MERGE (forbidden)-[:CALLS]->(client)
@@ -44,6 +46,7 @@ import {
   type RunDirectoryHostSession,
 } from "./runDirectorySession";
 import type { RunContextEnvelope } from "./runDirectoryApi";
+import { useStore } from "@/lib/store";
 
 const RUN_ID = "10000000-0000-4000-8000-000000000001";
 const PROJECT_ID = "10000000-0000-4000-8000-000000000002";
@@ -175,6 +178,11 @@ describe("RunDirectoryProvider host session", () => {
   });
 
   it("blocks the directory and clears focus when authorization is invalidated", async () => {
+    useStore.setState({
+      projects: [{ id: PROJECT_ID }] as never,
+      lanes: [{ id: "lane" }] as never,
+      worktrees: [{ id: "worktree" }] as never,
+    });
     const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 401 }));
     const { result } = renderHook(() => useRunDirectory(), { wrapper: wrapperFor(createHostSession("generation-1", fetcher)) });
     const focus = contextFixture();
@@ -195,6 +203,9 @@ describe("RunDirectoryProvider host session", () => {
       expect(result.current.client).toBeNull();
       expect(result.current.focus).toBeNull();
     });
+    expect(useStore.getState().projects).toHaveLength(0);
+    expect(useStore.getState().lanes).toHaveLength(0);
+    expect(useStore.getState().worktrees).toHaveLength(0);
   });
 
   it("keeps the host session and current focus after a scoped 403", async () => {

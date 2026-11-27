@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=0000000000000000000000000000000000000000000000000000000000000000
+@cypher schema=1 source_sha256=0a34dd327898a9b4f27ef97e9313b4b57043c204cf81a14e7bcb2101ca0a18c9
 MERGE (self:File {path:"frontend/src/components/run/ProjectRunTree.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::ProjectRunTree behavior and localization",kind:"suite"})
 MERGE (selection:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::selecting a Project updates the Project context and clears Worktree focus",kind:"test"})
@@ -7,6 +7,7 @@ MERGE (expansion:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx
 MERGE (laneSelect:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::selecting a Lane updates the Lane context and clears Worktree focus",kind:"test"})
 MERGE (createLane:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::creating a Lane calls the server Lane API and refreshes the Project",kind:"test"})
 MERGE (demoBadge:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::fallback tree marks demo directory data with a badge",kind:"test"})
+MERGE (blocked:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::blocked session hides cached directory instead of showing it",kind:"test"})
 MERGE (localized:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::localizes hierarchy and fail-closed state",kind:"test"})
 MERGE (component:Symbol {id:"frontend/src/components/run/ProjectRunTree.tsx::ProjectRunTree",kind:"component"})
 MERGE (api:Symbol {id:"frontend/src/lib/run/runDirectoryApi.ts::RunDirectoryApiClient",kind:"type"})
@@ -17,10 +18,12 @@ MERGE (suite)-[:DEFINES]->(expansion)
 MERGE (suite)-[:DEFINES]->(laneSelect)
 MERGE (suite)-[:DEFINES]->(createLane)
 MERGE (suite)-[:DEFINES]->(demoBadge)
+MERGE (suite)-[:DEFINES]->(blocked)
 MERGE (suite)-[:DEFINES]->(localized)
 MERGE (self)-[:IMPORTS]->(component)
 MERGE (self)-[:IMPORTS]->(api)
 MERGE (self)-[:IMPORTS]->(provider)
+MERGE (blocked)-[:TESTS]->(component)
 @endcypher
 */
 
@@ -236,6 +239,21 @@ describe("ProjectRunTree behavior and localization", () => {
     renderTree();
     expect(screen.getByTestId("project-run-directory-fallback")).toBeInTheDocument();
     expect(screen.getByTestId("demo-directory-badge")).toBeInTheDocument();
+  });
+
+  it("blocked session hides cached directory instead of showing it", () => {
+    useStore.setState({
+      projects: [{ id: projectId, tenant_id: "10000000-0000-4000-8000-000000000001", key: "DEMO", name: "Demo Project", visibility: "private", owner_id: "x", member_count: 1, created_at: "2026-11-01T00:00:00.000Z" }],
+      lanes: [{ id: laneId, tenant_id: "10000000-0000-4000-8000-000000000001", project_id: projectId, name: "demo-lane", created_at: "2026-11-01T00:00:00.000Z" }],
+      worktrees: [],
+    });
+    mocks.session = { status: "blocked", client: null, message: "会话或授权已失效", focus: null, clearFocus: vi.fn() };
+    renderTree();
+
+    expect(screen.getByTestId("project-run-directory-blocked")).toBeInTheDocument();
+    expect(screen.queryByTestId("project-run-directory-fallback")).not.toBeInTheDocument();
+    expect(screen.queryByText("Demo Project")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tree")).not.toBeInTheDocument();
   });
 
   it.each([
