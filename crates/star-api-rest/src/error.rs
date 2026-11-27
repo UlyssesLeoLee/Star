@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=df17489989b2110df0bab26aedac49fca4f694d65e8ecc65a4ea3a4c08bfe253
+@cypher schema=1 source_sha256=dfa55406076ba330f514eae4ac25e35873581bc857b8cb84f0b69e9346aabd43
 MERGE (self:File {path:"crates/star-api-rest/src/error.rs"})
 MERGE (terr:Type {id:"crates/terminal-stack/src/persistence.rs::TerminalStackPersistenceError",kind:"enum"})
 MERGE (self)-[:USES_TYPE]->(terr)
@@ -982,6 +982,7 @@ impl IntoResponse for RestError {
             | "BATCH_WORKER_LEASE_LOST"
             | "BATCH_DATABASE_ERROR"
             | "RUNTIME_INTERNAL" => StatusCode::INTERNAL_SERVER_ERROR,
+            "STORAGE_UNAVAILABLE" => StatusCode::SERVICE_UNAVAILABLE,
             "BATCH_NOT_IMPLEMENTED" => StatusCode::NOT_IMPLEMENTED,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         };
