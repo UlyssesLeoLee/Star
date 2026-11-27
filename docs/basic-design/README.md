@@ -1,0 +1,36 @@
+# 基本设计总索引与去重规则
+
+> 更新：2026-11-24。本索引整理当前设计入口及上一轮 Vercel 对照发现的问题；需求和设计是目标，不能据此推定线上已部署或验收通过。线上部署提交及配置上轮查询失败，仍待核实。
+
+## 设计文档职责
+
+| 层级 | 入口 | 保留内容 |
+|---|---|---|
+| 需求 | [要件总索引](../requirements/README.md)、[统合需求](../requirements.md) | 业务目标、FR/NFR 与验收条件。 |
+| 跨域基本设计 | [基本设计总册](../basic-design.md) | 产品上下文、owner、授权、事件和跨模块合同；只保留跨域概述及专题链接。 |
+| 专题基本设计 | 下表各 BD | 该专题唯一的现行设计入口：界面、数据、接口、错误与验收映射。 |
+| 详细设计、证据与实施 | `docs/detailed-design/`、`docs/design/DD-*`、测试及 WBS | 接口/状态/数据库细化、实测证据、变更范围和待办。历史报告与历史版本保留为证据，不当作当前状态。 |
+
+同一决策在总册只摘要和链接，在专题基本设计中定义一次；其他专题只引用，不复制整套状态机或表结构。历史修订、版本记录与需要追溯的原文保留，并用现行条款明确替代关系；不以删除历史掩盖设计变更。
+
+## 上轮差异与基本设计映射
+
+| 差异/要求 | 当前设计入口与职责 | 验证出口与状态 |
+|---|---|---|
+| 缺陷创建身份、权威写入、部分失败、修复与独立验证 | [缺陷基本设计 §3.4](BD-DEFECT-INTELLIGENCE-001.md#34-缺陷创建查询与验证的统一契约)；WorkItem owner 身份和新增 defect 物理表的归属必须在接入前裁决 | SRS AC-DI-01～03；当前仍 NOT_RUN，禁止因局部代码或表存在关闭。 |
+| 项目/Lane/Worktree/Branch 上下文，不能猜测首个 Lane | [总册 §16.2](../basic-design.md#162-project--run--worktree--branch-导航与-run-app-shell)；[Worktree Canvas](../design/BD-WORKTREE-CANVAS-001.md) 仅负责授权汇总视图 | 同名 Branch、无远端绑定、未知归属、切换与失权场景分别验证。 |
+| Backlog、看板与缺陷使用统一授权事实 | [缺陷基本设计 §3.4](BD-DEFECT-INTELLIGENCE-001.md#34-缺陷创建查询与验证的统一契约)；[工作流模板](../design/BD-WORKFLOW-TEMPLATE-001.md) 仅定义模板列及任务列归属 | 同一 ID/版本、真实写入回执、刷新、冲突与部分失败，分别在各入口核验。 |
+| 模板状态映射、并发草稿和授权实时推送 | [工作流模板基本设计](../design/BD-WORKFLOW-TEMPLATE-001.md)；跨域协作权威规则见总册 §16.78 | AC-WT-19、26、28、30～32；保留双方草稿，校验断线恢复、撤权和 CAS。 |
+| 任务 Agent、Function Calling、ReAct、流、多 Agent、提问、思考模式和 token 统计 | [Agent 核心基本设计](BD-AGENT-CORE-001.md)；Hook、Sandbox、Schedule 与协作契约分别引用现有专题 | FR-ARC-01～08 / AC-ARC-01～08；详细设计和生产执行验收待完成。 |
+| 聊天撤回、上下文排除与 IM1.0 接入 | [聊天与上下文控制基本设计](BD-CHAT-CONTEXT-CONTROL-001.md)，消息与 Context/Run owner 分别确认事实、fence 和回执 | FR-CC-001～014 / AC-CC-01～08；IM 可靠事件、跨 owner 竞态和真实部署均待验收。 |
+| Hook 配置与安全执行 | [Hook 基本设计 §8.4](../design/BD-MULTICA-HOOK-001.md#84-安全关键-hook-故障关闭策略)；设置只展示和编辑有效 HookSet，原生执行由 Rust 核心负责 | 检查 Project/Worktree 继承、Run 快照、typed 编辑、故障阻断和审计；localStorage 配置不证明执行。 |
+| Sandbox 不可降级、Agent/CLI 执行闭环 | [Sandbox 基本设计 §1.3](SANDBOX-BASIC-DESIGN-002.md#13-生产执行故障关闭与旧兼容路径)；总册 §16.16、16.17 | 无隔离/授权/预算/独立验证时执行关闭；故障注入、恢复及取消各自留证。 |
+| 无人值守和 Host/cluster 容量 | [Schedule 基本设计](../design/BD-AUTOMATION-SCHEDULE-API-001.md)、总册 §16.49～16.63 | 不可变 run-as 每次复验；各 owner 本地事务和 Host/cluster 独立预留；准备成功不等于执行。 |
+| BI/收件箱授权、持久数据、未接入状态 | [总册 §16.80](../basic-design.md#1680-vercel-界面差异与跨模块设计收敛)；具体指标/通知 owner 沿对应专题契约 | 每条数据的来源、权限、未知/断线态和下钻范围可验证；历史 seed 不是生产证据。 |
+| Vercel 部署与 Web/BFF | [总册 §16.80](../basic-design.md#1680-vercel-界面差异与跨模块设计收敛)、[部署要件](../requirements/SRS-STAR-VERCEL-DEPLOY-001.md) | 部署提交、环境、身份、API、数据库、数据迁移和端到端结果分别记录，线上状态未核实。 |
+
+## 未决和后续对账
+
+1. 新增 `defect.*` 物理表及候选路由与现有 WorkItem/RunTaskCard owner 的映射、归属、事务边界、ID 和事件一致性仍需 DDD/接口审查；在同一权威事实与写入路径获得证明前，不得宣称整合完成。
+2. 本轮整理聚焦上一轮差异及冲突明确的专题。其余专题基本设计、所有详细设计和历史重复段落仍需按需求 ID 分批审计；不能把本索引视为全仓设计去重完成。
+3. 本次未运行产品测试、目标数据库、Vercel 部署、协作性能或生产环境验收；历史基线、候选代码和验收状态分别记录。
