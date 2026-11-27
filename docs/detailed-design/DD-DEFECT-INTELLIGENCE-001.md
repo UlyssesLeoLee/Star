@@ -250,8 +250,8 @@ BEGIN
     UPDATE defect.work_items SET status, lifecycle_version+1
     进入 in_progress/pending_verify 时写入 fix_version
   [submit_verification]
-    SELECT ... FOR UPDATE（含 fix_version、reporter_id）
-    验证独立性: 验证人 != 报告人（非管理员）
+    SELECT ... FOR UPDATE（含 fix_version、reporter_id、fixer_id）
+    验证独立性: 验证人 != fixer_id（非管理员）；fixer_id NULL 时拒绝（管理员须 exemption_reason）
     fix_version 必须已设定且与提交值一致，否则 VerificationMismatch
     INSERT defect.verifications (verifier_id, fix_version, method, result, evidence_id)
     UPDATE defect.work_items SET status(closed|reopened), fix_version, lifecycle_version+1
@@ -281,7 +281,7 @@ COMMIT
 | `FOR UPDATE` 行锁 + `expected_version` CAS | `pg_service.rs:268-294` | 已实现 | — |
 | 状态机 `can_transition` 受控流转 | `pg_service.rs:298` | 已实现；`from_pg_str` 对未知状态报 `Internal` 不静默降级 | — |
 | 进入 `in_progress`/`pending_verify` 写 `fix_version` | `pg_service.rs:324-338` | 已实现，但为**独立的第二条 UPDATE**，非同一语句 → 与状态 UPDATE 之间存在中间态窗口 | G-19 |
-| 验证独立性按**实际修复者/执行者** | `pg_service.rs:394`（读 `reporter_id`） | 比较的是**报告人**，非实际修复者 | G-20（FR-DI-018 未满足） |
+| 验证独立性按**实际修复者/执行者** | `pg_service.rs`（SELECT `fixer_id`）/ `lib.rs::check_defect_verify_capability` | 已实现：`fixer_id` = 进入 in_progress 的会话声明（缺省经办人，仅管理员可代记，pending_verify 后冻结）；NULL 即拒绝非管理员 | — |
 | 验证要求 `fix_version` 已设定且匹配 | `pg_service.rs` `submit_verification_on_connection` | 已实现 | — |
 | 审计与 Outbox 同事务写入 | `pg_service.rs:720-767` | 已实现 | — |
 | 六表 RLS | — | **完全缺失**（`pg_schema.rs` 无 `ROW LEVEL SECURITY` / `CREATE POLICY`） | G-11 |
@@ -392,8 +392,8 @@ COMMIT
 | FR-DI-015 | BR-DI-02 | §2.2 T-02/T-03 | `pg_service.rs` `transition` | 部分（内存实现有，PG 路径未接线） | G-16 |
 | FR-DI-016 | BR-DI-02 | §2.2.3 不变量 | `lib.rs` `can_transition` | 部分（阻断原因有，字段要求校验缺） | G-26 |
 | FR-DI-017 | BR-DI-02 | §1.0.1 Link fix task | — | 未接线 | G-16 |
-| FR-DI-018 | BR-DI-02 | §2.2.3 INV-SM-03 | `pg_service.rs:394`（读 `reporter_id`） | **未满足**（比较报告人而非修复者） | G-20 |
-| FR-DI-019 | BR-DI-02 | §2.2 T-10/T-12 | `pg_service.rs` `submit_verification` | 部分 | G-20、G-25 |
+| FR-DI-018 | BR-DI-02 | §2.2.3 INV-SM-03 | `lib.rs` `check_defect_verify_capability` / `pg_service.rs` `fixer_id` | 已满足（身份未知 = 拒绝；管理员豁免须记录理由） | — |
+| FR-DI-019 | BR-DI-02 | §2.2 T-10/T-12 | `pg_service.rs` `submit_verification` | 部分 | G-25 |
 | FR-DI-020 | BR-DI-02 | §1.1 幂等与版本 | `pg_service.rs:657-691` | 部分（幂等成立，回执不保真） | G-11 |
 | FR-DI-021 | BR-DI-04 | §3.4 智能辅助（DD 目标） | — | 未接线 | G-2 |
 | FR-DI-022 | BR-DI-04 | §3.4 最小必要输入 | — | 未接线 | G-2 |
@@ -1138,7 +1138,7 @@ const charts = useMemo(
 
 | 测试 | 位置 | 覆盖 | 结果 |
 |---|---|---|---|
-| 缺陷生命周期 14 项 | `crates/domain-defect/tests/defect_lifecycle_test.rs` | 跨 tenant/Project 拒绝、任意状态跳转拒绝、首次提交修复版本、独立验证（验证人 ≠ 报告人）、版本冲突、幂等重试（create/transition） | **14 passed / 0 failed** |
+| 缺陷生命周期 18 项 | `crates/domain-defect/tests/defect_lifecycle_test.rs` | 跨 tenant/Project 拒绝、任意状态跳转拒绝、首次提交修复版本、独立验证（验证人 ≠ 实际修复者；未知修复者拒绝；管理员豁免须留理由并被审计；非管理员不得代记修复者）、版本冲突、幂等重试（create/transition） | **18 passed / 0 failed** |
 | Outbox 契约单元测试 | `crates/star-api-rest/src/defect_outbox/contract.rs` `mod tests` | digest 长度与稳定性、envelope 校验（正常 / 摘要不符 / 未知类型）、`decide_apply`（Accept / SequenceGap） | 随 `cargo check` 编译通过（用例在 lib 内） |
 | 前端全量回归 | `frontend` `vitest run` | 170 文件 / 1535 用例 | **1535 passed / 0 failed** |
 
@@ -1269,7 +1269,7 @@ const charts = useMemo(
 | 缺陷扩展字段来源 | `severity` 恒 `"unknown"`、`actual_result`/`expected_result`/`fix_version` 恒 `undefined`；`GroupWorkItemView`（`groupProjection.tsx:120-140`）不含缺陷扩展字段 | G-14 |
 | 验证状态诚实性 | `defect/page.tsx:425` 由 `status === "done"` 反推“已验证” | G-14 |
 | 多 Worktree 部分失败 | `defect/page.tsx:138` 单 worktree 失败被 `catch {}` 吞掉 | G-17 |
-| 验证独立性 | 比较“验证人 vs 报告人”，未按策略校验实际修复者/执行者（per FR-DI-018） | G-20 |
+| 验证独立性（真实 PG） | 内存版已覆盖本人验证/未知修复者/管理员豁免；**真实 PostgreSQL 并发关闭场景未跑**（需 `STAR_PG_ACCEPTANCE=1`） | OPEN |
 | `fix_version` 原子性 | `pg_service.rs:324-338` 为独立第二条 UPDATE，与状态 UPDATE 之间存在中间态窗口 | G-19 |
 | 单一写入路径 | Lane Backlog / 缺陷页 / 抽屉三处新建均走本地 `store.addWorkItem`，与 `/defects` REST 并行 | G-13 |
 | 其余模块整合 | Task 详情 CLI/Agent/取消/恢复/独立验证、AI 通知事件、BI 统计口径统一、设置深链修复 | G-9（Phase E） |
@@ -1313,7 +1313,7 @@ AC-DI-01～08 全部 `NOT_RUN`。本节不得替代候选提交在真实环境�
 | G-17 | 多 Worktree 部分失败显式化 | ✅ **闭合**：逐 worktree 结果回执（成功/失败范围/原因）进 UI，失败 worktree 可见，局部结果不标为完整 |
 | G-18 | 缺陷错误码 → HTTP 状态码映射 | ✅ **闭合**：5 码全登记（`CROSS_TENANT_DENIED`/`CROSS_PROJECT_DENIED`→403、`INVALID_STATE_TRANSITION`/`IDEMPOTENCY_KEY_USED`→409、`VERIFICATION_MISMATCH`→422）+ 5 项契约测试 |
 | G-19 | `fix_version` 与状态流转同语句原子写 | ✅ **闭合**：合并为单条 `UPDATE ... SET status, lifecycle_version, fix_version=COALESCE(...)` |
-| G-20 | 验证独立性按实际修复者/执行者校验 | ✅ **闭合**：`Defect.fixer_id` 新字段（进入修复态时由已验证会话写入）；独立性判据改为 `fixer_id`（无记录时保守回落报告人） |
+| G-20 | 验证独立性按实际修复者/执行者校验 | ✅ **闭合**：`Defect.fixer_id` 由进入 in_progress 的会话声明（缺省 = 经办人，仅管理员可代记，pending_verify 后冻结）；判据改为 `fixer_id`。身份未知时非管理员一律拒绝（不再回落报告人放行），管理员豁免须非空 `exemption_reason` 并写入审计 |
 | G-21 | 缺陷域自有 4 表缺 DDL | ✅ **闭合**：迁移补 `defect.field_values`/`relations`/`comments`/`drafts`（含 `expires_at` TTL） |
 | G-22 | `defect_status_event` 无独立表 | ✅ **闭合**（按 D-DI-05 推荐）：独立建表 `defect.status_events`（11 列，Append-only） |
 | G-23 | 5 张外部 owner 表的协作契约未定 | ⬜ **仍未做**：属外部 owner，需逐表确认版本化契约与授权范围；本专题不自行建表 |
