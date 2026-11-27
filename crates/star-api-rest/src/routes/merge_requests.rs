@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=d7aaf8dab16a6f0bd529ef074eea544c5c58d8070a271cc57beb2ca9e4347508
+@cypher schema=1 source_sha256=6c80aa31a55c4f3e42a844b3360f596bd3fadab467ef2f6dcd57655aa815875e
 MERGE (self:File {path:"crates/star-api-rest/src/routes/merge_requests.rs"})
 MERGE (router:Symbol {id:"crates/star-api-rest/src/routes/merge_requests.rs::router",kind:"function"})
 MERGE (create:Symbol {id:"crates/star-api-rest/src/routes/merge_requests.rs::create",kind:"function"})
-MERGE (createCompat:Symbol {id:"crates/star-api-rest/src/routes/merge_requests.rs::create_compat",kind:"function"})
 MERGE (createImpl:Symbol {id:"crates/star-api-rest/src/routes/merge_requests.rs::create_impl",kind:"function"})
 MERGE (list:Symbol {id:"crates/star-api-rest/src/routes/merge_requests.rs::list",kind:"function"})
 MERGE (listImpl:Symbol {id:"crates/star-api-rest/src/routes/merge_requests.rs::list_impl",kind:"function"})
 MERGE (transition:Symbol {id:"crates/star-api-rest/src/routes/merge_requests.rs::transition",kind:"function"})
 MERGE (transitionImpl:Symbol {id:"crates/star-api-rest/src/routes/merge_requests.rs::transition_impl",kind:"function"})
-MERGE (svc:Symbol {id:"crates/star-api-rest/src/routes/merge_requests.rs::service",kind:"function"})
 MERGE (scmState:Type {id:"crates/star-api-rest/src/routes/scm_state.rs::ScmApiState",kind:"struct"})
 MERGE (actorFromAuth:Symbol {id:"crates/star-api-rest/src/routes/scm_state.rs::actor_from_auth",kind:"function"})
 MERGE (authUser:Type {id:"crates/star-api-rest/src/auth/oauth/middleware.rs::AuthenticatedUser",kind:"struct"})
@@ -21,21 +19,17 @@ MERGE (listPrs:Symbol {id:"crates/domain-scm/src/lib.rs::InMemoryScmService.list
 MERGE (transitionPr:Symbol {id:"crates/domain-scm/src/lib.rs::InMemoryScmService.transition_pull_request",kind:"method"})
 MERGE (self)-[:DEFINES]->(router)
 MERGE (self)-[:DEFINES]->(create)
-MERGE (self)-[:DEFINES]->(createCompat)
 MERGE (self)-[:DEFINES]->(createImpl)
 MERGE (self)-[:DEFINES]->(list)
 MERGE (self)-[:DEFINES]->(listImpl)
 MERGE (self)-[:DEFINES]->(transition)
 MERGE (self)-[:DEFINES]->(transitionImpl)
-MERGE (self)-[:DEFINES]->(svc)
 MERGE (router)-[:USES_TYPE]->(scmState)
 MERGE (router)-[:HANDLES]->(:Endpoint {path:"/api/v1/merge-requests"})
 MERGE (router)-[:HANDLES]->(:Endpoint {path:"/api/v1/merge-requests/{id}/transition"})
 MERGE (create)-[:CALLS]->(createImpl)
 MERGE (create)-[:CALLS]->(actorFromAuth)
 MERGE (create)-[:USES_TYPE]->(authUser)
-MERGE (createCompat)-[:CALLS]->(createImpl)
-MERGE (createCompat)-[:CALLS]->(svc)
 MERGE (createImpl)-[:CALLS]->(createMr)
 MERGE (list)-[:CALLS]->(listImpl)
 MERGE (list)-[:CALLS]->(actorFromAuth)
@@ -44,7 +38,6 @@ MERGE (listImpl)-[:CALLS]->(listPrs)
 MERGE (transition)-[:CALLS]->(transitionImpl)
 MERGE (transition)-[:CALLS]->(actorFromAuth)
 MERGE (transitionImpl)-[:CALLS]->(transitionPr)
-MERGE (svc)-[:USES_TYPE]->(scmService)
 @endcypher
 */
 //! merge_request 路由真实接线 (per Phase I Batch 2; 2026-11-19 批次 B 真实化)
@@ -55,12 +48,10 @@ MERGE (svc)-[:USES_TYPE]->(scmService)
 //! 批次 B 变更 (per F06 §6 "有名无实"治理):
 //! - 身份: `AuthenticatedUser` extractor (JWT 验签 + 设备代际) → `actor_from_auth`,
 //!   不再 `ActorContext::default()` 全零假身份
-//! - service: 生产走 `ScmApiState` 注入的**单一共享实例** (MR/Review/Pipeline 同源);
-//!   `build_router()` 兼容路径用 `service()` OnceLock (reset_all_state 复用)
+//! - service: 只走 `ScmApiState` 注入的**单一共享实例** (MR/Review/Pipeline 同源);
+//!   legacy `build_router()` 不注册 SCM 路径 (2026-11-27 P0-1)
 //! - 新增 `GET /merge-requests` (INV-SCM-04 project-scoped 可见性)
 //! - 新增 `POST /merge-requests/:id/transition` (domain 状态机白名单)
-
-use std::sync::{Arc, OnceLock};
 
 use axum::extract::{Path, Query, State};
 use axum::routing::post;
@@ -78,13 +69,6 @@ use crate::error::RestError;
 use crate::response::RestResponse;
 
 use super::scm_state::{actor_from_auth, ScmApiState};
-
-/// 兼容路径共享 service (仅 `build_router()` stub-auth 骨架用;
-/// 生产 `build_scm_router` 一律注入 ScmApiState.service)
-pub(crate) fn service() -> &'static Arc<InMemoryScmService> {
-    static SVC: OnceLock<Arc<InMemoryScmService>> = OnceLock::new();
-    SVC.get_or_init(InMemoryScmService::new_for_test)
-}
 
 #[derive(Debug, Deserialize)]
 pub struct CreateBody {
@@ -107,14 +91,6 @@ pub async fn create(
     Json(body): Json<CreateBody>,
 ) -> Result<Json<RestResponse<Value>>, RestError> {
     create_impl(&state.service, actor_from_auth(&auth), body).await
-}
-
-/// `POST /api/v1/merge-requests` — 兼容版 (build_router stub-auth 预览骨架,
-/// 保持 Phase I Batch 2 的无鉴权行为; 生产流量一律走 build_scm_router)
-pub async fn create_compat(
-    Json(body): Json<CreateBody>,
-) -> Result<Json<RestResponse<Value>>, RestError> {
-    create_impl(service(), ActorContext::default(), body).await
 }
 
 async fn create_impl(

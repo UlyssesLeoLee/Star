@@ -1,8 +1,10 @@
 /*
-@cypher schema=1 source_sha256=3fac6262830f7a41ac5936a375531411c7591ae03d5c5955f2d4b963b4a01034
+@cypher schema=1 source_sha256=df17489989b2110df0bab26aedac49fca4f694d65e8ecc65a4ea3a4c08bfe253
 MERGE (self:File {path:"crates/star-api-rest/src/error.rs"})
 MERGE (terr:Type {id:"crates/terminal-stack/src/persistence.rs::TerminalStackPersistenceError",kind:"enum"})
 MERGE (self)-[:USES_TYPE]->(terr)
+MERGE (unauthenticated:Symbol {id:"crates/star-api-rest/src/error.rs::RestError.unauthenticated",kind:"method"})
+MERGE (self)-[:DEFINES]->(unauthenticated)
 @endcypher
 */
 // SPDX-License-Identifier: MIT OR Apache-2.0
@@ -38,6 +40,18 @@ pub struct RestError {
 }
 
 impl RestError {
+    /// 兼容路由没有可信会话来源 (不构造默认 actor, 不隐式授权)。
+    pub fn unauthenticated(message: impl Into<String>) -> Self {
+        Self {
+            code: "UNAUTHENTICATED".to_string(),
+            message: message.into(),
+            source_module: "star-api-rest".to_string(),
+            source_kind: "Auth".to_string(),
+            retriable: false,
+            hint: "Use the scoped /api/v1 endpoint that carries the caller's verified session".to_string(),
+        }
+    }
+
     /// 业务端点未实装 (P2 阶段 worker 子代理实装时移除)
     pub fn not_implemented(method: &str, path: &str) -> Self {
         Self {
@@ -906,7 +920,7 @@ impl IntoResponse for RestError {
             | "PERMISSION_NOT_FOUND"
             | "PROJECT_NOT_FOUND"
             | "RUNTIME_NOT_FOUND" => StatusCode::NOT_FOUND,
-            "BATCH_UNAUTHENTICATED" => StatusCode::UNAUTHORIZED,
+            "BATCH_UNAUTHENTICATED" | "UNAUTHENTICATED" => StatusCode::UNAUTHORIZED,
             "POLICY_DENIED" | "FB_PERMISSION_DENIED" | "AGENT_WORKTREE_MISMATCH" => {
                 StatusCode::FORBIDDEN
             }

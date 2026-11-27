@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=1b838b950f2cc8f2c92456927b15d8abd680628530c9f5e4e020c7f34f17fa69
+@cypher schema=1 source_sha256=6b81049021b75f83329e22bbaf00a8ba9bd5d16f95a22885dd526a2be9a626d5
 MERGE (self:File {path:"crates/star-api-rest/src/main.rs"})
 MERGE (main:Symbol {id:"crates/star-api-rest/src/main.rs::main",kind:"function"})
 MERGE (store:Type {id:"bi_owner_runtime::PgTaskEventQueryStore",kind:"struct"})
@@ -42,12 +42,14 @@ MERGE (scmService:Type {id:"crates/domain-scm/src/lib.rs::InMemoryScmService",ki
 MERGE (newForTest:Symbol {id:"crates/domain-scm/src/lib.rs::InMemoryScmService.new_for_test",kind:"method"})
 MERGE (jwtCfg:Symbol {id:"crates/star-api-rest/src/group_api.rs::GroupApiState.jwt_config",kind:"method"})
 MERGE (devRepo:Symbol {id:"crates/star-api-rest/src/group_api.rs::GroupApiState.device_binding_repository",kind:"method"})
-MERGE (scmRouter:Symbol {id:"crates/star-api-rest/src/lib.rs::build_scm_router",kind:"function"})
+MERGE (productionApp:Symbol {id:"crates/star-api-rest/src/lib.rs::build_production_app",kind:"function"})
+MERGE (productionDeps:Type {id:"crates/star-api-rest/src/lib.rs::ProductionAppDeps",kind:"struct"})
+MERGE (main)-[:CALLS]->(productionApp)
+MERGE (main)-[:USES_TYPE]->(productionDeps)
 MERGE (main)-[:CALLS]->(scmStateNew)
 MERGE (main)-[:CALLS]->(newForTest)
 MERGE (main)-[:CALLS]->(jwtCfg)
 MERGE (main)-[:CALLS]->(devRepo)
-MERGE (main)-[:CALLS]->(scmRouter)
 MERGE (main)-[:USES_TYPE]->(scmState)
 MERGE (main)-[:USES_TYPE]->(scmService)
 @endcypher
@@ -72,9 +74,7 @@ use bi_owner_runtime::{PgTaskEventQueryStore, TaskEventQueryPort};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use star_api_rest::{
     auth::JwtConfig,
-    group_api::{
-        build_group_router, CanvasEventWakeHub, GroupApiState, PgGroupAppRegistryProvider,
-    },
+    group_api::{CanvasEventWakeHub, GroupApiState, PgGroupAppRegistryProvider},
 };
 use star_pg_adapter::{connect_pool, PgConfig};
 use tracing::info;
@@ -152,18 +152,14 @@ async fn main() -> anyhow::Result<()> {
         group_api_state.device_binding_repository(),
     );
     // new_for_test() 已返回 Arc<Self>, 直接传入保持单一共享实例。
-    let app = build_group_router(group_api_state)
-        .merge(bi_task_event_ingestion.readiness_router())
-        .merge(star_api_rest::auth::google::router(google_auth))
-        // 2026-11-11 用户发令: 网页版关联本地文件夹 (受控只读, 白名单 STAR_FILE_ROOTS)
-        .merge(star_api_rest::workspace_files::router(
-            star_api_rest::workspace_files::WorkspaceFilesState::from_env(),
-        ))
-        // F15 G-01 (2026-11-17): 补充 8 模块路由进生产二进制
-        // 复用 lib.rs build_supplemental_routers(), 避免两处各挂一份再次漂移
-        .merge(star_api_rest::build_supplemental_routers())
-        // 2026-11-19 批次 B: SCM 真实化路由 (MR/review/pipeline 共享 service + 真实 JWT)
-        .merge(star_api_rest::build_scm_router(scm_state));
+    // 2026-11-27 P0-1: 路由组合只在 `star_api_rest::build_production_app` 一处,
+    // 本二进制与 tests/production_router.rs 调同一函数, 不再各拼一条链。
+    let app = star_api_rest::build_production_app(star_api_rest::ProductionAppDeps {
+        group_api_state,
+        scm_state,
+        google_auth,
+        bi_readiness: Some(bi_task_event_ingestion.readiness_router()),
+    });
     info!(%bind_addr, "star-api-rest Worktree Group API starting");
 
     // --- G-8: 缺陷 Outbox → 通知 投递 worker ---
