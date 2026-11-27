@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=7d326a2c2395aaedf7b9da0dd153da2837744e2126aff474903eb611c411509e
+@cypher schema=1 source_sha256=a95cdd03fd98e1b2da606d342cf1906222b9c9b64752565bec86e59ec6a3107b
 MERGE (self:File {path:"crates/star-api-rest/tests/production_router.rs"})
 MERGE (suite:Symbol {id:"crates/star-api-rest/tests/production_router.rs::production_router",kind:"test_suite"})
 MERGE (harness:Type {id:"crates/star-api-rest/tests/production_router.rs::Harness",kind:"struct"})
@@ -362,18 +362,10 @@ async fn revoked_device_generation_is_401_in_production_app() {
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
 }
 
-/// **OPEN (P0, NOT_RUN): does not pass today.**
-///
-/// `InMemoryScmService::create_mr` checks the tenant only; it never calls
-/// `actor.can_access_project(repo.project_id)`. A tenant member holding a
-/// project claim for an unrelated project can therefore open an MR against
-/// any repository of that tenant. Listing and review requests are already
-/// project-scoped, so the write path is the remaining hole.
-///
-/// Fixing it is an owner decision wiping existing callers/tests that create
-/// MRs with a project-less actor; the test is ignored rather than deleted so
-/// the desired contract is executable once that decision lands.
-#[ignore = "OPEN (P0): create_mr 缺少 project 成员资格校验 — 需 owner 裁决"]
+/// INV-SCM-04: `InMemoryScmService::create_mr` checks repository Project
+/// membership in addition to tenant, so a tenant member holding a claim for
+/// an unrelated project cannot open an MR against this repository. Listing
+/// and review requests were already project-scoped; the write path now matches.
 #[tokio::test]
 async fn cross_project_create_is_forbidden_in_production_app() {
     let h = Harness::new(true);
