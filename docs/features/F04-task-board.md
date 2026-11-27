@@ -2,6 +2,11 @@
 
 > 状态摘要: 前端 `/kanban` 的六视图外壳与看板交互已实现, 但看板数据仅来自本地 Zustand store, 创建与移动不写服务端; 服务端授权任务卡 (RunTaskCard, six-state) 的 PG 持久化与 REST 端点已实现, 其前端调用集中在 Run "Task Cards" 面板与 Group Workspace, 不在 `/kanban` 中。两条路径的状态模型互不统一。
 
+> ⚠ 2026-11-27 复核: 本文件是 2026-11-17 快照, **不是现状总览**。看板已出现服务端创建/移动路径
+> (`frontend/src/app/(app)/kanban/page.tsx`), 但权威 owner 与四入口一致性仍未验收。现状以
+> `docs/adr/0029-defect-workitem-owner-boundary.md` 和
+> `docs/implementation-plans/AUDIT-CLOSURE-20261127.md` 的 M4 为准。
+
 > 代码基线: HEAD 1643559f (单一基线); 核对方法: 路径与符号 grep + 工作树文件读取, 并对所有引用文件执行 `git diff --stat 1643559f -- <paths>` (结果为空, 工作树与 HEAD 一致); 核对日期 2026-11-17。
 
 ## 1. 目标与边界

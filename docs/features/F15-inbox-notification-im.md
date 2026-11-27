@@ -2,6 +2,11 @@
 
 > 状态摘要: `/inbox` 已接入真实通知 REST（GET/PATCH `/api/v1/notifications`），并对未接入、未授权、失败与空态诚实呈现；但 REST 通知与 IM 存储为进程内存，没有业务事件产生通知，接口无鉴权与用户隔离，领域 crate `domain-notification` 无生产调用方、无渠道发送与重试。用户间私聊与群聊目前只在浏览器本地运行，后端 IM REST 与 IM1.0 网关客户端均未与之接通，仓内没有网关服务端。
 
+> ⚠ 2026-11-27 复核: 本文件是 2026-11-19 快照, **不是现状总览**。“接口无鉴权”已不成立:
+> 通知/评论 verified 路由挂 JWT 验签, 并按租户与 recipient 过滤; 生产持久化缺失时改为
+> 503 `STORAGE_UNAVAILABLE` (不再内存冒充回执)。仍 OPEN 的是“按目标 owner 当前权限复验”
+> 与 IM 后端接通。现状见 `docs/implementation-plans/AUDIT-CLOSURE-20261127.md` M5。
+
 > 代码基线: 637ed19d; 核对方法: git reads at the pin (paths and grep); 核对日期 2026-11-19.
 
 ## 1. 目标与边界
