@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=0b12614a3f7866fa02004bbb0eadff01c2562b2ea3f1d79adbbc8eb2ad9346e0
+@cypher schema=1 source_sha256=07f3705abd73271ffbf2aa79b7e13fb44de1ea68219e0fd9e109a80abf0fb27d
 MERGE (self:File {path:"frontend/src/components/nav/SidebarShortcuts.tsx"})
 MERGE (rail:Symbol {id:"frontend/src/components/nav/SidebarShortcuts.tsx::SidebarShortcuts",kind:"component"})
 MERGE (row:Symbol {id:"frontend/src/components/nav/SidebarShortcuts.tsx::ShortcutModule",kind:"component"})
@@ -54,11 +54,10 @@ export function SidebarShortcuts({ inDrawer = false, onCustomize }: {
     return item && !pinIds.includes(id) ? [item] : [];
   });
 
-  // 从 registry 读取 utility 模块 (替代硬编码)
-  const utilityModules = ["notification", "inbox"].flatMap((id) => {
-    const item = MODULE_MAP.get(id);
-    return item ? [item] : [];
-  });
+  const utilityLinks = [
+    { id: "notifications", icon: Bell, label: t.sidebar.quickEntries.notifications, href: "/notification" },
+    { id: "chat", icon: MessageSquare, label: t.sidebar.quickEntries.chat, href: "/inbox?type=chat" },
+  ];
 
   useEffect(() => {
     if (!open) return;
@@ -159,18 +158,18 @@ export function SidebarShortcuts({ inDrawer = false, onCustomize }: {
               {globalModules.map((item) => (
                 <ShortcutModule key={item.id} item={item} active={moduleHrefMatches(item.href, pathname, searchParams)} onNavigate={close} />
               ))}
-              {utilityModules.map((item) => (
-                <li key={item.id}>
+              {utilityLinks.map(({ id, icon: Icon, label, href }) => (
+                <li key={id}>
                   <GuardedLink
-                    href={item.href}
+                    href={href}
                     onNavigate={close}
                     className="ui-3d-nav-tree-row flex items-center gap-2 px-2 py-1.5 text-xs"
-                    data-testid={`sidebar-quick-${item.id}`}
+                    data-testid={`sidebar-quick-${id}`}
                   >
                     <span className="ui-3d-nav-icon-tile grid size-5 shrink-0 place-items-center">
-                      <item.icon size={13} aria-hidden="true" />
+                      <Icon size={13} aria-hidden="true" />
                     </span>
-                    {useModuleTranslation(item).label}
+                    {label}
                   </GuardedLink>
                 </li>
               ))}

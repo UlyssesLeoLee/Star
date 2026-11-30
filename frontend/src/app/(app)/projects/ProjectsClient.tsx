@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=3dc50ebbcb85d9b2e61dbc33b35470d82611ebad8768e7ff95bc2c33383e23ee
+@cypher schema=1 source_sha256=86968a3058ea24f4dd8c912ddb19307159f0a22e57ec281e1a40bfde45f41753
 MERGE (self:File {path:"frontend/src/app/(app)/projects/ProjectsClient.tsx"})
 MERGE (dateUtils:File {path:"frontend/src/lib/gantt/dateUtils.ts"})
 MERGE (projectsClient:Function {name:"ProjectsClient", language:"typescript", visibility:"public"})
@@ -96,11 +96,7 @@ import {
   Activity,
   Clock,
   GitBranch,
-  Workflow,
   Layers,
-  Monitor,
-  ScanEye,
-  GitFork,
 } from "lucide-react";
 import { format } from "date-fns";
 import {
@@ -114,9 +110,6 @@ import type {
 import { useTranslation } from "@/lib/i18n";
 import { CelCard3D } from "@/components/effects/CelCard3D";
 import { CreateProjectDialog } from "@/components/project/CreateProjectDialog";
-import { RuntimeSwitcher } from "@/components/run/RuntimeSwitcher";
-import { WorktreeScanner } from "@/components/run/WorktreeScanner";
-import { BranchLinker } from "@/components/run/BranchLinker";
 import {
   ProjectsFilterBar,
   applyKanbanFilter,
@@ -218,12 +211,13 @@ export default function ProjectsClient({ initialTab }: { initialTab: ProjectsTab
   useEffect(() => {
     setTabInternal(initialTab);
   }, [initialTab]);
-  // per 2026-11-17 去重: kanban 已合并进 /kanban 顶层路由 — 老 ?tab=kanban /
-  // cookie=kanban 深链客户端转发到 /kanban (next.config redirects 匹配不了 query,
-  // 这里做客户端兜底, 老链接不 404)。
+  // Forward saved Kanban and IPA links to their shared page.
   useEffect(() => {
     if (initialTab === "kanban") {
       router.replace("/kanban");
+    } else if (initialTab === "ipa") {
+      const params = new URLSearchParams({ view: "IPA 流程图" });
+      router.replace(`/kanban?${params}`);
     }
   }, [initialTab, router]);
   // 切 tab 时同步写 cookie (per 2026-09-01 16:41 JST cookie-default 拍板)
@@ -366,11 +360,6 @@ export default function ProjectsClient({ initialTab }: { initialTab: ProjectsTab
     () => identities.filter((u) => projectMemberIds.includes(u.id)),
     [identities, projectMemberIds],
   );
-
-  // ---- Kanban 卡 Drawer 状态 (per 2026-08-31 12:07 JST 拍板: 替换 inline add) ----
-  // per 2026-11-17 去重: 任务看板已合并进 /kanban, 本页 Drawer 仅供 IPA 技能 tab
-  // 的任务卡打开 (onOpenTaskCard) 使用。
-  const [workItemDrawer, setWorkItemDrawer] = useState<WorkItemDrawerMode | null>(null);
 
   // ---- ProjectCalendar: project 过滤的 events ----
   const projectEvents = useMemo(
@@ -577,20 +566,21 @@ export default function ProjectsClient({ initialTab }: { initialTab: ProjectsTab
             t.id === "backlog" ? projectWorkItems.filter((w) => w.status === "todo").length :
             t.id === "agents" ? projectMembers.length :
             t.id === "worktrees" ? projectWorktrees.length :
-            t.id === "ipa" ? IPA_SKILL_CATALOG.length :
             undefined,
         }))}
       />
 
       {/* ---- 下行 FilterBar: 筛选标签页里的内容 + timeline 子标签页 (per WBS §23.32-B) ---- */}
-      <ProjectsFilterBar
-        filter={projectFilter}
-        onChange={setProjectFilterWithUrl}
-        tab={tab}
-        memberChips={projectMembers.map((m) => ({ id: m.id, label: m.display_name }))}
-        calendarView={calendarView}
-        onCalendarViewChange={setCalendarView}
-      />
+      {tab !== "lane" && (
+        <ProjectsFilterBar
+          filter={projectFilter}
+          onChange={setProjectFilterWithUrl}
+          tab={tab}
+          memberChips={projectMembers.map((m) => ({ id: m.id, label: m.display_name }))}
+          calendarView={calendarView}
+          onCalendarViewChange={setCalendarView}
+        />
+      )}
 
       {/* ---- Tab content (per 2026-08-29 22:49 JST 拍板 5 tab; per 2026-11-17 去重
              Kanban 合并进 /kanban 顶层路由, 本页剩 Timeline / Backlog / Agents / Worktrees / IPA) ---- */}
@@ -757,23 +747,15 @@ export default function ProjectsClient({ initialTab }: { initialTab: ProjectsTab
         </div>
       )}
 
-      {tab === "ipa" && (
-        <div data-testid="projects-ipa-tab">
-          <DomainMarker domain="match" label="IPA 技能工作流 (per 2026-11-11 用户发令: 技能 = 任务卡, 与 kanban 同一套内容)" />
-          <IpaSkillWorkflowBoard
-            projectId={selectedProjectId}
-            tenantId={selectedProject?.tenant_id ?? "00000000-0000-0000-0000-000000000001"}
-            reporterId={selectedProject?.owner_id}
-            onOpenTaskCard={(workItemId) => setWorkItemDrawer({ kind: "view", workItemId })}
-          />
-          <WorkItemDetailDrawer
-            open={workItemDrawer}
-            onClose={() => setWorkItemDrawer(null)}
-            projectId={selectedProjectId}
-            projectKey={selectedProject?.key}
-            tenantId={selectedProject?.tenant_id}
-            reporterId={selectedProject?.owner_id}
-          />
+      {tab === "lane" && (
+        <div data-testid="projects-lane-tab" className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-ink-mute">{t.sidebar.projectDirectoryHint}</p>
+          <Link
+            href={selectedProjectId ? `/worktree?project_id=${encodeURIComponent(selectedProjectId)}` : "/worktree"}
+            className="btn-primary text-xs"
+          >
+            {t.sidebar.projectDirectoryTitle}
+          </Link>
         </div>
       )}
     </div>

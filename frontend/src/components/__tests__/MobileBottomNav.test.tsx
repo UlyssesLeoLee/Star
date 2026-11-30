@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=e327684d147e669e186cabc3235a29a469ffe6d4a809a0a6b6e3857deb30cc8a
+@cypher schema=1 source_sha256=d80876710369d4aa60e2f86be42cc01fe9bd8f8678b7e6280368f1d553627360
 MERGE (self:File {path:"frontend/src/components/__tests__/MobileBottomNav.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/components/__tests__/MobileBottomNav.test.tsx::Mobile Project navigation",kind:"suite"})
 MERGE (openDirectory:Symbol {id:"frontend/src/components/__tests__/MobileBottomNav.test.tsx::opens the Project hierarchy and renders its authorized tree",kind:"test"})
@@ -97,18 +97,26 @@ describe("Mobile Project navigation", () => {
   });
 
   it("opens app shortcuts by tap and dismisses them before closing the directory", () => {
-    renderNavigation();
-    fireEvent.click(screen.getByTestId("mobile-nav-project"));
-    const trigger = screen.getByTestId("sidebar-shortcuts-trigger");
-    expect(screen.getByTestId("mobile-project-top-tabs")).toBeVisible();
-    expect(screen.getByTestId("mobile-project-bottom-fixed")).toBeVisible();
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      renderNavigation();
+      fireEvent.click(screen.getByTestId("mobile-nav-project"));
+      const trigger = screen.getByTestId("sidebar-shortcuts-trigger");
+      expect(screen.getByTestId("mobile-project-top-tabs")).toBeVisible();
+      expect(screen.getByTestId("mobile-project-bottom-fixed")).toBeVisible();
 
-    fireEvent.click(trigger);
-    const panel = screen.getByTestId("sidebar-shortcuts-panel");
-    expect(panel).toBeVisible();
-    fireEvent.keyDown(trigger, { key: "Escape" });
-    expect(panel).not.toBeVisible();
-    expect(screen.getByTestId("mobile-project-directory")).toBeVisible();
+      fireEvent.click(trigger);
+      const panel = screen.getByTestId("sidebar-shortcuts-panel");
+      expect(panel).toBeVisible();
+      fireEvent.keyDown(trigger, { key: "Escape" });
+      expect(panel).not.toBeVisible();
+      expect(screen.getByTestId("mobile-project-directory")).toBeVisible();
+
+      const errors = consoleError.mock.calls.flat().join(" ");
+      expect(errors).not.toContain("change in the order of Hooks");
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   it("Escape closes the directory and restores focus", () => {
