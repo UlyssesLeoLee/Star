@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=f4ec1897d57dae7866e87634cc85801db354c90545c4fa00f5863a7f80816619
+@cypher schema=1 source_sha256=99edec8052d63face90b453653b05b986d90fcea24c190479c94e1ee62b69a34
 MERGE (self:File {path:"frontend/src/lib/nav/__tests__/navStore.test.ts"})
 MERGE (store:Symbol {id:"frontend/src/lib/nav/navStore.ts::useNavStore",kind:"hook"})
 MERGE (suite:Symbol {id:"frontend/src/lib/nav/__tests__/navStore.test.ts::navStore customization",kind:"suite"})
@@ -201,7 +201,7 @@ describe("navStore sidebar fold/scope/selectedProjectId (v2)", () => {
 
   // per WBS §23.32-A: worktree 由 Project Worktree Index 承载 — migrate 时从
   // sidebar/pinned 双区清理; kanban/timeline/backlog 归并进 pinned (去重)。
-  it("migrates v3 state: strips worktree from sidebar/pinned, merges kanban/timeline/backlog into pinned", async () => {
+  it("migrates v3 state: removes built-in duplicates and preserves custom view pins", async () => {
     window.localStorage.setItem(
       "star-nav-store:v2",
       JSON.stringify({
@@ -220,10 +220,8 @@ describe("navStore sidebar fold/scope/selectedProjectId (v2)", () => {
     await useNavStore.persist.rehydrate();
 
     const s = useNavStore.getState();
-    // per 2026-11-14: 已映射模块 (inbox/worktree/kanban/... 均入 5 组) 在 migrate 时清理,
-    // 用户钉选里未映射的自定义项 (webhooks 在 admin-integration 组 → 也清理) → 全空
     expect(s.sidebarItemIds).toEqual([]);
-    expect(s.pinnedViewIds).toEqual([]);
+    expect(s.pinnedViewIds).toEqual(["webhooks"]);
   });
 
   // per 2026-11-22: worktree 现可加入 sidebar/pinned（左侧导航树管理体系）
