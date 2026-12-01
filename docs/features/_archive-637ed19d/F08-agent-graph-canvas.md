@@ -2,7 +2,7 @@
 
 > 状态摘要: 前端已有 Agent 画布 (Canvas 详情页「Agent 画布」标签) 与关系图 (「关系图」标签) 的渲染代码, 但两者的数据源在默认状态下均为空: Zustand store 的 `agentSessions` 初始为空数组, ARG 的 REST 端点未被任何服务挂载, Next.js 侧只为 `/api/arg/edges` 提供占位路由。后端 ARG 数据层 (Memgraph 客户端、EdgeOps 写路径、图查询) 为 stub, 4 维协作影响与同步桥未接入运行时, 多人协作 (A12) 只有骨架与 BFF 占位 handler。
 
-> 代码基线: HEAD 1643559f (the single baseline for every feature doc); 核对方法: path/symbol grep plus file reads of the working tree (本文引用的 F08 文件在会话开始时的 git status 快照中未列为已修改; 未逐文件与 HEAD 做 diff 比对); 核对日期 2026-11-17。
+> 代码基线: 637ed19d; 核对方法: git reads at the pin (paths and grep); 核对日期 2026-11-19。
 
 ## 1. 目标与边界
 
@@ -13,7 +13,7 @@
 ### 1.2 范围内 / 范围外
 
 - 范围内: Agent 画布 (AgentCanvasView、AgentFilter、派生 layout/selectors)、用户注释层 (sticky/text/shape/path/connector、undo/redo、框选、橡皮擦)、关系图 (RelationshipView)、ARG REST/WS 契约、ARG 后端 crate (`crates/arg`、`crates/arg-effect`、`crates/arg-bridge`)、Agent 域 REST 契约 (`crates/api/src/agent`)、A12 多人协作的 BFF 契约 (`bff/src/collaboration`) 与 canvas-collab 骨架。
-- 范围外: 通用白板画布 (`components/CanvasView.tsx` 的画板元素) 不在本文范围; 真实 LLM 调用、跨组织联邦、关系自动发现 (见 SRS-AGENT-RELATIONSHIP-001 §1.4)。
+- 范围外: 通用白板画布 (`frontend/src/components/CanvasView.tsx` 的画板元素) 不在本文范围; 真实 LLM 调用、跨组织联邦、关系自动发现 (见 SRS-AGENT-RELATIONSHIP-001 §1.4)。
 
 ## 2. 用户与场景
 
@@ -106,8 +106,8 @@
 | POST | /api/arg/edges | createEdge (`api.ts:201-204`) | `controller.rs:71` | 🟡 Next 路由 `frontend/src/app/api/arg/edges/route.ts:18-21` 回显 body 并返回 201, 不持久化 |
 | GET | /api/arg/edges | listEdges (`api.ts:206-212`) | `controller.rs:71` | 🟡 Next 路由 `route.ts:14-16` 固定返回 `[]` |
 | GET | /api/arg/edges/{id} | getEdge (`api.ts:214-217`) | `controller.rs:72-75` | 🟡 Next 路由 `frontend/src/app/api/arg/edges/[id]/route.ts:13-16` 固定 404 |
-| PATCH | /api/arg/edges/{id} | updateEdge (`api.ts:219-226`) | `controller.rs:72-75` | 🟡 Next 路由 `[id]/route.ts:18-22` 回显 body |
-| DELETE | /api/arg/edges/{id} | archiveEdge (`api.ts:228-231`) | `controller.rs:72-75` | 🟡 Next 路由 `[id]/route.ts:24-27` 返回 archived:true |
+| PATCH | /api/arg/edges/{id} | updateEdge (`api.ts:219-226`) | `controller.rs:72-75` | 🟡 Next 路由 `frontend/src/app/api/arg/edges/[id]/route.ts:18-22` 回显 body |
+| DELETE | /api/arg/edges/{id} | archiveEdge (`api.ts:228-231`) | `controller.rs:72-75` | 🟡 Next 路由 `frontend/src/app/api/arg/edges/[id]/route.ts:24-27` 返回 archived:true |
 | GET | /api/arg/graph | getGraph (`api.ts:233-239`) | `controller.rs:76` | ⬜ 后端固定空图 (`controller.rs:337-338`) |
 | POST | /api/arg/templates/instantiate | instantiateTemplate | `controller.rs:77` | ⬜ |
 | GET | /api/arg/achievements | listAchievements | `controller.rs:78` | ⬜ |
@@ -167,9 +167,70 @@ Next.js 的 `rewrites` 仅代理 `/api/v1/:path*` 到 star-api-rest (`frontend/n
 
 - 前端 Agent 画布依赖: `@/lib/store` (agentSessions、worktrees、workItems)、`@/lib/agent-view/*`、`StatusPill` (`AgentCanvasView.tsx:` 引用 `@/components/StatusPill`)、`next/navigation` (`AgentViewPage.tsx:51`)。
 - 关系图依赖: `@/lib/arg/store` (`RelationshipView.tsx:14`) → `@/lib/arg/api` → `/api/arg/*` 与 `@/lib/arg/ws` → `/ws/arg/events`。
-- Canvas 页依赖 `RelationshipView` 与 `AgentViewPage` (`canvas/[id]/page.tsx:46-47`)。
+- Canvas 页依赖 `RelationshipView` 与 `AgentViewPage` (`frontend/src/app/canvas/[id]/page.tsx:46-47`)。
 - Rust 依赖: `crates/arg` ← `crates/arg-bridge`、`crates/arg-effect` (`Cargo.toml` 见 `crates/arg-effect/Cargo.toml:15-16`); `crates/api` → `star-arg`、`agent-domain`、`canvas-collab` (`crates/api/Cargo.toml:39-45`); `bff` → `canvas-collab` (`bff/Cargo.toml:98`); `crates/star-api-rest` → `agent-domain` (`crates/star-api-rest/Cargo.toml:109`)。
 - 依赖方向注释: `crates/arg-effect` 与 `crates/arg-bridge` 无任何 crate 依赖它们 (运行时孤立)。
+
+**4.7 页面设计**
+
+
+### 4.7.1 /canvas/[id]
+
+- 文件: `frontend/src/app/canvas/[id]/page.tsx`
+- 布局: 顶栏 AppHeader 与右侧 RightChatRail 由 `frontend/src/components/AppShell.tsx:49`、`:77` 提供, AppShell 由 `frontend/src/app/canvas/layout.tsx:18` 以 fullBleed 挂载; 侧栏 Sidebar 由 `frontend/src/app/layout.tsx:78` 渲染; 页内范围条 `canvas-worktree-context` 见 `page.tsx:253-260`; 子标签 `CANVAS_SUB_TABS` 见 `page.tsx:54`; 主区按标签切换见 `page.tsx:214-234`。
+- 组件树: `CanvasDetailPage` (`page.tsx:56`) → `CanvasScopeSelector` (`page.tsx:50`, `:260`) → 标签内容: `AgentViewPage variant="canvas-only"` (`page.tsx:217`) / `RelationshipView` (`page.tsx:232`) / `CanvasView` (`page.tsx:45`) / `WorkflowBuilder` (`page.tsx:238`) / `GitCanvas` (`page.tsx:244`)。
+
+状态矩阵 (Agent 画布与关系图两个标签):
+
+| 状态 | 触发 | 呈现 | 现状 |
+|---|---|---|---|
+| 正常 | 存在可解析的 agent | 渲染 AgentCanvasView (`AgentViewPage.tsx:251-253`, `:351-389`) | ✅ |
+| 空 | `agents.length === 0` | 「No agent sessions」与 /agents 链接 (`AgentViewPage.tsx:214-231`) | ✅ |
+| 无可解析 agent | `resolution` 为空 | 「No resolvable agent」 (`AgentViewPage.tsx:234-249`) | ✅ |
+| 加载 | 数据读取 | 无独立加载态, 数据直接读取 store (`AgentViewPage.tsx:92-107`) | ⬜ |
+| 错误 | ARG 请求失败 | store 写入 `agentsError` / `edgesError` (`frontend/src/lib/arg/store.ts:143-147`, `:159-163`); 画布标签无错误展示 | 🟡 |
+| 未授权 | 无服务端鉴权 | 前端仅附带 `X-Tenant-Id` (`frontend/src/lib/arg/api.ts:134`); 后端 ARG 路由未挂载 | ⬜ |
+| 未接入 | 画布 id 找不到 | 「未接入状态 + 新建画布按钮」为页面注释声明 (`page.tsx:38-39`, `:79-80`) | 🟡 |
+| 禁用 | 非编辑模式 | `readOnly={!editMode}` (`AgentViewPage.tsx:357`) | ✅ |
+
+交互:
+
+| 操作 | 前置条件 | 结果 | 接口或存储 | 现状 |
+|---|---|---|---|---|
+| 切换「Agent 画布」/「关系图」标签 | 页面已加载 | 切换主区内容 (`page.tsx:214-234`) | 本地状态 | ✅ |
+| `?tab=agent` / `?tab=relation` 深链 | URL 含 tab 参数 | 设置初始标签 (`page.tsx:60-72`) | URL 查询串 | ✅ |
+| 切换 Agent 下拉 | 存在多个 agent | 更新 `?agent=` (`AgentViewPage.tsx:204-210`) | URL 查询串 | ✅ |
+| 画布内注释创建、拖拽、删除 | 非只读 | 更新本地 annotations 状态 (`AgentViewPage.tsx:360-388`) | localStorage (`annotationApi.ts:14-18`) | ✅ |
+| 关系图加载 | 进入关系图标签 | 调用 `loadAgents` / `loadEdges` / `subscribeEvents` (`RelationshipView.tsx:76-81`) | ARG REST / WS (`ws.ts:137`) | 🟡 |
+| 关系图节点点击 | 存在 agent | 显示 NodeDetail (`RelationshipView.tsx:116-124`, `:251-252`) | store | ✅ |
+
+数据: Agent 画布读取 Zustand store 的 `agentSessions` (初始为空数组, `frontend/src/lib/store.ts:412`; 注释声明不再注入 seed, `store.ts:394-395`), 以及 `worktrees`、`workItems`、`projects` (`page.tsx:73-78`)。注释数据来自 localStorage (`annotationApi.ts:14-18`)。关系图读取 ARG store 的 `agents`、`edges`、`argEvents`、`wsStatus` (`RelationshipView.tsx:66-69`), 其 REST 客户端为 `frontend/src/lib/arg/api.ts`。
+
+与文档设计的差距:
+- FR-08-03 默认选择依赖 store 中的 agent, 默认无数据时显示空态 (`page.tsx`; 见 §6)。
+- FR-08-21 关系图 WebSocket 状态与 mock 回退 (`ws.ts:184-206`) 未达到设计的生产行为。
+- FR-08-24 模板实例化在页面中不可达。
+
+### 4.7.2 /agent-relationships
+
+- 文件: `frontend/src/app/(app)/agent-relationships/page.tsx`
+- 布局: 路由由 `frontend/src/app/(app)/layout.tsx:37` 列入布局范围; 页面自身渲染 header 与 main 区域 (`page.tsx:19-36`)。
+- 组件树: `AgentRelationshipsPage` (`page.tsx:17`), 无子组件, 为占位内容。
+
+状态矩阵:
+
+| 状态 | 触发 | 呈现 | 现状 |
+|---|---|---|---|
+| 正常 | 进入页面 | 占位文本「Agent 拓扑图 (待实装…)」 (`page.tsx:31`) | 🟡 |
+| 加载 / 空 / 错误 / 未授权 / 禁用 | - | 无对应渲染代码 | ⬜ |
+
+交互: 无可交互控件。导航项 `agent-relationships` 指向 `/agent-relationships` (`frontend/src/lib/nav/registry.ts:365-368`)。
+
+数据: 无数据源, 静态占位。
+
+与文档设计的差距:
+- FR-08-19 关系图未在本页挂载 `RelationshipView`; 关系图仅经 `/canvas/[id]?tab=relation` 可达 (`frontend/src/app/canvas/[id]/page.tsx:220-232`)。
+- `/agent-view` 页面目录已不存在; 其导航入口指向 `/canvas/canvas-001?tab=agent` (`frontend/src/lib/nav/registry.ts:358`), 见 §5。
 
 ## 5. 当前实现
 
@@ -198,16 +259,16 @@ Next.js 的 `rewrites` 仅代理 `/api/v1/:path*` 到 star-api-rest (`frontend/n
 | 导航 | `frontend/src/lib/nav/registry.ts` | 🟡 `agent-view` 硬编码 canvas-001 | `:353-361`, `:365-368`, `:390`, `:767` |
 | 旧路由重定向 | `frontend/src/lib/redirects.ts` | ✅ 注释声明 `/agent-view` 已移出固定重定向 | `:21-25`, `:98-102` |
 | 占位 E2E | `frontend/e2e/arg-relationships.spec.ts` | 🟡 陈旧 | `:42`, `:62`, `:71-73`, `:76-80` (期望 `agent-relationships-tabs` 与 `relationship-editor`, 源码无这些 testid) |
-| ARG 数据层 | `crates/arg/src/` | 🟡 模型可用, I/O 为 stub | `ops/edge_ops.rs:129`, `:171-183`, `:186-236`; `client/memgraph.rs:143-170` |
-| ARG 效果层 | `crates/arg-effect/src/` | 🟡 逻辑存在, 读路径 stub, 无依赖者 | `dispatch_router.rs:6`, `:66`; `trust_engine.rs:12`; `achievement_engine/mod.rs:78-107` |
+| ARG 数据层 | `crates/arg/src/` | 🟡 模型可用, I/O 为 stub | `crates/arg/src/ops/edge_ops.rs:129`, `:171-183`, `:186-236`; `crates/arg/src/client/memgraph.rs:143-170` |
+| ARG 效果层 | `crates/arg-effect/src/` | 🟡 逻辑存在, 读路径 stub, 无依赖者 | `dispatch_router.rs:6`, `:66`; `trust_engine.rs:12`; `crates/arg-effect/src/achievement_engine/mod.rs:78-84` |
 | ARG 桥接层 | `crates/arg-bridge/src/` | ⬜ stub, 无依赖者 | `memgraph_listener.rs` (9 处 stub), `period_flush.rs` (8 处), `canvas_sync_bridge.rs:8-10` |
 | ARG REST/WS 路由 | `crates/api/src/arg/controller.rs` | 🟡 注册完整, handler 部分 stub, 未挂载 | `:67-86`, `:325-340` (graph 固定空), `:404-424`, `:429-442` (evaluate 空) |
 | Agent REST 路由 | `crates/api/src/agent/controller.rs` | ⬜ 占位 handler, 未挂载 | `:68-85`, `:124-445` |
 | 内存 Agent 列表 | `crates/star-api-rest/src/routes/agents.rs` | 🟡 内存样例 | `:28`, `:82-84` |
-| Agent 域模型 | `crates/agent-domain/src/` | 🟡 部分模块, 缺 3 个 DD 所列模块 | `lib.rs:20-45`; `models/agent.rs` 44 个测试标记 |
+| Agent 域模型 | `crates/agent-domain/src/` | 🟡 部分模块, 缺 3 个 DD 所列模块 | `lib.rs:20-45`; `crates/agent-domain/src/models/agent.rs` 44 个测试标记 |
 | canvas-collab | `crates/canvas-collab/src/` | ⬜ 仅模型, 0 业务方法 | `lib.rs:1-25` |
 | A12 BFF | `bff/src/collaboration/` | 🟡 权限与 audit 实装, 元素与 presence 返回占位, 无生产者 | `controller.rs:117-139`, `:208-224`; `wss_hub.rs:82` (send 无调用) |
-| canvas-realtime / canvas-engine | `crates/canvas-realtime/`、`crates/canvas-engine/` | ❓ 未核实 (本次未读取) | 名称出现在 Cargo.toml 依赖清单 |
+| canvas-realtime / canvas-engine | `crates/canvas-realtime/`、`crates/canvas-engine/` | ❓ 未核实 (未读取源码) | 名称出现在 Cargo.toml 依赖清单 |
 | Python 自动化测试 | `scripts/automation/arg_e2e_test.py`、`scripts/automation/arg_dispatch_test.py` | 🟡 模拟与静态检查, 未运行 | `arg_e2e_test.py:166`, `:181` (StubEdge/StubAgent); `:225-608` (it_1..it_10); `arg_dispatch_test.py:86-368` (cargo 与源码检查) |
 
 ## 6. 差距与后续
@@ -248,7 +309,7 @@ Next.js 的 `rewrites` 仅代理 `/api/v1/:path*` 到 star-api-rest (`frontend/n
 | ARG crate | `crates/arg/src/**` 与 `crates/arg/tests/` | 66 | 模型、trust 审计、集成 (`crates/arg/tests/integration.rs` 15) |
 | ARG effect | `crates/arg-effect/src/**` 与 `tests/` | 85 | dispatch、trust、output、achievement |
 | ARG bridge | `crates/arg-bridge/src/**` 与 `tests/` | 34 | listener、flush、offline |
-| Agent 域 | `crates/agent-domain/src/**` | 101 | 各 connector 与 `models/agent.rs` (44) |
+| Agent 域 | `crates/agent-domain/src/**` | 101 | 各 connector 与 `crates/agent-domain/src/models/agent.rs` (44) |
 | ARG API | `crates/api/src/arg/` | 23 | 路由注册 (`mod.rs` `build_router_registers_14_routes`)、DTO、权限 |
 | Agent API | `crates/api/src/agent/` | 17 | 权限与 DTO |
 | A12 BFF | `bff/src/collaboration/` | 27 | 权限、wss smoke |
@@ -261,12 +322,12 @@ Next.js 的 `rewrites` 仅代理 `/api/v1/:path*` 到 star-api-rest (`frontend/n
 
 ### 7.3 未验证
 
-- 本次未运行任何测试。上表数量为源码中 `#[test]` / `it(` / `test(` 标记计数。
+- 未运行任何测试。上表数量为源码中 `#[test]` / `it(` / `test(` 标记计数。
 - 未验证 `frontend/e2e/*` 的运行结果; `arg-relationships.spec.ts` 已知与源码不符 (§5)。
 - 未验证 Canvas 页在浏览器中的实际渲染。
 - 未验证 Memgraph 写入、同步桥、4 维效果在真实环境的行为 (均为 stub)。
 - 未验证 `?tab=agent` 深链在导航中的实际落点 (导航硬编码 canvas-001)。
-- `canvas-realtime` 与 `canvas-engine` 在 Cargo 依赖清单中出现, 本次未读取其源码, 与 A12 的关系未核实 (❓)。
+- `canvas-realtime` 与 `canvas-engine` 在 Cargo 依赖清单中出现, 未读取其源码, 与 A12 的关系未核实 (❓)。
 - `/work-item?selected=` 查询串在 Next 重定向中的保留行为未核实 (❓)。
 
 ## 8. 来源与裁决
@@ -274,17 +335,17 @@ Next.js 的 `rewrites` 仅代理 `/api/v1/:path*` 到 star-api-rest (`frontend/n
 | 源文档 | 吸收内容 | 与代码或其他源的差异 | 裁决 |
 |---|---|---|---|
 | docs/requirements/SRS-AGENT-RELATIONSHIP-001.md | ARG 关系类型、Memgraph 图模型、4 维效果、模板、成就、REST/WS 契约 | 声称 Memgraph 与同步桥为设计目标; 代码为 stub; 未发现 SQL DDL | 代码为准; 设计意图保留并标 ⬜/🟡 |
-| docs/design/BD-AGENT-RELATIONSHIP-001.md | 5-tier 架构、13 REST 端点、5 个 SQL 表、同步桥、组件清单 | 组件表 (C-1..C-24) 与代码模块不一一对应; 路由、表结构与 SRS 不完全一致 | 以代码为准; 组件映射见 §5 (仅读取前 904 行, 共 1089 行; 其余未读) |
-| docs/design/DD-AGENT-RELATIONSHIP-001.md | 类签名、状态机、时序、测试计划 | 类与方法多数为 `todo!`/stub 或未实现; 测试计划 (UT/IT/E2E) 与 `scripts/automation/arg_*_test.py` 名称不一致 | 作为设计参考, 实现状态按代码标注 (仅读取前 1071 行, 共 2285 行; 其余未读) |
-| docs/requirements/SRS-AGENT-VIEW-001.md | Agent 视图功能需求、派生规则、注释层 §13 | 顶部纠正注记称 /agent-view 于 2026-11-14 (commit 7b129089) 307 到 canvas-001; 当前 `redirects.ts:98-102` 已移除固定重定向 (2026-11-16 注释) | 以 HEAD 代码为准; 纠正注记中的路由描述视为历史 |
+| docs/design/BD-AGENT-RELATIONSHIP-001.md | 5-tier 架构、13 REST 端点、5 个 SQL 表、同步桥、组件清单 | 组件表 (C-1..C-24) 与代码模块不一一对应; 路由、表结构与 SRS 不完全一致 | 以代码为准; 组件映射见 §5 |
+| docs/design/DD-AGENT-RELATIONSHIP-001.md | 类签名、状态机、时序、测试计划 | 类与方法多数为 `todo!`/stub 或未实现; 测试计划 (UT/IT/E2E) 与 `scripts/automation/arg_*_test.py` 名称不一致 | 作为设计参考, 实现状态按代码标注 |
+| docs/requirements/SRS-AGENT-VIEW-001.md | Agent 视图功能需求、派生规则、注释层 §13 | 顶部顶部注记称 /agent-view 于 2026-11-14 (commit 7b129089) 307 到 canvas-001; 当前 `redirects.ts:98-102` 已移除固定重定向 (2026-11-16 注释) | 以 HEAD 代码为准; 顶部注记中的路由描述视为历史 |
 | docs/design/BD-AGENT-VIEW-001.md | 派生层组件、5 view、NFR、§12.5 注释层 | 同 SRS-AGENT-VIEW-001 的路由纠正; 组件已迁入 Canvas 宿主 | 同上; 组件结构与代码一致 (§5) |
-| docs/requirements/SRS-CANVAS-AGENT-001.md | A1-A12 共 46 项, 含 A12 多人协作与 Run-scoped 契约 | 多数 A1-A8 与 A11/A12 未实装; §1.5 与 v1.4 文本为目标设计 | 作为需求来源; 状态按代码标注 (仅读取前 326 行, 共 1980 行; 其余未读) |
-| docs/design/BD-CANVAS-AGENT-001.md | A1-A12 分层设计、14 张表、23 API、5 WS、§1.5 Run-scoped 契约 | 表与 API 设计未落地; §1.5 明确旧 REST/WSS 路由为历史提案 | 以 §1.5 声明为当前规范; 路由与表以代码为准 (仅读取前 655 行, 共 1750 行; 其余未读) |
-| docs/design/DD-CANVAS-AGENT-001.md | 类签名、状态与 WSS 时序、测试计划 | 多数为设计草图; 与 BD 的 crate 布局部分一致 | 作为设计参考; 实现状态按代码标注 (仅读取前 727 行, 共 2601 行; 其余未读) |
+| docs/requirements/SRS-CANVAS-AGENT-001.md | A1-A12 共 46 项, 含 A12 多人协作与 Run-scoped 契约 | 多数 A1-A8 与 A11/A12 未实装; §1.5 与 v1.4 文本为目标设计 | 作为需求来源; 状态按代码标注 |
+| docs/design/BD-CANVAS-AGENT-001.md | A1-A12 分层设计、14 张表、23 API、5 WS、§1.5 Run-scoped 契约 | 表与 API 设计未落地; §1.5 明确旧 REST/WSS 路由为历史提案 | 以 §1.5 声明为当前规范; 路由与表以代码为准 |
+| docs/design/DD-CANVAS-AGENT-001.md | 类签名、状态与 WSS 时序、测试计划 | 多数为设计草图; 与 BD 的 crate 布局部分一致 | 作为设计参考; 实现状态按代码标注 |
 | frontend/src/app/canvas/[id]/page.tsx | 标签结构、深链、关系图 tenant 取值 | — | 代码为准 |
 | frontend/src/components/agent-view/AgentViewPage.tsx | 容器、模式切换、注释状态、空状态 | `relationships` 模式无入口 | 代码为准 |
 | frontend/src/app/(app)/agent-relationships/page.tsx | 占位文本 | 与 e2e spec 期望不符 | 代码为准 |
-| frontend/src/lib/redirects.ts | `/agent-view` 重定向移出 (2026-11-16 注释) | 与 SRS 纠正注记冲突 | 以代码为准 |
+| frontend/src/lib/redirects.ts | `/agent-view` 重定向移出 (2026-11-16 注释) | 与 SRS 顶部注记冲突 | 以代码为准 |
 | frontend/src/app/api/arg/edges/route.ts 与 [id]/route.ts | 占位 GET/POST/PATCH/DELETE 行为 | 注释称 "与 MSW mock 同数据源", 实际为静态回显 | 代码为准; 占位行为列为缺口 |
 | frontend/e2e/arg-relationships.spec.ts | 8 个 E2E 用例名称 | 期望 testid 与页面不符 | 视为陈旧, 不作为验收依据 |
 | scripts/automation/arg_e2e_test.py | 10 个 IT 计划与 Stub 实现 | 使用 StubEdge/StubAgent, 非真实栈 | 视为模拟, 不作为集成证据 |

@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=c6b65e564192d30940427bd2721cad9e0e9d040f3722f87af2ef7af73fd6d351
+@cypher schema=1 source_sha256=8dfe43b54bd9d20bce40e680f4ca7d8ef53db8e348039355de300dfc4e0aacf1
 MERGE (self:File {path:"frontend/src/lib/i18n/zh-CN.ts"})
 MERGE (dictionary:File {path:"frontend/src/lib/i18n/dictionary.ts"})
 MERGE (self)-[:IMPORTS]->(dictionary)
@@ -193,8 +193,33 @@ export const zhCN: Dictionary = {
   appMatrix: {
     title: "APP MATRIX // 战术功能矩阵与导航定制",
     subtitle: "把常用应用固定到快捷导航或顶部标签。",
-    capabilities: "25+ CAPABILITIES",
-    searchPlaceholder: "快速检索 25+ 业务模块、简码代码 (例: KB, SCM, WT, AUD)...",
+    capabilities: "个模块",
+    searchPlaceholder: "搜索模块、功能或简码（如看板、SCM）…",
+    groupSummary: "按职责分组，可将每组的默认模块固定到顶部。",
+    viewAll: "全部模块",
+    noResults: "没有找到匹配的模块。",
+    availabilityNote: "部分能力仍待接入；实际可用范围以页面的授权与连接状态为准。",
+    groups: {
+      tasks: { label: "项目与任务", description: "项目目录 · 看板 · Sprint" },
+      canvas: { label: "画布与文件", description: "画布 · 文件协作" },
+      execution: { label: "工作流", description: "流程定义与状态流转" },
+      analytics: { label: "分析", description: "指标与报告" },
+      agents: { label: "团队与协作", description: "团队 · Agent · 收件箱" },
+      plugins: { label: "连接与设置", description: "能力设置 · 代码托管" },
+    },
+    modules: {
+      projects: { label: "项目", description: "查看项目、时间线、待办和 Worktree。" },
+      kanban: { label: "任务看板", description: "管理任务看板、Sprint 与任务卡。" },
+      canvas: { label: "画布", description: "查看画布与对象关系；协作能力以连接状态为准。" },
+      nema: { label: "文件协作", description: "登记文件与 .nema 记录；实时协作待接入。" },
+      workflow: { label: "工作流", description: "查看流程定义与状态转换；正式编排待接入。" },
+      analytics: { label: "分析", description: "查看工程指标与报告；部分指标为演示数据。" },
+      team: { label: "团队", description: "查看成员与 Agent 小队；部分数据仅在本地。" },
+      agents: { label: "Agent 中心", description: "查看 Agent 会话、运行状态与连接结果。" },
+      inbox: { label: "收件箱", description: "接收并处理当前账号的通知与待办。" },
+      settings: { label: "设置", description: "管理账户、权限和 Skills、Hooks、MCP、Plugins 配置。" },
+      scm: { label: "代码托管", description: "查看仓库与变更请求；当前页面使用本地数据。" },
+    },
     resetDefault: "重置默认",
     resetDefaultTitle: "恢复系统默认导航",
     done: "完成定制 (Done)",

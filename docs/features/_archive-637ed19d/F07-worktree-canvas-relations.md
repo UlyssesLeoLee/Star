@@ -249,7 +249,7 @@ WorkItem 之间的显式关系（阻塞、重复、引用等）由 `domain-relat
 
 文件: `frontend/src/app/relation/page.tsx`（`RelationPage`，`:1-76`）。
 
-布局: 代码基线中未找到 `frontend/src/app/relation/layout.tsx`，外层布局为 app 根布局（❓ 未核实）。
+布局: 该路由不在 `(app)` 路由组内，没有自身的 layout 文件，因此不挂载 `AppShell`（顶栏由 `frontend/src/app/(app)/layout.tsx:49` 的 `AppShell` 提供，此路由不经过它）。侧栏由根布局提供（`frontend/src/app/layout.tsx:78`，`<Sidebar />`）。主区为页面自身渲染，无右侧栏与底栏。
 
 组件树: `RelationPage` → `PageHeader`（标题与副标题，`:27-34`）→ 只读表格（`:36-76`）。
 

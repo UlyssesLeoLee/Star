@@ -1,10 +1,15 @@
 /*
-@cypher schema=1 source_sha256=e8b63364d45a6c7f9ecdcc365c9344cd67b68d3a0dbeefc1986c2d5f6c3c5951
+@cypher schema=1 source_sha256=c99eea4e2c425be64c0b6ca0d42c88f864906d1794aa91bd22330a08ae88f5c8
 MERGE (self:File {path:"frontend/src/lib/nav/registry.integrity.test.ts"})
 MERGE (hrefs:Symbol {id:"frontend/src/lib/nav/registry.integrity.test.ts::every_registry_href_resolves_to_a_real_route",kind:"test"})
 MERGE (dupes:Symbol {id:"frontend/src/lib/nav/registry.integrity.test.ts::registry_has_no_duplicate_ids_or_codes",kind:"test"})
+MERGE (matrix:Symbol {id:"frontend/src/lib/nav/registry.integrity.test.ts::matrix_catalog_is_curated_and_preserves_legacy_entries",kind:"test"})
+MERGE (registry:File {path:"frontend/src/lib/nav/registry.ts"})
 MERGE (self)-[:DEFINES]->(hrefs)
 MERGE (self)-[:DEFINES]->(dupes)
+MERGE (self)-[:DEFINES]->(matrix)
+MERGE (self)-[:IMPORTS]->(registry)
+MERGE (matrix)-[:TESTS]->(registry)
 @endcypher
 */
 // per 2026-11-12 用户发令 (导航完善): 每个导航按钮必须指向真实存在的路由。
@@ -14,7 +19,7 @@ MERGE (self)-[:DEFINES]->(dupes)
 import { describe, it, expect } from "vitest";
 import { readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { ALL_MODULES } from "./registry";
+import { ALL_MODULES, MATRIX_MODULES, MATRIX_SEARCH_ALIASES, MODULE_GROUPS, MODULE_MAP } from "./registry";
 
 function collectRoutes(dir: string, prefix = ""): string[] {
   const routes: string[] = [];
@@ -63,5 +68,30 @@ describe("导航 registry 完整性 (per 2026-11-12 用户发令)", () => {
     const tactical = ALL_MODULES.filter((m) => m.href.startsWith("/projects?tab="));
     // kanban 现在是顶栏 tab (href=/kanban), 只有 backlog + timeline 保留为 /projects 子 tab
     expect(tactical.map((m) => m.id).sort()).toEqual(["backlog", "timeline"]);
+  });
+
+  it("matrix catalog is curated and preserves legacy entries for existing navigation", () => {
+    const ids = MATRIX_MODULES.map((module) => module.id);
+    expect(ids.slice().sort()).toEqual([
+      "agents", "analytics", "canvas", "inbox", "kanban", "nema", "projects", "scm", "settings", "team", "workflow",
+    ].sort());
+    expect(new Set(MATRIX_MODULES.map((module) => module.href)).size).toBe(ids.length);
+
+    const grouped = MODULE_GROUPS.flatMap((group) => group.tabs);
+    expect(new Set(grouped).size).toBe(grouped.length);
+    expect(grouped.slice().sort()).toEqual(ids.slice().sort());
+    MODULE_GROUPS.forEach((group) => expect(group.tabs).toContain(group.defaultTab));
+
+    ["timeline", "backlog", "validation", "development", "notification"].forEach((id) => {
+      expect(MODULE_MAP.has(id)).toBe(true);
+      expect(ids).not.toContain(id);
+    });
+    for (const [id, aliases] of Object.entries(MATRIX_SEARCH_ALIASES)) {
+      expect(ids).toContain(id);
+      aliases.forEach((alias) => {
+        expect(MODULE_MAP.has(alias)).toBe(true);
+        expect(ids).not.toContain(alias);
+      });
+    }
   });
 });

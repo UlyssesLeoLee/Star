@@ -1,20 +1,35 @@
 "use client";
 
 /*
-@cypher schema=1 source_sha256=cf53c0980d8898399dd6d2db86b18ea5378036c11aeef81b47cbbab83b23923b
+@cypher schema=1 source_sha256=750d5d0f2d8b648a94f1b4ef97f07209edbad301dc5feff533e1be57fc970c34
 MERGE (self:File {path:"frontend/src/components/nav/AppMatrixDrawer.tsx"})
 MERGE (matrix:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::AppMatrixDrawer",kind:"component"})
 MERGE (guardedLink:Symbol {id:"frontend/src/components/navigation/GuardedLink.tsx::GuardedLink",kind:"component"})
+MERGE (registry:File {path:"frontend/src/lib/nav/registry.ts"})
+MERGE (catalog:Symbol {id:"frontend/src/lib/nav/registry.ts::MATRIX_MODULES",kind:"constant"})
+MERGE (groups:Symbol {id:"frontend/src/lib/nav/registry.ts::MODULE_GROUPS",kind:"constant"})
+MERGE (aliases:Symbol {id:"frontend/src/lib/nav/registry.ts::MATRIX_SEARCH_ALIASES",kind:"constant"})
+MERGE (moduleMap:Symbol {id:"frontend/src/lib/nav/registry.ts::MODULE_MAP",kind:"constant"})
+MERGE (matrixCopy:Symbol {id:"frontend/src/lib/i18n/dictionary.ts::Dictionary.appMatrix.modules",kind:"property"})
+MERGE (card:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::MatrixCard",kind:"component"})
 MERGE (self)-[:DEFINES]->(matrix)
+MERGE (self)-[:DEFINES]->(card)
 MERGE (self)-[:IMPORTS]->(guardedLink)
+MERGE (self)-[:IMPORTS]->(registry)
 MERGE (matrix)-[:CALLS]->(guardedLink)
+MERGE (matrix)-[:READS]->(catalog)
+MERGE (matrix)-[:READS]->(groups)
+MERGE (matrix)-[:READS]->(aliases)
+MERGE (matrix)-[:READS]->(moduleMap)
+MERGE (matrix)-[:READS]->(matrixCopy)
+MERGE (card)-[:READS]->(matrixCopy)
 MERGE (keyboard:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::handleDialogKey",kind:"function"})
 MERGE (matrix)-[:DEFINES]->(keyboard)
 @endcypher
 */
 
 import { useEffect, useRef, useState, useMemo, type KeyboardEvent } from "react";
-import { ALL_MODULES, CATEGORY_STYLES, MODULE_GROUPS, SETTINGS_DOMAIN_IDS, getCategoryStyles, type ModuleCategory, type ModuleDefinition } from "@/lib/nav/registry";
+import { MATRIX_MODULES, MATRIX_SEARCH_ALIASES, MODULE_MAP, CATEGORY_STYLES, MODULE_GROUPS, getCategoryStyles, type ModuleCategory, type ModuleDefinition } from "@/lib/nav/registry";
 import { useNavStore, WORKTREE_INDEX_OWNED_MODULES } from "@/lib/nav/navStore";
 import {
   Search,
@@ -33,7 +48,6 @@ import {
   BarChart3,
   Bot,
   Puzzle,
-  Settings,
 } from "lucide-react";
 import { GuardedLink as Link } from "@/components/navigation/GuardedLink";
 import { clsx } from "clsx";
@@ -83,25 +97,27 @@ export function AppMatrixDrawer() {
     { id: "system", label: t.appMatrix.categories.system.label, tag: t.appMatrix.categories.system.tag, cat: "system" },
   ];
 
-  // 过滤: 用翻译后的 label / description / categoryLabel 做子串匹配
-  //  (使用 Dictionary['modules'] 类型 + 字典查表)
+  // Search the curated entries and the names of existing merged subviews.
   const filteredModules = useMemo(() => {
-    return ALL_MODULES.filter((m) => {
-      const mod = (t.modules as Dictionary["modules"])[m.id];
+    return MATRIX_MODULES.filter((m) => {
       const matchCat = selectedCat === "all" || m.category === selectedCat;
-      const q = query.toLowerCase();
-      const haystack = [
-        mod?.label ?? m.label,
-        m.code,
-        mod?.description ?? m.description,
-        mod?.categoryLabel ?? m.categoryLabel,
-      ]
+      const q = query.trim().toLowerCase();
+      const haystack = [m.id, ...(MATRIX_SEARCH_ALIASES[m.id] ?? [])]
+        .flatMap((id) => {
+          const definition = MODULE_MAP.get(id);
+          if (!definition) return [];
+          const mod = (t.modules as Dictionary["modules"])[id];
+          const matrixCopy = t.appMatrix.modules[id];
+          return [id, matrixCopy?.label ?? "", matrixCopy?.description ?? "",
+            mod?.label ?? definition.label, definition.code,
+            mod?.description ?? definition.description, mod?.categoryLabel ?? definition.categoryLabel];
+        })
         .join(" ")
         .toLowerCase();
       const matchQuery = !q || haystack.includes(q);
       return matchCat && matchQuery;
     });
-  }, [query, selectedCat, t.modules]);
+  }, [query, selectedCat, t.appMatrix.modules, t.modules]);
 
   const searchInput = useRef<HTMLInputElement>(null);
 
@@ -166,7 +182,7 @@ export function AppMatrixDrawer() {
                   </span>
                 </h2>
                 <span className="font-mono text-[9px] font-bold px-1.5 py-0.5 border border-line bg-[var(--cel-surface-sub, var(--color-surface))] text-[var(--cel-cyan, var(--accent-DEFAULT))]">
-                  {t.appMatrix.capabilities}
+                  {MATRIX_MODULES.length} {t.appMatrix.capabilities}
                 </span>
               </div>
               <p className="text-xs text-ink-mute font-mono">
@@ -204,8 +220,7 @@ export function AppMatrixDrawer() {
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
-                if (e.target.value) setView("all");
-                else setView("groups");
+                setView(e.target.value || selectedCat !== "all" ? "all" : "groups");
               }}
               placeholder={t.appMatrix.searchPlaceholder}
               className="w-full pl-10 pr-4 py-2 text-xs border border-line bg-bg-card text-ink placeholder:text-ink-mute focus:outline-none focus:border-[var(--cel-cyan, var(--accent-DEFAULT))] shadow-soft font-mono"
@@ -243,6 +258,7 @@ export function AppMatrixDrawer() {
               );
             })}
           </div>
+          <p className="text-[11px] text-ink-mute" role="note">{t.appMatrix.availabilityNote}</p>
         </div>
 
         {/* === 模块汇总视图 (per 2026-11-14 用户发令: 汇总成少数模块 + 标签, 降低认知负荷) === */}
@@ -250,7 +266,7 @@ export function AppMatrixDrawer() {
           <div className="flex-1 overflow-y-auto p-6 space-y-3" data-testid="matrix-groups-view">
             <div className="flex items-center justify-between mb-1">
               <p className="text-[11px] font-mono text-ink-mute">
-                6 个模块 · 近似功能已合并为标签 · 点击「+ 添加」将该模块默认标签加入顶栏
+                {t.appMatrix.groupSummary}
               </p>
               <button
                 type="button"
@@ -258,17 +274,20 @@ export function AppMatrixDrawer() {
                 data-testid="matrix-view-all"
                 className="text-[11px] font-mono px-2.5 py-1 border border-line bg-[var(--cel-surface-sub, var(--color-surface))] text-[var(--cel-cyan, var(--accent-DEFAULT))] hover:text-ink shadow-soft flex items-center gap-1"
               >
-                全部应用 ({ALL_MODULES.length}) <ArrowRight size={11} />
+                {t.appMatrix.viewAll} ({MATRIX_MODULES.length}) <ArrowRight size={11} />
               </button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {MODULE_GROUPS.map((g) => {
                 const Icon = GROUP_ICONS[g.id] ?? Layers;
-                const added = g.tabs.some((id) => headerTabIds.includes(id));
-                const tabNames = g.tabs.map((id) => {
+                const added = headerTabIds.includes(g.defaultTab);
+                const groupCopy = t.appMatrix.groups[g.id];
+                const tabs = g.tabs.flatMap((id) => {
+                  const definition = MODULE_MAP.get(id);
+                  if (!definition) return [];
                   const mod = (t.modules as Dictionary["modules"])[id];
-                  return mod?.label ?? id;
+                  return [{ id, href: definition.href, label: t.appMatrix.modules[id]?.label ?? mod?.label ?? definition.label }];
                 });
                 return (
                   <div
@@ -282,19 +301,20 @@ export function AppMatrixDrawer() {
                           <Icon size={16} />
                         </span>
                         <div className="min-w-0">
-                          <h3 className="text-sm font-black text-ink leading-tight">{g.name}</h3>
-                          <p className="text-[10px] font-mono text-ink-mute truncate">{g.blurb}</p>
+                          <h3 className="text-sm font-black text-ink leading-tight">{groupCopy.label}</h3>
+                          <p className="text-[10px] font-mono text-ink-mute truncate">{groupCopy.description}</p>
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => {
-                          const target = g.defaultTab ?? g.tabs[0];
-                          if (target && !headerTabIds.includes(target)) toggleHeaderTab(target);
+                          toggleHeaderTab(g.defaultTab);
                           close();
                         }}
                         data-testid={`matrix-group-add-${g.id}`}
-                        title={added ? "已添加, 点击打开" : "添加该模块到顶栏"}
+                        title={`${groupCopy.label}: ${added ? t.appMatrix.unpinFromHeader : t.appMatrix.pinToHeader}`}
+                        aria-label={`${groupCopy.label}: ${added ? t.appMatrix.unpinFromHeader : t.appMatrix.pinToHeader}`}
+                        aria-pressed={added}
                         className={clsx(
                           "shrink-0 size-7 grid place-items-center border border-line shadow-soft transition-all active:translate-y-0.5",
                           added ? "bg-[var(--cel-cyan, var(--accent-DEFAULT))] text-ink" : "bg-[var(--cel-crimson, var(--err-DEFAULT))] text-ink"
@@ -306,46 +326,32 @@ export function AppMatrixDrawer() {
 
                     {/* 标签 chips (近似功能合并为标签) */}
                     <div className="mt-3 flex flex-wrap gap-1">
-                      {tabNames.map((name, i) => (
-                        <span
-                          key={i}
-                          data-testid={`matrix-group-tab-${g.id}-${g.tabs[i]}`}
+                      {tabs.map((tab) => (
+                        <Link
+                          key={tab.id}
+                          href={tab.href}
+                          onNavigate={close}
+                          data-testid={`matrix-group-tab-${g.id}-${tab.id}`}
                           className={clsx(
-                            "text-[10px] font-mono px-1.5 py-0.5 border border-line",
-                            i === 0 ? "bg-[var(--cel-cyan, var(--accent-DEFAULT))] text-ink font-bold" : "bg-bg-soft/40 text-ink-mute"
+                            "text-[10px] font-mono px-1.5 py-0.5 border border-line focus-visible:outline focus-visible:outline-accent",
+                            tab.id === g.defaultTab ? "bg-[var(--cel-cyan, var(--accent-DEFAULT))] text-ink font-bold" : "bg-bg-soft/40 text-ink-mute"
                           )}
                         >
-                          {name}
-                        </span>
+                          {tab.label}
+                        </Link>
                       ))}
                     </div>
                   </div>
                 );
               })}
-
-              {/* 设置卡 (右上角用户菜单, 不算模块) */}
-              <Link
-                href="/settings"
-                onClick={close}
-                data-testid="matrix-group-settings"
-                className="relative border-2 border-dashed border-[var(--cel-text-secondary, color-mix(in srgb, var(--color-text) 70%, transparent))] bg-transparent hover:bg-[var(--cel-surface-sub, var(--color-surface))] transition-all flex items-center gap-3 p-4"
-              >
-                <span className="size-9 grid place-items-center border border-line bg-[var(--cel-surface-sub, var(--color-surface))] text-[var(--cel-gold, var(--warn-DEFAULT))] shrink-0">
-                  <Settings size={16} />
-                </span>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-black text-ink">设置</h3>
-                  <p className="text-[10px] font-mono text-ink-mute truncate">
-                    账户 · 权限 · 租户 · 集成 · API 密钥 ({SETTINGS_DOMAIN_IDS.length} 项 · 右上角用户菜单)
-                  </p>
-                </div>
-                <ArrowRight size={13} className="ml-auto text-ink-mute" />
-              </Link>
             </div>
           </div>
         ) : (
           /* === Modules Grid (3 列 3渲2 战术卡片) === */
           <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredModules.length === 0 && (
+              <p className="text-sm text-ink-mute" role="status">{t.appMatrix.noResults}</p>
+            )}
             {filteredModules.map((m) => (
               <MatrixCard
                 key={m.id}
@@ -408,6 +414,7 @@ function MatrixCard({
 }: MatrixCardProps) {
   const mod = useModuleTranslation(m);
   const { t } = useTranslation();
+  const matrixCopy = t.appMatrix.modules[m.id];
   const Icon = m.icon;
   const cs = getCategoryStyles(m.category);
   // per WBS §23.32-A: worktree 由 Project Worktree Index 承载, sidebar 钉选按钮禁用
@@ -431,7 +438,7 @@ function MatrixCard({
             <div>
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-black text-ink transition-colors group-hover:text-[var(--cel-cyan, var(--accent-DEFAULT))]">
-                  {mod.label}
+                  {matrixCopy?.label ?? mod.label}
                 </span>
                 <span className="font-mono text-[9px] px-1.5 py-0.5 border border-line bg-bg-soft text-[var(--cel-gold, var(--warn-DEFAULT))] font-bold">
                   {m.code}
@@ -446,7 +453,7 @@ function MatrixCard({
         </div>
 
         <p className="text-xs text-ink-mute line-clamp-2 leading-relaxed mb-4 font-normal">
-          {mod.description}
+          {matrixCopy?.description ?? mod.description}
         </p>
       </div>
 

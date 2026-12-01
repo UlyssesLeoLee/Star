@@ -193,8 +193,8 @@ export function ProjectRunTree({ collapsed }: { collapsed: boolean }) {
   </section>;
 }
 
-// Authorization lost (blocked) or real mode without a host session: show
-// "unavailable" only. Never re-read local store / seed as current facts.
+/// 授权失效 (401/blocked) 或真实模式下无宿主会话: 只显示"不可用"，
+/// 不回读本地 store / seed —— 旧目录不能冒充当前授权事实。
 function DirectoryUnavailable({ testId, title, description, detail }: {
   testId: string; title: string; description: string; detail?: string;
 }) {
@@ -294,7 +294,7 @@ function FallbackProjectRunTree() {
                   <span className="block truncate text-xs">{project.name}</span>
                   <span className="block truncate text-[9px] text-ink-mute">Project · {project.key}</span>
                 </span>
-                <span aria-hidden="true" className="ui-3d-tree-tag shrink-0 text-[var(--cel-gold,#ffc400)]">PRJ</span>
+                <span aria-hidden="true" className="ui-3d-tree-tag shrink-0 bg-[var(--cel-gold,#ffc400)] text-[#05070c]">PRJ</span>
               </Link>
             </div>
             {expanded && (
@@ -317,7 +317,7 @@ function FallbackProjectRunTree() {
                         {!lane.git_remote_url && (
                           <span title="未绑定远端" className="shrink-0 border border-warn/50 bg-warn/15 px-1 text-[8px] text-warn">未绑定</span>
                         )}
-                        <span aria-hidden="true" className="ui-3d-tree-tag shrink-0 text-[var(--cel-cyan,#00f0ff)]">LANE</span>
+                        <span aria-hidden="true" className="ui-3d-tree-tag shrink-0 text-[var(--cel-gold,#ffc400)]">LANE</span>
                       </button>
                       {laneWts.length > 0 && (
                         <ul className="ui-3d-tree-spine mt-1 space-y-1">
@@ -343,7 +343,7 @@ function FallbackProjectRunTree() {
                                       <span className="block truncate text-[11px]">{wt.name}</span>
                                       <span className="block truncate text-[9px] text-ink-mute">{copy.demoCheckoutStatus}: {wt.status}</span>
                                     </span>
-                                    <span aria-hidden="true" className="ui-3d-tree-tag shrink-0 text-emerald-400">WT</span>
+                                    <span aria-hidden="true" className="ui-3d-tree-tag shrink-0 text-[#ffe066]">WT</span>
                                   </Link>
                                 </div>
                                 {wtExpanded && wt.branch && (
@@ -719,11 +719,11 @@ function DirectoryRow({ row, index, model, selectedWorktreeId, clearFocus, selec
     branch: "REF",
   }[node.kind];
   const levelTagTone = {
-    project: "text-[var(--cel-gold,#ffc400)]",
-    lane: "text-[var(--cel-cyan,#00f0ff)]",
-    run: "text-[var(--cel-cyan,#00f0ff)]",
-    laneWorktree: "text-emerald-400",
-    worktree: "text-emerald-400",
+    project: "bg-[var(--cel-gold,#ffc400)] text-[#05070c]",
+    lane: "text-[var(--cel-gold,#ffc400)]",
+    run: "text-[var(--cel-gold,#ffc400)]",
+    laneWorktree: "text-[#ffe066]",
+    worktree: "text-[#ffe066]",
     branch: "text-[var(--cel-gold,#ffc400)]",
   }[node.kind];
   const scopeLabel = nodeScopeLabel(node, statusLabels, laneCopy);

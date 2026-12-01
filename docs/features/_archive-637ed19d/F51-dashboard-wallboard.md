@@ -38,7 +38,7 @@
 | FR-51-01 | 创建仪表盘（名称、所有者、租户、范围） | P0 | 🟡 | `DashboardService::create` 可创建内存 Dashboard（`crates/domain-dashboard/src/lib.rs:242-261`）；无 REST、无持久化 |
 | FR-51-02 | 列表与查询：我的、共享给我、项目内 | P0 | ⬜ | spec §4.2 定义 `DashboardQueryPort`；代码无查询接口（`crates/domain-dashboard/src/lib.rs` 全文无 trait） |
 | FR-51-03 | 更新与软删除（INV-DASH-15） | P1 | ⬜ | 代码仅有 `add_gadget`、`remove_gadget`、`enable_wallboard`（lib.rs:173、183、194），无 update、delete |
-| FR-51-04 | 范围四级 Personal/Team/Project/Global；Global 仅管理员创建 | P0 | 🟡 | `DashboardScope` 四个变体（lib.rs:86-95）；Global 非管理员拒绝（lib.rs:250-258，测试 lib.rs:333-344）；Team、Project 无任何校验 |
+| FR-51-04 | 范围四级 Personal/Team/Project/Global；Global 仅管理员创建 | P0 | 🟡 | `DashboardScope` 四个变体（lib.rs:86-95）；Global 非管理员拒绝（lib.rs:250-258，测试 lib.rs:333-353）；Team、Project 无任何校验 |
 | FR-51-05 | Gadget 类型集合取 spec §5 的 10 类 | P0 | 🟡 | 代码 `GadgetType` 10 个变体但集合不同（lib.rs:22-43）；详见 §4.2.2 映射表 |
 | FR-51-06 | Gadget 默认尺寸取 spec §5 | P1 | 🟡 | `default_size` 数值不同，例如 Burndown 为 3×2（lib.rs:65），spec §5.1 的 chart 为 6×4 |
 | FR-51-07 | 12 列网格：`x` 取值 0–11，`x + w ≤ 12`（INV-DASH-01） | P0 | ⬜ | `InvalidPosition` 已定义（lib.rs:213-215）但从未返回；`add_gadget_at` 固定 `x: 0`（lib.rs:281） |
@@ -61,7 +61,7 @@
 | FR-51-24 | 查看与编辑审计（`dashboard_view_audit`、`dashboard_edit_audit`；basic-design §9） | P2 | ⬜ | 全仓无 dashboard 相关 SQL（grep 无结果） |
 | FR-51-25 | 导航入口：分析组中的"仪表盘" | P0 | ⬜ | 分析组 tabs 仅含 analytics、ops、audit、sandbox（`frontend/src/lib/nav/registry.ts:777-783`）；全仓无 `/dashboards` 路由引用 |
 | FR-51-26 | 页面 `/dashboards`（列表）与 `/dashboards/[id]`（网格） | P0 | ⬜ | pin 上无 `frontend/src/app/(app)/dashboards` 目录 |
-| FR-51-27 | REST 接口 `/api/v1/dashboards`（CRUD、Gadget、共享、Wallboard） | P0 | ⬜ | `crates/star-api-rest` 中 dashboard 相关仅 `routes/ex_07.rs:33` 的注释；`build_group_router` 无合并项（`crates/star-api-rest/src/group_api.rs:806-829`） |
+| FR-51-27 | REST 接口 `/api/v1/dashboards`（CRUD、Gadget、共享、Wallboard） | P0 | ⬜ | `crates/star-api-rest` 中 dashboard 相关仅 `crates/star-api-rest/src/routes/ex_07.rs:33` 注释与 `:54` 字符串（Grafana 文字）；`build_group_router` 无合并项（`crates/star-api-rest/src/group_api.rs:806-829`） |
 | FR-51-28 | 前端数据层：client 与 MSW 处理器 | P0 | ⬜ | `frontend/src/lib/group-api/` 仅有 `group-context.ts`；`frontend/src/mocks/handlers/index.ts` 无 dashboard 处理器 |
 | FR-51-29 | 空、加载、错误、未接入状态（ui-3pane §3 规则 5–7、10） | P1 | ⬜ | 页面未建立 |
 | FR-51-30 | 键盘可达，并提供移动与缩放的键盘替代（charts §8.1；ui-3pane §4 规则 7） | P1 | ⬜ | 页面未建立 |
@@ -124,7 +124,7 @@ Dashboard（聚合根，按 tenant_id 隔离）
 
 | spec 类型（§5） | spec 默认尺寸 w×h | spec 数据源 | 代码 `GadgetType`（lib.rs:22-43） | 状态 |
 |---|---|---|---|---|
-| chart-{C01–C22} | 6×4 | domain-report | `Burndown` 对应 C01，`Velocity` 对应 C03（lib.rs:25-28）；其余 20 个图表无变体 | 🟡 |
+| chart-{C01–C22} | 6×4 | domain-report | `Burndown`（lib.rs:26）、`Velocity`（lib.rs:28）；domain-report 中二者分别为 C01、C03（`crates/domain-report/src/lib.rs:37、41`）；其余 20 个图表无变体 | 🟡 |
 | text | 6×2 | 无 | `Markdown`（lib.rs:37-38），默认 3×1（lib.rs:68） | 🟡 |
 | activity | 4×6 | domain-audit | `RecentActivity`（lib.rs:31-32），默认 2×2（lib.rs:66） | 🟡 |
 | assigned-to-me | 4×6 | domain-work-item | `MyWork`（lib.rs:29-30） | 🟡 |
@@ -236,7 +236,7 @@ Wallboard 以 token 寻址而非 `{id}`，理由见 §8 与 INV-DASH-14。
 
 | 依赖 | 目标用途（spec §6） | 代码现状 | 状态 |
 |---|---|---|---|
-| domain-report | chart-*、wallboard-sla、heatmap 数据 | `ReportType` C01–C22、`ReportFilter`、`ReportResult`（`crates/domain-report/src/lib.rs:34-81、226、303`）；无 crate 依赖它（Cargo.toml:40 仅为 workspace 成员） | 🟡 |
+| domain-report | chart-*、wallboard-sla、heatmap 数据 | `ReportType` C01–C22、`ReportFilter`、`ReportResult`（`crates/domain-report/src/lib.rs:34-81、226、303`）；无 crate 依赖它（根 `Cargo.toml:40` 仅列为 workspace 成员） | 🟡 |
 | domain-work-item | assigned-to-me、filter-results、two-dimensional-filter | `crates/domain-dashboard/Cargo.toml:18-23` 无依赖 | ⬜ |
 | domain-audit | activity | 同上 | ⬜ |
 | domain-identity | 用户与组共享对象 | 同上 | ⬜ |
@@ -248,22 +248,22 @@ Wallboard 以 token 寻址而非 `{id}`，理由见 §8 与 INV-DASH-14。
 | @tanstack/react-query | 数据获取缓存 | `frontend/package.json:26` | ✅ |
 | zustand | 本地状态 | `frontend/package.json:48`；无 dashboard slice | ✅ 依赖存在，业务状态未接入 |
 | msw | 模拟处理器 | `frontend/package.json:63`；`frontend/src/mocks/handlers/index.ts:35、58` 注册模式 | ✅ 依赖与注册模式存在 |
-| 图表组件 | chart-* 渲染 | `frontend/src/components/charts/Chart01Burndown.tsx` 至 `Chart15PriorityDist.tsx`（15 个）及 `shared/ChartFrame.tsx` | 🟡 C16–C22 缺失 |
+| 图表组件 | chart-* 渲染 | `frontend/src/components/charts/Chart01Burndown.tsx` 至 `Chart15PriorityDist.tsx`（15 个）及 `frontend/src/components/charts/shared/ChartFrame.tsx` | 🟡 C16–C22 缺失 |
 
 ### 4.7 页面设计
 
-#### 4.7.0 所有页面共享的布局
+### 4.7.0 所有页面共享的布局
 
 - 左侧栏：根布局挂载 `Sidebar`（`frontend/src/app/layout.tsx:77-79`）。分析入口位于 `home-personal` 全局组（`frontend/src/components/Sidebar.tsx:213-220`；`frontend/src/lib/nav/registry.ts:689`）。
 - 顶栏：`(app)` 布局经 `AppShell` 挂载 `AppHeader`（`frontend/src/components/AppShell.tsx:48-50`；`frontend/src/app/(app)/layout.tsx:49`）。
-- 主区：`AppShell` 的 `main`（`AppShell.tsx:61-73`）。`(app)/layout.tsx:41` 的 `WIDE_PREFIXES` 目前只含 `/projects`；目标设计加入 `/dashboards`，取消 1440px 居中（`AppShell.tsx:69`）。
+- 主区：`AppShell` 的 `main`（`AppShell.tsx:61-73`）。`frontend/src/app/(app)/layout.tsx:41` 的 `WIDE_PREFIXES` 目前只含 `/projects`；目标设计加入 `/dashboards`，取消 1440px 居中（`AppShell.tsx:69`）。
 - 右侧栏：`RightChatRail` 挂载于 `AppShell.tsx:77`，展开 320px、折叠 56px（`frontend/src/components/chat/RightChatRail.tsx:73、97`）。
 - 底栏：桌面端无；<768px 的底部导航见 `frontend/src/app/layout.tsx:96` 注释起始处。
 - 顶栏导航：`AppHeader` 的顶部标签由用户管理（`DEFAULT_HEADER_TABS` 不含 dashboards，`frontend/src/lib/nav/navStore.ts:94`）；App Matrix 从 `MODULE_GROUPS` 渲染（`frontend/src/components/nav/AppMatrixDrawer.tsx:229`）。
 
-#### 4.7.1 /dashboards
+### 4.7.1 /dashboards
 
-- 文件：`frontend/src/app/(app)/dashboards/page.tsx`（目标设计，⬜；pin 上无此路径）。
+- 文件：目标文件（⬜）。pin 上 `frontend/src/app/(app)` 下无 dashboards 目录（见 §5）。
 - 布局：沿用 4.7.0；主区为宽屏模式。
 - 组件树（目标设计，⬜）：
 
@@ -309,7 +309,7 @@ DashboardsPage
   - FR-51-29 空、加载、错误、未接入状态未建立。
   - basic-design §4.5 的入口 `/dashboards/{id}`（charts-and-reports.md:645）与目录 `(app)/dashboards/`（:232）在 pin 上均不存在。
 
-#### 4.7.2 /dashboards/[id]
+### 4.7.2 /dashboards/[id]
 
 - 文件：`frontend/src/app/(app)/dashboards/[id]/page.tsx`（目标设计，⬜）。
 - 布局：沿用 4.7.0；主区为宽屏模式。工具条位于主区顶部，网格位于其下。网格为 12 列 CSS Grid，行高 80px，间距 16px（domain-dashboard-spec.md §2 中 DashboardLayout 的默认值）。
@@ -320,7 +320,7 @@ DashboardPage
 ├─ DashboardToolbar（标题、编辑/完成、添加 Gadget、共享、Wallboard、刷新周期）
 ├─ DashboardGrid（12 列；@dnd-kit/core 拖拽；缩放手柄自研）
 │  └─ GadgetCard[]（标题、菜单、移除；内容按类型分发）
-│     ├─ ChartGadget → ChartFrame（frontend/src/components/charts/shared/ChartFrame.tsx）+ Chart01–Chart15
+│     ├─ ChartGadget → ChartFrame（`frontend/src/components/charts/shared/ChartFrame.tsx`）+ Chart01–Chart15
 │     ├─ TextGadget（Markdown）
 │     ├─ ListGadget（assigned-to-me、filter-results、activity 的表格）
 │     └─ ClockGadget、SlaGadget（大字号数字）
@@ -368,7 +368,7 @@ DashboardPage
   - FR-51-20：共享缺失。
   - FR-51-30：无键盘替代。
 
-#### 4.7.3 /wallboard/[token]
+### 4.7.3 /wallboard/[token]
 
 - 文件：`frontend/src/app/wallboard/[token]/page.tsx`（目标设计，⬜）。该文件位于 `(app)` 组之外，以免挂载 `AppHeader` 与 `RightChatRail`（`AppShell.tsx:48-50、77`）。实施时需确认 Next.js 16 路由组解析无冲突（❓，见 §6.2 第 9 步）。
 - 布局：全屏网格，无顶栏、无右侧栏。根布局的 `Sidebar` 与 `MobileHeader` 在该路径下需隐藏：`Sidebar` 已读取 `pathname`（`frontend/src/components/Sidebar.tsx:47-48`），`MobileHeader` 挂载于 `frontend/src/app/layout.tsx:92`，两者目前都不按路径隐藏。
@@ -419,12 +419,12 @@ WallboardPage（只读）
 | workspace 成员 | `Cargo.toml:41` | ✅ | `"crates/domain-dashboard"` 已列入 |
 | 被其他 crate 依赖 | 全仓 `Cargo.toml` | ⬜ | 无依赖方（grep 仅命中 workspace 成员与自身清单） |
 | 持久化（表与迁移） | 全仓 | ⬜ | 无 dashboard 相关 SQL（grep 无结果） |
-| REST 路由 | `crates/star-api-rest/src` | ⬜ | `lib.rs:135-137` 挂载 `/api/v1`；`group_api.rs:806-829` 无 dashboard 合并；`routes/ex_07.rs:33` 仅注释提及 Grafana |
+| REST 路由 | `crates/star-api-rest/src` | ⬜ | `lib.rs:135-137` 挂载 `/api/v1`；`group_api.rs:806-829` 无 dashboard 合并；`crates/star-api-rest/src/routes/ex_07.rs:33` 注释与 `:54` 字符串提及 Grafana dashboard，无仪表盘路由 |
 | 前端页面 `/dashboards` | `frontend/src/app/(app)/dashboards` | ⬜ | 目录不存在 |
 | 前端页面 `/wallboard` | `frontend/src/app/wallboard` | ⬜ | 目录不存在 |
 | 导航入口 | `frontend/src/lib/nav/registry.ts:168-230、689、755-798` | 🟡 | 分析入口存在（:219-230），仪表盘入口不存在 |
-| 分析页（相邻，非仪表盘） | `frontend/src/app/(app)/analytics/page.tsx` | ✅ | 标签页与 15 个图表接线（:38-42、131-150）；数据由 store 派生（analytics/page.tsx:58-60） |
-| 图表组件 | `frontend/src/components/charts/` | 🟡 | 15 个组件（Chart01–Chart15）（路径列表核对），缺 C16–C22 |
+| 分析页（相邻，非仪表盘） | `frontend/src/app/(app)/analytics/page.tsx` | ✅ | 标签页与 15 个图表接线（:38-42、131-150）；数据由 store 派生（`frontend/src/app/(app)/analytics/page.tsx:58-60`） |
+| 图表组件 | `frontend/src/components/charts/` | 🟡 | 15 个组件（Chart01–Chart15），缺 C16–C22 |
 | 报告引擎（类型与过滤） | `crates/domain-report/src/lib.rs` | 🟡 | `ReportType` 22 个变体（:34-81）、`ReportFilter`（:226）、`ReportResult`（:303）；无 `ReportDefinition`，无 HTTP 路由 |
 | 前端数据层与模拟 | `frontend/src/lib/group-api/`、`frontend/src/mocks/handlers/` | ⬜ | group-api 仅 `group-context.ts`；mock 无 dashboard 处理器 |
 | 壳层布局 | `frontend/src/app/layout.tsx`、`frontend/src/app/(app)/layout.tsx`、`frontend/src/components/AppShell.tsx` | ✅ | 布局与挂载见 §4.7.0，可直接复用 |
@@ -460,9 +460,9 @@ WallboardPage（只读）
 3. 端口边界：在 domain-dashboard 中定义 `DashboardCommandPort` 与 `DashboardQueryPort` trait（spec §4）；依赖其他域时只引用其端口，不直接耦合实现。验证：编译通过，且 crate 的 `Cargo.toml` 依赖新增项只包含端口所在 crate。
 4. 持久化：增加迁移，表结构取 spec §9；`dashboard`、`dashboard_gadget`、`dashboard_share` 为 M 类（SCD Type 2，禁止物理删除），`dashboard_view_audit`、`dashboard_edit_audit` 为 T 类（append-only）；RLS 以 `set_tenant` 模式实现。验证：RLS 集成测试（AC-06）。
 5. REST：在 `crates/star-api-rest` 新增 dashboards 路由模块，并在 `build_group_router`（group_api.rs:806-829）中合并；写操作与读操作使用 `AuthenticatedUser`、`validate_actor`（group_api.rs:772-777）、`require_scope`（:779-789）与 `set_tenant`；`/api/v1/wallboards/{token}` 不经 scope，仅校验 token。验证：AC-06、AC-07、AC-08。
-6. 前端数据层：新增 `frontend/src/lib/group-api/dashboardClient.ts`（沿用 group-context.ts:158 模式）；扩展代理白名单（route.ts:68-75）；新增 `frontend/src/mocks/handlers/dashboards.ts` 并在 `handlers/index.ts` 注册，mock 数据页面须显示"模拟"标识。验证：AC-09。
+6. 前端数据层：新增 `dashboardClient.ts`（目标位于 `frontend/src/lib/group-api/`）（沿用 group-context.ts:158 模式）；扩展代理白名单（route.ts:68-75）；新增 `dashboards.ts`（目标位于 `frontend/src/mocks/handlers/`） 并在 `frontend/src/mocks/handlers/index.ts` 注册，mock 数据页面须显示"模拟"标识。验证：AC-09。
 7. 导航：在 `ALL_MODULES`（registry.ts:168 起的数组）增加 `dashboards`；在 `MODULE_GROUPS` 的 analytics 组（registry.ts:781）与 `NAV_GROUPS["home-personal"]`（:689）中加入 `dashboards`；在 `frontend/src/lib/i18n/en.ts`、`zh-CN.ts`、`ja.ts` 补 `dashboards` 键（模式见 en.ts:205、408）；`navStore.test.ts:68` 的数量断言仍成立。验证：AC-11。
-8. 页面：`/dashboards` 与 `/dashboards/[id]`，并将 `/dashboards` 加入 `WIDE_PREFIXES`（`(app)/layout.tsx:41`）；网格使用 @dnd-kit 与 CSS Grid，键盘替代同步实现；Gadget 内容先接 chart-C01 至 C15、text、clock、list，其余类型显示"未接入"。验证：AC-12、AC-13。
+8. 页面：`/dashboards` 与 `/dashboards/[id]`，并将 `/dashboards` 加入 `WIDE_PREFIXES`（`frontend/src/app/(app)/layout.tsx:41`）；网格使用 @dnd-kit 与 CSS Grid，键盘替代同步实现；Gadget 内容先接 chart-C01 至 C15、text、clock、list，其余类型显示"未接入"。验证：AC-12、AC-13。
 9. Wallboard：新增 `frontend/src/app/wallboard/[token]/page.tsx`，并在 `Sidebar`（Sidebar.tsx:47-48）与 `MobileHeader`（layout.tsx:92）中按路径隐藏；每 30 秒刷新；只读。验证：AC-10。路由组解析是否无冲突（❓）需在本步通过 `next build` 确认。
 10. 数据源接线（P1）：依次接入 work-item、audit、identity、permission 的只读端口，接入报告契约（G-12）；订阅与通知（P2）最后处理。
 
@@ -513,10 +513,10 @@ WallboardPage（只读）
 | `docs/specs/domain-dashboard-spec.md`（v1.0） | §1 职责、§2 实体、§3 INV-DASH-01 至 15、§4 端口与错误、§5 十类 Gadget、§6 接触面、§8 网格与 Wallboard、§9 DDL | 代码为"精简实装 v0.1"（lib.rs:1），与 spec 的 Gadget 集合、上限（20 对 12）、共享模型、端口均不一致；spec §10 记录 v1.0 为对 v0.1 的升版 | 作为目标设计；代码现状以 §5 为证据 |
 | `docs/requirements/charts-and-reports.md`（v1.0） | §5.3 分享、§6.1 Gadget 表、§6.2 12 列网格、§6.3 Wallboard、§7.1 性能、§8.1 可访问性、§9.2 不持事实、§10.4 测试 | §6.1 仅列 7 类，缺 heatmap、two-dimensional-filter、rich-text，且采用下划线命名（如 `assigned_to_me`），与 spec §5 的连字符命名不同 | Gadget 集合取 spec §5；序列化值取 snake_case，与 lib.rs:21 一致 |
 | `docs/frontend/design/ui-3pane-arch.md` §1.3（第 183 行） | 仪表板对象的视图族：主仪表板、Wallboard、嵌入视图、导出 | 代码无对应页面 | 采用独立路由 `/dashboards`；Wallboard 为 `/wallboard/[token]`；嵌入与导出列入后续 |
-| `docs/frontend/design/ui-3pane-arch.md` §0.1 第 30 行（"概览 → PageHeader"） | 将 /projects 的概览标签折入页头 | 与"独立页"表面冲突。代码中该概览标签为 `projects-overview-tab`（`frontend/src/app/(app)/projects/ProjectsClient.tsx:868`） | **裁决：该条只约束 /projects 的项目概览标签，不涉及跨项目的用户自定义仪表盘。** `/dashboards` 为独立路由，不改动 /projects 页头；`/analytics` 的概览标签（analytics/page.tsx:153-160）同样保持独立。两者互不替代 |
+| `docs/frontend/design/ui-3pane-arch.md` §0.1 第 30 行（"概览 → PageHeader"） | 将 /projects 的概览标签折入页头 | 与"独立页"表面冲突。代码中该概览标签为 `projects-overview-tab`（`frontend/src/app/(app)/projects/ProjectsClient.tsx:868`） | **裁决：该条只约束 /projects 的项目概览标签，不涉及跨项目的用户自定义仪表盘。** `/dashboards` 为独立路由，不改动 /projects 页头；`/analytics` 的概览标签（`frontend/src/app/(app)/analytics/page.tsx:153-160`）同样保持独立。两者互不替代 |
 | `docs/frontend/design/ui-3pane-arch.md` §0.2（第 13 行）与 §1.2（v0.2） | §0.2：侧栏两段，项目树与全局组（收件箱、Agent 中心、分析）；§1.2 五组结构 | §1.2 的五组结构已被 §0.2 覆盖；代码 `NAV_GROUPS` 为另一套分组（registry.ts:684-714） | 采用 §0.2 与代码现状：入口放在 `home-personal` 全局组，并加入分析组标签 |
 | `docs/basic-design/charts-and-reports.md`（§3.4 第 372 行、§4.5 第 642–651 行、API 表第 672–677 行、目录第 201–237 行） | 数据模型、加载流程、REST 表、目录结构 | API 基路径为 `/api/dashboards`；目录为 `(app)/dashboards/` 与 `dashboard.rs`、`wallboard.rs` 拆分；代码为单文件 `lib.rs` | API 基路径改为 `/api/v1/dashboards`（lib.rs:135-137 与 group_api.rs:806-829 的挂载方式）；Wallboard 以 token 寻址而非 `/api/dashboards/{id}/wallboard`，以避免暴露 id 并满足 INV-DASH-14；目录拆分在 crate 扩展时进行 |
-| `docs/features/F16-analytics.md`（同级功能文档，其代码基线为 1643559f） | FR-16-23、FR-16-27、FR-16-28、FR-16-30、FR-16-31 的状态结论 | 结论与本基线一致（Gadget 集合不同、create 有管理员规则、wallboard 为布尔值、无持久化）；行号以 637ed19d 为准 | 作为交叉核对；状态以本文为准 |
+| `docs/features/F16-analytics.md`（同级功能文档，其代码基线为 1643559f） | FR-16-23、FR-16-27、FR-16-28、FR-16-30、FR-16-31 的状态结论 | 结论与 637ed19d 代码一致（Gadget 集合不同、create 有管理员规则、wallboard 为布尔值、无持久化） | 作为交叉核对；状态以本文为准 |
 | `docs/wiki/pgwiki/10-workspace/_crates/crate-domain-dashboard.md`（生成页） | 声称 `depends_on: star-context` | `crates/domain-dashboard/Cargo.toml:18-23` 不含 star-context | 以 Cargo.toml 为准；生成页不作依据 |
 | `docs/design/charts/c01-burndown.md` 至 `c22-recently-created.md`（22 份） | 每个图表的详细设计 | 仅核对存在性（22 份均存在），未逐份读取 | 不属于本功能页面范围；仅用于 chart-* 映射的存在性判断 |
 | `docs/specs/domain-report-spec.md` | 报告定义契约 | 未读取；代码仅有 `ReportType`、`ReportFilter`、`ReportResult`（domain-report lib.rs:34、226、303），无 `ReportDefinition` | 待 §6.2 第 10 步读取后补充 |

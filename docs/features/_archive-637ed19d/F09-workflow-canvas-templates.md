@@ -51,21 +51,21 @@
 | FR-09-06 | 命令端口扩展: `update_workflow`、`delete_workflow`、`add_state`、`add_transition`；查询端口 `list_states`、`list_transitions`、`validate_transition` | P1（未标注） | ⬜ | domain-workflow-spec §4 行 70–113；代码只有 `WorkflowCommandPort { create_workflow, start_instance, transition }`（`lib.rs:337-359`）与 `WorkflowQueryPort { get, list_by_tenant }`（`lib.rs:362-374`）；校验为自由函数 `check_transition`（`lib.rs:401`） |
 | FR-09-07 | 状态流转工作流的 4 套内置模板（编程瀑布式、文学创作、视频创作、3D 美术），每套为 `CreateWorkflowCommand` 参数集 | P0（未标注） | ⬜ | workflow-templates-spec §6（行 97–159）；`crates/` 无 Programming / Literary / Video / Art3D 符号（grep 无命中） |
 | FR-09-08 | `/workflow` 模板选择器（4 张卡片 + 流程图预览，复用 `visualize.rs`） | P1（未标注） | ⬜ | workflow-templates-spec §7.1（行 163–165）；`frontend/src/app/workflow/page.tsx` 无选择器；`crates/domain-workflow/src/visualize.rs:55-168` 存在可视化能力但无前端消费者 |
-| FR-09-09 | Worktree 自审 / 交叉审核标注面板与状态徽标 | P1（未标注） | ⬜ | workflow-templates-spec §7.2（行 167–174）；无 Worktree 详情面板；`(app)/review/page.tsx:37` 为前端 mock 列表，非该面板 |
+| FR-09-09 | Worktree 自审 / 交叉审核标注面板与状态徽标 | P1（未标注） | ⬜ | workflow-templates-spec §7.2（行 167–174）；无 Worktree 详情面板；`frontend/src/app/(app)/review/page.tsx:37` 为前端 mock 列表，非该面板 |
 | FR-09-10 | `Transition.required_review_kind` 与 `ReviewKind`（SelfReview / CrossReview / AgentAssistedReview）、Guard 三条求值规则 | P0（未标注） | 🟡 | 后端 ⬜：`crates/` 无 `ReviewKind`、`ReviewRecord`、`DesignArtifact`（grep 无命中），`Transition` 缺该字段（`lib.rs:200-212`）。前端 🟡：`frontend/src/lib/workitem-guard.ts:64` `checkAllArtifactsApproved` 为纯函数，未接入任何迁移求值 |
 | FR-09-11 | 模板套用领域事件 `star.events.workflow.template.applied.v1` 与 `WorkflowTemplateCatalog` 只读目录 | P1（未标注） | ⬜ | workflow-templates-spec §8（行 178–182）、§9（行 184–205）；grep 无 `template.applied` 与 `WorkflowTemplateCatalog` |
-| FR-09-12 | W1 流程节点类型与编辑入口: 4 类流程节点 element kind、Flow Edge、工具栏"+ Flow"入口、双击展开详情 | P0 | 🟡 | 节点图编辑器存在于 `frontend/src/components/agent-workflow/WorkflowBuilder.tsx:133`（画布"流程"标签页 `canvas/[id]/page.tsx:235-239`），其节点与连线模型为 `lib/agent-workflow/types.ts:17-57`，并非 `workflow_*_node` element kind；无 "+ Flow" 入口（`frontend/src` 无命中） |
-| FR-09-13 | W2 触发: 手动触发（▶ 运行）、定时触发（复用 `schedule_cron`）、Webhook 触发、画布事件触发 | P0 | 🟡 | 定时触发常量 `frontend/src/types/ids.ts:988` 与图标 `frontend/src/app/automation/page.tsx:13`；后端定时规则 REST 在 `crates/star-api-rest/src/group_api/schedule_rules.rs:339,343`（Run 作用域，前端无调用方，`frontend/src` 无 `automation/schedule-rules` 引用）；手动、Webhook、canvas_event 无代码（`TRIGGER_ICON` 键见 `automation/page.tsx:9-16`） |
-| FR-09-14 | W3 动作节点: 复用 6 种 `AutomationActionKind`、HTTP 请求与数据转换、顺序与并行编排 | P0 | 🟡 | 前端 6 种 `frontend/src/types/ids.ts:991-993`，只读展示 `automation/page.tsx:18-25、88-98`；后端 `ActionType`（`crates/domain-automation/src/lib.rs:190-200`）与 `RuleExecutor`（`lib.rs:774-776`，`InMemoryAutomationService` 实现于 `lib.rs:1100`）为内存实现且枚举不同；无 http_request、transform_data |
+| FR-09-12 | W1 流程节点类型与编辑入口: 4 类流程节点 element kind、Flow Edge、工具栏"+ Flow"入口、双击展开详情 | P0 | 🟡 | 节点图编辑器存在于 `frontend/src/components/agent-workflow/WorkflowBuilder.tsx:133`（画布"流程"标签页 `frontend/src/app/canvas/[id]/page.tsx:235-239`），其节点与连线模型为 `frontend/src/lib/agent-workflow/types.ts:17-57`，并非 `workflow_*_node` element kind；无 "+ Flow" 入口（`frontend/src` 无命中） |
+| FR-09-13 | W2 触发: 手动触发（▶ 运行）、定时触发（复用 `schedule_cron`）、Webhook 触发、画布事件触发 | P0 | 🟡 | 定时触发常量 `frontend/src/types/ids.ts:988` 与图标 `frontend/src/app/automation/page.tsx:13`；后端定时规则 REST 在 `crates/star-api-rest/src/group_api/schedule_rules.rs:339,343`（Run 作用域，前端无调用方，`frontend/src` 无 `automation/schedule-rules` 引用）；手动、Webhook、canvas_event 无代码（`TRIGGER_ICON` 键见 `frontend/src/app/automation/page.tsx:9-16`） |
+| FR-09-14 | W3 动作节点: 复用 6 种 `AutomationActionKind`、HTTP 请求与数据转换、顺序与并行编排 | P0 | 🟡 | 前端 6 种 `frontend/src/types/ids.ts:991-993`，只读展示 `frontend/src/app/automation/page.tsx:18-25、88-98`；后端 `ActionType`（`crates/domain-automation/src/lib.rs:190-200`）与 `RuleExecutor`（`lib.rs:774-776`，`InMemoryAutomationService` 实现于 `lib.rs:1100`）为内存实现且枚举不同；无 http_request、transform_data |
 | FR-09-15 | W4 分支与汇合: IF、Switch（N 个 case + default）、Merge（race / all） | P0 | 🟡 | 编辑器节点定义 `frontend/src/lib/agent-workflow/workflowLib.ts:63-110`（if-else、switch 静态输出 `rule-1` 与 `fallback` 见 `:88-99`，merge 固定 2 输入见 `:101-110`）；规则面板 `WorkflowBuilder.tsx:809-812`；无执行引擎，无动态分支数 |
 | FR-09-16 | W5 循环与批处理: Loop 节点、并发限制（上限 20） | P1 | 🟡 | for-loop 节点 `workflowLib.ts:76-86` 与面板 `WorkflowBuilder.tsx:766-808`；无并发配置与执行 |
-| FR-09-17 | W6 变量与表达式: 节点间数据映射 `{{node.<id>.output.<field>}}`、流程变量、CEL 表达式 | P0 | ⬜ | `condition_expr` 仅以文本显示（`automation/page.tsx:83-84`）；`crates/domain-automation/src` 无 CEL 求值（grep 无 `cel` 命中）；`AutomationCondition::evaluate` 为 `ConditionOperator` 枚举比较（`lib.rs:165-177`、`:332`） |
+| FR-09-17 | W6 变量与表达式: 节点间数据映射 `{{node.<id>.output.<field>}}`、流程变量、CEL 表达式 | P0 | ⬜ | `condition_expr` 仅以文本显示（`frontend/src/app/automation/page.tsx:83-84`）；`crates/domain-automation/src` 无 CEL 求值（grep 无 `cel` 命中）；`AutomationCondition::evaluate` 为 `ConditionOperator` 枚举比较（`lib.rs:165-177`、`:332`） |
 | FR-09-18 | W7 子流程引用节点与流程模板库（"PR 合并后通知"等 3–5 个预置） | P1 | ⬜ | SRS-CANVAS §4.7（FR-W7.1 行 591–606、FR-W7.2 行 607–620）；无 `workflow_subworkflow_node`、`flow_template` 符号 |
 | FR-09-19 | W8 错误处理: 节点级重试策略、`on_error` 分支、流程失败通知 | P0 | ⬜ | SRS-CANVAS §4.8；grep `retry_policy` 仅命中 `crates/domain-automation/src/schedule.rs:377` 与 batch 等无关模块，无 Flow 节点重试；无 `on_error` |
 | FR-09-20 | W9 执行历史（`execution_history`、`execution_step`，append-only）、从失败节点重跑、单节点调试面板 | P0 | ⬜ | SRS-CANVAS §4.9；grep `execution_history|execution_step` 无前端或 crate 命中 |
-| FR-09-21 | W10 启用开关、版本历史（SCD Type 2）、回滚 | P0 | 🟡 | 启用状态只读展示 `automation/page.tsx:55、64-68`，无开关；`crates/domain-workflow/src/lib.rs:177-178` 有 `version` 字段，版本递增由调用方完成（测试 `lib.rs:1306-1313` 手动 `version += 1`）；无版本表 |
+| FR-09-21 | W10 启用开关、版本历史（SCD Type 2）、回滚 | P0 | 🟡 | 启用状态只读展示 `frontend/src/app/automation/page.tsx:55、64-68`，无开关；`crates/domain-workflow/src/lib.rs:177-178` 有 `version` 字段，版本递增由调用方完成（测试 `lib.rs:1306-1313` 手动 `version += 1`）；无版本表 |
 | FR-09-22 | W11 流程与标签绑定（`tag_binding_expr`）、派生任务卡规则、标签变更传播、AND/OR/NOT 表达式 | P0 | ⬜ | SRS-CANVAS §4.11；grep `tag_binding` 无命中 |
-| FR-09-23 | W12 派生任务卡默认落 Backlog、Sprint 联动、人工覆盖保护、"Flow Tags" 标签页 | P0 | ⬜ | SRS-CANVAS §4.12；`/automation` 无 Flow Tags 标签页（`automation/page.tsx` 仅单一 `SectionTitle "Rules"`，`:50`）；SRS-CANVAS 行 892、1306 |
+| FR-09-23 | W12 派生任务卡默认落 Backlog、Sprint 联动、人工覆盖保护、"Flow Tags" 标签页 | P0 | ⬜ | SRS-CANVAS §4.12；`/automation` 无 Flow Tags 标签页（`frontend/src/app/automation/page.tsx` 仅单一 `SectionTitle "Rules"`，`:50`）；SRS-CANVAS 行 892、1306 |
 | FR-09-24 | W13 执行状态与 `WorkItem.status` 的可选映射 | P1 | ⬜ | SRS-CANVAS §4.13；无映射配置代码 |
 | FR-09-25 | W14 默认模板选择器（3 套：AAA 游戏资产管线、编程 spec 式、superpowers 式）、套用即实例化节点与边、另存为自定义模板、模板库管理 | P1 | ⬜ | SRS-CANVAS §4.14（行 951–1067）；API-WF-06/07（BD-CANVAS §5.1 行 660–661）无后端路由 |
 | FR-09-26 | W15 Flow 与 LangGraph 智能控制: 共享底部聊天栏、NL 生成 Flow、`routing_mode: dynamic_agent`、聊天会话集成、产物复用 Flow schema | P0 | ⬜ | SRS-CANVAS §4.15；前端无群组聊天栏（`frontend/src` 无 GroupShell / ChatBar 命中）；后端 `crates/star-api-rest/src/group_api/scoped_chat.rs` 存在范围聊天工作流 trait，但不产生 Flow 草稿 |
@@ -91,7 +91,7 @@
 | ReviewKind / required_review_kind | 审核类型，与 Guard::RequireApproval 组合 | workflow-templates-spec §4 | ⬜ |
 | Automation Flow（Flow） | `automation_flow` 节点图，含 flow_node、flow_edge、版本与执行历史 | SRS-CANVAS §4.1–4.10；BD-CANVAS §4.1 表（`automation_flow`、`flow_node`、`flow_edge`、`execution_history`、`execution_step` 等 8 表） | ⬜ |
 | AutomationRule | 触发器 + 条件 + 动作列表 | domain-automation `lib.rs:394-`；frontend `ids.ts:995-1010` | 🟡 |
-| 节点图编辑器草稿 | 客户端的 WorkflowNode / WorkflowWire，持久化在浏览器 | `lib/agent-workflow/types.ts:44-57` | 🟡 |
+| 节点图编辑器草稿 | 客户端的 WorkflowNode / WorkflowWire，持久化在浏览器 | `frontend/src/lib/agent-workflow/types.ts:44-57` | 🟡 |
 | WorkflowTemplate（看板模板） | 17 列结构的模板实体，支持版本与软删除 | SRS-WORKFLOW-TEMPLATE WT-1/WT-2 | ⬜ |
 
 三个模板目录分别属于不同聚合，互不共享实体：状态流转模板产出 `CreateWorkflowCommand` 参数集；Flow 模板产出 `automation_flow` 节点与边；看板模板产出列结构。
@@ -174,25 +174,25 @@
 - `crates/domain-workflow` 使用 `ActorContext` 与 `TenantId`（`lib.rs:343`、`:614`）；`visualize.rs` 为独立模块，提供 SVG、Mermaid、DOT 输出（`crates/domain-workflow/src/visualize.rs:55-168`），无调用方。
 - `crates/star-workflow` 为独立的 Jira 风格任务流 crate（`Cargo.toml:145-150` 注释与成员声明），无其他 crate 依赖，前端无调用。
 - `frontend/src/app/workflow/page.tsx` 依赖 `useStore`、`StatusPill`、lucide 图标；`frontend/src/app/automation/page.tsx` 依赖 `useStore`、`PageHeader`、`SectionTitle`、`Stat`、`useTranslation`。
-- `WorkflowBuilder`（`frontend/src/components/agent-workflow/WorkflowBuilder.tsx:25`）依赖 `useStore`、`lib/agent-workflow/workflowLib.ts`、`lib/agent-workflow/types.ts`。
+- `WorkflowBuilder`（`frontend/src/components/agent-workflow/WorkflowBuilder.tsx:25`）依赖 `useStore`、`frontend/src/lib/agent-workflow/workflowLib.ts`、`frontend/src/lib/agent-workflow/types.ts`。
 - Kanban 创建表单读取 `store.workflows` 作为"关联工作流"下拉（`frontend/src/app/(app)/kanban/page.tsx:97、312-315`），因数据源为空，仅剩"不关联工作流"选项。
 - `BranchWorkspace` 链接到 `/workflow`（`frontend/src/components/run/BranchWorkspace.tsx:156-163`），列表数据同样为空（`:164-165`）。
 
 ### 4.7 页面设计
 
-#### 4.7.1 /workflow
+### 4.7.1 /workflow
 
 **文件**: `frontend/src/app/workflow/page.tsx`
 
 **布局**
 
 - 根布局 `frontend/src/app/layout.tsx:76-94`: 左侧 `Sidebar`（`:78`）、主列（`:80-94`）、`MobileHeader`（`:92`）、`children`（`:93`）、`MobileBottomNav`（`:99`）。
-- 该页面位于根路由，不属于 `(app)` 路由组，因此不经过 `(app)/layout.tsx:20、49` 的 `AppShell`。结论: 无顶栏（AppHeader）、无右侧栏、无底栏。
-- 页面自身头部为 `<header>`（`workflow/page.tsx:25-28`），标题"低代码流程"。
+- 该页面位于根路由，不属于 `(app)` 路由组，因此不经过 `frontend/src/app/(app)/layout.tsx:20、49` 的 `AppShell`。结论: 无顶栏（AppHeader）、无右侧栏、无底栏。
+- 页面自身头部为 `<header>`（`frontend/src/app/workflow/page.tsx:25-28`），标题"低代码流程"。
 
 **组件树**
 
-- `WorkflowPage`（`workflow/page.tsx:20`）
+- `WorkflowPage`（`frontend/src/app/workflow/page.tsx:20`）
   - `header`（`:25-28`）
   - 空状态段落（`:35-37`）
   - 工作流卡片列表（`:39-95`）：状态流（`:55-68`）、迁移表（`:72-92`，`StatusPill` 用于 from/to）
@@ -223,7 +223,7 @@
 
 **数据**
 
-- 来源: `useStore((s) => s.workflows)`（`workflow/page.tsx:21`）。
+- 来源: `useStore((s) => s.workflows)`（`frontend/src/app/workflow/page.tsx:21`）。
 - 字段: `id`、`name`、`project_id`、`is_default`、`states[]`（`id`、`name`、`kind`、`category`）、`transitions[]`（`from_state_id`、`to_state_id`、`trigger`、`guard`）。
 - 无 REST 调用，无 MSW mock handler（`frontend/src/mocks` 无 workflow 命中）。
 
@@ -236,19 +236,19 @@
 - FR-09-10：`RequireApproval` 与 `required_review_kind` 未在迁移表中展示。
 - FR-09-21：版本信息未展示。
 
-#### 4.7.2 /automation
+### 4.7.2 /automation
 
 **文件**: `frontend/src/app/automation/page.tsx`
 
 **布局**
 
 - 同 4.7.1: 根布局 `frontend/src/app/layout.tsx:76-94`，不经 `AppShell`。
-- 页面头部为 `PageHeader`（`automation/page.tsx:35-41`，`track="E"`，`count={rules.length}`）。
+- 页面头部为 `PageHeader`（`frontend/src/app/automation/page.tsx:35-41`，`track="E"`，`count={rules.length}`）。
 - 无标签页（整页仅一个 `SectionTitle "Rules"`，`:50`）。
 
 **组件树**
 
-- `AutomationPage`（`automation/page.tsx:27`）
+- `AutomationPage`（`frontend/src/app/automation/page.tsx:27`）
   - `PageHeader`（`:35-41`，来自 `components/PageHeader`）
   - 统计行 `Stat` × 4（`:43-48`）：Rules、Enabled、Disabled、Fired (24h)
   - `SectionTitle`（`:50`）
@@ -279,7 +279,7 @@
 
 **数据**
 
-- 来源: `useStore((s) => s.automationRules)`（`automation/page.tsx:29`）。
+- 来源: `useStore((s) => s.automationRules)`（`frontend/src/app/automation/page.tsx:29`）。
 - 字段: `id`、`name`、`enabled`、`trigger_kind`、`trigger_filter`、`condition_expr`、`actions[]`（`kind`、`config`）、`execution_count_24h`、`last_fired_at`（`ids.ts:995-1010`）。
 - 无 REST，无 mock handler。
 
@@ -292,7 +292,7 @@
 - FR-09-14：只读动作展示，动作类型与后端 `ActionType` 不一致（见 §8）。
 - FR-09-17：`condition_expr` 无 CEL 求值。
 
-#### 4.7.3 /workflow-templates（设计存在，路由未实现）
+### 4.7.3 /workflow-templates（设计存在，路由未实现）
 
 **文件**: 无。`frontend/src/app/workflow-templates` 与 `frontend/src/components/workflow-templates/` 在 `637ed19d` 中不存在。
 
@@ -323,7 +323,7 @@
 | 导航项 | `frontend/src/lib/nav/registry.ts` | ✅ | `workflow` `:376-385`、`automation` `:501-509` |
 | 重定向规则 | `frontend/src/lib/redirects.ts` | ✅ | `:75-77` 注释确认 `/workflow` 无重定向；`/automation` 无重定向 |
 | Store 切片 | `frontend/src/lib/store.ts` | 🟡 | `workflows` `:153、409`，`automationRules` `:180、437`，`savedWorkflows` `:192-194、448-463`，持久化 `:1671-1675` |
-| 节点图编辑器 | `frontend/src/components/agent-workflow/WorkflowBuilder.tsx` | 🟡 | 画布"流程"标签页 `canvas/[id]/page.tsx:235-239`，Agent 视图 `AgentViewPage.tsx:393-396`；草稿保存加载删除 `:143-163`、`:375-401`；无运行或校验 |
+| 节点图编辑器 | `frontend/src/components/agent-workflow/WorkflowBuilder.tsx` | 🟡 | 画布"流程"标签页 `frontend/src/app/canvas/[id]/page.tsx:235-239`，Agent 视图 `AgentViewPage.tsx:393-396`；草稿保存加载删除 `:143-163`、`:375-401`；无运行或校验 |
 | 节点类型库 | `frontend/src/lib/agent-workflow/workflowLib.ts` | 🟡 | `CONTROL_NODE_LIBRARY` `:53-134`；switch 静态输出 `:88-99`；merge 固定 2 输入 `:101-110` |
 | 节点类型与连线模型 | `frontend/src/lib/agent-workflow/types.ts` | 🟡 | `:17-57` |
 | 前端类型 | `frontend/src/types/ids.ts` | 🟡 | `Workflow` `:386-410`，`AutomationRule` `:986-1010` |
@@ -344,14 +344,14 @@
 | `RequireValidation` 为空操作（`lib.rs:649-651`） | 构建或测试门禁不生效 | 接入 ValidationResult 查询，按 `Guard::RequireValidation(name)` 求值 |
 | workitem-guard 纯函数未接入迁移（`frontend/src/lib/workitem-guard.ts:64`） | 设计审批门禁不生效 | 在迁移求值路径调用 `checkAllArtifactsApproved` 或其后端等价实现 |
 | 4 套内置状态流模板缺失（workflow-templates-spec §6） | 新建 Project 只能从零拼状态机 | 增加 `WorkflowTemplateCatalog`，以只读 seed 数据提供 4 套模板 |
-| `/workflow` 模板选择器缺失（workflow-templates-spec §7.1） | 用户无法选择模板 | 在 `workflow/page.tsx` 增加 4 卡片选择器，复用 `visualize.rs` 做预览 |
+| `/workflow` 模板选择器缺失（workflow-templates-spec §7.1） | 用户无法选择模板 | 在 `frontend/src/app/workflow/page.tsx` 增加 4 卡片选择器，复用 `visualize.rs` 做预览 |
 | Worktree 自审与交叉审核面板缺失（workflow-templates-spec §7.2） | 审核标注无处操作 | 在 Worktree 详情页增加面板；依赖 ReviewRecord 后端 |
 | 模板选择被 store 丢弃（`store.ts:501-530` vs `CreateProjectDialog.tsx:122-133`） | 用户选择的看板模板无效，项目创建后没有看板 | `addProject` 读取 `kanbanTemplate`、`initialPhaseCount` 并创建 Board 列 |
 | 17 列模板（WT-2）与 12 段 IPA 默认（`CreateProjectDialog.tsx:33-46`）冲突 | 列结构定义不唯一 | 由 Ulysses 裁定列数与列集合，见 §8 裁决 4 |
 | `/workflow-templates` 路由与组件不存在（ls-tree 无命中） | WT-3、WT-6、WT-8 无法验证 | 按 SRS-WORKFLOW-TEMPLATE §8.2 创建组件与路由，先实现 WT-3 列表页 |
 | 无 Flow 聚合、节点、边、执行历史（无符号，DDL 无） | W1–W15 整体不可用 | 按 BD-CANVAS §4.2 建 8 表；先落 `automation_flow`、`flow_node`、`flow_edge` 与 W2.1 手动运行 |
-| `/automation` 缺 Flow、Flow Tags 标签页与手动运行（`automation/page.tsx:9-16、50`） | SRS-CANVAS 行 892、1306 的入口缺失 | 增加标签页框架与"▶ 运行"按钮（W2.1 为 P0） |
-| 前端 `AutomationTriggerKind`、`AutomationActionKind`（`ids.ts:986-993`）与后端 `TriggerType`、`ActionType`（`domain-automation/src/lib.rs:132-200`）不一致 | 前后端规则模型无法互通 | 以 SRS-CANVAS W3.1 指定的 6 种动作为基线，统一后端枚举并提供 REST |
+| `/automation` 缺 Flow、Flow Tags 标签页与手动运行（`frontend/src/app/automation/page.tsx:9-16、50`） | SRS-CANVAS 行 892、1306 的入口缺失 | 增加标签页框架与"▶ 运行"按钮（W2.1 为 P0） |
+| 前端 `AutomationTriggerKind`、`AutomationActionKind`（`ids.ts:986-993`）与后端 `TriggerType`、`ActionType`（`crates/domain-automation/src/lib.rs:132-200`）不一致 | 前后端规则模型无法互通 | 以 SRS-CANVAS W3.1 指定的 6 种动作为基线，统一后端枚举并提供 REST |
 | CEL 表达式无求值（`domain-automation` 无 `cel`） | W6.3 与 W11.5 无法执行 | 选定 CEL 库并接入 `AutomationCondition` |
 | 模板目录三套互不关联 | 用户难以区分三类模板 | 按 §8 裁决 3 分别落位，并在 UI 标注所属对象 |
 | `redirects.spec.ts:37` 注释称 `/workflow → /projects?tab=workflow`（与 `redirects.ts:75-77` 及 `redirects.spec.ts:105-106` 矛盾） | 文档误导 | 以代码为准，删除该注释中的旧映射 |

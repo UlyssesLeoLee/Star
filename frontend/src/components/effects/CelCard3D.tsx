@@ -128,8 +128,8 @@ export function CelCard3D({
             style={{
               transform: "translateZ(-1px)",
               boxShadow: isHovered
-                ? "inset 0 0 0 1px rgba(0, 240, 255, 0.42), inset 2px 2px 0 0 rgba(189, 231, 255, 0.22)"
-                : "inset 1px 1px 0 0 rgba(189, 231, 255, 0.12)",
+                ? "inset 0 0 0 1px rgba(255, 196, 0, 0.45), inset 2px 2px 0 0 rgba(255, 224, 102, 0.24)"
+                : "inset 1px 1px 0 0 rgba(255, 196, 0, 0.14)",
               opacity: isHovered ? 0.9 : 0.7,
               transition: "opacity 200ms ease, box-shadow 200ms ease",
               borderRadius: "inherit",
@@ -143,7 +143,7 @@ export function CelCard3D({
             className="absolute inset-0 pointer-events-none z-0 cel-card-pulse"
             style={{
               transform: "translateZ(-1px)",
-              border: "1px solid var(--cel-cyan, #00f0ff)",
+              border: "1px solid var(--cel-gold, #ffc400)",
               borderRadius: "inherit",
               opacity: 0.25,
             }}
@@ -156,7 +156,7 @@ export function CelCard3D({
             className="absolute inset-0 pointer-events-none transition-opacity duration-150 z-20 overflow-hidden"
             style={{
               opacity: glintPos.opacity,
-              background: `linear-gradient(125deg, transparent 0%, transparent ${Math.max(0, glintPos.x - 16).toFixed(0)}%, rgba(255, 255, 255, 0.22) ${Math.max(0, glintPos.x - 16).toFixed(0)}%, rgba(255, 255, 255, 0.22) ${Math.max(0, glintPos.x - 6).toFixed(0)}%, rgba(0, 240, 255, 0.14) ${Math.max(0, glintPos.x - 6).toFixed(0)}%, rgba(0, 240, 255, 0.14) ${Math.min(100, glintPos.x + 2).toFixed(0)}%, transparent ${Math.min(100, glintPos.x + 2).toFixed(0)}%, transparent 100%)`,
+              background: `linear-gradient(125deg, transparent 0%, transparent ${Math.max(0, glintPos.x - 16).toFixed(0)}%, rgba(255, 240, 178, 0.22) ${Math.max(0, glintPos.x - 16).toFixed(0)}%, rgba(255, 240, 178, 0.22) ${Math.max(0, glintPos.x - 6).toFixed(0)}%, rgba(255, 196, 0, 0.16) ${Math.max(0, glintPos.x - 6).toFixed(0)}%, rgba(255, 196, 0, 0.16) ${Math.min(100, glintPos.x + 2).toFixed(0)}%, transparent ${Math.min(100, glintPos.x + 2).toFixed(0)}%, transparent 100%)`,
               transform: "translateZ(1px)",
             }}
           />
@@ -169,20 +169,20 @@ export function CelCard3D({
         {depthLayers && (
           <>
             <div
-              className="absolute top-0 left-0 w-2.5 h-2.5 border-t-2 border-l-2 border-[var(--cel-cyan, #00f0ff)] pointer-events-none z-30"
-              style={{ transform: "translateZ(2px)", opacity: isHovered ? 0.9 : 0.28, transition: "opacity 150ms" }}
+              className="absolute top-0 left-0 w-2.5 h-2.5 border-t-2 border-l-2 border-[var(--cel-gold, #ffc400)] pointer-events-none z-30"
+              style={{ transform: "translateZ(2px)", opacity: isHovered ? 0.9 : 0.32, transition: "opacity 150ms" }}
             />
             <div
-              className="absolute top-0 right-0 w-2.5 h-2.5 border-t-2 border-r-2 border-[var(--cel-cyan, #00f0ff)] pointer-events-none z-30"
-              style={{ transform: "translateZ(2px)", opacity: isHovered ? 0.9 : 0.28, transition: "opacity 150ms" }}
+              className="absolute top-0 right-0 w-2.5 h-2.5 border-t-2 border-r-2 border-[var(--cel-gold, #ffc400)] pointer-events-none z-30"
+              style={{ transform: "translateZ(2px)", opacity: isHovered ? 0.9 : 0.32, transition: "opacity 150ms" }}
             />
             <div
-              className="absolute bottom-0 left-0 w-2.5 h-2.5 border-b-2 border-l-2 border-[var(--cel-cyan, #00f0ff)] pointer-events-none z-30"
-              style={{ transform: "translateZ(2px)", opacity: isHovered ? 0.9 : 0.28, transition: "opacity 150ms" }}
+              className="absolute bottom-0 left-0 w-2.5 h-2.5 border-b-2 border-l-2 border-[var(--cel-gold, #ffc400)] pointer-events-none z-30"
+              style={{ transform: "translateZ(2px)", opacity: isHovered ? 0.9 : 0.32, transition: "opacity 150ms" }}
             />
             <div
-              className="absolute bottom-0 right-0 w-2.5 h-2.5 border-b-2 border-r-2 border-[var(--cel-cyan, #00f0ff)] pointer-events-none z-30"
-              style={{ transform: "translateZ(2px)", opacity: isHovered ? 0.9 : 0.28, transition: "opacity 150ms" }}
+              className="absolute bottom-0 right-0 w-2.5 h-2.5 border-b-2 border-r-2 border-[var(--cel-gold, #ffc400)] pointer-events-none z-30"
+              style={{ transform: "translateZ(2px)", opacity: isHovered ? 0.9 : 0.32, transition: "opacity 150ms" }}
             />
           </>
         )}

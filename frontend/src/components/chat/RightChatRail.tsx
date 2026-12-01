@@ -102,7 +102,7 @@ const [open, setOpen] = useState(false);
         {open ? (
           <>
             <span className="text-xs font-black tracking-wide text-[var(--cel-text-primary,var(--color-text))] flex items-center gap-2">
-              <MessageSquare size={13} className="text-[var(--cel-cyan,var(--color-primary))]" /> 聊天
+              <MessageSquare size={13} className="text-[var(--cel-gold,var(--color-accent))]" /> 聊天
             </span>
             <button
               type="button"

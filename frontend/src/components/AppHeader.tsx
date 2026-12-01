@@ -72,10 +72,10 @@ export function AppHeader() {
                 type="button"
                 data-testid="workspace-switcher"
                 style={{ transformStyle: "preserve-3d" }}
-                className="cel-btn-3d flex items-center gap-2 px-3 h-9 text-xs font-mono text-[var(--cel-text-primary,var(--color-text))] hover:text-[var(--cel-cyan,var(--color-primary))] border-2 border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-sub,var(--color-surface))] hover:bg-[var(--cel-surface-card,var(--color-surface-2))] transition-all duration-150"
+                className="cel-btn-3d flex items-center gap-2 px-3 h-9 text-xs font-mono text-[var(--cel-text-primary,var(--color-text))] hover:text-[var(--cel-gold,var(--color-accent))] border-2 border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-sub,var(--color-surface))] hover:bg-[var(--cel-surface-card,var(--color-surface-2))] transition-all duration-150"
                 aria-label={t.appHeader.workspaceSwitcher}
               >
-                <span className="size-2 bg-[var(--cel-cyan,var(--color-primary))] rotate-45 border border-[var(--cel-ink,var(--color-border))]" />
+                <span className="size-2 bg-[var(--cel-gold,var(--color-accent))] rotate-45 border border-[var(--cel-ink,var(--color-border))]" />
                 <span className="truncate max-w-[140px] font-black tracking-tight">ACME Studio</span>
                 <span className="text-[10px] text-black font-mono font-black px-1.5 py-0.5 bg-[var(--cel-gold,var(--color-warning))] border border-[var(--cel-ink,var(--color-border))]">CORE</span>
                 <ChevronDown size={12} className="text-[var(--cel-text-secondary,var(--color-text-dim))] ml-0.5" />
@@ -83,10 +83,10 @@ export function AppHeader() {
               {WORKTREE_ID && (
                 <div
                   data-testid="worktree-id-badge"
-                  className="flex items-center gap-1.5 pl-1 pr-2 h-5 text-[10px] font-mono font-bold border border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-stage,var(--color-surface))] text-[var(--cel-cyan,var(--color-primary))] whitespace-nowrap"
+                  className="flex items-center gap-1.5 pl-1 pr-2 h-5 text-[10px] font-mono font-bold border border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-stage,var(--color-surface))] text-[var(--cel-gold,var(--color-accent))] whitespace-nowrap"
                   title={`Worktree: ${WORKTREE_ID}${WORKTREE_BRANCH ? ` @ ${WORKTREE_BRANCH}` : ""}`}
                 >
-                  <span className="size-1.5 bg-[var(--cel-cyan,var(--color-primary))] animate-pulse" aria-hidden="true" />
+                  <span className="size-1.5 bg-[var(--cel-gold,var(--color-accent))] animate-pulse" aria-hidden="true" />
                   <span className="text-[var(--cel-text-secondary,var(--color-text-dim))] font-black tracking-wider">WT</span>
                   <span className="text-[var(--cel-text-primary,var(--color-text))] font-black">{WORKTREE_ID}</span>
                   {WORKTREE_BRANCH && (
@@ -131,8 +131,8 @@ export function AppHeader() {
               data-testid="settings-gear"
               aria-label={t.ariaLabels.settings}
               className={clsx(
-                "cel-btn-3d ml-1 h-9 w-9 grid place-items-center text-[var(--cel-text-secondary,var(--color-text-dim))] hover:text-[var(--cel-cyan,var(--color-primary))] border-2 border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-sub,var(--color-surface))] hover:bg-[var(--cel-surface-card,var(--color-surface-2))] transition-all shrink-0",
-                pathname.startsWith("/settings") && "text-[var(--cel-cyan,var(--color-primary))] border-[var(--cel-cyan,var(--color-primary))]"
+                "cel-btn-3d ml-1 h-9 w-9 grid place-items-center text-[var(--cel-text-secondary,var(--color-text-dim))] hover:text-[var(--cel-gold,var(--color-accent))] border-2 border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-sub,var(--color-surface))] hover:bg-[var(--cel-surface-card,var(--color-surface-2))] transition-all shrink-0",
+                pathname.startsWith("/settings") && "text-[var(--cel-gold,var(--color-accent))] border-[var(--cel-gold,var(--color-accent))]"
               )}
             >
               <Settings size={15} />
@@ -150,7 +150,7 @@ export function AppHeader() {
               aria-label={t.ariaLabels.openCommandBar}
               className="cel-btn-3d flex items-center gap-1.5 h-9 px-2.5 border-2 border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-sub,var(--color-surface))] hover:bg-[var(--cel-surface-card,var(--color-surface-2))] text-[var(--cel-text-primary,var(--color-text))] transition-all text-xs shrink-0 whitespace-nowrap"
             >
-              <Search size={13} className="text-[var(--cel-cyan,var(--color-primary))] shrink-0" />
+              <Search size={13} className="text-[var(--cel-gold,var(--color-accent))] shrink-0" />
               <kbd className="inline-flex items-center justify-center text-[10px] font-mono px-1.5 border border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-stage,var(--color-surface))] text-[var(--cel-gold,var(--color-accent))] font-black shadow-[0_2px_0_0_var(--cel-ink)]">⌘K</kbd>
             </button>
 
@@ -158,7 +158,7 @@ export function AppHeader() {
               type="button"
               data-testid="notifications-bell"
               aria-label={tx(t.appHeader.notifications, { count: notifCount })}
-              className="cel-btn-3d relative size-9 grid place-items-center text-[var(--cel-text-primary,var(--color-text))] hover:text-[var(--cel-cyan,var(--color-primary))] border-2 border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-sub,var(--color-surface))] hover:bg-[var(--cel-surface-card,var(--color-surface-2))] transition-all shrink-0"
+              className="cel-btn-3d relative size-9 grid place-items-center text-[var(--cel-text-primary,var(--color-text))] hover:text-[var(--cel-gold,var(--color-accent))] border-2 border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-sub,var(--color-surface))] hover:bg-[var(--cel-surface-card,var(--color-surface-2))] transition-all shrink-0"
             >
               <Bell size={15} />
               {notifCount > 0 && (

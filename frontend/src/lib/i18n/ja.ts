@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=7d9e415b1c677216aed93809bc112288e8c60445af32a1eac9decc7b0cd55ca8
+@cypher schema=1 source_sha256=41d46327b9c2403f0362a7be71651a61d7a92b43b50952e7d4e371462ea6e41a
 MERGE (self:File {path:"frontend/src/lib/i18n/ja.ts"})
 MERGE (dictionary:File {path:"frontend/src/lib/i18n/dictionary.ts"})
 MERGE (self)-[:IMPORTS]->(dictionary)
@@ -183,8 +183,33 @@ export const ja: Dictionary = {
   appMatrix: {
     title: "APP MATRIX // タクティカルマトリクスとナビゲーションカスタマイズ",
     subtitle: "よく使うアプリをショートカットやヘッダータブにピン留めできます。",
-    capabilities: "25+ 機能",
-    searchPlaceholder: "25+ モジュール、コード (例: KB, SCM, WT, AUD) を検索...",
+    capabilities: "モジュール",
+    searchPlaceholder: "モジュール、機能、コードを検索（例: 看板、SCM）…",
+    groupSummary: "役割ごとに分類しています。各グループの既定モジュールをヘッダーに固定できます。",
+    viewAll: "全モジュール",
+    noResults: "一致するモジュールはありません。",
+    availabilityNote: "一部の機能は接続待ちです。利用範囲は各ページの権限と接続状態を確認してください。",
+    groups: {
+      tasks: { label: "プロジェクトとタスク", description: "プロジェクト · 看板 · スプリント" },
+      canvas: { label: "キャンバスとファイル", description: "キャンバス · ファイル共同作業" },
+      execution: { label: "ワークフロー", description: "フロー定義と状態遷移" },
+      analytics: { label: "分析", description: "指標とレポート" },
+      agents: { label: "チームと協働", description: "チーム · Agent · 受信箱" },
+      plugins: { label: "接続と設定", description: "機能設定 · ソース管理" },
+    },
+    modules: {
+      projects: { label: "プロジェクト", description: "プロジェクト、タイムライン、バックログ、Worktree を表示します。" },
+      kanban: { label: "タスク看板", description: "タスク看板、スプリント、タスクカードを管理します。" },
+      canvas: { label: "キャンバス", description: "キャンバスとオブジェクトの関係を表示します。共同作業は接続状態に依存します。" },
+      nema: { label: "ファイル共同作業", description: "ファイルと .nema 記録を登録します。リアルタイム共同作業は接続待ちです。" },
+      workflow: { label: "ワークフロー", description: "フロー定義と状態遷移を表示します。本番オーケストレーションは接続待ちです。" },
+      analytics: { label: "分析", description: "開発指標とレポートを表示します。一部の指標はデモデータです。" },
+      team: { label: "チーム", description: "メンバーと Agent チームを表示します。一部はローカルデータです。" },
+      agents: { label: "Agent センター", description: "Agent セッション、稼働状態、接続結果を表示します。" },
+      inbox: { label: "受信箱", description: "現在のアカウントの通知と対応事項を確認します。" },
+      settings: { label: "設定", description: "アカウント、権限、Skills、Hooks、MCP、Plugins を設定します。" },
+      scm: { label: "ソース管理", description: "リポジトリと変更要求を表示します。現在はローカルデータを使用します。" },
+    },
     resetDefault: "デフォルトに戻す",
     resetDefaultTitle: "システムデフォルトのナビゲーションに戻す",
     done: "完了",

@@ -56,7 +56,7 @@
 | [IPA AI 时代要求管理](https://www.ipa.go.jp/digital/kaihatsu/youkyu-kanri.html) | 明确数据质量、不确定性、人机责任与持续评估。 |
 | [问题列表](https://www.redmine.org/projects/redmine/wiki/RedmineIssueList)、[问题管理](https://www.redmine.org/projects/redmine/wiki/redmineissues)、[工作流配置](https://www.redmine.org/projects/redmine/wiki/redmineissuetrackingsetup) | 功能研究依据，包括筛选、保存查询、关联、关注和按角色配置状态迁移。产品界面采用 Star 命名与导航。 |
 | [IPA 数据白书问答](https://www.ipa.go.jp/archive/publish/wp-sd/qa.html) | 现象数与原因数分开计量，分析时保留统计口径。 |
-| `AGENTS.md` §0、`docs/requirements.md` §50、`docs/requirements/SRS-KANBAN-001.md`、`docs/features/F04-task-board.md` | 项目约束和已有任务管理材料。F04 的实现状态为 2026-11-17 快照，实施前必须复核。 |
+| `AGENTS.md` §0、`docs/requirements.md` §50、`docs/requirements/SRS-KANBAN-001.md`、`docs/features/MERGE-MAP.md` | 项目约束和已有任务管理材料。F04 已合并为 G02（见映射），其实现状态以基线为准，实施前必须复核。 |
 
 当前 `domain-work-item` 的 `WorkItemType` 和 RunTaskCard 类型已包含 `Bug`，WorkItem 定义含可选严重度字段；该事实不证明缺陷专用字段、智能功能或生产闭环已接通。既有 WorkItem、RunTaskCard、看板、验证、评论、附件、审计、通知和授权组件须逐项评估并复用。基本设计前盘点 `E:/AssetsLake` 与本机相关 Rust 模块，核对源仓状态、文件 hash、许可及依赖闭包；没有完成证据时不得标记复用已接入。
 

@@ -34,7 +34,7 @@
 
 ## 3. 需求
 
-优先级: P0 = 导航层级与上下文的最小闭环; P1 = 授权与一致性; P2 = 可读性与性能增强。状态取值见文首约定。
+优先级: P0 = 导航层级与上下文的最小闭环; P1 = 授权与一致性; P2 = 可读性与性能增强。状态取值: ✅ 已实现; 🟡 部分实现; ⬜ 未实现; 🗑 已退役; ❓ 未核实。
 
 | 编号 | 需求 | 优先级 | 状态 | 证据 |
 |---|---|---|---|---|
@@ -44,8 +44,8 @@
 | FR-01-04 | Worktree 可选引用 lane_id; 未归类 Worktree 归入"未归类"分组 | P0 | ✅ | `frontend/src/types/ids.ts:467`; 未归类分组 `ProjectRunTree.tsx:223-256`; seed 中 wt-001 等 `frontend/src/lib/seed.ts:205` |
 | FR-01-05 | 导航上下文字段 selectedProjectId / selectedLaneId / selectedWorktreeId / selectedBranch 并持久化 | P0 | ✅ | `frontend/src/lib/nav/navStore.ts:55-59`; 持久化 `:259-278` |
 | FR-01-06 | 切换 Project 时清空 Lane、Worktree、Branch | P0 | ✅ | `frontend/src/lib/nav/navStore.ts:240-243`; 测试 `frontend/src/components/canvas/CanvasScopeSelector.test.tsx` 用例 5 |
-| FR-01-07 | 点选 Lane 清空 Worktree 与 Branch | P0 | ✅ | `frontend/src/components/run/ProjectRunTree.tsx:141-143` (fallback), `:308-310` (认证路径); 测试 `CanvasScopeSelector.test.tsx` 用例 7 |
-| FR-01-08 | 点选 Worktree 一次性设置 Lane、Worktree、Branch | P0 | ✅ | `ProjectRunTree.tsx:145-147, 312-314`; 链接构造 `:207` |
+| FR-01-07 | 点选 Lane 清空 Worktree 与 Branch | P0 | 🟡 | fallback 路径 `frontend/src/components/run/ProjectRunTree.tsx:141-143, 189` 生效; 认证路径定义了 `selectLane` (`:308-310`) 但 `DirectoryRow` (`:452-534`) 未接收也未调用该函数; `CanvasScopeSelector.test.tsx` 用例 7 覆盖的是 Canvas 选择器而非侧栏 |
+| FR-01-08 | 点选 Worktree 一次性设置 Lane、Worktree、Branch | P0 | 🟡 | fallback 路径 `frontend/src/components/run/ProjectRunTree.tsx:145-147, 209, 243` 设置三者并链接深链 (`:207, 241`); 认证路径 Worktree 行 (`:494-516`) 只链接 canonical run 页面, 不设置 Lane 上下文; `selectWorktree` 在认证路径未被调用 (`:312-314`) |
 | FR-01-09 | URL 深链 lane_id、worktree_id、branch 与导航上下文双向同步 | P0 | 🟡 | 读取与写入 `frontend/src/app/worktree/page.tsx:396, 530-537`; 深链 `ProjectRunTree.tsx:207, 241`; 其他页面 (看板面包屑) 不读取 URL 上下文 |
 | FR-01-10 | 面包屑、中央应用、任务详情、CLI checkout 焦点同一上下文 | P0 | 🟡 | Canvas 读取 `frontend/src/app/canvas/page.tsx:35-36, 62-72, 106-109`; 看板面包屑硬编码 `frontend/src/app/(app)/kanban/page.tsx:208, 212`; CLI 焦点未在 `navStore` 中出现 (❓ 需在 CLI 模块核对) |
 | FR-01-11 | 绑定信息缺失时显式显示"未绑定"状态 | P0 | ✅ | `ProjectRunTree.tsx:195-197` |
@@ -63,14 +63,14 @@
 
 ```
 Tenant
- └─ Project            (navStore.selectedProjectId; types/ids.ts:153)
-     ├─ Lane           (管理层级, 可无远端绑定; types/ids.ts:437)
-     │    └─ Worktree  (本地 checkout, lane_id 可选; types/ids.ts:462-467)
+ └─ Project            (navStore.selectedProjectId; frontend/src/types/ids.ts:153)
+     ├─ Lane           (管理层级, 可无远端绑定; frontend/src/types/ids.ts:437)
+     │    └─ Worktree  (本地 checkout, lane_id 可选; frontend/src/types/ids.ts:462-467)
      │         └─ Branch (Worktree 的本地 checkout ref; 不冒充远端 Branch)
      └─ 未归类 Worktree (lane_id 缺失, 显示在"未归类"分组)
 ```
 
-- 界面层级名称固定为 Project → Lane → Worktree → Branch。Lane 不是远端仓库的别名, 远端字段 `git_remote_url`、`git_provider`、`default_branch` 为可选元数据 (`types/ids.ts:443-445`)。
+- 界面层级名称固定为 Project → Lane → Worktree → Branch。Lane 不是远端仓库的别名, 远端字段 `git_remote_url`、`git_provider`、`default_branch` 为可选元数据 (`frontend/src/types/ids.ts:443-445`)。
 - Worktree 属于 Lane 管理的本地 checkout。Worktree 的 `lane_id` 为可选, 历史数据缺失时归入未归类分组。
 - 内部 engineering run 与 Lane 的映射是界面层标签 (`ProjectRunTree.tsx:445`), 不是数据迁移结果。
 
@@ -79,7 +79,7 @@ Tenant
 | 实体 | 字段 (前端类型) | 来源 | 持久化 |
 |---|---|---|---|
 | Lane | `id, tenant_id, project_id, name, git_remote_url?, git_provider?, default_branch?, created_at` (`frontend/src/types/ids.ts:437-447`) | seed 3 条 (`frontend/src/lib/seed.ts:199-201`) | 前端 store 内存 (`store.ts:177, 434`); 无后端表 |
-| Worktree | `id, tenant_id, project_id, lane_id?, name, branch, base_branch, status, local_runtime_id?, agent_session_id?, pr_id?, lock_version, …` (`ids.ts:462-475`) | seed (`seed.ts:205-216`) | 前端 store |
+| Worktree | `id, tenant_id, project_id, lane_id?, name, branch, base_branch, status, local_runtime_id?, agent_session_id?, pr_id?, lock_version, …` (`frontend/src/types/ids.ts:462-475`) | seed (`seed.ts:205-216`) | 前端 store |
 | 导航上下文 | `selectedProjectId, selectedLaneId, selectedWorktreeId, selectedBranch`, 另含 `sidebarFold, sidebarScope` (`navStore.ts:39-59`) | 用户操作与 URL | localStorage, key `star-nav-store:v2`, version 9 (`navStore.ts:259-261`) |
 
 后端 Project、Workspace、Worktree 的领域 spec 与 crate 中未出现 Lane 实体 (`docs/specs/domain-project-spec.md` §2、`docs/specs/domain-workspace-spec.md` §2; crate 检索无 lane 命中)。Lane 的表结构、RLS 与索引不存在于代码中。
@@ -92,7 +92,7 @@ Tenant
 | 页面路由 | `/lane/[laneId]/settings` | `frontend/src/app/(app)/lane/[laneId]/settings/page.tsx` | Lane 设置 |
 | 页面路由 | `/projects` (Project 视图的 tab) | `frontend/src/app/(app)/projects/page.tsx` | 由 `ProjectRunTree.tsx:156-170` 的链接进入 |
 | REST | 无 Lane 端点 | `crates/star-api-rest/src` 检索无 lane 路由 | ⬜ |
-| REST | engineering run 相关端点 | `crates/star-api-rest/src/group_api.rs:813` (`engineering_runs::router()`); `group_api/bi_analytics.rs:63` (`/api/v1/engineering-runs/{engineering_run_id}/bi/task-events`) | 内部契约, 仍按 run 命名 |
+| REST | engineering run 相关端点 | `crates/star-api-rest/src/group_api.rs:813` (`engineering_runs::router()`); `crates/star-api-rest/src/group_api/bi_analytics.rs:63` (`/api/v1/engineering-runs/{engineering_run_id}/bi/task-events`) | 内部契约, 仍按 run 命名 |
 | 前端 port | `RunDirectoryApiClient` (`createEngineeringRun`, `canonicalRunHref`) | `frontend/src/lib/run/runDirectoryApi.ts`, 使用于 `ProjectRunTree.tsx:80, 367` | 认证路径的目录数据来源 |
 | 前端 store | `useNavStore`: `setSelectedProjectId`, `setLaneContext(laneId, worktreeId, branch)`, `setSidebarScope` | `frontend/src/lib/nav/navStore.ts:81-83, 237-246` | 导航上下文 |
 | 前端 store | `useStore`: `lanes`, `worktrees`, `projects` | `frontend/src/lib/store.ts:177` | seed 与内存数据 |
@@ -104,9 +104,9 @@ Tenant
 | 当前状态 | 事件 | 结果 | 证据 |
 |---|---|---|---|
 | 任意 | `setSelectedProjectId(id)` 且 id 不同 | 清空 selectedLaneId、selectedWorktreeId、selectedBranch | `navStore.ts:240-243` |
-| 任意 | `setLaneContext(lane, "", "")` (点选 Lane) | 仅保留 Lane | `ProjectRunTree.tsx:141-143` |
-| 任意 | `setLaneContext(lane, wt, branch)` (点选 Worktree) | 三者同时设置 | `ProjectRunTree.tsx:145-147`, `:312-314` |
-| URL 查询参数变化 | `/worktree` 页 effect | 若与 store 不同则调用 `setLaneContext` 同步 | `worktree/page.tsx:530-537` |
+| 任意 | `setLaneContext(lane, "", "")` (点选 Lane, fallback 路径) | 仅保留 Lane | `frontend/src/components/run/ProjectRunTree.tsx:141-143` |
+| 任意 | `setLaneContext(lane, wt, branch)` (点选 Worktree, fallback 路径) | 三者同时设置 | `frontend/src/components/run/ProjectRunTree.tsx:145-147`; 认证路径同名函数 `:312-314` 未接入 |
+| URL 查询参数变化 | `/worktree` 页 effect | 若与 store 不同则调用 `setLaneContext` 同步 | `frontend/src/app/worktree/page.tsx:530-537` |
 | 页面挂载后 | persist rehydrate | `migratePersistedNavState` 修正缺失字段为空串 | `navStore.ts:112-153` |
 
 **侧栏树数据流**:
@@ -125,10 +125,10 @@ Tenant
 
 | 项 | 设计要求 (来源) | 代码现状 |
 |---|---|---|
-| Lane 授权 | Lane 可授权管理, 授权前提不依赖远端 (WBS §2 Lane 本地实体先行) | 无 Lane 授权检查; 前端 store 无授权字段 (`ids.ts:437-447`) |
+| Lane 授权 | Lane 可授权管理, 授权前提不依赖远端 (WBS §2 Lane 本地实体先行) | 无 Lane 授权检查; 前端 store 无授权字段 (`frontend/src/types/ids.ts:437-447`) |
 | 认证路径 | 目录数据来自会话 client (`ProjectRunTree.tsx:99`) | 认证失败时降级为 seed, 且标注降级 (`:154`) |
-| Canvas 范围 | 点击入口时把 project/lane/worktree 范围交给后端做 RLS 复验 (`canvas/[id]/page.tsx:128-132`) | 本地预览不接入后端, 页面明确提示"本地预览未接入后端" (`canvas/[id]/page.tsx:149`) |
-| 深链 | URL 参数不得作为授权依据 | URL 参数直接写入导航上下文 (`worktree/page.tsx:530-537`); 授权由后端承担 (未实现) |
+| Canvas 范围 | 点击入口时把 project/lane/worktree 范围交给后端做 RLS 复验 (`frontend/src/app/canvas/[id]/page.tsx:128-132`) | 本地预览不接入后端, 页面明确提示"本地预览未接入后端" (`frontend/src/app/canvas/[id]/page.tsx:149`) |
+| 深链 | URL 参数不得作为授权依据 | URL 参数直接写入导航上下文 (`frontend/src/app/worktree/page.tsx:530-537`); 授权由后端承担 (未实现) |
 | 环境 | 不依赖前端状态推断执行权限 (WBS Phase 6.4) | ❓ 后端执行权限复验未在代码中核对到; 当前前端仅做显示 |
 
 ### 4.6 依赖关系
@@ -140,7 +140,7 @@ Tenant
 | `ProjectRunTree` | `navStore`, `store`, `runDirectorySession`, `runDirectoryApi`, `GuardedLink`, i18n | `frontend/src/components/run/ProjectRunTree.tsx:76-86` |
 | 根布局 | `Sidebar` | `frontend/src/app/layout.tsx:9, 78` |
 | `(app)` 布局 | `AppShell` (含 `AppHeader`、`RightChatRail`) | `frontend/src/app/(app)/layout.tsx:49`; `frontend/src/components/AppShell.tsx:49, 77` |
-| `/worktree` 页 | `worktree/layout.tsx` 的 `AppShell` | `frontend/src/app/worktree/layout.tsx:18` |
+| `/worktree` 页 | `frontend/src/app/worktree/layout.tsx` 的 `AppShell` | `frontend/src/app/worktree/layout.tsx:18` |
 | `CanvasScopeSelector` | `navStore`, `store` | `frontend/src/components/canvas/CanvasScopeSelector.tsx:51-55` |
 | Lane 设置页 | `store` (lanes, worktrees) | `frontend/src/app/(app)/lane/[laneId]/settings/page.tsx:330-340` |
 
@@ -173,7 +173,7 @@ Tenant
 
 | 状态 | 触发 | 呈现 | 现状 |
 |---|---|---|---|
-| 正常 | 有选中 Project 与 Worktree | 面包屑与中央内容随上下文切换 | 🟡 上下文同步存在 (`:530-537`), 面包屑未逐项核对 |
+| 正常 | 有选中 Project 与 Worktree | 面包屑与中央内容随上下文切换 | 🟡 上下文同步存在 (`frontend/src/app/worktree/page.tsx:530-537`), 面包屑未逐项核对 |
 | 加载 | 挂载前 (`hasMounted` 为假) | 选中 Project 按 `hasMounted` 取值 (`:397`) | ✅ 有条件分支 |
 | 空 | 无 Project 选中 | 侧栏显示空 Project 占位 (`Sidebar.tsx:401-413`, `projectDisabledHint`) | ✅ 代码存在 |
 | 错误 | 深链参数与 store 不一致 | 以 URL 为准回写 store (`:534-535`) | 🟡 无用户可见错误提示 |
@@ -192,7 +192,8 @@ Tenant
 | 刷新目录 | 认证路径 | 调用 `model.refresh()` | RunDirectoryTree | ✅ `ProjectRunTree.tsx:379` |
 | 新建 run | 认证路径, 项目行 | 打开创建对话框, 调用 `createEngineeringRun` | `RunDirectoryApiClient` | ✅ `:343-377, 489-491` |
 | 折叠侧栏 | 任意 | `sidebarFold` 切换 | `navStore.ts:227-231` | ✅ |
-| 点击认证路径的 Lane (run 行) | 认证路径 | 仅跳转 run 页面, 不设置 Lane | `:526-530` | 🟡 Lane 语义缺失 |
+| 点击认证路径的 Lane (run 行) | 认证路径 | 设置 project 并清空 focus, 跳转 run 页面, 不设置 Lane | `ProjectRunTree.tsx:526-530` | 🟡 Lane 语义缺失 |
+| 点击认证路径的 Worktree 行 | 认证路径 | 跳转 canonical run worktree 页面, 不设置 Lane 与 Worktree 上下文 | `ProjectRunTree.tsx:505-511` | 🟡 Lane 语义缺失 |
 
 **数据**:
 
@@ -203,7 +204,7 @@ Tenant
 **与文档设计的差距**:
 
 - FR-01-03: Lane 创建与授权动作缺失。
-- FR-01-10: 看板面包屑的 Lane 与 Project 名称硬编码 (`kanban/page.tsx:208, 212`), 未与导航上下文统一。
+- FR-01-10: 看板面包屑的 Lane 名称硬编码为 "LANE · auth-refactor" (`frontend/src/app/(app)/kanban/page.tsx:212`), Project 名称仅在无 project 时回退到固定文本 (`:208`), 两者均未读取导航上下文。
 - FR-01-18: 认证路径未把 Lane 作为层级渲染 (`ProjectRunTree.tsx:518-532`)。
 - FR-01-16: 认证路径无数据来源标识。
 - FR-01-17: 侧栏 scope 切换控件缺失 (`Sidebar.tsx:198-201`)。
@@ -289,8 +290,8 @@ Tenant
 | 认证路径不渲染 Lane 层 (FR-01-01, FR-01-18) | 真实会话下侧栏缺少 Lane 层级, Lane 语义与 run 不一致 | 在 RunDirectoryTree 中引入 lane 节点, 或由 run 与 lane 的映射函数提供 lane_id |
 | 点击认证路径的 run 行不设置 Lane 上下文 (`ProjectRunTree.tsx:526-530`) | 深链与面包屑上下文不一致 | 认证路径的 run 行调用 `setLaneContext` 并标注 lane 来源 |
 | 后端 Lane 实体、RLS、授权缺失 (FR-01-15) | Lane 授权只能是前端显示, 不能作为执行依据 | 在 domain-project 或新 crate 中增加 Lane 聚合与 RLS 策略, 并在 star-api-rest 增加路由 |
-| 看板面包屑硬编码 (FR-01-10, `kanban/page.tsx:208, 212`) | 看板上下文与导航上下文不一致 | 面包屑读取 `useNavStore` 的 selectedProjectId 与 selectedLaneId |
-| URL 参数直接写入导航上下文 (`worktree/page.tsx:530-537`) | 深链可被构造, 不经授权复验 | 深链仅作为请求参数, 上下文在后端复验后回写 |
+| 看板面包屑硬编码 (FR-01-10, `frontend/src/app/(app)/kanban/page.tsx:208, 212`) | 看板上下文与导航上下文不一致 | 面包屑读取 `useNavStore` 的 selectedProjectId 与 selectedLaneId |
+| URL 参数直接写入导航上下文 (`frontend/src/app/worktree/page.tsx:530-537`) | 深链可被构造, 不经授权复验 | 深链仅作为请求参数, 上下文在后端复验后回写 |
 | Lane 设置页路径配置未持久化 (FR-01-12) | 路径配置刷新即丢失 | 为 LanePathConfig 增加存储与后端接口 |
 | 侧栏 scope 切换控件缺失 (FR-01-17) | 用户无法在 main 与 project 之间切换 | 在 `Sidebar.tsx:198` 注释对应位置补充控件 |
 | 降级提示未区分未授权与未接入 (`ProjectRunTree.tsx:154`) | 401 与 403 的用户指引相同 | 按状态码分别给出处理提示 |
@@ -317,7 +318,7 @@ Tenant
 
 - 认证路径下 Lane 层级的渲染 (无对应测试)。
 - Lane 创建、授权、列出的端到端行为 (无对应测试)。
-- URL 深链与 store 同步的端到端 (`worktree/page.tsx:530-537` 无专门测试)。
+- URL 深链与 store 同步的端到端 (`frontend/src/app/worktree/page.tsx:530-537` 无专门测试)。
 - Lane 设置页的 Git 批量操作与路径配置持久化。
 - 后端 Lane 的 RLS 与授权 (无后端实现)。
 

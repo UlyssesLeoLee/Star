@@ -19,6 +19,7 @@ import { clsx } from "clsx";
 import { useId, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "@/lib/i18n";
 import { useNavStore, type SidebarTabId, type TaskStatusFilter } from "@/lib/nav/navStore";
+import { Settings, ArrowRight } from "lucide-react";
 
 export function ProjectNavigation({
   directory,
@@ -35,19 +36,21 @@ export function ProjectNavigation({
   const id = useId();
   const tab = useNavStore((s) => s.sidebarTab);
   const setTab = useNavStore((s) => s.setSidebarTab);
+  const selectedProjectId = useNavStore((s) => s.selectedProjectId);
   const filter = useNavStore((s) => s.taskStatusFilter);
   const setFilter = useNavStore((s) => s.setTaskStatusFilter);
   const tabs = [
     { value: "directory", label: t.sidebar.tabs.directory, slug: "directory" },
     { value: "aiUpdates", label: t.sidebar.tabs.aiUpdates, slug: "ai-updates" },
+    { value: "settings", label: t.sidebar.tabs.settings, slug: "settings" },
   ] as const;
-  const statuses: { value: TaskStatusFilter; label: string; dotClass: string }[] = [
-    { value: "all", label: t.sidebar.taskStatus.all, dotClass: "bg-[var(--cel-gold,#ffc400)]" },
-    { value: "todo", label: t.sidebar.taskStatus.todo, dotClass: "bg-slate-400" },
-    { value: "in_progress", label: t.sidebar.taskStatus.inProgress, dotClass: "bg-cyan-400" },
-    { value: "review", label: t.sidebar.taskStatus.review, dotClass: "bg-amber-400" },
-    { value: "blocked", label: t.sidebar.taskStatus.blocked, dotClass: "bg-rose-500" },
-    { value: "done", label: t.sidebar.taskStatus.done, dotClass: "bg-emerald-400" },
+  const statuses: { value: TaskStatusFilter; label: string }[] = [
+    { value: "all", label: t.sidebar.taskStatus.all },
+    { value: "todo", label: t.sidebar.taskStatus.todo },
+    { value: "in_progress", label: t.sidebar.taskStatus.inProgress },
+    { value: "review", label: t.sidebar.taskStatus.review },
+    { value: "blocked", label: t.sidebar.taskStatus.blocked },
+    { value: "done", label: t.sidebar.taskStatus.done },
   ];
   const visibleTab = collapsed ? "directory" : tab;
 
@@ -94,7 +97,7 @@ export function ProjectNavigation({
               )}
             >
               <span aria-hidden="true" className="ui-3d-nav-icon-tile mr-1.5 inline-grid size-4 place-items-center font-mono text-[9px] font-black">
-                {slug === "directory" ? "01" : "02"}
+                {slug === "directory" ? "01" : slug === "ai-updates" ? "02" : "03"}
               </span>
               {label}
             </button>
@@ -112,6 +115,7 @@ export function ProjectNavigation({
       >
         {directory}
       </div>
+
       {!collapsed && (
         <div
           id={`${id}-ai-updates-panel`}
@@ -126,36 +130,81 @@ export function ProjectNavigation({
       )}
 
       {!collapsed && (
-        <div className="shrink-0 border-t-2 border-[var(--cel-ink,var(--color-border))] bg-bg-soft/40 p-2" data-testid={`${testIdPrefix}-bottom-fixed`}>
-          <div className="mb-1.5 flex items-center justify-between px-1">
-            <span className="flex items-center gap-1 text-[11px] font-bold text-ink-mute">
-              <span aria-hidden="true" className="text-[9px] text-[var(--cel-gold,var(--color-accent))]">◆</span>
-              {t.sidebar.taskStatus.label}
-            </span>
-            <span aria-hidden="true" className="font-mono text-[9px] font-bold text-ink-mute/70">MATRIX</span>
-          </div>
-          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t.sidebar.taskStatus.label} data-testid={`${testIdPrefix}-task-status-filter`}>
-            {statuses.map(({ value, label, dotClass }) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={filter === value}
-                aria-controls={`${id}-${visibleTab === "directory" ? "directory" : "ai-updates"}-panel`}
-                data-testid={`${testIdPrefix}-status-${value}`}
-                data-active={filter === value ? "true" : "false"}
-                onClick={() => setFilter(value)}
-                className={clsx(
-                  "ui-3d-chip min-w-0 justify-center rounded border px-1.5 py-1.5 text-[11px] font-medium leading-tight focus-visible:outline focus-visible:outline-accent",
-                  filter === value ? "border-accent/40 bg-accent/10 text-accent font-bold" : "border-transparent text-ink-mute hover:bg-bg-soft hover:text-ink",
-                )}
-              >
-                <span aria-hidden="true" className={clsx("size-1.5 shrink-0 border border-black/60", dotClass)} />
-                <span className="truncate">{label}</span>
-              </button>
-            ))}
+        <div
+          id={`${id}-settings-panel`}
+          role="tabpanel"
+          aria-labelledby={`${id}-settings-tab`}
+          data-testid={`${testIdPrefix}-settings-panel`}
+          hidden={visibleTab !== "settings"}
+          className="min-h-0 flex-1 overflow-y-auto px-3 py-3 text-sm"
+        >
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => window.location.href = `/projects?tab=lane&project_id=${selectedProjectId}`}
+              className="w-full flex items-center gap-2 rounded-lg border border-line bg-bg-card p-3 text-left hover:border-accent hover:bg-bg-soft transition-colors"
+            >
+              <Settings size={18} className="text-[var(--cel-cyan,#00f0ff)]" />
+              <div className="flex-1 text-left">
+                <div className="font-medium text-sm">Lane / Worktree / Branch 管理</div>
+                <div className="text-[10px] text-ink-mute">配置运行时、扫描本地 Worktree、链接 GitHub Branch</div>
+              </div>
+              <ArrowRight size={14} className="text-ink-mute" />
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.href = `/settings?project_id=${selectedProjectId}`}
+              className="w-full flex items-center gap-2 rounded-lg border border-line bg-bg-card p-3 text-left hover:border-accent hover:bg-bg-soft transition-colors"
+            >
+              <Settings size={18} className="text-[var(--cel-cyan,#00f0ff)]" />
+              <div className="flex-1 text-left">
+                <div className="font-medium text-sm">项目通用设置</div>
+                <div className="text-[10px] text-ink-mute">成员、权限、租户、集成、API 密钥</div>
+              </div>
+              <ArrowRight size={14} className="text-ink-mute" />
+            </button>
           </div>
         </div>
       )}
+
+      <div className="shrink-0 border-t-2 border-[var(--cel-ink,var(--color-border))] bg-bg-soft/40 p-2" data-testid={`${testIdPrefix}-bottom-fixed`}>
+        <div className="mb-1.5 flex items-center justify-between px-1">
+          <span className="flex items-center gap-1 text-[11px] font-bold text-ink-mute">
+            <span aria-hidden="true" className="text-[9px] text-[var(--cel-gold,var(--color-accent))]">◆</span>
+            {t.sidebar.taskStatus.label}
+          </span>
+          <span aria-hidden="true" className="font-mono text-[9px] font-bold text-ink-mute/70">MATRIX</span>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t.sidebar.taskStatus.label} data-testid={`${testIdPrefix}-task-status-filter`}>
+          {statuses.map(({ value, label }) => {
+            const isSelected = filter === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={isSelected}
+                aria-controls={`${id}-${visibleTab === "directory" ? "directory" : "ai-updates"}-panel`}
+                data-testid={`${testIdPrefix}-status-${value}`}
+                data-active={isSelected ? "true" : "false"}
+                onClick={() => setFilter(value)}
+                className={clsx(
+                  "ui-3d-chip min-w-0 justify-center rounded border px-1.5 py-1.5 text-[11px] font-medium leading-tight focus-visible:outline focus-visible:outline-accent",
+                  isSelected ? "border-accent/40 bg-accent/10 text-accent font-bold" : "border-transparent text-ink-mute hover:bg-bg-soft hover:text-ink",
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={clsx(
+                    "size-1.5 shrink-0 border border-black/60",
+                    isSelected ? "bg-[var(--cel-gold,#ffc400)] shadow-[0_0_4px_#ffc400]" : "bg-slate-500/70",
+                  )}
+                />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
     </section>
   );
 }

@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=99edec8052d63face90b453653b05b986d90fcea24c190479c94e1ee62b69a34
+@cypher schema=1 source_sha256=c0bc574526fa47975c99b1d0628edc62d26eb91e536650a4d6092f3756c97931
 MERGE (self:File {path:"frontend/src/lib/nav/__tests__/navStore.test.ts"})
 MERGE (store:Symbol {id:"frontend/src/lib/nav/navStore.ts::useNavStore",kind:"hook"})
 MERGE (suite:Symbol {id:"frontend/src/lib/nav/__tests__/navStore.test.ts::navStore customization",kind:"suite"})
@@ -199,9 +199,8 @@ describe("navStore sidebar fold/scope/selectedProjectId (v2)", () => {
 
   });
 
-  // per WBS §23.32-A: worktree 由 Project Worktree Index 承载 — migrate 时从
-  // sidebar/pinned 双区清理; kanban/timeline/backlog 归并进 pinned (去重)。
-  it("migrates v3 state: removes built-in duplicates and preserves custom view pins", async () => {
+  // Mapped directory entries are removed; other user-pinned views are retained.
+  it("migrates v3 state without discarding other pinned views", async () => {
     window.localStorage.setItem(
       "star-nav-store:v2",
       JSON.stringify({

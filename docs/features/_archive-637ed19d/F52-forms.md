@@ -1,4 +1,4 @@
-# F52 表单（公开表单与提交）
+# F52 表单（公开表单与提交，新增模块）
 
 > 状态摘要: 表单功能目前只有 `crates/domain-form` 的实体、字段校验与 slug 领域代码（11 个单元测试，无生产调用方）；表单持久化、REST 路由、管理页与公开填写页均未实现，页面与 UI 状态为 ⬜。本功能为新增模块，尚无页面。
 
@@ -58,7 +58,7 @@
 | FR-52-06 | 条件规则 show/hide/require/optional，比较运算符集合 | P1 | 🟡 | 模型 `lib.rs:127`、`lib.rs:158-167`、`lib.rs:169-201`；`validate_submission` 不求值（`lib.rs:379-421`） |
 | FR-52-07 | 提交动作：创建工作项、触发自动化、发邮件、调 Webhook | P1 | 🟡 | 类型 `lib.rs:203-224`；无执行器；`Cargo.toml:18-24` 无 work-item、notification、webhook、automation 依赖 |
 | FR-52-08 | 公开 slug：由名称生成并拼接 `{base}/forms/{slug}`，slug 全局唯一 | P0 | 🟡 | 生成与拼接已实现 `lib.rs:308-310`、`lib.rs:423-429`，测试 `lib.rs:562-577`；唯一性未检查，`SlugConflict` 定义于 `lib.rs:362` 无调用方 |
-| FR-52-09 | 公开表单匿名提交，不要求登录 | P0 | 🟡 | 领域层：`public` 为真时跳过访问检查（`lib.rs:408`）；无 REST 端点（`crates/star-api-rest/src/lib.rs:135-138` 未挂载 forms） |
+| FR-52-09 | 公开表单匿名提交，不要求登录 | P0 | 🟡 | 领域层：`public` 为真时跳过访问检查（`lib.rs:408`）；无 REST 端点（`crates/star-api-rest/src/lib.rs:115-138` 未挂载 forms） |
 | FR-52-10 | 邮箱白名单 | P1 | 🟡 | 检查 `lib.rs:412-418`；仅在提交携带 `submitter_email` 时执行 |
 | FR-52-11 | 访问 token 校验 | P1 | 🟡 | 字段 `lib.rs:264-265` 存在但从不比较；`lib.rs:409-411` 仅检查 email 是否存在 |
 | FR-52-12 | 每小时速率限制（默认 100，超限拒绝） | P1 | 🟡 | 字段 `lib.rs:247-248`，默认值 `lib.rs:291`，错误 `lib.rs:351-353`；无执行逻辑 |
@@ -113,7 +113,7 @@
 | FormSubmission.submitter_email、submitter_ip | `lib.rs:325`、`lib.rs:327` | submitted_by | 🟡（字段名与 spec 不同） |
 | FormSubmission.tenant_id | 无 | tenant_id | ⬜ |
 
-持久化：`db/migrations/` 下无 form 相关表（`db/` 与 `docs/data-design/` 检索 `form_definition`、`form_submission`、`FormDefinition` 无命中）。`docs/data-design/p3-d-classification-w-t-m.md:39` 与 `:568-583` 列出 domain-form 的 14 张 T 类表，但 pin 处无对应迁移，本文档不采纳该数量（见 §8）。
+持久化：`db/migrations/` 下无 form 相关表（`db/` 与 `docs/data-design/` 检索 `form_definition`、`form_submission`、`FormDefinition` 无命中）。`docs/data-design/p3-d-classification-w-t-m.md:39` 与 `:568-583` 列出 domain-form 的 14 个 T 类 entity（`docs/data-design/p3-d-classification-w-t-m.md:39`、`:568-583`），但 pin 处无对应表或迁移，本文档不采纳该数量（见 §8）。
 
 ### 4.3 接口
 
@@ -134,7 +134,7 @@
 - `FormDefinitionQueryPort`：get、list-by-project、get-by-public-slug。
 - `FormSubmissionPort`：submit（含条件执行与触发动作）、list-by-form。
 
-**(c) REST 端点（提议，挂载于 `crates/star-api-rest/src/lib.rs:135-138` 的 `/api/v1` 之下，全部 ⬜）**
+**(c) REST 端点（提议，挂载于 `crates/star-api-rest/src/lib.rs:137` 的 `/api/v1` 嵌套之下，全部 ⬜）**
 
 | 方法 | 路径 | 用途 | 鉴权 |
 |---|---|---|---|
@@ -193,8 +193,8 @@
 | 数值与格式 | 非字符串值被转为 `""`，min、max 与字段类型格式均不校验 | `lib.rs:433` | 🟡（缺陷） |
 | 非法正则 | 非法 pattern 被静默跳过，校验通过 | `lib.rs:445-449`；测试 `lib.rs:632-634` | 🟡（缺陷） |
 | 表单管理权限 | 无 form 资源；RBAC 只定义 5 个业务域 | `crates/star-api-rest/src/rbac.rs:26-50` | ⬜ |
-| 认证 | pass-through，中间件层不拒绝匿名请求 | `middleware/auth.rs:23-31` | 🟡 |
-| 速率限制 | pass-through，公开提交无防护 | `middleware/rate_limit.rs:21` | 🟡 |
+| 认证 | pass-through，中间件层不拒绝匿名请求 | `crates/star-api-rest/src/middleware/auth.rs:23-31` | 🟡 |
+| 速率限制 | pass-through，公开提交无防护 | `crates/star-api-rest/src/middleware/rate_limit.rs:21` | 🟡 |
 | captcha | 无 | — | ⬜ |
 | 个人信息 | 提交者邮箱与 IP 为明文字段，无保留期与脱敏规则 | `lib.rs:325-327` | ⬜ |
 | 审计 | 无 | — | ⬜ |
@@ -210,9 +210,9 @@
 
 ### 4.7 页面设计
 
-#### 4.7.1 /forms
+### 4.7.1 /forms
 
-**文件**：`frontend/src/app/(app)/forms/page.tsx`（不存在，⬜）。builder 为该页的右侧抽屉，由 `?id=` 查询参数打开，不占用 `/forms/...` 路径，避免与公开 slug 冲突。
+**文件**：页面文件待新增；`frontend/src/app/(app)/forms/` 目录在 pin 处不存在（⬜）。builder 为该页的右侧抽屉，由 `?id=` 查询参数打开，不占用 `/forms/...` 路径，避免与公开 slug 冲突。
 
 **布局**：
 
@@ -247,7 +247,7 @@
 | 加载 | 请求进行中 | 列表骨架屏 | ⬜ |
 | 空 | 项目无表单 | 空状态与"新建表单"按钮 | ⬜ |
 | 错误 | API 失败或校验失败 | 错误条与重试 | ⬜ |
-| 未授权 | 无表单管理权限或 401 | 403 提示，不显示表单内容 | ⬜（认证为 pass-through，`middleware/auth.rs:23-31`） |
+| 未授权 | 无表单管理权限或 401 | 403 提示，不显示表单内容 | ⬜（认证为 pass-through，`crates/star-api-rest/src/middleware/auth.rs:23-31`） |
 | 未接入 | REST 端点未挂载（当前状态） | 显示"未接入"，不以示例表单冒充（`AGENTS.md:22` 规则） | ⬜ |
 | 禁用 | 表单已发布（字段不可改）或已归档（只读） | 字段与发布按钮禁用，并说明原因 | ⬜ |
 
@@ -275,9 +275,9 @@
 - FR-52-21：侧栏无 forms 入口；`docs/frontend/design/ui-3pane-arch.md` §1.2.1 路由映射表无 `/forms` 行，`ui-3pane-arch.md:62` 仅将 Forms 列为主视图族之一。
 - AGENTS.md:22 的未接入规则：当前页面不存在，接入前须显示未接入状态。
 
-#### 4.7.2 /forms/[slug]
+### 4.7.2 /forms/[slug]
 
-**文件**：`frontend/src/app/forms/[slug]/page.tsx`（不存在，⬜）。该路由位于 `(app)` 之外，并需要独立布局（见下文）。
+**文件**：页面文件待新增；`frontend/src/app/forms/[slug]/` 目录在 pin 处不存在（⬜）。该路由位于 `(app)` 之外，并需要独立布局（见下文）。
 
 **布局**：
 
@@ -285,7 +285,7 @@
 |---|---|---|
 | 顶栏、侧栏、右侧栏 | 不显示 | 根布局对所有路由挂载 `Sidebar`（`frontend/src/app/layout.tsx:77-79`），无按路径的条件渲染，⬜ |
 | 底栏 | 不显示 | 根布局挂载 `MobileBottomNav`（`layout.tsx:99`），⬜ |
-| 引导 | 不显示 | 根布局挂载 `OnboardingGuard`（`layout.tsx:107`）；它在存在密钥时弹出引导（`frontend/src/components/OnboardingGuard.tsx:75-87`），并请求 `/api/cli-profiles`（`OnboardingGuard.tsx:58`）；公开页同样会挂载并运行该组件，⬜ |
+| 引导 | 不显示 | 根布局挂载 `OnboardingGuard`（`layout.tsx:107`）；它在未完成引导时运行密钥扫描并打开引导（`frontend/src/components/OnboardingGuard.tsx:73-88`），并请求 `/api/cli-profiles`（`OnboardingGuard.tsx:58`）；公开页同样会挂载并运行该组件，⬜ |
 | 主区 | 表单与确认 | 无，⬜ |
 | Toast | 全局 | `layout.tsx:113` 为全局挂载，可保留 |
 
@@ -364,7 +364,7 @@
 | 条件规则不求值（FR-52-06） | 条件字段无法强制必填或隐藏 | 实现求值器（纯函数）；先决定 spec 的 JSON Logic 与代码的运算符枚举的取舍（§8.2） |
 | 提交动作无执行器（FR-52-07） | 提交不会创建工单、发通知或调用 Webhook | 按 spec §6 RISK-FORM-03 设计 Saga，依次接入 work-item、notification、webhook 端口 |
 | 速率限制无执行（FR-52-12、FR-52-23） | 公开提交无防护 | 实现每表单每小时计数（W 类存储），并在公开提交端点执行；captcha 作为独立能力接入 |
-| 无 REST 端点（FR-52-09、FR-52-16） | 前端无 API 可调用 | 新增 `crates/star-api-rest/src/routes/forms.rs` 并在 `build_router` 中挂载（`lib.rs:115-138`） |
+| 无 REST 端点（FR-52-09、FR-52-16） | 前端无 API 可调用 | 新增 forms 路由模块（`crates/star-api-rest/src/routes/` 下目前无 forms 文件）并在 `build_router` 中挂载（`crates/star-api-rest/src/lib.rs:115-138`） |
 | 无页面（FR-52-19、FR-52-20） | 功能无法被用户使用 | 先实现未接入状态的页面与 MSW mock，再接入 REST |
 | 公开页被根布局阻断（§4.7.2） | 匿名访问者看到项目导航与引导，并触发 `/api/cli-profiles` 请求 | 决定方案：将导航与引导移入 `(app)` 布局，或在根布局按路径条件渲染 |
 | slug 唯一性与保留（FR-52-08） | 两个表单可能共用公开地址；空 slug 被接受 | 在发布时检查唯一性（使用 `SlugConflict`，`lib.rs:362`），拒绝空 slug |
@@ -378,7 +378,7 @@
 2. 领域修正：修复 §4.5 的访问控制、必填、数值与格式、正则缺陷，增加 tenant_id、project_id、version、status，并让 slug 唯一性通过端口检查。每项修复配单元测试。
 3. 纯函数：条件求值器与提交校验器，覆盖 show、hide、require、optional 四种动作。
 4. 持久化：按 M、T、W 分类实现 in-memory 仓储，再实现 Postgres 迁移。
-5. REST：新增 `routes/forms.rs`，在 `build_router` 中挂载；公开端点使用限流；接入审计。
+5. REST：新增 forms 路由模块，在 `build_router` 中挂载；公开端点使用限流；接入审计。
 6. 提交动作：实现 Saga 执行器，依次接入工单创建、通知、Webhook、自动化。
 7. 管理页：先实现 MSW mock 与未接入状态，再接入 REST，实现抽屉式 builder。
 8. 公开页：解决根布局阻断，实现 `/forms/[slug]`、captcha 占位、各错误与限流状态。
@@ -440,7 +440,7 @@
 | `docs/reports/DDD-DOMAIN-MODEL-COMPLETENESS-AUDIT.md:104` | 0 个 pub trait、无事件、`rate_limit_per_hour` 无执行（`lib.rs:248`） | 无 | 与代码一致，用于 FR-52-12、FR-52-16 |
 | `docs/reports/PHASE-W11-W16-IMPL-REPORT.md:31`、`:42`、`:89`、`:99` | 合并记录；18 字段类型；测试期望由 12 改为不少于 12 | 历史记录 | 作为历史背景，以代码为准 |
 | `docs/reports/PHASE-P3-A19-IMPL-REPORT.md:53` | domain-form 8 个测试 | 当前为 11 个（§7.1） | 以代码为准 |
-| `docs/data-design/p3-d-classification-w-t-m.md:39`、`:568-583`、`:89-90` | domain-form 14 张 T 类表，CW-02 违反 | pin 处无对应迁移或表 | 不采纳，列为未决（§8.2） |
+| `docs/data-design/p3-d-classification-w-t-m.md:39`、`:568-583`、`:89-90` | domain-form 14 个 T 类 entity，CW-02 违反 | pin 处无对应迁移或表 | 不采纳，列为未决（§8.2） |
 | `docs/requirements/SRS-CANVAS-001.md:145`、`SRS-CANVAS-AGENT-001.md:136` | Canvas 中的表单小部件与表单编辑器 | 属 Canvas 或数据 App 范围 | 作为范围外边界，不作为本模块设计 |
 | `docs/requirements.md:2795`、`docs/frontend/design/settings-capabilities-design.md:39` | 高级设置中的 Hook 表单、MCP 添加表单 | 与表单模块无关 | 排除 |
 | `scripts/gen_supporting_specs.py:69-97` | 生成 domain-form spec 的文本 | 生成器不是实现证据 | 仅作为 spec 的来源，不作为现状证据 |
@@ -464,6 +464,6 @@
 - 表单是否进入 Lane 级 App 页签（`AGENTS.md:22` 所列页签），还是保持全局路由。
 - 条件表达式：spec 的 JSON Logic 与代码的运算符枚举取哪一种。
 - `docs/specs/domain-integration-spec.md` 中 Rate Limit 章节的内容未核对。
-- `docs/data-design/p3-d-classification-w-t-m.md` 的 14 张 T 类表在 pin 处无迁移，来源未确认。
+- `docs/data-design/p3-d-classification-w-t-m.md` 的 14 个 T 类 entity 在 pin 处无对应表或迁移，来源未确认。
 - `frontend/e2e/` 中命中 `form` 的 5 个文件未逐条确认是否含表单用例。
 - REQ-WF-003 的实现状态依赖 domain-workflow，本文档未核对其代码。

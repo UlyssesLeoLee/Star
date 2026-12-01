@@ -55,10 +55,12 @@
 
 ## 3. 需求
 
+表中 `page.tsx` 指 `frontend/src/app/worktree/[id]/group/page.tsx`，`BranchWorkspace.tsx`、`RunWorkspaceShell.tsx`、`ProjectRunTree.tsx`、`groupProjection.tsx`、`navStore.ts`、`store.ts`、`ids.ts` 分别指 §5 所列同名路径；指向 `/worktree` 页面的引用写作 `frontend/src/app/worktree/page.tsx`。
+
 | 编号 | 需求 | 优先级 | 状态 | 证据 |
 |---|---|---|---|---|
 | FR-02-01 | 导航按 Project → Lane → Worktree → Branch 分层；Branch 下挂按工作流状态分组的任务；无 Lane 的 Worktree 归入默认分组 | P0 | 🟡 | 全局 live 树 `frontend/src/components/run/ProjectRunTree.tsx:503-534`（Branch 为非链接叶，:533-534）；fallback 树仅以文本"Worktree · {branch}"显示 Branch，无独立 Branch 叶 `ProjectRunTree.tsx:240-249`；群组树 `frontend/src/app/worktree/[id]/group/page.tsx:2636-2686`，任务挂在 Branch 下 `page.tsx:2662-2680` |
-| FR-02-02 | 选择 Worktree 后，导航、应用区、面包屑与 checkout 焦点使用同一授权上下文；焦点与授权 RunContext 不一致时不设置焦点 | P0 | 🟡 | 规范外壳校验 `frontend/src/components/run/RunWorkspaceShell.tsx:127-132`；URL 参数同步到导航状态 `frontend/src/app/worktree/page.tsx:530-536`；群组面包屑为固定文案 `page.tsx:2607`；BranchWorkspace 直接读取 store，无焦点校验 `frontend/src/components/run/BranchWorkspace.tsx:49-60` |
+| FR-02-02 | 选择 Worktree 后，导航、应用区、面包屑与 checkout 焦点使用同一授权上下文；焦点与授权 RunContext 不一致时不设置焦点 | P0 | 🟡 | 规范外壳校验 `frontend/src/components/run/RunWorkspaceShell.tsx:127-132`；URL 参数同步到导航状态 `frontend/src/app/worktree/page.tsx:530-536`；群组面包屑中 LANE 段为固定文字，Project 段读取 store `page.tsx:2607`；BranchWorkspace 直接读取 store，无焦点校验 `frontend/src/components/run/BranchWorkspace.tsx:49-60` |
 | FR-02-03 | LANE 级应用集为 Backlog / Sprint、Canvas、Workflow / LangGraph、BI / Benchmark、Plugins 五项；Agent 能力并入 Canvas | P0 | 🟡 | BranchWorkspace 五项 `BranchWorkspace.tsx:34-40`；群组页八项 `page.tsx:624-638`；规范外壳六项，仅两项可用 `RunWorkspaceShell.tsx:75, 218` |
 | FR-02-04 | 群组页应用深链 `?app=`；旧别名 task-card / jira / work-items 规范为 backlog，multica 规范为 task-flow；未知值回退 backlog | P1 | ✅ | `page.tsx:604-608`（resolveAppId）；`page.tsx:831-841`（currentApp 与 router.replace 规范化） |
 | FR-02-05 | BranchWorkspace 与规范外壳的应用页签可经 URL 深链恢复 | P2 | ⬜ | 页签为组件内 state `BranchWorkspace.tsx:55`；规范外壳 `activeApp` 为组件 state，解析时重置为 "Task Cards" `RunWorkspaceShell.tsx:110, 121` |
@@ -73,19 +75,19 @@
 | FR-02-14 | Plugins 应用只展示服务端授权的 registry 条目，导航不授予执行能力 | P1 | 🟡 | 群组页 registry 投影 `page.tsx:842-852`；执行界面未安装说明 `page.tsx:3334`；BranchWorkspace 读取 store 的 integrations `BranchWorkspace.tsx:195-214` |
 | FR-02-15 | 右侧栏含 Chat、Worktree、Team 三页签；Worktree 状态详情默认折叠 | P1 | ✅ | 群组页右侧面板 `page.tsx:3340-3381`，页签切换 `page.tsx:3383-3393`；详情默认关闭 `page.tsx:714, 3362-3363` |
 | FR-02-16 | 对话范围 WORKTREE / GLOBAL；GLOBAL 目标逐个选择且最多 20 个；选择本身不授予权限 | P1 | 🟡 | 群组页范围选择 `page.tsx:3405-3414`；目标列表仅在授权投影下读取 `page.tsx:1004-1026`，上限 `page.tsx:3419, 3434`；全局栏范围按钮 `frontend/src/components/chat/RightChatRail.tsx:222-260`；默认 WORKTREE `frontend/src/lib/chat/chatStore.ts:146`；提交未接通 |
-| FR-02-17 | 聊天记录与消息发送 | P1 | 🟡 | 记录区为空态 `page.tsx:3343-3352`；输入与发送禁用 `page.tsx:3456-3465`；客户端 `submitScopedChatMessage` 存在 `frontend/src/lib/group/worktreeGroupApi.ts:1137` 但前端无调用；后端路由已注册 `crates/star-api-rest/src/group_api/scoped_chat.rs:172` |
+| FR-02-17 | 聊天记录与消息发送 | P1 | 🟡 | 记录区为空态 `page.tsx:3343-3352`；输入与发送禁用 `page.tsx:3456-3465`；客户端 `submitScopedChatMessage` 存在 `frontend/src/lib/group/worktreeGroupApi.ts:1137`，前端无调用；后端路由已注册 `crates/star-api-rest/src/group_api/scoped_chat.rs:172` |
 | FR-02-18 | 数据来源标识：授权投影与本地预览分开展示，预览不混入真实视图 | P0 | 🟡 | 群组页头部徽标 `page.tsx:2612-2614`；Backlog 预览提示 `page.tsx:2745-2749`；BranchWorkspace 全文没有来源标识（`BranchWorkspace.tsx`） |
 | FR-02-19 | 会话缺失或授权失败时 fail closed，不以 seed 或本地数据冒充授权数据 | P0 | 🟡 | 投影失效进入错误态 `frontend/src/lib/group/groupProjection.tsx:239-243`；群组错误态 `page.tsx:2421-2431`；但 preview 下群组页读取 store `page.tsx:996-997`，BranchWorkspace 直接读 store `BranchWorkspace.tsx:49-54` |
-| FR-02-20 | Lane 绑定状态显式展示：未绑定远端、绑定信息缺失时必须可见 | P1 | 🟡 | "未绑定"徽标 `ProjectRunTree.tsx:195-197`、`page.tsx:2646-2648`、`BranchWorkspace.tsx:92`；群组页绑定文案为固定文本 `page.tsx:2607, 3367`；群组投影 Worktree 视图无 lane_id `groupProjection.tsx:112-118` |
+| FR-02-20 | Lane 绑定状态显式展示：未绑定远端、绑定信息缺失时必须可见 | P1 | 🟡 | "未绑定"徽标 `ProjectRunTree.tsx:195-197`、`page.tsx:2646-2648`、`BranchWorkspace.tsx:92`；群组页绑定信息行为固定文本 `page.tsx:3367`；群组投影 Worktree 视图无 lane_id `groupProjection.tsx:112-118` |
 | FR-02-21 | 规范路由 `/projects/{project_id}/runs/{engineering_run_id}/worktrees/{worktree_id}` 解析并校验 Project、Run 与 Worktree 绑定，校验通过后设置焦点 | P0 | ✅ | 路由页 `frontend/src/app/(app)/projects/[project_id]/runs/[engineering_run_id]/worktrees/[worktree_id]/page.tsx:18-22`；校验与设置焦点 `RunWorkspaceShell.tsx:118-138` |
 | FR-02-22 | 旧 Branch 前置路由重定向到规范路由，且不以旧 `branch_id` 授权 | P1 | ✅ | `frontend/src/app/(app)/projects/[project_id]/branches/[branch_id]/runs/[engineering_run_id]/worktrees/[worktree_id]/page.tsx:21-31` |
 | FR-02-23 | 规范外壳仅在焦点验证通过后开放 LANE 应用页签 | P0 | ✅ | `RunWorkspaceShell.tsx:217-224`；测试 `frontend/src/components/run/RunWorkspaceShell.test.tsx:249` |
-| FR-02-24 | Lane 数据模型与导航状态：Lane 类型、Worktree.lane_id 可选、导航状态含 Lane / Worktree / Branch 并与 URL 同步 | P0 | 🟡 | 类型 `frontend/src/types/ids.ts:437-447, 466-467`；导航状态 `frontend/src/lib/nav/navStore.ts:55-59, 245-246`；URL 同步 `worktree/page.tsx:530-536`；store 中 lanes 无写入动作 `frontend/src/lib/store.ts:177, 434` |
+| FR-02-24 | Lane 数据模型与导航状态：Lane 类型、Worktree.lane_id 可选、导航状态含 Lane / Worktree / Branch 并与 URL 同步 | P0 | 🟡 | 类型 `frontend/src/types/ids.ts:437-447, 466-467`；导航状态 `frontend/src/lib/nav/navStore.ts:55-59, 245-246`；URL 同步 `frontend/src/app/worktree/page.tsx:530-536`；store 中 lanes 无写入动作 `frontend/src/lib/store.ts:177, 434` |
 | FR-02-25 | Lane 可在本地创建、授权与列出，无远端身份时同样可用 | P0 | ⬜ | Lane 集合无创建动作 `store.ts:177, 434`；群组页无"新建 LANE"入口，仅有 Worktree 管理链接 `page.tsx:2712-2714` |
 | FR-02-26 | 侧栏树虚拟化与有界加载 | P0 | 🟡 | live 树虚拟窗口 `ProjectRunTree.tsx:88-90, 297-301`；fallback 树为普通列表 `ProjectRunTree.tsx:155`；规范外壳 Worktree 选择器有行数上限 `RunWorkspaceShell.tsx:74` |
 | FR-02-27 | Hook 策略入口位于"高级设置 → Hooks"，不作为 Worktree 树节点 | P2 | ✅ | 入口 `RunWorkspaceShell.tsx:229-232`，页面 `frontend/src/app/(app)/settings/advanced/[tab]/HookPolicyPage.tsx`；有效策略投影待接入 `RunWorkspaceShell.tsx:230` |
 | FR-02-28 | 顶栏功能页签可增删；默认集合为任务、画布、协同、沙盒、原型 | P2 | 🟡 | 顶栏页签 `frontend/src/components/AppHeader.tsx:102-125`；默认集合 `frontend/src/lib/nav/navStore.ts:94`；页签链接为全局模块地址，不带 Lane / Worktree 上下文 `AppHeader.tsx:219`；默认"协同"项为 `nema`（`frontend/src/lib/nav/registry.ts:574-577`），非 collaboration（`registry.ts:645-648`） |
-| FR-02-29 | 顶栏分支切换下拉（⎇ 分支 ▾） | P2 | ⬜ | 顶栏仅有写死文案的 workspace-switcher `AppHeader.tsx:71-81`（文案 "ACME Studio" 于 :78）；设计稿按钮 `docs/prototypes/2 · Branch 工作区 · 统一画布-html/Canvas.dc.html:27` 无对应代码控件 |
+| FR-02-29 | 顶栏分支切换下拉（⎇ 分支 ▾） | P2 | ⬜ | 顶栏仅有写死文案的 workspace-switcher `AppHeader.tsx:71-81`（文案 "ACME Studio" 于 :78）；设计稿按钮见原型目录 `docs/prototypes/2 · Branch 工作区 · 统一画布-html/` 中 Canvas.dc.html 第 27 行，代码中无对应控件 |
 | FR-02-30 | 全局右侧聊天栏默认展开为聊天 | P1 | ⬜ | 默认 `open=false` `frontend/src/components/chat/RightChatRail.tsx:53`；仅 localStorage `star-chat-rail-open` 可覆盖 `RightChatRail.tsx:56-60` |
 | FR-02-31 | 群组页右侧面板与全局右侧聊天栏职责不重复 | P1 | 🟡 | 两者均挂载：全局栏经 `frontend/src/components/AppShell.tsx:77`，群组页自有 aside `page.tsx:3340` 与底栏 `page.tsx:3398-3401`；视觉叠加未在本次静态核对中渲染确认 |
 | FR-02-32 | Team 页签：Runtime / Daemon 与 Worker / Router 小队在一处展示，控制动作在通道接入后启用 | P2 | 🟡 | 群组页 Team 页签 `page.tsx:3375-3379`；TeamPanel 动作禁用原因 `frontend/src/components/team/TeamPanel.tsx:100-104, 209-214` |
@@ -135,12 +137,12 @@
 
 | 方法与路径 | 客户端 | 后端 | 前端调用 |
 |---|---|---|---|
-| GET `/api/v1/worktrees/{worktree_id}/group-context` | `worktreeGroupApi.ts:860` | `crates/star-api-rest/src/group_api.rs:808-811`，handler `:791-804`，resolver `:507-520` | `groupProjection.tsx:166-245` 经 `loadProjection` |
+| GET `/api/v1/worktrees/{worktree_id}/group-context` | `frontend/src/lib/group/worktreeGroupApi.ts:860` | `crates/star-api-rest/src/group_api.rs:808-811`，handler `:791-804`，resolver `:507-520` | `groupProjection.tsx:166-245` 经 `loadProjection` |
 | GET `/api/v1/worktrees/{worktree_id}/group-apps` | `worktreeGroupApi.ts:864` | `crates/star-api-rest/src/group_api/group_apps.rs:268` | 群组页 registry 状态 `page.tsx:816-822` |
-| GET `/api/v1/worktrees/{worktree_id}/chat/targets` | `worktreeGroupApi.ts:1152-1162` | `crates/star-api-rest/src/group_api/scoped_chat.rs:168` | `page.tsx:1004-1026`、`page.tsx:1339` |
+| GET `/api/v1/worktrees/{worktree_id}/chat/targets` | `worktreeGroupApi.ts:1152-1162` | `crates/star-api-rest/src/group_api/scoped_chat.rs:168` | `page.tsx:1004-1026` |
 | POST `/api/v1/worktrees/{worktree_id}/chat/messages` | `worktreeGroupApi.ts:1137-1143` | `crates/star-api-rest/src/group_api/scoped_chat.rs:172` | 无前端调用 |
 
-路由挂载：`crates/star-api-rest/src/main.rs:141-155` 组装 GroupApiState 并挂载 `build_group_router`。
+路由挂载：`crates/star-api-rest/src/main.rs:141-155` 组装 GroupApiState，`main.rs:155` 挂载 `build_group_router`。
 
 客户端状态接口：`useNavStore` 的 `setLaneContext(laneId, worktreeId, branch)`（`frontend/src/lib/nav/navStore.ts:83, 245-246`）；`useStore` 的 `lanes`、`worktrees`、`workItems`、`sprints`、`workflows`、`integrations`（`frontend/src/components/run/BranchWorkspace.tsx:49-54`）。
 
@@ -155,8 +157,8 @@
 
 规范外壳焦点流程（`RunWorkspaceShell.tsx:118-138`）:
 
-1. 清空焦点，并把对话范围置为 GLOBAL。
-2. 读取 RunContext。
+1. 清空焦点，并把对话范围置为 GLOBAL（`:119-120`）。
+2. 读取 RunContext（`:124`）。
 3. 校验 project_id、engineering_run_id 与焦点 worktree_id 一致；不一致则抛出 `scope_mismatch`，状态进入 error，焦点不设置（`:127-135`）。
 4. 一致则设置焦点，并把对话范围置为 WORKTREE（`:131-132`）。
 
@@ -172,7 +174,7 @@ URL 到导航状态：`/worktree` 的 project_id、lane_id、worktree_id、branc
 
 ### 4.5 权限与安全
 
-- 群组 API 需要宿主会话提供的 access token；provider 仅在 `runDirectorySession` 存在时挂载（`frontend/src/app/providers.tsx:51-59`，根布局 `frontend/src/app/layout.tsx:75` 未传入会话）。
+- 群组 API 需要宿主会话提供的 access token；provider 仅在 `runDirectorySession` 存在时挂载（`frontend/src/app/providers.tsx:51-59`），根布局 `frontend/src/app/layout.tsx:75` 未传入会话。
 - 服务端 group-context 先校验 actor，再要求 `worktree:read` 范围（`crates/star-api-rest/src/group_api.rs:795-797`），resolver 在查询前设置租户上下文（`group_api.rs:526`）。
 - GLOBAL 目标列表的说明写明"提交时服务端会再次逐个授权"（`page.tsx:3418`）；提交路径未接通，授权复验不可由前端验证。
 - 插件导航不授予执行能力（`page.tsx:3334`）；规范外壳的插件页签禁用（`RunWorkspaceShell.tsx:218`）。
@@ -192,7 +194,7 @@ URL 到导航状态：`/worktree` 的 project_id、lane_id、worktree_id、branc
 
 ### 4.7 页面设计
 
-#### 4.7.1 /worktree
+### 4.7.1 /worktree
 
 文件: `frontend/src/app/worktree/page.tsx`（1296 行）。
 
@@ -200,14 +202,14 @@ URL 到导航状态：`/worktree` 的 project_id、lane_id、worktree_id、branc
 
 - 顶栏: AppHeader，由 `frontend/src/components/AppShell.tsx:49` 提供。
 - 侧栏: 全局 Sidebar，`frontend/src/app/layout.tsx:78`。
-- 主区: `AppShell.tsx:61-73`；页面内容 `worktree/page.tsx:613-620`。
+- 主区: `AppShell.tsx:61-73`；页面内容 `frontend/src/app/worktree/page.tsx:613-620`。
 - 右侧栏: 全局 RightChatRail，`AppShell.tsx:77`。
 - 底栏: 本页无页面级底栏。
 - 外壳入口: `frontend/src/app/worktree/layout.tsx:17-19`。
 
 组件树:
 
-- WorktreePage `worktree/page.tsx:356-362`，Suspense 包裹 WorktreePageInner `:377`。
+- WorktreePage `frontend/src/app/worktree/page.tsx:356-362`，Suspense 包裹 WorktreePageInner `:377`。
 - 无群组 API 分支 `:578-611`：BranchWorkspace（有参数时）`:582-584`，MagosLanePanel `:590`，GitBindingPanel `:593`。
 - UUID project 分支 `:574-576`：AuthenticatedWorktreeIndex，此分支不渲染 BranchWorkspace。
 - 群组 API 分支 `:613-620`：BranchWorkspace（有参数时）`:616-619`，PageHeader `:621-627`，项目选择器 `:662`。
@@ -216,32 +218,32 @@ URL 到导航状态：`/worktree` 的 project_id、lane_id、worktree_id、branc
 
 | 状态 | 触发 | 呈现 | 现状 |
 |---|---|---|---|
-| 正常 | 群组 API 可用，project_id 非 UUID，且同时带 worktree_id 与 branch | BranchWorkspace 渲染于页面顶部 `page.tsx:616-619` | 🟡 BranchWorkspace 数据来自 store，未经授权投影 |
-| 加载 | Suspense 未完成 | 骨架屏 `page.tsx:364-375` | ✅ |
-| 空 | 缺少 worktree_id 或 branch | 不渲染 BranchWorkspace，显示 Index 标题 `page.tsx:621-627` | ✅ |
-| 错误 | 所选 Project 不可用 | 警告卡片 `page.tsx:687-692` | 🟡 文案存在，授权错误码展示未核对 |
-| 未授权 | UUID project_id | 进入 AuthenticatedWorktreeIndex `page.tsx:574-576` | ❓ 401 或 403 在索引组件内的处理未在本页核对 |
-| 未接入 | 无群组 API provider | "worktree-directory-unavailable" 区块 `page.tsx:578-611` | ✅ |
+| 正常 | 群组 API 可用，project_id 非 UUID，且同时带 worktree_id 与 branch | BranchWorkspace 渲染于页面顶部 `frontend/src/app/worktree/page.tsx:616-619` | 🟡 BranchWorkspace 数据来自 store，未经授权投影 |
+| 加载 | Suspense 未完成 | 骨架屏 `frontend/src/app/worktree/page.tsx:364-375` | ✅ |
+| 空 | 缺少 worktree_id 或 branch | 不渲染 BranchWorkspace，显示 Index 标题 `frontend/src/app/worktree/page.tsx:621-627` | ✅ |
+| 错误 | 所选 Project 不可用 | 警告卡片 `frontend/src/app/worktree/page.tsx:687-692` | 🟡 文案存在，授权错误码展示未核对 |
+| 未授权 | UUID project_id | 进入 AuthenticatedWorktreeIndex `frontend/src/app/worktree/page.tsx:574-576` | ❓ 401 或 403 在索引组件内的处理未在本页核对 |
+| 未接入 | 无群组 API provider | "worktree-directory-unavailable" 区块 `frontend/src/app/worktree/page.tsx:578-611` | ✅ |
 
 交互:
 
 | 操作 | 前置条件 | 结果 | 接口或存储 | 现状 |
 |---|---|---|---|---|
-| 切换 Project | 授权目录已加载 | 写入 project_id 并 replace URL `page.tsx:524-528` | URL、navStore | ✅ |
-| 点选 Worktree（导航） | 同一 Lane 下的 Worktree | 写入 lane_id、worktree_id、branch 并进入本页 | URL、navStore（`ProjectRunTree.tsx:206-210`） | ✅ |
+| 切换 Project | 授权目录已加载 | 写入 project_id 并 replace URL `frontend/src/app/worktree/page.tsx:524-528` | URL、navStore | ✅ |
+| 点选 Worktree（导航） | 同一 Lane 下的 Worktree | 写入 lane_id、worktree_id、branch 并进入本页 | URL、navStore（`frontend/src/components/run/ProjectRunTree.tsx:206-210`） | ✅ |
 | 切换 BranchWorkspace 页签 | 参数齐全 | 组件内切换 `BranchWorkspace.tsx:101-123` | 组件 state | 🟡 不写入 URL |
 | 打开任务卡 | 点选 Backlog 任务 | 打开 WorkItemDetailDrawer `BranchWorkspace.tsx:131, 217-225` | store | 🟡 与群组页子窗口为两套实现 |
 
-数据: 客户端 store 的 projects、worktrees、agentSessions、localRuntimes（`page.tsx:382`）与 navStore（`:386-391`）；UUID 分支使用群组 API 索引。
+数据: 客户端 store 的 projects、worktrees、agentSessions、localRuntimes（`frontend/src/app/worktree/page.tsx:382`）与 navStore（`:386-391`）；UUID 分支使用群组 API 索引。
 
 与文档设计的差距:
 
 - FR-02-02：BranchWorkspace 不校验焦点，直接以 store 查找 Worktree（`BranchWorkspace.tsx:59`）。
 - FR-02-19：BranchWorkspace 无来源标识，preview 与 live 不区分（`BranchWorkspace.tsx` 全文）。
 - FR-02-05：页签不支持 URL 深链（`BranchWorkspace.tsx:55`）。
-- FR-02-01：BranchWorkspace 的数据入口只在非 UUID project_id 下可达（`worktree/page.tsx:574-576`），与 store 中的 project 标识方式并存。
+- FR-02-01：BranchWorkspace 的数据入口只在非 UUID project_id 下可达（`frontend/src/app/worktree/page.tsx:574-576`），与 store 中的 project 标识方式并存。
 
-#### 4.7.2 /worktree/[id]/group
+### 4.7.2 /worktree/[id]/group
 
 文件: `frontend/src/app/worktree/[id]/group/page.tsx`（3522 行）。该路由无独立 layout，由 `frontend/src/app/worktree/layout.tsx:17-19` 提供 AppShell。
 
@@ -269,7 +271,7 @@ URL 到导航状态：`/worktree` 的 project_id、lane_id、worktree_id、branc
 | 空 | live 且无任务，或筛选后为空 | "当前筛选下没有任务。" `page.tsx:2682`；AI 更新空态 `page.tsx:2693-2697`；聊天空态 `page.tsx:3348-3352` | ✅（AI 更新与聊天为占位） |
 | 错误 | 投影失败或会话失效 | role=alert 区块，明示"不会回退显示本地 seed 数据" `page.tsx:2421-2431` | ✅ |
 | 找不到 | store 中无该 Worktree（预览态） | "找不到 Worktree" `page.tsx:2434-2444` | ✅ |
-| 未授权 | 401 或 403 | 与错误态同路径；画布订阅 401/403 进入 error（`groupProjection.tsx:227-228`） | 🟡 普通投影的 401 与 403 不区分 |
+| 未授权 | 401 或 403 | 与错误态同一路径（`groupProjection.tsx:207-210`）；画布订阅的 401/403 进入 error（`groupProjection.tsx:227-228`） | 🟡 普通投影失败统一进入 error，未按 401 与 403 区分 |
 | 未接入（预览） | 无 provider | 头部"本地预览 · seed 任务已隐藏"`page.tsx:2612-2614`；Backlog 提示 `page.tsx:2745-2749`；聊天"未连接" `page.tsx:3346` | ✅ |
 | 禁用 | 无授权目标或未接通发送 | "新建任务"禁用 `page.tsx:2742`；输入与发送禁用 `page.tsx:3456-3465` | ✅ |
 
@@ -293,17 +295,17 @@ URL 到导航状态：`/worktree` 的 project_id、lane_id、worktree_id、branc
 与文档设计的差距:
 
 - FR-02-01：群组树在 Branch 下挂任务，与 FR-02-01 的叶节点描述不同；本文以 WBS 的分组设计为目标（见第 8 节）。
-- FR-02-02：面包屑为固定文本 `page.tsx:2607`，不随 Lane 绑定变化。
+- FR-02-02：面包屑中 LANE 段为固定文字 `page.tsx:2607`，不随 Lane 绑定变化。
 - FR-02-07：筛选不作用于 AI 更新 `page.tsx:2688-2697`。
 - FR-02-08：AI 更新无数据源 `page.tsx:2693-2697`。
 - FR-02-09：任务子窗口为 dialog，与 BranchWorkspace 的 WorkItemDetailDrawer 为两套实现。
 - FR-02-17：聊天发送未接通 `page.tsx:3456-3465`。
 - FR-02-18、FR-02-19：预览态读取 store `page.tsx:996-997`，与"预览不混入真实视图"的要求不完全一致。
-- FR-02-20：绑定文案固定 `page.tsx:2607, 3367`。
+- FR-02-20：绑定信息行为固定文本 `page.tsx:3367`。
 - FR-02-25：无 Lane 创建入口（`page.tsx:2712-2714`）。
 - FR-02-31：群组页右侧面板与全局右侧栏同时挂载。
 
-#### 4.7.3 /projects/[project_id]/runs/[engineering_run_id]/worktrees/[worktree_id]
+### 4.7.3 /projects/[project_id]/runs/[engineering_run_id]/worktrees/[worktree_id]
 
 文件: `frontend/src/app/(app)/projects/[project_id]/runs/[engineering_run_id]/worktrees/[worktree_id]/page.tsx`（22 行，直接渲染 `RunWorkspaceShell`，`frontend/src/components/run/RunWorkspaceShell.tsx:101`）。
 
@@ -325,46 +327,46 @@ URL 到导航状态：`/worktree` 的 project_id、lane_id、worktree_id、branc
 | 状态 | 触发 | 呈现 | 现状 |
 |---|---|---|---|
 | 正常 | 焦点验证通过 | 页头显示 Checkout 焦点，LANE 应用页签可用（Task Cards、BI） `RunWorkspaceShell.tsx:210-224` | ✅ |
-| 无效路径 | 路径参数无法构造 href | "LANE 路径无效" `:202` | ✅ |
-| 加载 | 会话或上下文未就绪 | "正在验证 Project 与 LANE 授权…" `:203-204` | ✅ |
-| 错误 | RunContext 读取失败或 scope_mismatch | role=alert "LANE 工作区暂不可用" `:205`；错误来源 `:129, 135` | ✅ |
-| 无焦点 | 仅 Project 与 Run 有效 | 显示 Worktree 选择区，不挂载 LANE 应用 `:233-259` | ✅ |
-| 空 | 当前 LANE 无授权 Worktree | "此 LANE 当前没有…" `:241` | ✅ |
-| 未接入 | 服务端未开放 Task Cards 读取 | 页签仍可见但内容禁用，文案说明不回退演示数据 `:226` | ✅ |
-| 禁用 | 非 Task Cards 与 BI 的页签 | disabled 并标注"待迁移" `:218` | ✅ |
+| 无效路径 | 路径参数无法构造 href | "LANE 路径无效" `RunWorkspaceShell.tsx:202` | ✅ |
+| 加载 | 会话或上下文未就绪 | "正在验证 Project 与 LANE 授权…" `RunWorkspaceShell.tsx:203-204` | ✅ |
+| 错误 | RunContext 读取失败或 scope_mismatch | role=alert "LANE 工作区暂不可用" `RunWorkspaceShell.tsx:205`；错误来源 `:129, 135` | ✅ |
+| 无焦点 | 仅 Project 与 Run 有效 | 显示 Worktree 选择区，不挂载 LANE 应用 `RunWorkspaceShell.tsx:233-259` | ✅ |
+| 空 | 当前 LANE 无授权 Worktree | "此 LANE 当前没有…" `RunWorkspaceShell.tsx:241` | ✅ |
+| 未接入 | 服务端未开放 Task Cards 读取 | 页签仍可见但内容禁用，文案说明不回退演示数据 `RunWorkspaceShell.tsx:226` | ✅ |
+| 禁用 | 非 Task Cards 与 BI 的页签 | disabled 并标注"待迁移" `RunWorkspaceShell.tsx:218` | ✅ |
 
 交互:
 
 | 操作 | 前置条件 | 结果 | 接口或存储 | 现状 |
 |---|---|---|---|---|
-| 选择 Worktree | 无焦点 | 导航到带 worktree 的规范路由 `:248` | 路由 | ✅ |
-| 搜索 Worktree | 已加载行 | 过滤已加载行 `:244-245` | 组件 state | ✅ |
-| 加载更多 Worktree | 有 next_cursor | 追加分页 `:257` | `listWorktrees` | ✅ 有界 |
-| 切换 LANE 应用 | 焦点已设置 | 切换 Task Cards 或 BI `:218` | 组件 state | 🟡 其余页签禁用 |
-| 切换聊天范围 | 焦点已设置时可选 WORKTREE | 切换按钮状态 `:264` | 组件 state | 🟡 输入与发送禁用 |
-| 打开 Hook 设置 | 无 | 跳转 `/settings/advanced/hooks` `:231` | 路由 | ✅ 有效策略投影待接入 |
+| 选择 Worktree | 无焦点 | 导航到带 worktree 的规范路由 `RunWorkspaceShell.tsx:248` | 路由 | ✅ |
+| 搜索 Worktree | 已加载行 | 过滤已加载行 `RunWorkspaceShell.tsx:244-245` | 组件 state | ✅ |
+| 加载更多 Worktree | 有 next_cursor | 追加分页 `RunWorkspaceShell.tsx:257` | `listWorktrees` | ✅ 有界 |
+| 切换 LANE 应用 | 焦点已设置 | 切换 Task Cards 或 BI `RunWorkspaceShell.tsx:218` | 组件 state | 🟡 其余页签禁用 |
+| 切换聊天范围 | 焦点已设置时可选 WORKTREE | 切换按钮状态 `RunWorkspaceShell.tsx:264` | 组件 state | 🟡 输入与发送禁用 |
+| 打开 Hook 设置 | 无 | 跳转 `/settings/advanced/hooks` `RunWorkspaceShell.tsx:231` | 路由 | ✅ 有效策略投影待接入 |
 
-数据: `useRunDirectory` 提供 client 与 status `RunWorkspaceShell.tsx:102`；RunContext 来自 `client.getRunContext`（`:124`）；Worktree 列表来自 `listWorktrees`（`lib/run/runDirectoryApi.ts`）。
+数据: `useRunDirectory` 提供 client 与 status `RunWorkspaceShell.tsx:102`；RunContext 来自 `client.getRunContext`（`RunWorkspaceShell.tsx:124`）；Worktree 列表来自 `listWorktrees`（`frontend/src/lib/run/runDirectoryApi.ts`）。
 
 与文档设计的差距:
 
 - FR-02-03：Inbox、Canvas、Workflow、Plugin 页签仅显示"待迁移"且禁用 `RunWorkspaceShell.tsx:75, 218`。
-- FR-02-05：页签无 URL 深链，初值固定为 Task Cards（`:110, 121`）。
+- FR-02-05：页签无 URL 深链，初值固定为 Task Cards（`RunWorkspaceShell.tsx:110, 121`）。
 - FR-02-20：Lane 绑定信息未在页头呈现。
-- FR-02-28、FR-02-31：聊天范围按钮只改变展示态，不接入聊天 runtime（`:266`）。
+- FR-02-28、FR-02-31：聊天范围按钮只改变展示态，不接入聊天 runtime（`RunWorkspaceShell.tsx:266`）。
 
-#### 4.7.4 /projects/[project_id]/branches/[branch_id]/runs/[engineering_run_id]/worktrees/[worktree_id]
+### 4.7.4 /projects/[project_id]/branches/[branch_id]/runs/[engineering_run_id]/worktrees/[worktree_id]
 
 文件: `frontend/src/app/(app)/projects/[project_id]/branches/[branch_id]/runs/[engineering_run_id]/worktrees/[worktree_id]/page.tsx`（32 行，仅重定向）。
 
-布局: 无页面 UI；重定向前由 `(app)/layout.tsx` 的外壳约束（无可见输出）。
+布局: 无页面 UI；重定向前由 `frontend/src/app/(app)/layout.tsx` 的外壳约束（无可见输出）。
 
 状态矩阵:
 
 | 状态 | 触发 | 呈现 | 现状 |
 |---|---|---|---|
-| 有效 | canonicalRunWorktreeHref 构造成功 | 重定向到规范路由 `page.tsx:25-31` | ✅ |
-| 无效 | 构造失败 | notFound `page.tsx:26-30` | ✅ |
+| 有效 | canonicalRunWorktreeHref 构造成功 | 重定向到规范路由 `page.tsx:31` | ✅ |
+| 无效 | 构造失败 | catch 后 notFound `page.tsx:28-30` | ✅ |
 
 交互: 无。
 
@@ -410,20 +412,20 @@ URL 到导航状态：`/worktree` 的 project_id、lane_id、worktree_id、branc
 |---|---|---|
 | 三套 LANE 应用集（BranchWorkspace 5、群组页 8、规范外壳 6）并存 | 同一 Lane 在不同入口看到不同功能，用户无法确定权威入口 | 以 FR-02-03 的五项为唯一集合；群组页与规范外壳收敛到同一组件；删除或映射多余页签 |
 | Lane 集合无写入路径（`store.ts:177, 434`），也无创建 UI | 无法在本地创建、授权或列出 Lane，Worktree 无法稳定归属 Lane | 增加 Lane 的 store action 或服务端 Lane owner 接口；群组页与导航接入同一来源 |
-| 群组页绑定文案为固定文本，群组投影无 lane_id（`groupProjection.tsx:112-118`） | 绑定状态不真实，"未绑定"无法依据服务端事实显示 | 在 group-context 投影中加入 Lane 绑定字段，并替换 `page.tsx:2607, 3367` 的固定文案 |
+| 群组页绑定信息为固定文本，群组投影无 lane_id（`groupProjection.tsx:112-118`） | 绑定状态不真实，"未绑定"无法依据服务端事实显示 | 在 group-context 投影中加入 Lane 绑定字段，并替换 `page.tsx:3367` 的固定文本 |
 | BranchWorkspace 直接读 store，无来源标识、无焦点校验，写死 reporterId 与 canvas-001（`BranchWorkspace.tsx:59, 139, 223`） | 预览数据可能被当作授权数据；任务报告人与画布目标不随会话变化 | 改为读取授权投影或显式标注预览；reporterId 来自会话；画布目标来自 Lane 上下文 |
-| 聊天发送未接通（`page.tsx:3456-3465`；`submitScopedChatMessage` 无调用） | 对话范围与目标选择无法产生效果 | 接入 `submitScopedChatMessage` 与 transcript 读取，并在提交时复验授权 |
+| 聊天发送未接通（`page.tsx:3456-3465`；`submitScopedChatMessage` 无前端调用） | 对话范围与目标选择无法产生效果 | 接入 `submitScopedChatMessage` 与 transcript 读取，并在提交时复验授权 |
 | AI 更新与聊天记录无数据源（`page.tsx:2693-2697, 3348-3352`） | AI 更新页签与右侧聊天为占位 | 接入事件流或 transcript；筛选同时作用于 AI 更新 |
 | 任务子窗口两套实现（group dialog 与 WorkItemDetailDrawer） | 行为与键盘交互不一致；维护成本高 | 统一为 WorkItemDetailDrawer 形态的同一子窗口（见第 8 节裁决） |
 | 全局右侧聊天栏默认折叠（`RightChatRail.tsx:53`） | 与 WBS 的"默认展开聊天"目标不一致 | 按第 8 节裁决改为默认展开，或订正目标 |
 | 群组页右侧面板与全局右侧栏同时挂载（`AppShell.tsx:77`，`page.tsx:3340`） | 视觉与快捷键重复，聊天入口分散 | 明确群组页隐藏全局栏或合并为一个右栏，并做渲染核对 |
-| 默认部署不挂载群组 API provider（`app/layout.tsx:75`） | 群组页只能预览，BranchWorkspace 读取通常为空的 store | 明确 web 版会话注入方式；未接入时以显式空态替代 store 回退 |
+| 默认部署不挂载群组 API provider（`frontend/src/app/layout.tsx:75`） | 群组页只能预览，BranchWorkspace 读取通常为空的 store | 明确 web 版会话注入方式；未接入时以显式空态替代 store 回退 |
 | BI 统计计算未渲染（`BranchWorkspace.tsx:67-74`） | 计算成本白费，BI 页签信息量不足 | 渲染统计卡片或删除计算 |
 | 规范外壳的 Hook 有效策略投影待接入（`RunWorkspaceShell.tsx:230`） | 用户无法看到有效策略与执行结果 | 接入 Hook 投影的只读展示，保留深链 |
 | 顶栏无分支切换与 Branch 上下文（`AppHeader.tsx:71-81, 219`） | 顶栏页签不随 Worktree 变化，"⎇ 分支 ▾"无对应控件 | 增加分支切换与上下文参数；页签链接携带 lane / worktree |
 | 顶栏"协同"默认指向 `nema`（`navStore.ts:94`，`registry.ts:574-577`） | 标签名称与目标模块不一致 | 默认集合改为 collaboration 或更名，与设计稿一致 |
-| 无 Lane 归类文案不统一（群组页"未归类" `page.tsx:2645`；fallback "默认 LANE"，`zh-CN.ts:49`） | 同一状态两种文案 | 统一为第 8 节裁决的文案 |
-| `/work-item` 路由残留（`redirects.ts:93-96` 仅重定向精确路径，`app/(app)/work-item/[id]/page.tsx` 存在） | 任务卡存在第二入口 | 在任务子窗口统一后移除入口，保留重定向 |
+| 无 Lane 归类文案不统一（群组页"未归类" `page.tsx:2645`；fallback "默认 LANE"，`frontend/src/lib/i18n/zh-CN.ts:49`） | 同一状态两种文案 | 统一为第 8 节裁决的文案 |
+| `/work-item` 路由残留（`frontend/src/lib/redirects.ts:93-96` 仅重定向精确路径，`frontend/src/app/(app)/work-item/[id]/page.tsx` 存在） | 任务卡存在第二入口 | 在任务子窗口统一后移除入口，保留重定向 |
 
 ## 7. 验收与测试
 
@@ -433,7 +435,7 @@ URL 到导航状态：`/worktree` 的 project_id、lane_id、worktree_id、branc
 - `frontend/src/components/run/RunWorkspaceShell.test.tsx`：未聚焦时只显示目录选择、不挂载 LANE 应用（`:154`）；Worktree 选择器的分页、去重与行数预算（`:175, 206, 223, 238`）；验证焦点后显示 LANE 应用（`:249`）。
 - `frontend/src/components/run/ProjectRunTree.test.tsx`：选择 Project 清除 Worktree 焦点（`:114`）；展开与键盘导航（`:128, 146`）。
 - `frontend/src/lib/nav/__tests__/navStore.test.ts`：页签与侧栏初始化、持久化键与 v3 迁移（`:21, 37, 148, 192`），拒绝将 worktree 模块加入侧栏（`:218`）。
-- `frontend/src/components/__tests__/SidebarProjectWorktreeNavigation.test.tsx`：Worktree 控制中心位于 Home 区（`:100`）；Worktree 行的生命周期与绑定事实（`:132`）。
+- `frontend/src/components/__tests__/SidebarProjectWorktreeNavigation.test.tsx`：Worktree 控制中心位于 Home 区（`:100`）；Run Worktree 行的生命周期与绑定事实（`:132`）。
 - `frontend/src/app/providers.test.tsx`：会话代际切换（`:74-93`）。
 
 已核对可验证的内容（静态）:
@@ -442,7 +444,7 @@ URL 到导航状态：`/worktree` 的 project_id、lane_id、worktree_id、branc
 
 未覆盖或未核实:
 
-- BranchWorkspace、群组页的页签与导航、聊天范围与右侧栏：无单元测试，无 e2e（`frontend/e2e/` 中的 worktree 规格面向画布与 MSW 接口，`worktree-canvas.spec.ts`、`worktree-creation-flow.spec.ts`）。
+- BranchWorkspace、群组页的页签与导航、聊天范围与右侧栏：无单元测试，无 e2e（`frontend/e2e/` 中的 worktree 规格面向画布与 MSW 接口，`frontend/e2e/worktree-canvas.spec.ts`、`frontend/e2e/worktree-creation-flow.spec.ts`）。
 - 群组页在宿主会话存在时的端到端行为（❓）。
 - 全局右侧栏与群组页右栏的视觉叠加（❓）。
 - group-context 的专门后端测试（❓；仅核对到路由与 resolver 实现）。
@@ -452,11 +454,11 @@ URL 到导航状态：`/worktree` 的 project_id、lane_id、worktree_id、branc
 
 | 源文档 | 吸收内容 | 与代码或其他源的差异 | 裁决 |
 |---|---|---|---|
-| `docs/prototypes/2 · Branch 工作区 · 统一画布-html/README.md` | 原型为参考稿，实现应复刻视觉值而非照搬标记；原型目录与运行方式 | 无 | 作为设计参考，不作为实现依据 |
-| `docs/prototypes/2 · Branch 工作区 · 统一画布-html/Canvas.dc.html`（最后变更 af0da2a9，2026-11-15） | 顶栏"Branch 功能"页签：任务、画布、协同、沙盒、原型，加"添加页签"；顶栏分支按钮（`:27-34`） | "协同"链接指向 Docs 原型，代码默认集合为 `nema`；分支按钮无代码控件；画布主体属于 F06 | 顶栏功能页签采用本稿的五项为目标；分支按钮作为目标；"协同"映射在第 6 节列为差距 |
+| `docs/prototypes/` 下 Branch 工作区原型目录内的 README.md | 原型为参考稿，实现应复刻视觉值而非照搬标记；原型目录与运行方式 | 无 | 作为设计参考，不作为实现依据 |
+| `docs/prototypes/` 下 Branch 工作区原型目录内的 Canvas.dc.html（最后变更 af0da2a9，2026-11-15） | 顶栏"Branch 功能"页签：任务、画布、协同、沙盒、原型，加"添加页签"；顶栏分支按钮（第 27–34 行） | "协同"链接指向 Docs 原型，代码默认集合为 `nema`；分支按钮无代码控件；画布主体属于 F06 | 顶栏功能页签采用本稿的五项为目标；分支按钮作为目标；"协同"映射在第 6 节列为差距 |
 | `docs/frontend/design/mockups/branch-workspace-v1.svg`（最后变更 71709f62，2026-11-13） | 左树止于 Branch；顶栏分支选择器；九项顶栏页签；任务主区按状态分列；任务详情右侧子窗口；右栏聊天与 Team；底部 WORKTREE / GLOBAL | 树叶子与 WBS 的任务分组不同；九项页签与 WBS 五项不同；代码无分支选择器 | 树的任务挂载采用 WBS（见下）；页签集合采用 WBS 五项；顶栏九项为旧稿，不作为目标 |
 | `docs/architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md`（v1.5，最后变更 5d25d914，2026-11-15） | Lane 模型与命名；五项 LANE 应用；群组左侧双页签与分组；右栏三页签与 WORKTREE / GLOBAL；统一授权上下文；Agent 并入 Canvas；内部 engineering_run 命名保留 | §0 写"RightChatRail 默认展开"，代码默认折叠；WBS 2.3 写"/work-item 不再作入口"，代码仍有页面与少量入口；WBS 状态为计划中的自述 | 作为目标设计的主要来源；代码为当前状态的依据 |
-| `docs/features/F02-branch-workspace.md`（基线中的既有版本，声明的核对基线为 cdd00a78） | 需求候选与证据线索 | 其行号与声明基线不适用于 637ed19d；多条主张需要重新核对 | 需求编号重新定义；仅保留经 637ed19d 行号核对的主张 |
+| `docs/features/F02-branch-workspace.md`（同路径的既有功能文档，声明基线为 cdd00a78） | 需求候选与证据线索 | 其行号与声明基线不适用于 637ed19d；多条主张需逐条重新核对 | 不作为证据来源；主张以 637ed19d 的代码与行号逐条核对 |
 | `docs/reports/PHASE-DELIVERY-SYNC-20261118.md:124` | "外壳已有；应用页签三套并存；Lane 无写入路径；聊天未接通" | 与代码一致 | 交叉核对，不作为设计来源 |
 | 代码（637ed19d）：第 3 节证据所列文件 | 当前实现与状态 | 无 | 作为当前状态的依据 |
 | `docs/features/F01-nav-project-lane.md`、`F03-worktree-domain.md`、`F04-task-board.md`、`F06-unified-canvas.md`、`F07`、`F08`、`F10`、`F12`–`F17` | 仅确认文件存在，作为边界参照 | 未读取正文 | 不纳入本文裁决 |

@@ -1,6 +1,19 @@
 /*
-@cypher schema=1 source_sha256=bac84c9c329eda35a045bbd84e9b70654bad5dc270ff51ecd945e872aab1a065
+@cypher schema=1 source_sha256=03931a93299dbd7e6882b855f8e1b48668dccd216ed6c72ea571ffb22bad608a
 MERGE (self:File {path:"frontend/src/lib/nav/registry.ts"})
+MERGE (allModules:Symbol {id:"frontend/src/lib/nav/registry.ts::ALL_MODULES",kind:"constant"})
+MERGE (matrixGroups:Symbol {id:"frontend/src/lib/nav/registry.ts::MODULE_GROUPS",kind:"constant"})
+MERGE (matrixIds:Symbol {id:"frontend/src/lib/nav/registry.ts::matrixModuleIds",kind:"constant"})
+MERGE (matrixModules:Symbol {id:"frontend/src/lib/nav/registry.ts::MATRIX_MODULES",kind:"constant"})
+MERGE (matrixAliases:Symbol {id:"frontend/src/lib/nav/registry.ts::MATRIX_SEARCH_ALIASES",kind:"constant"})
+MERGE (self)-[:DEFINES]->(allModules)
+MERGE (self)-[:DEFINES]->(matrixGroups)
+MERGE (self)-[:DEFINES]->(matrixIds)
+MERGE (self)-[:DEFINES]->(matrixModules)
+MERGE (self)-[:DEFINES]->(matrixAliases)
+MERGE (matrixModules)-[:READS]->(allModules)
+MERGE (matrixIds)-[:READS]->(matrixGroups)
+MERGE (matrixModules)-[:READS]->(matrixIds)
 @endcypher
 */
 import {
@@ -733,75 +746,61 @@ export const NAV_GROUP_ORDER: NavGroupId[] = [
 
 
 // =====================================================================
-// MODULE_GROUPS — 模块汇总 (per 2026-11-14 用户发令: 添加模块界面汇总成
-// 少数模块, 近似功能做成标签, 降低认知负荷)
-// 归并依据: 44 个实际模块 + 页面合并图 (Sitemap.dc.html) 参考结构
-//   Branch 固定页签(任务/画布) + 可添加页签(验证/BI/插件) + 全局组 + 设置
-// 归并结果: 6 模块 + 设置(右上角用户菜单, 不算模块)
-//   1. 任务 (看板/Backlog/时间线/问题/规划/Sprint/Worktree)
-//   2. 画布 (白板/Agent画布/关系图 — 只无限画布类, per 二轮收紧)
-//   3. 执行 (开发/重构/NEMA/验证/反馈)
-//   4. 分析 (概览/运维/审计/沙盒)
-//   5. Agent 中心 (会话/Runtime/远程/搜索 + 收件箱流)
-//   6. 插件 (集成/Webhooks/开发者控制台/SCM/自动化)
+// APP MATRIX curated groups. ALL_MODULES remains the compatibility registry for
+// existing pins, links and search; a matrix entry is not proof of live capability.
 // =====================================================================
+export type ModuleGroupId = "tasks" | "canvas" | "execution" | "analytics" | "agents" | "plugins";
+
 export interface ModuleGroupDef {
-  /** 组 id (英文 key) */
-  id: string;
-  /** 组显示名 (zh) */
-  name: string;
-  /** 组副标题 (一句话说明) */
-  blurb: string;
-  /** 组内模块 (标签) — registry 模块 id */
+  id: ModuleGroupId;
+  /** Curated module IDs, not all compatibility entries. */
   tabs: string[];
-  /** 点击添加时默认加到顶栏的标签 (默认 = 第一个) */
-  defaultTab?: string;
+  defaultTab: string;
 }
 
 export const MODULE_GROUPS: ModuleGroupDef[] = [
   {
     id: "tasks",
-    name: "任务",
-    blurb: "看板 · 迭代 · 规划 · Worktree 全生命周期",
-    tabs: ["kanban", "backlog", "timeline", "issues", "planning", "worktree"],
+    tabs: ["projects", "kanban"],
     defaultTab: "kanban",
   },
   {
     id: "canvas",
-    name: "画布",
-    blurb: "全部无限画布集中: 白板/Agent画布/关系图 (标签切换)",
-    tabs: ["canvas", "agent-view", "agent-relationships"],
+    tabs: ["canvas", "nema"],
     defaultTab: "canvas",
   },
   {
     id: "execution",
-    name: "执行",
-    blurb: "开发 · 重构 · NEMA · 验证 · 反馈 · 原型",
-    tabs: ["development", "refactor", "nema", "validation", "feedback", "prototype"],
-    defaultTab: "development",
+    tabs: ["workflow"],
+    defaultTab: "workflow",
   },
   {
     id: "analytics",
-    name: "分析",
-    blurb: "概览 · 运维 · 审计日志 · 沙盒",
-    tabs: ["analytics", "ops", "audit", "sandbox"],
+    tabs: ["analytics"],
     defaultTab: "analytics",
   },
   {
-      id: "agents",
-      name: "Agent 中心",
-      blurb: "会话 · Runtime · 远程 · 搜索 · 收件箱流",
-      tabs: ["agents", "agent-windows", "local-runtime", "remote", "search", "inbox", "review", "notification"],
-      defaultTab: "agents",
-    },
+    id: "agents",
+    tabs: ["team", "agents", "inbox"],
+    defaultTab: "agents",
+  },
   {
     id: "plugins",
-    name: "插件",
-    blurb: "集成 · Webhooks · 开发者控制台 · SCM · 自动化",
-    tabs: ["integration", "webhooks", "developer-console", "scm", "automation"],
-    defaultTab: "integration",
+    tabs: ["settings", "scm"],
+    defaultTab: "settings",
   },
 ];
+
+const matrixModuleIds = new Set(MODULE_GROUPS.flatMap((group) => group.tabs));
+export const MATRIX_MODULES = ALL_MODULES.filter((module) => matrixModuleIds.has(module.id));
+
+/** Former entries whose existing views are reachable from a retained module. */
+export const MATRIX_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  projects: ["timeline", "backlog"],
+  kanban: ["issues"],
+  inbox: ["notification"],
+  settings: ["advanced-settings", "api-keys", "cli-profiles", "developer-console", "webhooks", "identity", "permission", "tenant", "integration"],
+};
 
 /** 设置域模块 (右上角用户菜单, 不算汇总模块) */
 export const SETTINGS_DOMAIN_IDS = [

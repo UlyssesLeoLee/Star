@@ -195,7 +195,7 @@ export default function KanbanPage() {
   const [serverRefreshKey, setServerRefreshKey] = useState(0);
   const serverMode =
     hostConnected && runDirectory.client !== null && selectedWorktreeId !== "";
-  const createDisabled = unauthorized || !hostConnected;
+  const createDisabled = unauthorized || !hostConnected || !serverMode;
 
   const newIdempotencyKey = () =>
     `kanban-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -280,10 +280,18 @@ export default function KanbanPage() {
     // 未接入/未授权: 禁止写本地 seed (per 2026-11-16, 本地 seed 不冒充正式任务)
     if (createDisabled) {
       setCreateFailure({
-        reason: unauthorized ? "当前会话未授权 (401)" : "宿主会话未接入",
+        reason: unauthorized
+          ? "当前会话未授权 (401)"
+          : !hostConnected
+            ? "宿主会话未接入"
+            : runDirectory.client === null
+              ? "目录会话不可用"
+              : "未选择 Worktree 上下文",
         hint: unauthorized
           ? "会话已失效 — 重新登录后再创建任务卡。"
-          : "需要宿主接入授权会话后才能创建服务端任务卡。",
+          : !hostConnected
+            ? "需要宿主接入授权会话后才能创建服务端任务卡。"
+            : "先在目录中选中 Worktree，再创建任务卡；本地草稿不会冒充正式任务。",
         link: "/settings",
       });
       return;
@@ -333,51 +341,6 @@ export default function KanbanPage() {
         }
       }
       return;
-    }
-    try {
-      const tenantId = session?.payload.tenant_id;
-      const reporterId = session?.payload.user_id;
-      if (!tenantId || !reporterId) {
-        throw new Error("缺少必要上下文: tenant_id/reporter_id");
-      }
-      addWorkItem({
-        tenant_id: tenantId,
-        project_id: projectId || "",
-        title,
-        kind: "task",
-        status: "todo",
-        priority: "p2",
-        reporter_id: reporterId,
-        story_points: Number(draftPoints) || 3,
-        labels: [
-          ...(draftIpaFlow ? [draftIpaFlow.split(" ")[0]] : []),
-          ...(draftFile && draftFile !== "无" ? [`file:${draftFile}`] : []),
-        ],
-        workflow_id: draftWorkflow || undefined,
-        description:
-          draftFile && draftFile !== "无"
-            ? `关联文件: ${draftFile}`
-            : undefined,
-        // per 2026-11-21: 本地创建同样绑定当前 branch (隔离数据; 本地无 UUID, 按名绑定)
-        branch_id: selectedBranch || null,
-        branch_name: selectedBranch || null,
-        // per 2026-11-22: 日历点击日期创建时预填 due_date
-        due_date: dueDateOverride || undefined,
-        // P0: 标记本地任务, 用于可见集合分离
-        localOnly: true as any,
-      });
-      setDraftTitle("");
-      setDraftIpaFlow("ipa-s05-002 ソースコード作成");
-      setDraftWorkflow("");
-      setDraftFile("");
-      setDraftPoints("3");
-      setDueDateOverride(null);
-      setActiveView("IPA 流程图");
-    } catch {
-      setCreateFailure({
-        reason: "本地创建失败",
-        hint: "本地 store 写入异常 — 刷新页面后重试。",
-      });
     }
   };
 
@@ -944,8 +907,8 @@ export default function KanbanPage() {
             className="flex items-center gap-1.5 text-[11px] text-warn"
           >
             <span className="size-1.5 rounded-full bg-warn" />
-            未接入授权会话 — 创建与移动操作已禁用 (本地 seed
-            数据不作为任务事实写入)。宿主会话接入后自动恢复。
+            缺少授权写入上下文 (宿主会话 / Worktree) — 创建与移动已禁用；
+            本地 seed 与本地草稿不冒充正式任务。上下文齐备后自动恢复。
           </div>
         )}
 
