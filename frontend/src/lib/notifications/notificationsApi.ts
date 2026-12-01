@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=cd3ceb3b16153c352b9bbac60f42b29e4751a8f434250519777cf42349b2521c
+@cypher schema=1 source_sha256=b27878959466cdb589b53cad7880cb9de24d7d46d5ced0f5e3a47ca7cb5406e7
 MERGE (self:File {path:"frontend/src/lib/notifications/notificationsApi.ts"})
 MERGE (realMode:File {path:"frontend/src/mocks/real-mode.ts"})
 MERGE (notifTypes:File {path:"frontend/src/types/notifications.ts"})
@@ -10,6 +10,12 @@ MERGE (fetchUnreadCount:Symbol {id:"frontend/src/lib/notifications/notifications
 MERGE (listComments:Symbol {id:"frontend/src/lib/notifications/notificationsApi.ts::listComments",kind:"function"})
 MERGE (addComment:Symbol {id:"frontend/src/lib/notifications/notificationsApi.ts::addComment",kind:"function"})
 MERGE (deleteComment:Symbol {id:"frontend/src/lib/notifications/notificationsApi.ts::deleteComment",kind:"function"})
+MERGE (request:Symbol {id:"frontend/src/lib/notifications/notificationsApi.ts::requestJson",kind:"function"})
+MERGE (deadline:Symbol {id:"frontend/src/lib/notifications/notificationsApi.ts::NOTIFICATIONS_REQUEST_TIMEOUT_MS",kind:"constant"})
+MERGE (operation:Symbol {id:"frontend/src/lib/notifications/notificationsApi.ts::requestJson.operation",kind:"function"})
+MERGE (cancelBody:Symbol {id:"frontend/src/lib/notifications/notificationsApi.ts::cancelResponseBody",kind:"function"})
+MERGE (requestStarted:Symbol {id:"frontend/src/lib/notifications/notificationsApi.ts::requestJson.requestStarted",kind:"state"})
+MERGE (outcomeSuffix:Symbol {id:"frontend/src/lib/notifications/notificationsApi.ts::requestJson.outcomeSuffix",kind:"function"})
 MERGE (self)-[:IMPORTS]->(realMode)
 MERGE (self)-[:IMPORTS]->(notifTypes)
 MERGE (self)-[:DEFINES]->(listNotifications)
@@ -19,6 +25,25 @@ MERGE (self)-[:DEFINES]->(fetchUnreadCount)
 MERGE (self)-[:DEFINES]->(listComments)
 MERGE (self)-[:DEFINES]->(addComment)
 MERGE (self)-[:DEFINES]->(deleteComment)
+MERGE (self)-[:DEFINES]->(request)
+MERGE (self)-[:DEFINES]->(deadline)
+MERGE (self)-[:DEFINES]->(cancelBody)
+MERGE (request)-[:READS]->(deadline)
+MERGE (request)-[:DEFINES]->(operation)
+MERGE (request)-[:DEFINES]->(requestStarted)
+MERGE (request)-[:DEFINES]->(outcomeSuffix)
+MERGE (request)-[:CALLS]->(outcomeSuffix)
+MERGE (outcomeSuffix)-[:READS]->(requestStarted)
+MERGE (operation)-[:WRITES]->(requestStarted)
+MERGE (operation)-[:CALLS]->(outcomeSuffix)
+MERGE (operation)-[:CALLS]->(cancelBody)
+MERGE (listNotifications)-[:CALLS]->(request)
+MERGE (markRead)-[:CALLS]->(request)
+MERGE (markUnread)-[:CALLS]->(request)
+MERGE (fetchUnreadCount)-[:CALLS]->(request)
+MERGE (listComments)-[:CALLS]->(request)
+MERGE (addComment)-[:CALLS]->(request)
+MERGE (deleteComment)-[:CALLS]->(request)
 @endcypher
 */
 
@@ -52,6 +77,9 @@ import { realFetch, getRealModeState } from "@/mocks/real-mode";
 import type { Notification, Comment } from "@/types/notifications";
 
 const API_ROOT = "/api/v1";
+
+/** Overall fetch and response-body deadline; timeout does not prove a write failed. */
+export const NOTIFICATIONS_REQUEST_TIMEOUT_MS = 30_000;
 
 export type NotificationsApiErrorCode =
   | "real_mode_disabled"
@@ -93,39 +121,96 @@ interface RestEnvelope<T> {
   meta?: unknown;
 }
 
+/** Do not let a stalled or rejected body cancel hide the original API error. */
+function cancelResponseBody(response: Response): void {
+  try {
+    if (response.body) void response.body.cancel().catch(() => undefined);
+  } catch {
+    // The response may already be locked or otherwise unavailable.
+  }
+}
+
 async function requestJson<T>(path: string, init: RequestInit = {}): Promise<RestEnvelope<T>> {
   assertRealModeEnabled();
-  let res: Response;
+  const callerSignal = init.signal;
+  if (callerSignal?.aborted) {
+    throw new NotificationsApiError("通知请求已取消。", "network_error");
+  }
+
+  const controller = new AbortController();
+  const method = (init.method ?? "GET").toUpperCase();
+  const isWrite = method !== "GET" && method !== "HEAD";
+  let requestStarted = false;
+  const outcomeSuffix = () => isWrite && requestStarted ? "；写入结果可能未知。" : "。";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onCallerAbort: (() => void) | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new NotificationsApiError(`通知请求超过 30 秒${outcomeSuffix()}`, "network_error"));
+      controller.abort();
+    }, NOTIFICATIONS_REQUEST_TIMEOUT_MS);
+  });
+  const cancellation = callerSignal ? new Promise<never>((_, reject) => {
+    onCallerAbort = () => {
+      reject(new NotificationsApiError(`通知请求已取消${outcomeSuffix()}`, "network_error"));
+      controller.abort();
+    };
+    callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    if (callerSignal.aborted) onCallerAbort();
+  }) : null;
+
+  const operation = async (): Promise<RestEnvelope<T>> => {
+    if (controller.signal.aborted) {
+      throw new NotificationsApiError("通知请求已取消。", "network_error");
+    }
+    let res: Response;
+    try {
+      requestStarted = true;
+      res = await realFetch(`${API_ROOT}${path}`, { ...init, signal: controller.signal });
+    } catch (err) {
+      throw new NotificationsApiError(
+        `真实通知服务不可达: ${errText(err)}`,
+        "network_error",
+      );
+    }
+    // A transport that ignores abort must not consume a late response.
+    if (controller.signal.aborted) {
+      cancelResponseBody(res);
+      throw new NotificationsApiError(`通知请求已中止${outcomeSuffix()}`, "network_error");
+    }
+    if (!res.ok) cancelResponseBody(res);
+    if (res.status === 401 || res.status === 403) {
+      throw new NotificationsApiError(
+        `HTTP ${res.status} 未授权: 通知服务拒绝访问 (检查 real_api_key)`,
+        "unauthorized",
+        res.status,
+      );
+    }
+    if (!res.ok) {
+      throw new NotificationsApiError(
+        `HTTP ${res.status} ${res.statusText || ""}`.trim(),
+        "http_error",
+        res.status,
+      );
+    }
+    try {
+      return (await res.json()) as RestEnvelope<T>;
+    } catch (err) {
+      throw new NotificationsApiError(
+        `通知服务响应解析失败: ${errText(err)}`,
+        "parse_error",
+        res.status,
+      );
+    }
+  };
+
   try {
-    res = await realFetch(`${API_ROOT}${path}`, init);
-  } catch (err) {
-    throw new NotificationsApiError(
-      `真实通知服务不可达: ${errText(err)}`,
-      "network_error",
-    );
-  }
-  if (res.status === 401 || res.status === 403) {
-    throw new NotificationsApiError(
-      `HTTP ${res.status} 未授权: 通知服务拒绝访问 (检查 real_api_key)`,
-      "unauthorized",
-      res.status,
-    );
-  }
-  if (!res.ok) {
-    throw new NotificationsApiError(
-      `HTTP ${res.status} ${res.statusText || ""}`.trim(),
-      "http_error",
-      res.status,
-    );
-  }
-  try {
-    return (await res.json()) as RestEnvelope<T>;
-  } catch (err) {
-    throw new NotificationsApiError(
-      `通知服务响应解析失败: ${errText(err)}`,
-      "parse_error",
-      res.status,
-    );
+    const pending = [operation(), deadline];
+    if (cancellation) pending.push(cancellation);
+    return await Promise.race(pending);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (callerSignal && onCallerAbort) callerSignal.removeEventListener("abort", onCallerAbort);
   }
 }
 
@@ -158,32 +243,35 @@ interface NotificationListData {
 
 export async function listNotifications(
   params: ListNotificationsParams = {},
+  signal?: AbortSignal,
 ): Promise<Notification[]> {
   const res = await requestJson<NotificationListData>(
     `/notifications${buildQuery(params as Record<string, string | number | boolean | undefined>)}`,
+    { signal },
   );
   return res.data.notifications;
 }
 
-export async function markRead(id: string): Promise<Notification> {
+export async function markRead(id: string, signal?: AbortSignal): Promise<Notification> {
   const res = await requestJson<{ notification: Notification }>(
     `/notifications/${encodeURIComponent(id)}`,
-    { method: "PATCH", body: JSON.stringify({ read: true }) },
+    { method: "PATCH", body: JSON.stringify({ read: true }), signal },
   );
   return res.data.notification;
 }
 
-export async function markUnread(id: string): Promise<Notification> {
+export async function markUnread(id: string, signal?: AbortSignal): Promise<Notification> {
   const res = await requestJson<{ notification: Notification }>(
     `/notifications/${encodeURIComponent(id)}`,
-    { method: "PATCH", body: JSON.stringify({ read: false }) },
+    { method: "PATCH", body: JSON.stringify({ read: false }), signal },
   );
   return res.data.notification;
 }
 
-export async function fetchUnreadCount(params: { tenant_id?: string } = {}): Promise<number> {
+export async function fetchUnreadCount(params: { tenant_id?: string } = {}, signal?: AbortSignal): Promise<number> {
   const res = await requestJson<{ count: number }>(
     `/notifications/unread-count${buildQuery(params as Record<string, string | number | boolean | undefined>)}`,
+    { signal },
   );
   return res.data.count;
 }
@@ -195,9 +283,10 @@ interface CommentListData {
   total: number;
 }
 
-export async function listComments(targetType: string, targetId: string): Promise<Comment[]> {
+export async function listComments(targetType: string, targetId: string, signal?: AbortSignal): Promise<Comment[]> {
   const res = await requestJson<CommentListData>(
     `/comments${buildQuery({ target_type: targetType, target_id: targetId })}`,
+    { signal },
   );
   return res.data.comments;
 }
@@ -210,17 +299,18 @@ export interface AddCommentInput {
   author_name?: string;
 }
 
-export async function addComment(input: AddCommentInput): Promise<Comment> {
+export async function addComment(input: AddCommentInput, signal?: AbortSignal): Promise<Comment> {
   const res = await requestJson<{ comment: Comment }>("/comments", {
     method: "POST",
     body: JSON.stringify(input),
+    signal,
   });
   return res.data.comment;
 }
 
-export async function deleteComment(id: string): Promise<void> {
+export async function deleteComment(id: string, signal?: AbortSignal): Promise<void> {
   await requestJson<{ deleted: boolean; comment_id: string }>(
     `/comments/${encodeURIComponent(id)}`,
-    { method: "DELETE" },
+    { method: "DELETE", signal },
   );
 }
