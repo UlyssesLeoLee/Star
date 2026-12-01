@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=0b46956ae519db3b1711bdc6866d776587d0ee50ef1834e856901189bf726754
+@cypher schema=1 source_sha256=a74235a29d93e8047626b66f9620106e176743485f05877fe79a36fe349e666d
 MERGE (self:File {path:"crates/domain-scm/src/lib.rs"})
 MERGE (metadata:Type {id:"crates/domain-scm/src/lib.rs::RepositoryMasterMetadata", kind:"struct"})
 MERGE (revision:Type {id:"crates/domain-scm/src/lib.rs::RepositoryMasterRevision", kind:"struct"})
@@ -50,8 +50,11 @@ MERGE (self)-[:DEFINES]->(decisionInput)
 MERGE (listRepos)-[:USES_TYPE]->(actorCtx)
 MERGE (decideReview)-[:USES_TYPE]->(decisionInput)
 MERGE (decideReview)-[:USES_TYPE]->(actorCtx)
-@endcypher
-*/
+MERGE (createMr:Symbol {id:"crates/domain-scm/src/lib.rs::InMemoryScmService.create_mr",kind:"method"})
+MERGE (canAccessProject:Symbol {id:"crates/star-context/src/actor.rs::ActorContext.can_access_project",kind:"method"})
+MERGE (self)-[:DEFINES]->(createMr)
+MERGE (createMr)-[:CALLS]->(canAccessProject)
+@endcypher */
 //! domain-scm crate
 //!
 //! 详细 spec: docs/specs/domain-scm-spec.md §19 (REQ-SCM-001/002/003)
@@ -1437,6 +1440,11 @@ impl InMemoryScmService {
                 .ok_or(ScmError::NotFound(input.repository_id))?;
             if repo.tenant_id != input.tenant_id {
                 return Err(ScmError::PermissionDenied("跨 tenant 拒绝".to_string()));
+            }
+            // INV-SCM-04: 写路径必须同时校验 Project 成员资格，
+            // 只校验 tenant 会让同一租户内的外项目成员写入本仓库。
+            if !actor.can_access_project(repo.project_id.as_uuid()) {
+                return Err(ScmError::PermissionDenied("跨 Project 拒绝".to_string()));
             }
         }
         let now = Utc::now();

@@ -1,3 +1,11 @@
+# @cypher schema=1 source_sha256=8cc86f54a864464da4fa1177fc702c79bcac8365c784ed7ed7834570023a8b52
+# MERGE (self:File {path:"scripts/automation/guardian/rule_database.py"})
+# MERGE (db:Type {id:"scripts/automation/guardian/rule_database.py::RuleDatabase",kind:"class"})
+# MERGE (err:Type {id:"scripts/automation/guardian/rule_database.py::RuleLoadError",kind:"class"})
+# MERGE (self)-[:DEFINES]->(db)
+# MERGE (self)-[:DEFINES]->(err)
+# MERGE (db)-[:RAISES]->(err)
+# @endcypher
 """RuleDatabase PM-2: 規則加載 / 熱更新 / schema 校驗.
 
 Per DD-PRE-TOOL-USE-GUARD-001.md §2.2 + SRS-PRE-TOOL-USE-GUARD-001.md §4.3.1.
@@ -141,8 +149,8 @@ class RuleDatabase:
             try:
                 compiled = re.compile(r["pattern"], re.MULTILINE | re.DOTALL)
             except re.error as e:
-                logger.warning("Rule %s pattern compile failed, skipping: %s", r["id"], e)
-                continue
+                logger.error("Rule %s pattern compile failed, fail-closed: %s", r["id"], e)
+                raise RuleLoadError(f"rule {r['id']} pattern compile failed: {e}") from e
             new_rules.append(Rule(
                 id=r["id"],
                 name=r["name"],

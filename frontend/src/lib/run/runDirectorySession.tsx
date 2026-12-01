@@ -1,6 +1,8 @@
 /*
-@cypher schema=1 source_sha256=83227ef11247fa56474257b96fd8b70e0e7938308ddbc353c7a1005ddc5e55ac
+@cypher schema=1 source_sha256=5607ddde58e7d0304f66ac5098278a56a7402e8a8bea2517ba1155f5eaec4dfe
 MERGE (self:File {path:"frontend/src/lib/run/runDirectorySession.tsx"})
+MERGE (store:File {path:"frontend/src/lib/store.ts"})
+MERGE (self)-[:DEPENDS_ON]->(store)
 @endcypher
 */
 
@@ -28,6 +30,7 @@ CREATE (f:File {name:"frontend/src/lib/run/runDirectorySession.tsx",type:"file",
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { RunDirectoryApiClient, type RunAccessTokenProvider, type RunContextEnvelope } from "./runDirectoryApi";
+import { useStore } from "@/lib/store";
 
 /** A real host supplies this contract. No browser credential storage or token issuer is installed here. */
 export interface RunDirectoryHostSession {
@@ -73,6 +76,9 @@ export function RunDirectoryProvider({ children, session = null }: { children: R
         onAuthorizationError: function invalidateRunSession() {
           setInvalidatedClient(client);
           setSelected((current) => current?.client === client ? null : current);
+          // 401: the cached directory is no longer authorized. Clear it so
+          // no other view can render stale Projects/Lanes/Worktrees as current.
+          useStore.setState({ projects: [], lanes: [], worktrees: [] });
         },
       });
       return { client, message: undefined };

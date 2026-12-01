@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=d8c5e167cc08155e02c6ad485ec453c8c54f6b33dd77089c33bc8614544298d0
+@cypher schema=1 source_sha256=7b037c53db049b97ab8375c142c8e3b8426fe51c07d8ad03b788b75b99e4faf8
 MERGE (self:File {path:"crates/star-api-rest/src/routes/reviews.rs"})
 MERGE (router:Symbol {id:"crates/star-api-rest/src/routes/reviews.rs::router",kind:"function"})
 MERGE (request:Symbol {id:"crates/star-api-rest/src/routes/reviews.rs::request",kind:"function"})
-MERGE (requestCompat:Symbol {id:"crates/star-api-rest/src/routes/reviews.rs::request_compat",kind:"function"})
 MERGE (requestImpl:Symbol {id:"crates/star-api-rest/src/routes/reviews.rs::request_impl",kind:"function"})
 MERGE (list:Symbol {id:"crates/star-api-rest/src/routes/reviews.rs::list",kind:"function"})
 MERGE (listImpl:Symbol {id:"crates/star-api-rest/src/routes/reviews.rs::list_impl",kind:"function"})
 MERGE (decide:Symbol {id:"crates/star-api-rest/src/routes/reviews.rs::decide",kind:"function"})
 MERGE (decideImpl:Symbol {id:"crates/star-api-rest/src/routes/reviews.rs::decide_impl",kind:"function"})
-MERGE (svc:Symbol {id:"crates/star-api-rest/src/routes/reviews.rs::service",kind:"function"})
 MERGE (scmState:Type {id:"crates/star-api-rest/src/routes/scm_state.rs::ScmApiState",kind:"struct"})
 MERGE (actorFromAuth:Symbol {id:"crates/star-api-rest/src/routes/scm_state.rs::actor_from_auth",kind:"function"})
 MERGE (authUser:Type {id:"crates/star-api-rest/src/auth/oauth/middleware.rs::AuthenticatedUser",kind:"struct"})
@@ -20,21 +18,17 @@ MERGE (listReviews:Symbol {id:"crates/domain-scm/src/lib.rs::InMemoryScmService.
 MERGE (decideReview:Symbol {id:"crates/domain-scm/src/lib.rs::InMemoryScmService.decide_review",kind:"method"})
 MERGE (self)-[:DEFINES]->(router)
 MERGE (self)-[:DEFINES]->(request)
-MERGE (self)-[:DEFINES]->(requestCompat)
 MERGE (self)-[:DEFINES]->(requestImpl)
 MERGE (self)-[:DEFINES]->(list)
 MERGE (self)-[:DEFINES]->(listImpl)
 MERGE (self)-[:DEFINES]->(decide)
 MERGE (self)-[:DEFINES]->(decideImpl)
-MERGE (self)-[:DEFINES]->(svc)
 MERGE (router)-[:USES_TYPE]->(scmState)
 MERGE (router)-[:HANDLES]->(:Endpoint {path:"/api/v1/reviews"})
 MERGE (router)-[:HANDLES]->(:Endpoint {path:"/api/v1/reviews/{id}/decision"})
 MERGE (request)-[:CALLS]->(requestImpl)
 MERGE (request)-[:CALLS]->(actorFromAuth)
 MERGE (request)-[:USES_TYPE]->(authUser)
-MERGE (requestCompat)-[:CALLS]->(requestImpl)
-MERGE (requestCompat)-[:CALLS]->(svc)
 MERGE (requestImpl)-[:CALLS]->(requestReview)
 MERGE (list)-[:CALLS]->(listImpl)
 MERGE (list)-[:CALLS]->(actorFromAuth)
@@ -42,7 +36,6 @@ MERGE (listImpl)-[:CALLS]->(listReviews)
 MERGE (decide)-[:CALLS]->(decideImpl)
 MERGE (decide)-[:CALLS]->(actorFromAuth)
 MERGE (decideImpl)-[:CALLS]->(decideReview)
-MERGE (svc)-[:USES_TYPE]->(scmService)
 @endcypher
 */
 //! review 路由真实接线 (per Phase I Batch 2; 2026-11-19 批次 B 真实化)
@@ -56,8 +49,6 @@ MERGE (svc)-[:USES_TYPE]->(scmService)
 //!   request_review 能看见 create_mr 写入的 PR
 //! - 新增 `GET /reviews?mr_id=<uuid>` (列某 PR 的 review, INV-SCM-04)
 //! - 新增 `POST /reviews/:id/decision` (仅 reviewer 本人裁决, domain decide_review)
-
-use std::sync::{Arc, OnceLock};
 
 use axum::extract::{Path, Query, State};
 use axum::routing::post;
@@ -75,12 +66,6 @@ use crate::response::RestResponse;
 
 use super::scm_state::{actor_from_auth, ScmApiState};
 
-/// 兼容路径共享 service (仅 `build_router()` stub-auth 骨架用)
-pub(crate) fn service() -> &'static Arc<InMemoryScmService> {
-    static SVC: OnceLock<Arc<InMemoryScmService>> = OnceLock::new();
-    SVC.get_or_init(InMemoryScmService::new_for_test)
-}
-
 #[derive(Debug, Deserialize)]
 pub struct RequestBody {
     /// MR ID (UUID) — 必填
@@ -96,14 +81,6 @@ pub async fn request(
     Json(body): Json<RequestBody>,
 ) -> Result<Json<RestResponse<Value>>, RestError> {
     request_impl(&state.service, actor_from_auth(&auth), body).await
-}
-
-/// `POST /api/v1/reviews` — 兼容版 (build_router stub-auth 预览骨架,
-/// 保持 Phase I Batch 2 的无鉴权行为; 生产流量一律走 build_scm_router)
-pub async fn request_compat(
-    Json(body): Json<RequestBody>,
-) -> Result<Json<RestResponse<Value>>, RestError> {
-    request_impl(service(), ActorContext::default(), body).await
 }
 
 async fn request_impl(

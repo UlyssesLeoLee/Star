@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=0000000000000000000000000000000000000000000000000000000000000000
+@cypher schema=1 source_sha256=f73e49322871ecbab50fa431c6a3d1b0e0ddb4df898345b589dc8a55fc521be2
 MERGE (self:File {path:"crates/star-api-rest/src/routes/work_items.rs"})
 MERGE (search:Symbol {id:"crates/star-api-rest/src/routes/work_items.rs::search",kind:"function"})
 MERGE (current:Symbol {id:"crates/star-api-rest/src/routes/work_items.rs::current",kind:"function"})
@@ -8,6 +8,11 @@ MERGE (get:Symbol {id:"crates/star-api-rest/src/routes/work_items.rs::get_by_id"
 MERGE (create:Symbol {id:"crates/star-api-rest/src/routes/work_items.rs::create",kind:"function"})
 MERGE (update:Symbol {id:"crates/star-api-rest/src/routes/work_items.rs::update",kind:"function"})
 MERGE (self)-[:DEFINES]->(search)
+MERGE (reason:Symbol {id:"crates/star-api-rest/src/routes/work_items.rs::COMPAT_ROUTE_REASON",kind:"constant"})
+MERGE (self)-[:DEFINES]->(reason)
+MERGE (search)-[:READS]->(reason)
+MERGE (current)-[:READS]->(reason)
+MERGE (get)-[:READS]->(reason)
 MERGE (self)-[:DEFINES]->(current)
 MERGE (self)-[:DEFINES]->(get)
 MERGE (self)-[:DEFINES]->(create)
@@ -109,78 +114,32 @@ pub struct SearchParams {
     pub limit: Option<u32>,
 }
 
-/// `GET /api/v1/work-items?q=...&status=...&project_id=...&limit=...`
-pub async fn search(
-    Query(params): Query<SearchParams>,
-) -> Result<Json<RestResponse<Value>>, RestError> {
-    // handler 简化: nil-tenant actor + developer role 走真实 service 路径
-    let actor = ActorContext::default().with_role("developer");
-    let q_clone = params.q.clone();
-    let filter = WorkItemFilter {
-        tenant_id: TenantId::from(actor.tenant_id),
-        query: params.q.filter(|s| !s.is_empty()),
-        status: params.status.as_deref().and_then(parse_status),
-        project_id: params
-            .project_id
-            .as_deref()
-            .and_then(|s| Uuid::parse_str(s).ok())
-            .map(ProjectId::from),
-        limit: params.limit.map(|n| n as usize),
-    };
-    let issues = service().list_with_filter(filter, &actor).await?;
-    let issues_json: Vec<Value> = issues.iter().map(work_item_to_json).collect();
-    Ok(Json(RestResponse::ok(json!({
-        "query": q_clone.unwrap_or_default(),
-        "total": issues.len(),
-        "issues": issues_json,
-    }))))
-}
+/// 兼容路由无会话来源时的统一拒绝理由 (2026-11-27 P0-1)。
+pub const COMPAT_ROUTE_REASON: &str =
+    "compat route: real actor required; use scoped /api/v1 routes with a user JWT";
 
-/// `GET /api/v1/work-items/current`
+/// `GET /api/v1/work-items?q=...&status=...&project_id=...&limit=...` — 兼容入口
 ///
-/// 简化: nil-tenant actor + 空 query 走 list_with_filter 返回 actor 可见的所有 items.
-/// 真实"current task"语义需上层 (CLI / Agent session) 注入完整 actor.user_id + 过滤,
-/// P0 简化保留全部可见 items, 跟 star-mcp `get_current_task` 范式一致.
-pub async fn current() -> Result<Json<RestResponse<Value>>, RestError> {
-    let actor = ActorContext::default().with_role("developer");
-    let filter = WorkItemFilter {
-        tenant_id: TenantId::from(actor.tenant_id),
-        query: None,
-        status: None,
-        project_id: None,
-        limit: None,
-    };
-    let items = service().list_with_filter(filter, &actor).await?;
-    let items_json: Vec<Value> = items.iter().map(work_item_to_json).collect();
-    Ok(Json(RestResponse::ok(json!({
-        "total": items_json.len(),
-        "items": items_json,
-    }))))
+/// 本路径没有授权事实来源 (不知道 tenant/user 是谁), 因此不再用
+/// `ActorContext::default()` 造一个假 actor 读全表; 需要列表的调用方走
+/// 带 JWT 的 scoped 路由。
+pub async fn search(
+    Query(_params): Query<SearchParams>,
+) -> Result<Json<RestResponse<Value>>, RestError> {
+    Err(RestError::unauthenticated(COMPAT_ROUTE_REASON))
 }
 
-/// `GET /api/v1/work-items/{id}`
-pub async fn get_by_id(Path(id): Path<String>) -> Result<Json<RestResponse<Value>>, RestError> {
-    let uuid = Uuid::parse_str(&id).map_err(|e| {
-        RestError::validation(
-            format!("invalid work item id UUID: {e}"),
-            "Provide a valid UUID like 00000000-0000-0000-0000-000000000000",
-        )
-    })?;
-    let work_item_id = WorkItemId::from(uuid);
-    // nil-tenant actor 走 service.get → 跨 tenant 拒绝 → 404 (跟 star-mcp `get_issue` 简化模式)
-    let actor = ActorContext::default().with_role("developer");
-    let item = service()
-        .get(
-            GetWorkItemQuery {
-                tenant_id: TenantId::from(actor.tenant_id),
-                work_item_id,
-            },
-            &actor,
-        )
-        .await?;
-    Ok(Json(RestResponse::ok(json!({
-        "issue": work_item_to_json(&item),
-    }))))
+/// `GET /api/v1/work-items/current` — 兼容入口
+///
+/// "current task" 的语义依赖调用方身份 (CLI / Agent session); 本路径没有
+/// 会话来源, 因此拒绝而不是返回"某人的"全部 items。
+pub async fn current() -> Result<Json<RestResponse<Value>>, RestError> {
+    Err(RestError::unauthenticated(COMPAT_ROUTE_REASON))
+}
+
+/// `GET /api/v1/work-items/{id}` — 兼容入口
+pub async fn get_by_id(Path(_id): Path<String>) -> Result<Json<RestResponse<Value>>, RestError> {
+    Err(RestError::unauthenticated(COMPAT_ROUTE_REASON))
 }
 
 #[derive(Debug, Deserialize)]

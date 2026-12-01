@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=0000000000000000000000000000000000000000000000000000000000000000
+@cypher schema=1 source_sha256=6146b0d5f8e382c7ad7bbecd53747abbd0a2b624b948b5e9517ee20dda973600
 MERGE (self:File {path:"crates/star-api-rest/tests/comment_endpoints.rs"})
 MERGE (suite:Symbol {id:"crates/star-api-rest/tests/comment_endpoints.rs::p0 comment suite",kind:"test_suite"})
 MERGE (auth401:Symbol {id:"crates/star-api-rest/tests/comment_endpoints.rs::unauthenticated_comment_routes_401",kind:"test"})
@@ -517,4 +517,29 @@ async fn pg_duplicate_comment_delivery_creates_single_comment() {
             .len(),
         1
     );
+}
+
+/// Unavailable persistence must not look like a successful write.
+#[tokio::test]
+async fn unavailable_store_returns_503_without_durable_receipt() {
+    let app = comments_app(Arc::new(InMemoryNotifyStore::unavailable(
+        "DATABASE_URL not set",
+    )));
+    let alice = actor(0x1001, 0x2001);
+    let (status, body) = create_comment(
+        &app,
+        &alice,
+        json!({
+            "tenant_id": uid(0x2001).to_string(),
+            "target_type": "work_item",
+            "target_id": "wi-1",
+            "body": "should not be acknowledged",
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["error"]["code"], "STORAGE_UNAVAILABLE");
+    assert_eq!(body["error"]["retriable"], true);
+    let hint = body["error"]["hint"].as_str().unwrap_or_default();
+    assert!(hint.starts_with("No durable receipt"), "{hint}");
 }

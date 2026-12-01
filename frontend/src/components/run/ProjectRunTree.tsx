@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=843199b200623a34605a8ce731d5e3b1855220ff7b3dfe56550bbb9036be73d2
+@cypher schema=1 source_sha256=36a9cc4959921250e472a9fc54bc0c3ebe7e86684ec4d71bfe1ab1b0ef76dc7c
 MERGE (self:File {path:"frontend/src/components/run/ProjectRunTree.tsx"})
 MERGE (tree:Symbol {id:"frontend/src/components/run/ProjectRunTree.tsx::ProjectRunTree",kind:"component"})
 MERGE (live:Symbol {id:"frontend/src/components/run/ProjectRunTree.tsx::AuthenticatedProjectRunTree",kind:"component"})
@@ -54,6 +54,11 @@ MERGE (row)-[:CALLS]->(laneHref)
 MERGE (row)-[:CALLS]->(laneWtHref)
 MERGE (measure:Symbol {id:"frontend/src/components/run/ProjectRunTree.tsx::observeTreeViewport",kind:"function"})
 MERGE (self)-[:DEFINES]->(measure)
+MERGE (unavailable:Symbol {id:"frontend/src/components/run/ProjectRunTree.tsx::DirectoryUnavailable",kind:"component"})
+MERGE (realMode:File {path:"frontend/src/mocks/real-mode.ts"})
+MERGE (self)-[:DEFINES]->(unavailable)
+MERGE (self)-[:IMPORTS]->(realMode)
+MERGE (tree)-[:CALLS]->(unavailable)
 @endcypher
 */
 
@@ -93,6 +98,7 @@ import { useFallbackRunDirectory } from "@/lib/run/useFallbackRunDirectory";
 import { directoryErrorMessage, RunDirectoryTree, type DirectoryNode, type DirectoryTreeRow } from "@/lib/run/runDirectoryTree";
 import { useTranslation, type Dictionary, type Language } from "@/lib/i18n";
 import { useStore } from "@/lib/store";
+import { isRealMode } from "@/mocks/real-mode";
 import type { Worktree } from "@/types/ids";
 
 const ROW_HEIGHT = 36;
@@ -176,8 +182,29 @@ export function ProjectRunTree({ collapsed }: { collapsed: boolean }) {
       <p className="mt-1 text-[10px] text-ink-mute">{t.runDirectory.hierarchyHint}</p>
     </div>
     {session.status === "ready" && session.client ? <AuthenticatedProjectRunTree client={session.client} /> :
-      <FallbackProjectRunTree />}
+      session.status === "blocked" || isRealMode() ? (
+        <DirectoryUnavailable
+          testId={session.status === "blocked" ? "project-run-directory-blocked" : "project-run-directory-unavailable"}
+          title={t.runDirectory.directoryUnavailableTitle}
+          description={t.runDirectory.directoryUnavailableDescription}
+          detail={session.message}
+        />
+      ) : <FallbackProjectRunTree />}
   </section>;
+}
+
+// Authorization lost (blocked) or real mode without a host session: show
+// "unavailable" only. Never re-read local store / seed as current facts.
+function DirectoryUnavailable({ testId, title, description, detail }: {
+  testId: string; title: string; description: string; detail?: string;
+}) {
+  return (
+    <div data-testid={testId} role="status" className="mt-2 px-2 py-2">
+      <p className="text-xs font-bold text-ink">{title}</p>
+      <p className="mt-1 text-[10px] text-ink-mute">{description}</p>
+      {detail ? <p className="mt-1 text-[10px] text-ink-mute">{detail}</p> : null}
+    </div>
+  );
 }
 
 // =====================================================================

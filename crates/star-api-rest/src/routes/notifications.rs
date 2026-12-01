@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=0000000000000000000000000000000000000000000000000000000000000000
+@cypher schema=1 source_sha256=d3ec6cb961f07b918206bd9d72c9778cd74af8f838516012979ed5d3e21c403d
 MERGE (self:File {path:"crates/star-api-rest/src/routes/notifications.rs"})
 MERGE (state:Type {id:"crates/star-api-rest/src/routes/notifications.rs::NotificationsApiState",kind:"struct"})
 MERGE (notif:Type {id:"crates/star-api-rest/src/routes/notifications.rs::Notification",kind:"struct"})
@@ -59,6 +59,17 @@ MERGE (state)-[:HAS]->(notif)
 MERGE (state)-[:HAS]->(comment)
 MERGE (state)-[:USES_TYPE]->(storeTrait)
 MERGE (inMemStore)-[:IMPLEMENTS]->(storeTrait)
+MERGE (pad:Symbol {id:"crates/star-api-rest/src/routes/notifications.rs::InMemoryNotifyStore.unavailable",kind:"method"})
+MERGE (gate:Symbol {id:"crates/star-api-rest/src/routes/notifications.rs::InMemoryNotifyStore.ensure_writable",kind:"method"})
+MERGE (prod:Symbol {id:"crates/star-api-rest/src/routes/notifications.rs::production_store",kind:"function"})
+MERGE (errMap:Symbol {id:"crates/star-api-rest/src/routes/notifications.rs::outbox_internal",kind:"function"})
+MERGE (self)-[:DEFINES]->(pad)
+MERGE (self)-[:DEFINES]->(gate)
+MERGE (self)-[:DEFINES]->(prod)
+MERGE (self)-[:DEFINES]->(errMap)
+MERGE (prod)-[:CALLS]->(pad)
+MERGE (inMemStore)-[:CALLS]->(gate)
+MERGE (errMap)-[:EMITS]->(err503:Symbol {id:"crates/star-api-rest/src/error.rs::STORAGE_UNAVAILABLE",kind:"error_code"})
 MERGE (pgStore)-[:IMPLEMENTS]->(storeTrait)
 MERGE (authMw)-[:CALLS]->(:Symbol {id:"crates/star-api-rest/src/auth/mod.rs::verify_token",kind:"function"})
 @endcypher
@@ -383,6 +394,9 @@ pub struct InMemoryNotifyStore {
     comments: Mutex<HashMap<String, Comment>>,
     outbox: Mutex<HashMap<String, OutboxEvent>>,
     idem_keys: Mutex<HashMap<String, String>>,
+    /// Some(reason) => 生产持久化缺失/不可用时的占位 store。
+    /// 读返回空、写一律 Unavailable: 绝不把"进程内存收下了"当作持久回执。
+    unavailable: Option<String>,
 }
 
 impl InMemoryNotifyStore {
@@ -393,6 +407,23 @@ impl InMemoryNotifyStore {
             comments: Mutex::new(HashMap::new()),
             outbox: Mutex::new(HashMap::new()),
             idem_keys: Mutex::new(HashMap::new()),
+            unavailable: None,
+        }
+    }
+
+    /// 构建**拒绝写入**的占位 store (生产未配置持久化时 fail-closed)。
+    /// 读路径返回空集, 使 UI 显示"无数据"而不是伪造的持久回执。
+    pub fn unavailable(reason: impl Into<String>) -> Self {
+        let mut store = Self::new();
+        store.unavailable = Some(reason.into());
+        store
+    }
+
+    /// 写入口统一闸门 (per P0: 生产持久化不可用时不得返回成功)
+    fn ensure_writable(&self) -> Result<(), NotifyStoreError> {
+        match &self.unavailable {
+            Some(reason) => Err(NotifyStoreError::Unavailable(reason.clone())),
+            None => Ok(()),
         }
     }
 }
@@ -410,6 +441,7 @@ impl NotifyStore for InMemoryNotifyStore {
         n: Notification,
         idempotency_key: Option<&str>,
     ) -> Result<InsertOutcome, NotifyStoreError> {
+        self.ensure_writable()?;
         if let Some(key) = idempotency_key {
             let mut keys = self.idem_keys.lock().expect("notify idem poisoned");
             if keys.contains_key(key) {
@@ -438,6 +470,7 @@ impl NotifyStore for InMemoryNotifyStore {
         id: &str,
         read: bool,
     ) -> Result<Option<Notification>, NotifyStoreError> {
+        self.ensure_writable()?;
         let mut store = self.notifications.lock().expect("notifications poisoned");
         let Some(n) = store.get_mut(id) else {
             return Ok(None);
@@ -493,6 +526,7 @@ impl NotifyStore for InMemoryNotifyStore {
         c: Comment,
         idempotency_key: Option<&str>,
     ) -> Result<InsertOutcome, NotifyStoreError> {
+        self.ensure_writable()?;
         if let Some(key) = idempotency_key {
             let mut keys = self.idem_keys.lock().expect("notify idem poisoned");
             if keys.contains_key(key) {
@@ -517,6 +551,7 @@ impl NotifyStore for InMemoryNotifyStore {
     }
 
     async fn remove_comment(&self, id: &str) -> Result<bool, NotifyStoreError> {
+        self.ensure_writable()?;
         Ok(self
             .comments
             .lock()
@@ -544,6 +579,7 @@ impl NotifyStore for InMemoryNotifyStore {
     }
 
     async fn enqueue_outbox(&self, ev: OutboxEvent) -> Result<(), NotifyStoreError> {
+        self.ensure_writable()?;
         self.outbox
             .lock()
             .expect("outbox poisoned")
@@ -569,6 +605,7 @@ impl NotifyStore for InMemoryNotifyStore {
     }
 
     async fn mark_outbox_delivered(&self, event_id: &str) -> Result<(), NotifyStoreError> {
+        self.ensure_writable()?;
         if let Some(ev) = self
             .outbox
             .lock()
@@ -587,6 +624,7 @@ impl NotifyStore for InMemoryNotifyStore {
         next_attempt_at_ms: i64,
         dead: bool,
     ) -> Result<(), NotifyStoreError> {
+        self.ensure_writable()?;
         if let Some(ev) = self
             .outbox
             .lock()
@@ -1188,15 +1226,19 @@ fn production_store() -> Arc<dyn NotifyStore> {
                 Arc::new(PgNotifyStore::new(pool))
             }
             Err(e) => {
-                tracing::warn!(error = %e, "notifications: DATABASE_URL invalid, falling back to in-memory (data lost on restart)");
-                Arc::new(InMemoryNotifyStore::new())
+                tracing::error!(error = %e, "notifications: DATABASE_URL invalid; refusing in-memory writes");
+                Arc::new(InMemoryNotifyStore::unavailable(format!(
+                    "DATABASE_URL invalid: {e}"
+                )))
             }
         },
         _ => {
-            tracing::warn!(
-                "notifications: DATABASE_URL not set, using in-memory store (data lost on restart)"
+            tracing::error!(
+                "notifications: DATABASE_URL not set; refusing in-memory writes (no durable receipt)"
             );
-            Arc::new(InMemoryNotifyStore::new())
+            Arc::new(InMemoryNotifyStore::unavailable(
+                "DATABASE_URL not set: persistent notification store unavailable".to_string(),
+            ))
         }
     }
 }
@@ -1455,6 +1497,17 @@ fn recipient_denied(actor_user: &str, notification_id: &str) -> RestError {
 
 /// 500 INTERNAL (outbox 入队/投递失败, 数据已在 outbox 待重试)
 fn outbox_internal(err: &NotifyStoreError) -> RestError {
+    // 持久化层不可用 => 503 且明确"未签发持久回执"; 不得让调用方误以为已落库。
+    if let NotifyStoreError::Unavailable(reason) = err {
+        return RestError {
+            code: "STORAGE_UNAVAILABLE".to_string(),
+            message: format!("notification store unavailable: {reason}"),
+            source_module: "star-api-rest".to_string(),
+            source_kind: "NotifyStore".to_string(),
+            retriable: true,
+            hint: "No durable receipt was issued; retry once persistence is configured".to_string(),
+        };
+    }
     RestError {
         code: "INTERNAL".to_string(),
         message: format!("outbox delivery failed: {err}"),

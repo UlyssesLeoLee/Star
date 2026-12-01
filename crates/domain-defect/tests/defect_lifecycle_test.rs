@@ -1,3 +1,8 @@
+/* @cypher schema=1 source_sha256=d3eaecfef0360aa398b265004e3a50b1b187d93a020d7ffab6169481dd1a184b
+MERGE (self:File {path:"crates/domain-defect/tests/defect_lifecycle_test.rs"})
+MERGE (svc:Type {id:"crates/domain-defect/src/lib.rs::InMemoryDefectService",kind:"struct"})
+MERGE (self)-[:TESTS]->(svc)
+@endcypher */
 //! 集成测试 — domain-defect 缺陷生命周期验证
 //!
 //! 验证维度:
@@ -146,6 +151,7 @@ async fn transition(
             target_status: target,
             expected_version: None,
             fix_version: fix_version.map(|s| s.to_string()),
+            fixer_id: None,
         },
         actor,
     )
@@ -191,6 +197,7 @@ async fn it_v1_normal_flow() {
         verification_method: Some("manual replay".to_string()),
         result: true,
         evidence_id: None,
+        exemption_reason: None,
     };
     let (_d, v) = svc
         .submit_verification(defect.id, vcmd, &verifier)
@@ -288,6 +295,7 @@ async fn it_v2_first_submit_verification_passed() {
         verification_method: Some("manual replay".to_string()),
         result: true,
         evidence_id: None,
+        exemption_reason: None,
     };
     let (_d, v) = svc
         .submit_verification(defect.id, vcmd, &actor)
@@ -325,6 +333,7 @@ async fn it_v2_verifier_is_reporter_rejected() {
         verification_method: None,
         result: true,
         evidence_id: None,
+        exemption_reason: None,
     };
     let err = svc
         .submit_verification(defect.id, vcmd, &actor)
@@ -356,6 +365,7 @@ async fn it_v2_fix_version_mismatch_rejected() {
         verification_method: None,
         result: true,
         evidence_id: None,
+        exemption_reason: None,
     };
     let err = svc
         .submit_verification(defect.id, vcmd, &actor)
@@ -394,6 +404,7 @@ async fn it_v3_verification_failed_reopen() {
         verification_method: None,
         result: false,
         evidence_id: None,
+        exemption_reason: None,
     };
     let (_d, v) = svc
         .submit_verification(defect.id, vcmd, &actor)
@@ -441,6 +452,7 @@ async fn it_v3_closed_reopen() {
         verification_method: None,
         result: true,
         evidence_id: None,
+        exemption_reason: None,
     };
     svc.submit_verification(defect.id, vcmd, &actor).await.unwrap();
 
@@ -482,6 +494,7 @@ async fn it_v4_version_conflict() {
                 target_status: DefectStatus::InProgress,
                 expected_version: Some(1), // 当前已是 2
                 fix_version: None,
+                fixer_id: None,
             },
             &actor,
         )
@@ -533,6 +546,7 @@ async fn it_v5_idempotent_transition() {
         target_status: DefectStatus::Confirmed,
         expected_version: None,
         fix_version: None,
+        fixer_id: None,
     };
     let d1 = svc.transition_status(defect.id, cmd1.clone(), &actor).await.unwrap();
     let d2 = svc.transition_status(defect.id, cmd1.clone(), &actor).await.unwrap();
@@ -541,3 +555,195 @@ async fn it_v5_idempotent_transition() {
 }
 
 use chrono::Utc;
+
+// IT-V6: independent verification identity boundary.
+
+/// IT-V6-1: the actual fixer cannot verify their own fix (non-admin).
+#[tokio::test]
+async fn it_v6_fixer_cannot_verify_own_fix() {
+    let svc = InMemoryDefectService::new();
+    let tenant_id = Uuid::new_v4();
+    let project_id = Uuid::new_v4();
+    let fixer = make_dev_actor(tenant_id, Uuid::new_v4(), project_id);
+    let cmd = basic_cmd(tenant_id, project_id, Uuid::new_v4());
+    let defect = svc.create_defect(cmd.clone(), &fixer).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &fixer, None).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::InProgress, &fixer, Some("v1.0.1-fix")).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::PendingVerify, &fixer, Some("v1.0.1-fix")).await.unwrap();
+
+    let vcmd = SubmitVerificationCommand {
+        idempotency_key: None,
+        fix_version: "v1.0.1-fix".to_string(),
+        verification_method: None,
+        result: true,
+        evidence_id: None,
+        exemption_reason: None,
+    };
+    let err = svc
+        .submit_verification(defect.id, vcmd, &fixer)
+        .await
+        .expect_err("fixer must not verify own fix");
+    assert!(matches!(err, DefectError::PermissionDenied(_)));
+    assert_eq!(
+        svc.get_defect(defect.id, &fixer).await.unwrap().status,
+        DefectStatus::PendingVerify
+    );
+}
+
+struct NoopOutbox;
+impl domain_defect::OutboxPort for NoopOutbox {
+    fn emit(&self, _msg: domain_defect::OutboxMessage) -> Result<(), DefectError> {
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct CaptureAudit {
+    events: std::sync::Mutex<Vec<domain_defect::AuditEvent>>,
+}
+impl domain_defect::AuditPort for CaptureAudit {
+    fn record(&self, event: domain_defect::AuditEvent) -> Result<(), DefectError> {
+        self.events.lock().unwrap().push(event);
+        Ok(())
+    }
+}
+
+/// IT-V6-2: admin exemption needs a non-empty reason and the reason is audited.
+#[tokio::test]
+async fn it_v6_admin_exemption_requires_and_records_reason() {
+    let audit = std::sync::Arc::new(CaptureAudit::default());
+    let svc = InMemoryDefectService::with_ports(audit.clone(), std::sync::Arc::new(NoopOutbox));
+    let tenant_id = Uuid::new_v4();
+    let project_id = Uuid::new_v4();
+    let admin_id = Uuid::new_v4();
+    let admin = make_admin_actor(tenant_id, admin_id, project_id);
+    let cmd = basic_cmd(tenant_id, project_id, Uuid::new_v4());
+    let defect = svc.create_defect(cmd, &admin).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &admin, None).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::InProgress, &admin, Some("v1.0.1-fix")).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::PendingVerify, &admin, Some("v1.0.1-fix")).await.unwrap();
+
+    let mut vcmd = SubmitVerificationCommand {
+        idempotency_key: None,
+        fix_version: "v1.0.1-fix".to_string(),
+        verification_method: None,
+        result: true,
+        evidence_id: None,
+        exemption_reason: None,
+    };
+    let err = svc
+        .submit_verification(defect.id, vcmd.clone(), &admin)
+        .await
+        .expect_err("admin exemption without reason must be denied");
+    assert!(matches!(err, DefectError::PermissionDenied(_)));
+
+    vcmd.exemption_reason = Some("   ".to_string());
+    assert!(svc.submit_verification(defect.id, vcmd.clone(), &admin).await.is_err());
+
+    vcmd.exemption_reason = Some("on-call rotation".to_string());
+    let (closed, verification) = svc
+        .submit_verification(defect.id, vcmd, &admin)
+        .await
+        .expect("admin exemption with reason must pass");
+    assert_eq!(closed.status, DefectStatus::Closed);
+    assert_eq!(verification.verifier_id, admin_id);
+
+    let events = audit.events.lock().unwrap();
+    let event = events
+        .iter()
+        .rev()
+        .find(|e| e.event_type == "defect.verification_passed")
+        .expect("verification audit event recorded");
+    assert_eq!(event.payload["exemption_reason"], "on-call rotation");
+}
+
+fn move_cmd(target: DefectStatus, fixer_id: Option<Uuid>) -> TransitionDefectCommand {
+    TransitionDefectCommand {
+        idempotency_key: None,
+        target_status: target,
+        expected_version: None,
+        fix_version: Some("v1.0.1-fix".to_string()),
+        fixer_id,
+    }
+}
+
+/// IT-V6-3: only an admin may declare someone else as the fixer.
+#[tokio::test]
+async fn it_v6_non_admin_cannot_declare_other_fixer() {
+    let svc = InMemoryDefectService::new();
+    let tenant_id = Uuid::new_v4();
+    let project_id = Uuid::new_v4();
+    let dev = make_dev_actor(tenant_id, Uuid::new_v4(), project_id);
+    let other = Uuid::new_v4();
+    let cmd = basic_cmd(tenant_id, project_id, Uuid::new_v4());
+    let defect = svc.create_defect(cmd, &dev).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &dev, None).await.unwrap();
+
+    let err = svc
+        .transition_status(defect.id, move_cmd(DefectStatus::InProgress, Some(other)), &dev)
+        .await
+        .expect_err("non-admin must not declare another fixer");
+    assert!(matches!(err, DefectError::PermissionDenied(_)));
+    assert_eq!(
+        svc.get_defect(defect.id, &dev).await.unwrap().status,
+        DefectStatus::Confirmed
+    );
+}
+
+/// IT-V6-4: an admin-declared fixer is frozen, audited, and becomes the independence basis.
+#[tokio::test]
+async fn it_v6_admin_declared_fixer_is_frozen_and_audited() {
+    let audit = std::sync::Arc::new(CaptureAudit::default());
+    let svc = InMemoryDefectService::with_ports(audit.clone(), std::sync::Arc::new(NoopOutbox));
+    let tenant_id = Uuid::new_v4();
+    let project_id = Uuid::new_v4();
+    let admin = make_admin_actor(tenant_id, Uuid::new_v4(), project_id);
+    let actual_fixer = Uuid::new_v4();
+    let cmd = basic_cmd(tenant_id, project_id, Uuid::new_v4());
+    let defect = svc.create_defect(cmd, &admin).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &admin, None).await.unwrap();
+
+    let d = svc
+        .transition_status(defect.id, move_cmd(DefectStatus::InProgress, Some(actual_fixer)), &admin)
+        .await
+        .expect("admin may declare the actual fixer");
+    assert_eq!(d.fixer_id, Some(actual_fixer));
+    // Freeze: at pending_verify the recorded fixer cannot be replaced.
+    let err = svc
+        .transition_status(defect.id, move_cmd(DefectStatus::PendingVerify, Some(Uuid::new_v4())), &admin)
+        .await
+        .expect_err("fixer identity must be frozen at pending_verify");
+    assert!(matches!(err, DefectError::PermissionDenied(_)));
+
+    let d = svc
+        .transition_status(defect.id, move_cmd(DefectStatus::PendingVerify, None), &admin)
+        .await
+        .unwrap();
+    assert_eq!(d.fixer_id, Some(actual_fixer));
+
+    {
+        let events = audit.events.lock().unwrap();
+        let ev = events
+            .iter()
+            .find(|e| e.event_type == "defect.transitioned" && e.payload["to"] == "in_progress")
+            .expect("transition audit event");
+        assert_eq!(ev.payload["fixer_id"], actual_fixer.to_string());
+        assert_eq!(ev.payload["fixer_declared_by_actor"], true);
+    }
+
+    // The actual fixer cannot verify their own fix.
+    let fixer_actor = make_dev_actor(tenant_id, actual_fixer, project_id);
+    let vcmd = SubmitVerificationCommand {
+        idempotency_key: None,
+        fix_version: "v1.0.1-fix".to_string(),
+        verification_method: None,
+        result: true,
+        evidence_id: None,
+        exemption_reason: None,
+    };
+    let err = svc
+        .submit_verification(defect.id, vcmd, &fixer_actor)
+        .await
+        .expect_err("declared fixer must not verify own fix");
+    assert!(matches!(err, DefectError::PermissionDenied(_)));
+}

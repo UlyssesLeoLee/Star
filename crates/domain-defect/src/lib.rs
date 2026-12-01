@@ -1,3 +1,10 @@
+/* @cypher schema=1 source_sha256=88d0b5a59de45ad2eb7adab612d2d4fbfd1636a6db6fd092c809807bc41d7aac
+MERGE (self:File {path:"crates/domain-defect/src/lib.rs"})
+MERGE (svc:Type {id:"crates/domain-defect/src/lib.rs::InMemoryDefectService",kind:"struct"})
+MERGE (err:Type {id:"crates/domain-defect/src/lib.rs::DefectError",kind:"enum"})
+MERGE (self)-[:DEFINES]->(svc)
+MERGE (self)-[:DEFINES]->(err)
+@endcypher */
 //! domain-defect crate — 智能缺陷管理领域
 //!
 //! 详细 spec: docs/detailed-design/DD-DEFECT-INTELLIGENCE-001.md
@@ -498,6 +505,10 @@ pub struct TransitionDefectCommand {
     pub expected_version: Option<u32>,
     /** 提交修复版本（在进入 in_progress / pending_verify 时设定，供 submit_verification 校验） */
     pub fix_version: Option<String>,
+    /// 实际修复者（可选）。由进入 in_progress 的会话声明**真正执行修复的人**，
+    /// 不等于代改状态的经办人。缺省 = 经办人本人。非管理员不得代他人声明；
+    /// 进入 pending_verify 后修复者冻结，变更须先 Reopened → InProgress。
+    pub fixer_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -507,6 +518,9 @@ pub struct SubmitVerificationCommand {
     pub verification_method: Option<String>,
     pub result: bool,
     pub evidence_id: Option<Uuid>,
+    /// 管理员豁免理由（当验证人 = 实际修复者/报告人 且为管理员时必填，per FR-DI-018 + D-DI-02）。
+    /// 非管理员或无独立性冲突时可为空。
+    pub exemption_reason: Option<String>,
 }
 
 // =====================================================================
@@ -628,27 +642,54 @@ pub(crate) fn check_defect_write_capability(actor: &ActorContext) -> Result<(), 
     ))
 }
 
+/// 是否缺陷管理员（平台管理员 / 租户管理员 / 项目管理员）
+pub(crate) fn is_defect_admin(actor: &ActorContext) -> bool {
+    use star_context::roles::*;
+    actor.is_platform_admin()
+        || actor.has_role(TENANT_ADMIN)
+        || actor.has_role(PROJECT_ADMIN)
+}
+
+/// 解析实际修复者身份（per FR-DI-018 + D-DI-02）。
+///
+/// 缺省取**经办会话主体**；仅管理员可代他人声明（代记事实须进审计）。
+/// 非管理员代他人声明 → 拒绝，防止通过改身份绕过"验证人 ≠ 修复人"。
+pub(crate) fn resolve_fixer_identity(
+    actor: &ActorContext,
+    declared: Option<Uuid>,
+) -> Result<Uuid, DefectError> {
+    let actor_id = actor_user(actor);
+    match declared {
+        Some(fixer) if fixer != actor_id && !is_defect_admin(actor) => {
+            Err(DefectError::PermissionDenied(
+                "只有管理员可以代他人声明实际修复者（修复独立性约束）".into(),
+            ))
+        }
+        Some(fixer) => Ok(fixer),
+        None => Ok(actor_id),
+    }
+}
+
 /// 验证能力与**独立性**校验（per FR-DI-018 + 决策 D-DI-02）。
 ///
 /// 独立性基准 = **实际修复者/执行者**（`fixer_id`，由进入 in_progress /
-/// pending_verify 的那次流转的已验证会话写入），**不是**报告人。
+/// pending_verify 的那次流转的已验证会话或管理员代记写入），**不是**报告人。
 /// 报告人只有在其同时也是实际修复者时才构成冲突。
 ///
-/// - `fixer_id = Some(f)`：验证人不得等于 `f`（管理员豁免，且须留理由）。
-/// - `fixer_id = None`：尚未有人登记实际修复者 → 只校验报告人冲突
-///   （保守拒绝，避免"无记录即放行"）。
+/// - `fixer_id = Some(f)`：验证人不得等于 `f`。
+/// - `fixer_id = None`：修复者身份未知 → **不能推断独立验证成立**，
+///   非管理员一律拒绝；管理员须显式豁免并留理由。
 ///
-/// 管理员豁免不静默：调用方须在审计事件 payload 记录豁免事实
+/// 管理员豁免不静默：`exemption_reason` 必须非空，并写入审计事件 payload
 /// （per DD §5.2 D-DI-02 "例外须显式记录授权理由"）。
 fn check_defect_verify_capability(
     actor: &ActorContext,
     defect_reporter_id: Uuid,
     defect_fixer_id: Option<Uuid>,
+    exemption_reason: Option<&str>,
 ) -> Result<(), DefectError> {
     use star_context::roles::*;
-    let is_admin = actor.is_platform_admin()
-        || actor.has_role(TENANT_ADMIN)
-        || actor.has_role(PROJECT_ADMIN);
+    let is_admin = is_defect_admin(actor);
     let is_dev = actor.has_role(DEVELOPER);
     if !is_admin && !is_dev {
         return Err(DefectError::PermissionDenied(
@@ -656,22 +697,39 @@ fn check_defect_verify_capability(
         ));
     }
     let verifier = actor_user(actor);
-    // 独立性基准：优先实际修复者；无修复者记录时回落到报告人（保守）。
-    let forbidden = match defect_fixer_id {
-        Some(fixer) => Some(fixer),
-        None => Some(defect_reporter_id),
+    let require_exemption = || -> Result<(), DefectError> {
+        exemption_reason
+            .filter(|s| !s.trim().is_empty())
+            .map(|_| ())
+            .ok_or_else(|| {
+                DefectError::PermissionDenied(
+                    "管理员豁免独立性校验需提供非空 exemption_reason".into(),
+                )
+            })
     };
-    if let Some(forbidden) = forbidden {
-        if verifier == forbidden && !is_admin {
-            let basis = if defect_fixer_id.is_some() {
-                "实际修复者"
-            } else {
-                "缺陷报告人（尚无实际修复者记录）"
-            };
-            return Err(DefectError::PermissionDenied(format!(
-                "验证独立性要求：验证人不能是{basis}"
-            )));
+    // 无修复者记录：不能假定独立性成立（保守 fail-closed）。
+    let Some(fixer) = defect_fixer_id else {
+        if is_admin {
+            return require_exemption();
         }
+        if verifier == defect_reporter_id {
+            return Err(DefectError::PermissionDenied(
+                "验证独立性要求：缺陷缺少实际修复者记录，且验证人是报告人，不能验证自己报告的缺陷"
+                    .into(),
+            ));
+        }
+        return Err(DefectError::PermissionDenied(
+            "无法证明独立验证：缺陷缺少实际修复者记录。请先由修复执行者在进入 in_progress 时登记修复者，或由管理员提供 exemption_reason 豁免"
+                .into(),
+        ));
+    };
+    if verifier == fixer {
+        if !is_admin {
+            return Err(DefectError::PermissionDenied(
+                "验证独立性要求：验证人不能是实际修复者".to_string(),
+            ));
+        }
+        require_exemption()?;
     }
     Ok(())
 }
@@ -930,6 +988,8 @@ impl DefectCommandPort for InMemoryDefectService {
             }
         })?;
 
+        let prev_status = defect.status;
+
         // --- G-25 / INV-SM-03: 关闭前置校验 ---
         // 进入 closed 必须存在**通过的**独立验证记录，且其 fix_version 与
         // 缺陷当前 fix_version 匹配。与 PG 路径 (pg_service.rs) 保持同一口径。
@@ -961,17 +1021,49 @@ impl DefectCommandPort for InMemoryDefectService {
             }
         }
 
+        // Validate fixer identity BEFORE any mutation: a rejected transition
+        // must not leave partial state behind.
+        let is_fix_transition = matches!(
+            cmd.target_status,
+            DefectStatus::InProgress | DefectStatus::PendingVerify
+        );
+        if is_fix_transition {
+            if cmd.target_status == DefectStatus::PendingVerify && defect.fixer_id.is_some() {
+                if let Some(declared) = cmd.fixer_id {
+                    if defect.fixer_id != Some(declared) {
+                        return Err(DefectError::PermissionDenied(
+                            "修复者已在进入 in_progress 时固定；如需变更请先 Reopened 再重新进入 InProgress"
+                                .into(),
+                        ));
+                    }
+                }
+            } else {
+                resolve_fixer_identity(actor, cmd.fixer_id)?;
+            }
+        }
+
         defect.status = cmd.target_status;
         defect.lifecycle_version += 1;
         defect.updated_at = Utc::now();
         if matches!(
-            defect.status,
+            cmd.target_status,
             DefectStatus::InProgress | DefectStatus::PendingVerify
         ) {
+            // G-20 / FR-DI-018: 修复者由进入 in_progress 的会话声明（缺省 = 经办人），
+            // 进入 pending_verify 后冻结，不得在此改写。
+            if cmd.target_status == DefectStatus::PendingVerify && defect.fixer_id.is_some() {
+                if let Some(declared) = cmd.fixer_id {
+                    if defect.fixer_id != Some(declared) {
+                        return Err(DefectError::PermissionDenied(
+                            "修复者已在进入 in_progress 时固定；如需变更请先 Reopened 再重新进入 InProgress"
+                                .into(),
+                        ));
+                    }
+                }
+            } else {
+                defect.fixer_id = Some(resolve_fixer_identity(actor, cmd.fixer_id)?);
+            }
             defect.fix_version = cmd.fix_version.clone();
-            // G-20 / FR-DI-018: 记录**实际修复者** = 本次流转的已验证会话主体。
-            // 服务端取自 ActorContext，不接受客户端指定。
-            defect.fixer_id = Some(actor_user(actor));
         }
         let result = defect.clone();
 
@@ -982,9 +1074,11 @@ impl DefectCommandPort for InMemoryDefectService {
             project_id: Some(defect.project_id),
             target_id: Some(defect_id.as_uuid().to_string()),
             payload: serde_json::json!({
-                "from": defect.status.as_str(),
+                "from": prev_status.as_str(),
                 "to": cmd.target_status.as_str(),
                 "version": defect.lifecycle_version,
+                "fixer_id": defect.fixer_id,
+                "fixer_declared_by_actor": cmd.fixer_id.is_some(),
             }),
             created_at: Utc::now(),
         };
@@ -1023,7 +1117,7 @@ impl DefectCommandPort for InMemoryDefectService {
             return Err(DefectError::CrossTenantDenied(defect.tenant_id, actor_tenant(actor)));
         }
         check_project_access(actor, defect.project_id)?;
-        check_defect_verify_capability(actor, defect.reporter_id, defect.fixer_id)?;
+        check_defect_verify_capability(actor, defect.reporter_id, defect.fixer_id, cmd.exemption_reason.as_deref())?;
 
         if !matches!(
             defect.status,
@@ -1108,6 +1202,7 @@ impl DefectCommandPort for InMemoryDefectService {
                 "fix_version": cmd.fix_version,
                 "result": result.as_str(),
                 "verification_id": verification_id.as_uuid(),
+                "exemption_reason": cmd.exemption_reason,
             }),
             created_at: Utc::now(),
         };
@@ -1184,5 +1279,61 @@ impl DefectQueryPort for InMemoryDefectService {
             .filter(|v| v.defect_id == defect_id)
             .cloned()
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod independence_unknown_fixer_tests {
+    use super::*;
+    use star_context::ActorContext;
+
+    fn actor(user: Uuid, role: &str) -> ActorContext {
+        ActorContext::new(user, Uuid::new_v4()).with_role(role)
+    }
+
+    #[test]
+    fn unknown_fixer_denies_developer_even_when_not_reporter() {
+        let reporter = Uuid::new_v4();
+        let dev = actor(Uuid::new_v4(), "developer");
+        let err = check_defect_verify_capability(&dev, reporter, None, None)
+            .expect_err("unknown fixer must fail closed");
+        assert!(matches!(err, DefectError::PermissionDenied(_)));
+    }
+
+    #[test]
+    fn unknown_fixer_requires_admin_reason() {
+        let admin = actor(Uuid::new_v4(), "tenant_admin");
+        assert!(check_defect_verify_capability(&admin, Uuid::new_v4(), None, None).is_err());
+        assert!(check_defect_verify_capability(&admin, Uuid::new_v4(), None, Some("  ")).is_err());
+        assert!(check_defect_verify_capability(
+            &admin,
+            Uuid::new_v4(),
+            None,
+            Some("legacy defect without fixer record")
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn fixer_self_verification_requires_admin_reason() {
+        let user = Uuid::new_v4();
+        let dev = actor(user, "developer");
+        assert!(check_defect_verify_capability(&dev, Uuid::new_v4(), Some(user), None).is_err());
+
+        let admin = actor(user, "tenant_admin");
+        assert!(check_defect_verify_capability(&admin, Uuid::new_v4(), Some(user), None).is_err());
+        assert!(check_defect_verify_capability(
+            &admin,
+            Uuid::new_v4(),
+            Some(user),
+            Some("on-call rotation")
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn independent_developer_is_allowed() {
+        let dev = actor(Uuid::new_v4(), "developer");
+        assert!(check_defect_verify_capability(&dev, Uuid::new_v4(), Some(Uuid::new_v4()), None).is_ok());
     }
 }
