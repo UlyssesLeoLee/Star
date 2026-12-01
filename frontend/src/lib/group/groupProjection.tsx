@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=0d9e6be0d9898bc0591d9833347ec543bb03bb10c9cd7de2f76f321ded5d8b4e
+@cypher schema=1 source_sha256=fa823b461213465b46cce03a33f01f93519e47a3600bd3647a112b1feda4e824
 MERGE (self:File {path:"frontend/src/lib/group/groupProjection.tsx"})
 MERGE (projection:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::useWorktreeGroupProjection",kind:"function"})
 MERGE (load:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::loadProjection",kind:"function"})
@@ -8,6 +8,19 @@ MERGE (sessionStateHook:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::
 MERGE (sessionState:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::WorktreeGroupSessionState",kind:"type"})
 MERGE (authError:Symbol {id:"frontend/src/lib/group/worktreeGroupApi.ts::WorktreeGroupApiClient.invalidateAuthorization",kind:"method"})
 MERGE (invalidatedSession:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::invalidatedSession",kind:"state"})
+MERGE (generation:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::WorktreeGroupApiProvider.generation",kind:"state"})
+MERGE (bindGeneration:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::WorktreeGroupApiProvider.bindGeneration",kind:"function"})
+MERGE (invalidateGeneration:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::WorktreeGroupApiProvider.invalidateGeneration",kind:"function"})
+MERGE (generationToken:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::WorktreeGroupApiProvider.getGenerationToken",kind:"function"})
+MERGE (generationFetch:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::WorktreeGroupApiProvider.fetchForGeneration",kind:"function"})
+MERGE (guardJsonBody:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::WorktreeGroupApiProvider.guardJsonBody",kind:"function"})
+MERGE (generationType:Type {id:"frontend/src/lib/group/groupProjection.tsx::GroupGeneration",kind:"type"})
+MERGE (generationLimit:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::MAX_GENERATION_PENDING",kind:"constant"})
+MERGE (registerPending:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::registerGenerationPending",kind:"function"})
+MERGE (retireGeneration:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::retireGeneration",kind:"function"})
+MERGE (guardResult:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::guardGenerationResult",kind:"function"})
+MERGE (guardStream:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::guardGenerationStream",kind:"function"})
+MERGE (retiredError:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::retiredGenerationError",kind:"function"})
 MERGE (wakeSubscriber:Symbol {id:"frontend/src/lib/group/worktreeGroupApi.ts::CanvasOutboxWakeSubscriber",kind:"class"})
 MERGE (wakeSubscribe:Symbol {id:"frontend/src/lib/group/worktreeGroupApi.ts::CanvasOutboxWakeSubscriber.subscribe",kind:"method"})
 MERGE (self)-[:DEFINES]->(projection)
@@ -19,6 +32,40 @@ MERGE (projection)-[:CALLS]->(load)
 MERGE (provider)-[:CONFIGURES]->(authError)
 MERGE (provider)-[:WRITES]->(invalidatedSession)
 MERGE (provider)-[:READS]->(invalidatedSession)
+MERGE (provider)-[:DEFINES]->(generation)
+MERGE (provider)-[:DEFINES]->(bindGeneration)
+MERGE (provider)-[:DEFINES]->(invalidateGeneration)
+MERGE (provider)-[:DEFINES]->(generationToken)
+MERGE (provider)-[:DEFINES]->(generationFetch)
+MERGE (self)-[:DEFINES]->(generationType)
+MERGE (self)-[:DEFINES]->(generationLimit)
+MERGE (self)-[:DEFINES]->(registerPending)
+MERGE (self)-[:DEFINES]->(retireGeneration)
+MERGE (self)-[:DEFINES]->(guardResult)
+MERGE (self)-[:DEFINES]->(guardStream)
+MERGE (self)-[:DEFINES]->(retiredError)
+MERGE (generationFetch)-[:DEFINES]->(guardJsonBody)
+MERGE (bindGeneration)-[:WRITES]->(generation)
+MERGE (bindGeneration)-[:CALLS]->(retireGeneration)
+MERGE (generationToken)-[:READS]->(generation)
+MERGE (generationToken)-[:CALLS]->(guardResult)
+MERGE (generationFetch)-[:READS]->(generation)
+MERGE (generationFetch)-[:CALLS]->(guardResult)
+MERGE (generationFetch)-[:CALLS]->(guardStream)
+MERGE (generationFetch)-[:CALLS]->(registerPending)
+MERGE (generationFetch)-[:CALLS]->(invalidateGeneration)
+MERGE (generationFetch)-[:CALLS]->(retiredError)
+MERGE (guardJsonBody)-[:READS]->(generation)
+MERGE (guardJsonBody)-[:CALLS]->(guardResult)
+MERGE (invalidateGeneration)-[:READS]->(generation)
+MERGE (invalidateGeneration)-[:WRITES]->(generation)
+MERGE (invalidateGeneration)-[:WRITES]->(invalidatedSession)
+MERGE (invalidateGeneration)-[:CALLS]->(retireGeneration)
+MERGE (registerPending)-[:READS]->(generationLimit)
+MERGE (guardResult)-[:CALLS]->(registerPending)
+MERGE (guardResult)-[:CALLS]->(retiredError)
+MERGE (guardStream)-[:CALLS]->(registerPending)
+MERGE (guardStream)-[:CALLS]->(retiredError)
 MERGE (projection)-[:CALLS]->(sessionStateHook)
 MERGE (projection)-[:USES_TYPE]->(sessionState)
 MERGE (projection)-[:CREATES]->(wakeSubscriber)
@@ -45,7 +92,7 @@ CREATE
 
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { CanvasConnector, CanvasElement, CanvasFrame, CanvasViewport, WorkItemKind, WorkItemPriority, WorkItemStatus, WorktreeStatus } from "@/types/ids";
 import {
@@ -60,6 +107,165 @@ export type WorktreeGroupSessionState = { status: "unavailable" | "ready" | "inv
 const GroupSessionStateContext = createContext<WorktreeGroupSessionState>({ status: "unavailable" });
 const clientIdentities = new WeakMap<WorktreeGroupApiClient, number>();
 let nextClientIdentity = 1;
+
+type GroupGeneration = {
+  active: boolean;
+  invalidated: boolean;
+  pending: Set<() => void>;
+};
+
+// One provider bounds the callbacks for in-flight token, HTTP and stream work.
+const MAX_GENERATION_PENDING = 128;
+
+function retiredGenerationError(): GroupApiError {
+  return new GroupApiError(0, "session_retired_outcome_unknown", "Session changed while a request was in flight; the server outcome may be unknown.");
+}
+
+function registerGenerationPending(generation: GroupGeneration, retire: () => void): void {
+  if (generation.pending.size >= MAX_GENERATION_PENDING) {
+    throw new GroupApiError(429, "session_capacity_exceeded", "Group session request capacity is exhausted.");
+  }
+  generation.pending.add(retire);
+}
+
+function retireGeneration(generation: GroupGeneration): void {
+  for (const retire of [...generation.pending]) retire();
+}
+
+/** Stop waiting for old responses immediately; this does not undo a server write. */
+function guardGenerationResult<T>(
+  generation: GroupGeneration,
+  operation: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (!generation.active || generation.invalidated) {
+      reject(retiredGenerationError());
+      return;
+    }
+    if (signal?.aborted) {
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+      return;
+    }
+    let settled = false;
+    const finish = (callback: () => void) => {
+      if (settled) return;
+      settled = true;
+      generation.pending.delete(retire);
+      signal?.removeEventListener("abort", abort);
+      callback();
+    };
+    const retire = () => finish(() => reject(retiredGenerationError()));
+    const abort = () => finish(() => reject(
+      !generation.active || generation.invalidated
+        ? retiredGenerationError()
+        : new DOMException("The operation was aborted.", "AbortError"),
+    ));
+    try {
+      registerGenerationPending(generation, retire);
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
+    Promise.resolve().then(() => {
+      if (settled || !generation.active || generation.invalidated) throw retiredGenerationError();
+      if (signal?.aborted) throw new DOMException("The operation was aborted.", "AbortError");
+      return operation();
+    }).then(
+      (value) => {
+        if (!generation.active || generation.invalidated) retire();
+        else finish(() => resolve(value));
+      },
+      (error: unknown) => {
+        if (!generation.active || generation.invalidated) retire();
+        else finish(() => reject(error));
+      },
+    );
+  });
+}
+
+/** A stream already opened under a retired generation must not deliver more events. */
+function guardGenerationStream(
+  source: ReadableStream<Uint8Array>,
+  generation: GroupGeneration,
+  releaseTransport: () => void,
+  signal: AbortSignal,
+): ReadableStream<Uint8Array> {
+  let reader: ReadableStreamDefaultReader<Uint8Array>;
+  try {
+    reader = source.getReader();
+  } catch (error) {
+    releaseTransport();
+    throw error;
+  }
+  let controller: ReadableStreamDefaultController<Uint8Array>;
+  let closed = false;
+  const closeWithError = (error: unknown) => {
+    if (closed) return;
+    closed = true;
+    generation.pending.delete(retire);
+    signal.removeEventListener("abort", abort);
+    releaseTransport();
+    controller.error(error);
+    void reader.cancel().catch(() => undefined);
+  };
+  const retire = () => closeWithError(retiredGenerationError());
+  const abort = () => closeWithError(
+    !generation.active || generation.invalidated
+      ? retiredGenerationError()
+      : new DOMException("The operation was aborted.", "AbortError"),
+  );
+  return new ReadableStream<Uint8Array>({
+    start(value) {
+      controller = value;
+      if (!generation.active || generation.invalidated) retire();
+      else {
+        try {
+          registerGenerationPending(generation, retire);
+          signal.addEventListener("abort", abort, { once: true });
+          if (signal.aborted) abort();
+        } catch (error) {
+          closed = true;
+          releaseTransport();
+          value.error(error);
+          void reader.cancel().catch(() => undefined);
+        }
+      }
+    },
+    async pull(value) {
+      try {
+        const item = await reader.read();
+        if (closed) return;
+        if (!generation.active || generation.invalidated) { retire(); return; }
+        if (item.done) {
+          closed = true;
+          generation.pending.delete(retire);
+          signal.removeEventListener("abort", abort);
+          releaseTransport();
+          value.close();
+        } else {
+          value.enqueue(item.value);
+        }
+      } catch (error) {
+        if (closed) return;
+        closed = true;
+        generation.pending.delete(retire);
+        signal.removeEventListener("abort", abort);
+        releaseTransport();
+        value.error(error);
+      }
+    },
+    async cancel(reason: unknown) {
+      if (closed) return;
+      closed = true;
+      generation.pending.delete(retire);
+      signal.removeEventListener("abort", abort);
+      try { await reader.cancel(reason); } finally { releaseTransport(); }
+    },
+  });
+}
 
 export function WorktreeGroupApiProvider({
   children,
@@ -76,19 +282,108 @@ export function WorktreeGroupApiProvider({
   fetcher?: typeof fetch;
 }) {
   const [invalidatedSession, setInvalidatedSession] = useState<{ sessionKey: string; message: string } | null>(null);
+  // Multiple clients can share one host generation when transport callbacks change.
+  const generation = useMemo<GroupGeneration>(() => ({ active: false, invalidated: false, pending: new Set() }), [sessionKey]);
   const client = useMemo(
     () => {
       if (!sessionKey.trim() || sessionKey.length > 256 || /[\u0000-\u001f\u007f]/.test(sessionKey)) return null;
-      return new WorktreeGroupApiClient(getAccessToken, fetcher ?? fetch, baseUrl, (error) => {
-        // per 2026-11-15: 代际守卫 — 回调里用当前闭包 sessionKey 登记, 消费者侧
-        // (invalidatedSession?.sessionKey === sessionKey) 已保证旧代际迟到 401 不覆盖新会话
-        setInvalidatedSession((prev) =>
-          prev && prev.sessionKey === sessionKey ? prev : { sessionKey, message: error.message },
-        );
-      });
+      const invalidateGeneration = (error: GroupApiError) => {
+        if (!generation.active || generation.invalidated) return;
+        generation.invalidated = true;
+        retireGeneration(generation);
+        setInvalidatedSession((prev) => {
+          if (!generation.active) return prev;
+          return prev && prev.sessionKey === sessionKey ? prev : { sessionKey, message: error.message };
+        });
+      };
+      const getGenerationToken: GroupAccessTokenProvider = async function getGenerationToken() {
+        // Child layout effects may start requests before the provider's layout effect.
+        await Promise.resolve();
+        if (!generation.active || generation.invalidated) return null;
+        try {
+          return await guardGenerationResult(generation, getAccessToken);
+        } catch (error) {
+          if (!generation.active || generation.invalidated) return null;
+          throw error;
+        }
+      };
+      const fetchForGeneration: typeof fetch = async function fetchForGeneration(input, init) {
+        if (!generation.active || generation.invalidated) {
+          throw new GroupApiError(401, "session_invalidated", "Group API session has been invalidated.");
+        }
+        const controller = new AbortController();
+        const callerSignal = init?.signal;
+        const abortForCaller = () => controller.abort();
+        let released = false;
+        const releaseTransport = () => {
+          if (released) return;
+          released = true;
+          generation.pending.delete(abortForRetirement);
+          callerSignal?.removeEventListener("abort", abortForCaller);
+        };
+        const abortForRetirement = () => {
+          controller.abort();
+          releaseTransport();
+        };
+        if (callerSignal?.aborted) controller.abort();
+        else callerSignal?.addEventListener("abort", abortForCaller, { once: true });
+        try {
+          registerGenerationPending(generation, abortForRetirement);
+          const response = await guardGenerationResult(generation, () => {
+            if (controller.signal.aborted) throw new DOMException("The operation was aborted.", "AbortError");
+            return (fetcher ?? fetch)(input, { ...init, signal: controller.signal });
+          }, controller.signal);
+          if (generation.active && !generation.invalidated) {
+            // A 401 is authoritative at the headers; do not wait on its body to revoke access.
+            if (response.status === 401) {
+              invalidateGeneration(new GroupApiError(401, "session_invalidated", "Group API session has been invalidated."));
+              releaseTransport();
+              if (response.body) void response.body.cancel().catch(() => undefined);
+              return new Response(null, { status: 401 });
+            }
+            if (response.status === 204 || !response.body) releaseTransport();
+            const acceptsStream = new Headers(init?.headers).get("accept") === "text/event-stream";
+            if (response.ok && acceptsStream && response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !== "text/event-stream") {
+              releaseTransport();
+              if (response.body) void response.body.cancel().catch(() => undefined);
+            }
+            let guardedBody: ReadableStream<Uint8Array> | null | undefined;
+            // Fetch resolves at headers; the body can finish after the session changes.
+            return new Proxy(response, {
+              get(target, property) {
+                if ((property === "status" || property === "ok") && (!generation.active || generation.invalidated)) {
+                  throw retiredGenerationError();
+                }
+                if (property === "json") {
+                  return function guardJsonBody() {
+                    return guardGenerationResult(generation, () => target.json(), controller.signal).finally(releaseTransport);
+                  };
+                }
+                if (property === "body") {
+                  if (guardedBody === undefined) guardedBody = target.body ? guardGenerationStream(target.body, generation, releaseTransport, controller.signal) : null;
+                  return guardedBody;
+                }
+                const value: unknown = Reflect.get(target, property, target);
+                return typeof value === "function" ? value.bind(target) : value;
+              },
+            });
+          }
+        } catch (error) {
+          releaseTransport();
+          if (generation.active && !generation.invalidated) throw error;
+        }
+        // A sent mutation may already have committed; never replay or claim cancellation.
+        throw retiredGenerationError();
+      };
+      return new WorktreeGroupApiClient(getGenerationToken, fetchForGeneration, baseUrl, invalidateGeneration);
     },
-    [getAccessToken, baseUrl, fetcher, sessionKey],
+    [getAccessToken, baseUrl, fetcher, generation, sessionKey],
   );
+  // A discarded render must not retire the still-committed generation.
+  useLayoutEffect(function bindGeneration() {
+    generation.active = true;
+    return () => { generation.active = false; retireGeneration(generation); };
+  }, [generation]);
   const isInvalidated = !client || invalidatedSession?.sessionKey === sessionKey;
   const availableClient = isInvalidated ? null : client;
   const sessionState: WorktreeGroupSessionState = isInvalidated
