@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=0000000000000000000000000000000000000000000000000000000000000000
+@cypher schema=1 source_sha256=2433f1c8f448c19a551a9e62d349847471bddbfe2875b5a86ba82dc7446e6cbc
 MERGE (self:File {path:"crates/star-api-rest/tests/notify_im_endpoints.rs"})
 MERGE (suite:Symbol {id:"crates/star-api-rest/tests/notify_im_endpoints.rs::p0 notify+im suite",kind:"test_suite"})
 MERGE (auth401:Symbol {id:"crates/star-api-rest/tests/notify_im_endpoints.rs::unauthenticated_notifications_and_im_reject_401",kind:"test"})
@@ -876,6 +876,16 @@ impl NotifyStore for FailingNotifyStore {
     ) -> Result<Option<Notification>, NotifyStoreError> {
         self.inner.set_notification_read(id, read).await
     }
+    async fn set_notification_read_for_actor(
+        &self,
+        id: &str,
+        actor_user_id: Option<&str>,
+        read: bool,
+    ) -> Result<Option<Notification>, NotifyStoreError> {
+        self.inner
+            .set_notification_read_for_actor(id, actor_user_id, read)
+            .await
+    }
     async fn list_notifications(
         &self,
         tenant_id: Option<&str>,
@@ -885,6 +895,26 @@ impl NotifyStore for FailingNotifyStore {
     ) -> Result<Vec<Notification>, NotifyStoreError> {
         self.inner
             .list_notifications(tenant_id, recipient_user_id, kind, unread_only)
+            .await
+    }
+    async fn list_notifications_page(
+        &self,
+        tenant_id: Option<&str>,
+        recipient_user_id: Option<&str>,
+        kind: Option<NotificationKind>,
+        unread_only: bool,
+        limit: i64,
+        offset: i64,
+    ) -> Result<notifications::NotificationPage, NotifyStoreError> {
+        self.inner
+            .list_notifications_page(
+                tenant_id,
+                recipient_user_id,
+                kind,
+                unread_only,
+                limit,
+                offset,
+            )
             .await
     }
     async fn unread_count(
@@ -1187,4 +1217,194 @@ async fn pg_restart_preserves_notifications_and_im() {
             .count(),
         1
     );
+}
+
+#[tokio::test]
+async fn broadcast_read_state_is_isolated_per_recipient() {
+    let (app, _) = verified_notify_app(Arc::new(InMemoryNotifyStore::new()));
+    let alice = actor(0x1001, 0x2001);
+    let bob = actor(0x1002, 0x2001);
+    let tenant = uid(0x2001).to_string();
+
+    // Create tenant broadcast (no recipient_user_id)
+    let (status, created) = create_notification(
+        &app,
+        &alice,
+        json!({
+            "tenant_id": tenant,
+            "kind": "system",
+            "subject": "Maintenance",
+            "body": "Window tonight",
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let notif_id = created["data"]["notification"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Both Alice and Bob start with 1 unread broadcast
+    let (_, alice_count) = send(
+        &app,
+        request_with_actor(
+            "GET",
+            "/api/v1/notifications/unread-count",
+            Some(alice.clone()),
+            None,
+        ),
+    )
+    .await;
+    let (_, bob_count) = send(
+        &app,
+        request_with_actor(
+            "GET",
+            "/api/v1/notifications/unread-count",
+            Some(bob.clone()),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(alice_count["data"]["count"], 1);
+    assert_eq!(bob_count["data"]["count"], 1);
+
+    // Alice marks broadcast as read
+    let (status, patched) = send(
+        &app,
+        request_with_actor(
+            "POST",
+            &format!("/api/v1/notifications/{notif_id}/read"),
+            Some(alice.clone()),
+            Some(json!({})),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(patched["data"]["notification"]["read"], true);
+
+    // Alice has 0 unread and empty unread_only list; Bob STILL has 1 unread and read=false!
+    let (_, alice_unread) = send(
+        &app,
+        request_with_actor(
+            "GET",
+            "/api/v1/notifications/unread-count",
+            Some(alice.clone()),
+            None,
+        ),
+    )
+    .await;
+    let (_, bob_unread) = send(
+        &app,
+        request_with_actor(
+            "GET",
+            "/api/v1/notifications/unread-count",
+            Some(bob.clone()),
+            None,
+        ),
+    )
+    .await;
+    let (_, bob_list) = send(
+        &app,
+        request_with_actor(
+            "GET",
+            "/api/v1/notifications?unread_only=true",
+            Some(bob.clone()),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(alice_unread["data"]["count"], 0);
+    assert_eq!(bob_unread["data"]["count"], 1);
+    assert_eq!(
+        bob_list["data"]["notifications"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(bob_list["data"]["notifications"][0]["read"], false);
+
+    // Bob marks read, then Alice resets her own read=false via PATCH without resetting Bob's read=true
+    let (_, _) = send(
+        &app,
+        request_with_actor(
+            "POST",
+            &format!("/api/v1/notifications/{notif_id}/read"),
+            Some(bob.clone()),
+            Some(json!({})),
+        ),
+    )
+    .await;
+    let (_, _) = send(
+        &app,
+        request_with_actor(
+            "PATCH",
+            &format!("/api/v1/notifications/{notif_id}"),
+            Some(alice.clone()),
+            Some(json!({ "read": false })),
+        ),
+    )
+    .await;
+    let (_, alice_after) = send(
+        &app,
+        request_with_actor(
+            "GET",
+            "/api/v1/notifications/unread-count",
+            Some(alice),
+            None,
+        ),
+    )
+    .await;
+    let (_, bob_after) = send(
+        &app,
+        request_with_actor("GET", "/api/v1/notifications/unread-count", Some(bob), None),
+    )
+    .await;
+    assert_eq!(alice_after["data"]["count"], 1);
+    assert_eq!(bob_after["data"]["count"], 0);
+}
+
+#[tokio::test]
+async fn verified_list_notifications_uses_bounded_storage_pagination() {
+    let store = Arc::new(InMemoryNotifyStore::new());
+    let (app, _) = verified_notify_app(store.clone());
+    let alice = actor(0x1001, 0x2001);
+    let tenant = uid(0x2001).to_string();
+    let alice_id = uid(0x1001).to_string();
+
+    for i in 0..5 {
+        let (status, _) = create_notification(
+            &app,
+            &alice,
+            json!({
+                "tenant_id": tenant,
+                "kind": "comment",
+                "subject": format!("page-item-{i}"),
+                "body": "b",
+                "recipient_user_id": alice_id,
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    let (status, page) = send(
+        &app,
+        request_with_actor(
+            "GET",
+            "/api/v1/notifications?limit=2&offset=1",
+            Some(alice),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(page["data"]["total"], 5);
+    assert_eq!(page["data"]["limit"], 2);
+    assert_eq!(page["data"]["offset"], 1);
+    assert_eq!(page["data"]["notifications"].as_array().unwrap().len(), 2);
+
+    let direct_page = store
+        .list_notifications_page(Some(&tenant), Some(&alice_id), None, false, 2, 1)
+        .await
+        .unwrap();
+    assert_eq!(direct_page.total, 5);
+    assert_eq!(direct_page.notifications.len(), 2);
 }

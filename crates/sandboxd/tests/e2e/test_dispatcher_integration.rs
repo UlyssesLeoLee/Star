@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=d01e16e385ad4c3b020865c01ab5c3cf7a1b9489103b6c9b485b30653354db94
+@cypher schema=1 source_sha256=ab2462170b29d14044afa045b3528fd54562970fb5f5b74035661d5309cb49a3
 MERGE (self:File {path:"crates/sandboxd/tests/e2e/test_dispatcher_integration.rs"})
 @endcypher
 */
@@ -169,8 +169,10 @@ async fn dispatcher_failover_path() {
             30,
         )
         .await;
-    assert!(run.degraded);
-    assert!(run.result.stdout.contains("degraded-ok"));
+    // Fail-closed contract: unreachable daemon must block execution without degraded fallback.
+    assert!(!run.degraded);
+    assert!(run.result.is_none());
+    assert!(!run.reason.is_empty());
 }
 
 #[tokio::test]
