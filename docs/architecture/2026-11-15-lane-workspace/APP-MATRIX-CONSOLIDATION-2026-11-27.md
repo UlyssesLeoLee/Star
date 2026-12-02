@@ -6,7 +6,7 @@
 
 APP MATRIX 的“全部模块”由原注册表中的 45 个入口收敛为 11 个职责不同的入口，并以六组展示；组内入口可直接打开。设置仍包含 Skills、Hooks、MCP、Plugins 等现有选项卡；Project → Lane → Worktree → Branch 仍由项目导航承载。矩阵的搜索保留对部分已有子视图名称的查找。
 
-本次只收敛矩阵目录和其分组；`ALL_MODULES` 和旧路由保留，矩阵改动未新增顶栏、快捷入口或自定义按钮迁移。既有导航存储在从低于 v9 的版本迁移时仍会移除部分已固定项并重置顶栏，详见接续核验；因此升级兼容性尚未通过验收。下文标为“目标”的合并尚未完成，不能视为数据已迁移或后端已接通。新增入口仍须按当前 Project/Lane/Worktree 授权范围工作；未接入时显示真实状态，不能以 seed 或示例数据冒充。
+本次收敛矩阵目录和其分组，`ALL_MODULES` 和旧路由保留；随后已补齐导航存储 v10 升级兼容迁移（保留现有 `sidebarItemIds`/`pinnedViewIds`/`headerTabIds` 与 `shortcutButtons` 顺序及有效项）、快捷入口三语言 `navModules` 文案、共享宿主 generation 失效、BI 宿主会话接线与 `/workflow` 只读 Schedule 规则读取。下文仍标为“目标”的后端 owner 合并或执行闭环尚未完成，不能视为数据已迁移或生产后端已接通；已被旧 v9 迁移清理的历史本地状态亦无法凭空还原。新增入口仍须按当前 Project/Lane/Worktree 授权范围工作；未接入时显示真实状态，不能以 seed 或示例数据冒充。
 
 高级设置中的 Plugins 负责扩展配置，不能替代 Lane 级 Plugins App；后者仍需在 Lane 的授权上下文内单独接通和验收。
 
@@ -18,7 +18,7 @@ APP MATRIX 的“全部模块”由原注册表中的 45 个入口收敛为 11 �
 | 看板 `kanban` | 管理任务与 Sprint 的计划、状态和可关闭任务卡窗口；不是 Project 管理或画布。现有页面内嵌 Sprint 视图。 | Backlog、Sprint 和看板共享 WorkItem 的任务 ID、revision 和授权；缺陷保留独立 Defect ID 与生命周期，通过版本化 `work_item_id` / `work_item_revision` 关联，分别返回 owner 回执。冲突、部分失败和刷新可验证；未建立链接时明确显示 `unlinked`。 |
 | 画布 `canvas` | 为 Lane/Worktree 提供可独立访问的画布及资源关系；不替代任务 owner。 | 画布、任务及 Agent 引用同一授权上下文；在线冲突保留双方草稿，支持断线恢复和授权推送。 |
 | 文件协作 `nema` | 面向文件及其 `.nema` 协作记录；与空间画布职责不同。当前页面仍标明实时协作未接入。 | 接通获授权文件及任务绑定、owner revision、冲突保护和恢复；未连接时只显示真实本地/未接入状态。 |
-| 工作流 `workflow` | 定义流程、状态、转换和守卫；触发计划属于流程的关联能力而非第二套任务事实。当前页面读取本地状态，不能证明编排已接通。 | 版本化模板/策略，接入 Lane 授权；已有的 Schedule 规则读取接口按 Project/Lane 授权分页，但规则可读取不代表可执行。Schedule 固定 run-as，每次触发、重试和恢复复验授权与预算。 |
+| 工作流 `workflow` | 定义流程、状态、转换和守卫；触发计划属于流程的关联能力而非第二套任务事实。当前已接入经宿主授权的只读 Schedule 规则列表视图，并显式标注执行已禁用；流程定义视图仍为本地 store，不证明编排或触发可执行。 | 版本化模板/策略，接入 Lane 授权；Schedule 固定 run-as，每次触发、重试和恢复复验授权与预算，并须另有调度与基础设施执行闭环证据。 |
 | 分析 `analytics` | 提供当前授权范围的 BI、Benchmark 和报告；不充当运维或审计事实 owner。当前部分指标显示演示数据标识。 | 指标来自可追溯的 owner 投影，支持权限过滤、缺失/延迟状态及授权下钻；Benchmark 单独留证。 |
 | 团队 `team` | 管理成员、Worker/Router 小队及 Runtime/Daemon 的组织和状态；不承担 Agent 任务会话执行权威。当前部分数据来自本地 store，页面内仍有与 Agent 中心重复的会话视图。 | 成员、权限、运行时状态和小队配置接入各自 owner；会话操作收敛到 Agent 中心并可深链；未知或失权不显示为在线。 |
 | Agent `agents` | 查看获授权的 Agent 会话、受控执行和结果；团队组织与成员管理留在 Team。 | 贯通 Run/Worktree/Task 绑定、profile、预算、原生 Hook、sandbox、取消/恢复、独立验证和结果回写。 |
@@ -60,19 +60,19 @@ APP MATRIX 的“全部模块”由原注册表中的 45 个入口收敛为 11 �
 
 | 范围 | 当前证据 | 待实施及验收 |
 |---|---|---|
-| 导航偏好升级 | 临时重现用例确认：从 v8 迁移时，已映射的 `projects` 侧栏和固定视图被移除；若顶栏含 `projects`，整组顶栏被替换，原有 `scm` 也消失。相同数据以 v9 读取时保留；自定义快捷按钮在两种情况均保留。 | 修改升级迁移以保留现存用户固定项、顺序与自定义入口；覆盖旧版本、当前版本及再次加载。已被过去迁移删除的数据无法由现存状态直接恢复，不得虚构恢复结果。 |
-| 快捷入口 Hook 顺序 | 主工作区五组导航、侧栏与字典测试 34/34 断言通过，但展开快捷入口时 React 明确报告 `SidebarShortcuts` 的 Hook 调用顺序变化。源码中 `useModuleTranslation` 位于按展开状态渲染的循环内。默认 Vitest 配置受本机 `node_modules` realpath `EPERM` 阻断；上述结果使用等效临时配置取得。 | 将翻译 Hook 移入稳定挂载的子组件，覆盖展开、收起、触屏与键盘操作，且验证无 Hook 顺序警告；不能把现有断言通过视为此项验收通过。独立车道范围预检通过，登记尚未完成。 |
-| 快捷入口文案 | 上述侧栏测试报告 `notification`、`team`、`nema`、`canvas` 在 `useModuleTranslation` 使用的命名空间缺标，并回退到 registry 标签；矩阵的 `appMatrix.modules` 三语言文案并未自动覆盖这些快捷入口。 | 对保留的快捷入口统一可用的三语言文案，并检验旧固定入口；不得以矩阵字典键齐全代替实际快捷入口的语言验收。 |
-| 共享会话代际 | 临时组件用例重现：新 Group 会话先因 401 进入 `invalidated`，随后旧会话的迟到 401 会让 Provider 重新报告 `ready` 并暴露新客户端；客户端自身仍拒绝后续请求。隔离工作区 `codex/matrix-session-guard-20261128` 已加入代际门、401 响应头失效、旧实时流终止、有界待处理量及调用方取消；相关组件/API 测试 60/60、源码与测试局部类型检查和图关系校验通过，更改尚未提交或集成。 | 审阅并安全集成该局部修复；继续验证真实宿主注入、跨客户端统一失效、Provider 重挂载及目标环境的取消与超时。工作流及其他模块接入共享客户端前须完成相应门禁；当前结果不证明服务端权限绕过或生产认证已验收。 |
-| 宿主会话跨客户端失效 | 在上述 Group 隔离工作区，临时组件测试以同一模拟宿主 generation、token 回调和按路径分流的响应核验：Group 收到 401 后，Run Directory 仍为 `ready` 且可继续发请求；Run Directory 收到 401 后 Group 同样可继续发请求。任一 Provider 在相同 generation 下卸载并重挂载后会忘记此前 401；Run Directory 只改变 fetcher 或 token 回调身份也会从失效状态恢复。两个客户端各自收到 403 时均保持 `ready`。11/11 探针通过表示这些现状及下列竞态被重现，并非验收通过；未证明真实服务端授权绕过。当前 RootLayout 调用 `Providers` 时没有传入宿主会话。 | 在宿主会话生命周期内为同一 generation 提供共享失效权威，Group 和 Run Directory 对当前 generation 的 401/缺令牌共同 fail closed、撤销缓存与在途工作；403 保持资源范围错误。替换 generation 后才能恢复；旧代际迟到回调、客户端配置变化、组件重挂载、无宿主会话、取消与不重放写入均需持久集成测试。不得新增令牌持久化或虚构宿主签发方；真实宿主和网络仍须另行验收。 |
-| 旧目录回调与缓存 | 模拟测试在旧请求响应排队后切换 generation，并在新范围写入缓存：旧请求返回 401 后，新目录仍显示 `ready`，但新范围的 Project/Lane/Worktree 缓存被旧回调清空。 | 清缓存及发出失效通知前必须复验当前 generation；退役代际的回调不得改变新会话。添加持久回归并在真实宿主切换路径复验。 |
-| 宿主服务地址 | 源码核查：`Providers` 向 Group 传递 generation、token 回调与 fetcher，但未传目录的 `baseUrl`；目录跨域地址要求宿主 `trustedOrigins`，Group 的 URL 校验规则不同。 | 若统一接入宿主地址，先统一可信来源、路径和重定向校验，禁止将令牌发往未授权地址；覆盖同源、可信/不可信跨域和重定向，目标网络验证尚未运行。 |
-| BI 会话来源 | 源码核查：分析页的服务端 BI 客户端默认从现有 `getSession()` 读取浏览器本地会话，未使用上面的宿主回调或共享代际；仅在挂载时检查会话可用性。 | BI 接入经验证的当前宿主会话与 Lane 授权范围，处理失权、会话替换和迟到响应；不得为接线新增令牌持久化。现状尚无真实宿主或跨客户端失效验收。 |
+| 导航偏好升级 | 已更新 `navStore.ts`（`version: 10`）与 `navStore.test.ts`：升级时按 `MODULE_MAP` 保留有效 `sidebarItemIds`、`pinnedViewIds`、`headerTabIds`、原顺序与 `shortcutButtons`，不再因命中 `NAV_GROUPS` 或 `projects` 等有效项而清空或覆盖顶栏；`navStore.test.ts` 19/19 通过（覆盖 `<v9`、`v9`、当前版本、全无效项兜底及重复加载）。 | 已落库并通过本机单测；已被旧版迁移删除的历史浏览器存储无法逆向找回，真实浏览器端到端升级流程仍需按目标环境复验。 |
+| 快捷入口 Hook 顺序 | 已有实现已将 `useModuleTranslation` 置于稳定子组件 `ShortcutModule` 顶层；新增 `SidebarShortcuts.test.tsx` 覆盖点击展开/收起、悬停与 `Escape` 关闭及 `console.error`/`warn` 零 Hook 顺序警告断言（与 `Sidebar.test.tsx` 一并全绿）。 | 组件测试已通过；真实桌面/触屏真机交互验收另计。 |
+| 快捷入口文案 | 已为 `zh-CN.ts` / `en.ts` / `ja.ts` 补齐 `ALL_MODULES` 缺失的 11 个 `navModules` 三语言条目（含 `team`、`agent-relationships`、`admin`、`nema`、`ops`、`sandbox`、`prototype`、`canvas`、`review`、`notification`、`collaboration`）；`dictionaryConsistency.test.ts` 与 `SidebarShortcuts.test.tsx` 全绿且零缺失 i18n 警告。 | 已完成并通过字典一致性与组件测试。 |
+| 共享会话代际 | `groupProjection.tsx`、`runDirectorySession.tsx` 与 `providers.tsx` 已合入 `dev` 并通过回归。 | 真实宿主注入与线上长连接重连/超时仍需在目标环境单独验收。 |
+| 宿主会话跨客户端失效 | `Providers` 已持有组件实例内有界 generation 失效状态并双向联动 `RunDirectoryProvider` 与 `WorktreeGroupApiProvider`；`RunDirectoryProvider` 改为按 `generation` 锁定失效状态（更换回调引用不恢复）、切换代际或 401 时清理 `useStore` 目录缓存、`403` 保持局部错误；`providers.test.tsx`（5/5）与 `runDirectorySession.test.tsx`（10/10）全绿。 | 本机 mock fetch/React 集成闭环已完成；真实宿主 `RootLayout` 注入与多页面重挂载/浏览器刷新语义仍依赖宿主实装状态。 |
+| 旧目录回调与缓存 | `RunDirectoryProvider` 使用 `activeGenerationRef` 与 per-client `guard.retired` 门禁：退役代际的迟到 401 回调直接短路，不会清空新代际的 `useStore` 目录或焦点（`runDirectorySession.test.tsx` 回归通过）。 | 已完成并发/迟到 401 单测回归；真实宿主快速切换账户场景待 E2E 验证。 |
+| 宿主服务地址 | `Providers` 现仅在 `baseUrl` 为同源相对路径或命中 `trustedOrigins` 精确 origin 时向 Group 透传，避免向未授权跨域地址发送凭证；两者各自 URL 校验及重定向策略对齐留待统一宿主配置实装时处理。 | 需覆盖同源、可信/不可信跨域和重定向的端到端测试。 |
+| BI 会话来源 | `serverAnalytics.ts` 的 `useBiAnalyticsScope()` 与 `BiAnalyticsApiClient` 已优先接入 `Providers` 下共享的 `WorktreeGroupApiClient` 与 `useRunDirectory().focus`（未提供宿主会话时保留本地 `getSession()` 回退，一旦接入宿主并在 401/失权时立即阻断）；`providers.test.tsx` 与 `serverAnalytics.test.ts` 通过。 | 真实宿主 + 服务端 BI 端到端授权查询仍在目标环境验收。 |
 | 任务与缺陷 | ADR-0029 已裁决两个 owner；链接列与跨 owner 回执尚未证明完成。 | 以 WorkItem ID/revision 建立版本化链接，缺陷保留自己的 ID、状态和回执；验证失权、冲突、部分失败及重启恢复。 |
-| 收件箱 | 主工作区仍有已读写入返回 401/403 后保留原通知的问题。隔离工作区 `codex/matrix-inbox-20261127` 已实现失权清理、请求世代保护、跨文档配置变更时的同步阻断，以及写入结果未知时的快照提示；通知 API 增加覆盖请求和响应体的 30 秒总截止、可选取消信号以及错误响应体释放。相关 API/页面测试 45/45、独立页面联动探针 1/1、局部源码和 API 测试类型检查及 API 文件图关系校验通过。更改尚未提交或集成；超时不证明服务端写入结果，未知状态仅保留在当前组件挂载周期，整页重载后会丢失；同一文档内直接修改存储、宿主会话切换及真实持久化仍未闭合。 | 先提交、审查并安全集成已验证的局部修复；接入现有宿主会话世代并处理账户切换，撤销旧范围数据和迟到回调，不新增令牌持久化；以 owner 持久回执处理跨重启未知状态，再验收跨设备一致性、断线补缺和目标环境授权。 |
-| 广播通知未读状态 | 源码核查：通知 verified 路由允许租户成员标记广播，`PgNotifyStore` 和内存适配器均更新广播通知本身的单个 `read` 字段；另一收件人的未读查询也使用该字段。`domain-notification` 已有按用户归属的通知模型，但其代码存在不证明已用于此路由或具备持久验收。 | 为每个授权收件人提供独立、持久的已读事实，优先核对现有通知 owner 与持久适配器后复用；验证同一广播的不同用户互不影响、同一用户跨设备一致、重试幂等及撤权。该项当前为源码核查，尚未实跑跨用户或真实数据库验收。 |
-| 通知分页与资源预算 | 源码核查：verified 通知列表先由存储层取出全部匹配记录，再在 handler 中按 `offset` / `limit` 截取；页面上限并未限制数据库读取和服务端内存。 | 在授权查询的存储边界实现有界分页和稳定游标，明确计数与快照语义；验证大数据量、并发变化、撤权和慢消费者，不以页面只显示 200 条代替资源验收。 |
-| 工作流 | `schedule_rules.rs` 提供按 Project/内部 Run 授权的分页规则读取；`/workflow` 仍读取本地 store。 | 在已授权 Lane 上下文接入规则读取，展示空、失权与不可用状态；可执行状态须另有调度、基础设施和执行闭环证据。 |
+| 收件箱 | `9bf23764` 之后，通知后端已同步闭合下列两项存储缺陷。 | 宿主账户切换下的端到端与目标环境持久验收待运行。 |
+| 广播通知未读状态 | `crates/star-api-rest/src/routes/notifications.rs` 已为租户广播（`recipient_user_id IS NULL`）接入每用户独立已读状态（`InMemoryNotifyStore` 以 `(notification_id, user_id)` map 隔离，`PgNotifyStore` 新增 `p0_notification_reads` 表并通过 `LEFT JOIN` 聚合）；verified `PATCH`/`POST .../read` 与 `unread_count`/列表按当前 `actor.user_id` 隔离，经 `notify_im_endpoints::broadcast_read_state_is_isolated_per_recipient`（13 passed / 1 ignored）验证。 | 内存与路由回归已通过；`PgNotifyStore` 实库验证仍受 `STAR_P0_NOTIFY_TEST_DATABASE_URL` `#[ignore]` 门禁约束，需在 target PG 运行。 |
+| 通知分页与资源预算 | `NotifyStore::list_notifications_page` 已将排序与 `limit/offset` 收敛到存储层（`InMemoryNotifyStore` 返回有界页与精确 `total`；`PgNotifyStore` 在 SQL 使用 `COUNT(*)` + `ORDER BY ... LIMIT $5 OFFSET $6`）；经 `verified_list_notifications_uses_bounded_storage_pagination` 验证。 | 存储边界有界页已完成并单测通过；大数据量 PG 基准/并发压测与慢消费者预算需在目标 PG 实测。 |
+| 工作流 | `WorktreeGroupApiClient.listScheduleRules` 已校验边界（UUID/limit/cursor 前进）与 `/workflow` 页面只读定时规则视图已接线，按 `useRunDirectory().focus` 加载、支持分页/重试、竞态丢弃、失权清表，并明确标注“只读查看 · 定时调度执行已禁用”（`workflow/__tests__/page.test.tsx` 5/5 通过）。 | 本机授权读取视图与竞态回归通过；目标环境调度执行本身维持禁用并需独立运行与基础设施验收。 |
 | Lane 兼容入口与 Plugins | `/worktree` 的兼容路径在缺少 Group 客户端、带指定上下文参数时仍可挂载 `BranchWorkspace`，后者直接展示本地 `workflows` / `integrations`，未按当前 Lane 授权过滤；这不是已验证的服务端事实。`RunWorkspaceShell` 的 Plugins 页签仍禁用。另有 `group-apps` 授权投影接口和投影校验，可评估复用，但不证明插件运行时已接入。 | 对兼容路径按当前 Project/Lane/Worktree 授权收缩，未接入时显示不可用；在 Lane 应用中接入经校验的授权投影，并分别验收 capability、隔离与失权清理。 |
 | 代码托管 | `/scm` 使用本地 store；当前变更请求路由的服务类型为 `InMemoryScmService`。 | 接入已验证的持久 owner 与当前 Project 授权；在此之前不得把本地或进程内状态当作持久结果。 |
 

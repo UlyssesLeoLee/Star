@@ -105,7 +105,7 @@
 - [ ] E.4.2 核对 Team 的 Runtime/Daemon 和 Worker/Router 管理操作是否真实接入
 
 ### E.5 Lane 插件页深链
-- [ ] E.5.1 修复 Lane 插件页 `/settings?tab=integrations` 落到 MCP 页的问题
+- [x] E.5.1 修复 Lane 插件页 `/settings?tab=integrations` 落到 MCP 页的问题（`LEGACY_TAB_MAP` 已映射 `integrations -> plugins`、`permissions -> permission`、`members -> identity`、`workspace -> tenant`，经 `settings/__tests__/page.test.tsx` 与 `panels.test.tsx` 验证）
 - [ ] E.5.2 Hooks 保持"高级设置"；验证插件及策略深链
 
 ---
@@ -198,3 +198,4 @@
 | 2026-11-24 | v1.1 | 按物理事实复核重标各阶段状态，新增缺口 G-11～G-20 与发布门禁。 |
 | 2026-11-24 | v1.2 | 设计文档 IPA 模板对齐后同步：新增缺口 G-21～G-26（4 表缺 DDL / 状态事件表 / 外部 owner 契约 / W 类 retention / closed 前置校验 / 字段可写性策略）；头部登记 SRS v1.4 / BD v1.6 / DD v1.5 版本口径。稳定版维持 NO-GO。 |
 | 2026-11-25 | v1.3 | 缺口补缺执行后同步：F.5 缺口总表按代码核验重写（18 完全闭合 / 3 部分闭合 / 5 仍未做或非本期）；Phase A/B/C/D 状态按闭合结果更新；头部登记 SRS v1.5 / BD v1.7 / DD v1.6 版本口径。AC-DI-01～08 维持 NOT_RUN，稳定版维持 NO-GO。 |
+| 2026-12-02 | v1.4 | 闭合 E.5.1（`/settings?tab=integrations` 及重定向 `?tab=permissions|members|workspace` 映射与 Vitest 验证）；同步 `sandboxd --all-targets` 测试债务修复说明；F.2.2/F.2.3/F.6 稳定版仍维持 NO-GO / Open。 |
