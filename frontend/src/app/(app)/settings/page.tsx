@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=dc949fdbc278f1ffad5ef74402f44aae7bb57d05be76adec9c2fc53c5c8cecac
+@cypher schema=1 source_sha256=4456bb2b5d92161aefd32693f91b878d8523d22921cb8a7443c385bbad2a4879
 MERGE (self:File {path:"frontend/src/app/(app)/settings/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/settings/page.tsx::SettingsPage",kind:"component"})
 MERGE (hooksSettingsPanel:Symbol {id:"frontend/src/components/settings/HooksSettingsPanel.tsx::HooksSettingsPanel",kind:"component"})
@@ -147,13 +147,17 @@ const LEGACY_TAB_MAP: Record<string, { id: string; label: string }> = {
   apikeys: { id: "apikeys", label: "凭据与 API Key" },
   mcp: { id: "mcp", label: "MCP 服务器" },
   identity: { id: "identity", label: "成员与身份" },
+  members: { id: "identity", label: "成员与身份" },
   permission: { id: "permission", label: "角色与权限" },
+  permissions: { id: "permission", label: "角色与权限" },
   tenant: { id: "tenant", label: "租户" },
+  workspace: { id: "tenant", label: "租户" },
   scm: { id: "scm", label: "代码托管" },
   automation: { id: "automation", label: "自动化触发" },
   mod: { id: "mod", label: "Mod" },
   skills: { id: "skills", label: "Skills" },
   plugins: { id: "plugins", label: "Plugins" },
+  integrations: { id: "plugins", label: "Plugins" },
   hooks: { id: "hooks", label: "Hooks" },
   "dev-mode": { id: "dev-mode", label: "开发者模式" },
   debug: { id: "debug", label: "调试工具" },

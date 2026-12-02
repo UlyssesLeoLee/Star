@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=41d46327b9c2403f0362a7be71651a61d7a92b43b50952e7d4e371462ea6e41a
+@cypher schema=1 source_sha256=63ba19f210aef54803c34d8418734e1183d36c6acde916229349258cce99ea5c
 MERGE (self:File {path:"frontend/src/lib/i18n/ja.ts"})
 MERGE (dictionary:File {path:"frontend/src/lib/i18n/dictionary.ts"})
 MERGE (self)-[:IMPORTS]->(dictionary)
@@ -488,6 +488,17 @@ export const ja: Dictionary = {
     identity: { label: "身份とメンバー", categoryLabel: "システム / 治理", description: "メンバーアカウント・組織架构と身份認証" },
     tenant: { label: "テナント管理", categoryLabel: "システム / 治理", description: "マルチテナント分離とリソースクォータ制御" },
     refactor: { label: "リファクタ专项", categoryLabel: "ワーク管理", description: "完了タスクを段階的に再構成 · 未着手から完了までの循環" },
+    team: { label: "チーム", categoryLabel: "コア作業区", description: "メンバーと Agent ID・プロバイダー・小隊の統合チーム管理" },
+    "agent-relationships": { label: "Agent 関係グラフ", categoryLabel: "Agent / Worktree", description: "Agent 関係トポロジーグラフ・編集・テンプレート" },
+    admin: { label: "管理コンソール", categoryLabel: "システム / 治理", description: "管理者コンソールとグローバルワークスペース設定" },
+    nema: { label: "NEMA タスク", categoryLabel: "Agent / Worktree", description: "ファイルをタスクとして扱いサイドカー実行コンテキストを同期" },
+    ops: { label: "運用コンソール", categoryLabel: "システム / 治理", description: "運用コンソールとシステムヘルス診断" },
+    sandbox: { label: "サンドボックス", categoryLabel: "Agent / Worktree", description: "サンドボックスセッション一覧と制御付きコマンド実行" },
+    prototype: { label: "プロトタイプ", categoryLabel: "Agent / Worktree", description: "デザインプロトタイプと実験ワークスペースギャラリー" },
+    canvas: { label: "キャンバス", categoryLabel: "Agent / Worktree", description: "無限キャンバス · ホワイトボード・Agent ビュー・関係図" },
+    review: { label: "レビュー", categoryLabel: "コア作業区", description: "セルフレビューおよび相互レビューの ReviewRecord 一覧" },
+    notification: { label: "通知管理", categoryLabel: "連携 / セキュリティ", description: "アプリ内通知フィードと購読設定" },
+    collaboration: { label: "コラボレーション", categoryLabel: "システム / 治理", description: "マルチユーザー協調ワークスペースとデバイス ID 管理" },
   },
   // 28 page title/subtitle (mirror zh-CN shape; Japanese)
   pageTitles: {

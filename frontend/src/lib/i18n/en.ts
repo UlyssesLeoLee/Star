@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=f055bc66879676ffe3543febcf5e3c40df0095896b526011e58b193e332c6fdf
+@cypher schema=1 source_sha256=8a8e40724c0d07f0ad938ef5af72191839a942cd44cf77f907791e1dd2190432
 MERGE (self:File {path:"frontend/src/lib/i18n/en.ts"})
 MERGE (dictionary:File {path:"frontend/src/lib/i18n/dictionary.ts"})
 MERGE (self)-[:IMPORTS]->(dictionary)
@@ -487,6 +487,17 @@ export const en: Dictionary = {
     identity: { label: "Identity & Members", categoryLabel: "System / Meta", description: "Member accounts, organization and identity authentication" },
     tenant: { label: "Tenant Admin", categoryLabel: "System / Meta", description: "Multi-tenant isolation and resource quota control" },
     refactor: { label: "Refactor Sweep", categoryLabel: "Work Management", description: "Batch refactor completed tasks through an open-to-done cycle" },
+    team: { label: "Team", categoryLabel: "Core Workspace", description: "Unified team management: member & agent identities, providers, and squads" },
+    "agent-relationships": { label: "Agent Relationships", categoryLabel: "Agent / Worktree", description: "Agent relationship topology graph, editor, and templates" },
+    admin: { label: "Admin Console", categoryLabel: "System / Meta", description: "Administrator console and global workspace controls" },
+    nema: { label: "NEMA Tasks", categoryLabel: "Agent / Worktree", description: "Files as tasks with synchronized sidecar execution context" },
+    ops: { label: "Ops Console", categoryLabel: "System / Meta", description: "Operations console and runtime diagnostics" },
+    sandbox: { label: "Sandbox", categoryLabel: "Agent / Worktree", description: "Sandbox session directory and controlled command runner" },
+    prototype: { label: "Prototype", categoryLabel: "Agent / Worktree", description: "Design prototypes and interactive workspace gallery" },
+    canvas: { label: "Canvas", categoryLabel: "Agent / Worktree", description: "Infinite canvas hub with whiteboard, agent view, and relation graph" },
+    review: { label: "Review", categoryLabel: "Core Workspace", description: "Self-review and cross-review ReviewRecord queue" },
+    notification: { label: "Notifications", categoryLabel: "Integration / Security", description: "In-app notification feed and subscription management" },
+    collaboration: { label: "Collaboration", categoryLabel: "System / Meta", description: "Multi-user collaborative workspace and device identities" },
   },
   // 28 page title/subtitle (mirror zh-CN shape; English source = registry)
   pageTitles: {

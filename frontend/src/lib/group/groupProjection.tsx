@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=fa823b461213465b46cce03a33f01f93519e47a3600bd3647a112b1feda4e824
+@cypher schema=1 source_sha256=9da78f00f31c3e8a30332307398927a5af83548cf924f9ef8d67ac916ecd15c0
 MERGE (self:File {path:"frontend/src/lib/group/groupProjection.tsx"})
 MERGE (projection:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::useWorktreeGroupProjection",kind:"function"})
 MERGE (load:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::loadProjection",kind:"function"})
@@ -273,6 +273,9 @@ export function WorktreeGroupApiProvider({
   sessionKey,
   baseUrl,
   fetcher,
+  externalInvalidated = false,
+  externalInvalidationMessage,
+  onAuthorizationInvalidated,
 }: {
   children: ReactNode;
   getAccessToken: GroupAccessTokenProvider;
@@ -280,21 +283,29 @@ export function WorktreeGroupApiProvider({
   sessionKey: string;
   baseUrl?: string;
   fetcher?: typeof fetch;
+  externalInvalidated?: boolean;
+  externalInvalidationMessage?: string;
+  onAuthorizationInvalidated?: (sessionKey: string, message: string) => void;
 }) {
   const [invalidatedSession, setInvalidatedSession] = useState<{ sessionKey: string; message: string } | null>(null);
+  const activeSessionKeyRef = useRef<string>(sessionKey);
+  const onAuthorizationInvalidatedRef = useRef(onAuthorizationInvalidated);
+  onAuthorizationInvalidatedRef.current = onAuthorizationInvalidated;
   // Multiple clients can share one host generation when transport callbacks change.
   const generation = useMemo<GroupGeneration>(() => ({ active: false, invalidated: false, pending: new Set() }), [sessionKey]);
   const client = useMemo(
     () => {
       if (!sessionKey.trim() || sessionKey.length > 256 || /[\u0000-\u001f\u007f]/.test(sessionKey)) return null;
+      const capturedSessionKey = sessionKey;
       const invalidateGeneration = (error: GroupApiError) => {
-        if (!generation.active || generation.invalidated) return;
+        if (!generation.active || generation.invalidated || activeSessionKeyRef.current !== capturedSessionKey) return;
         generation.invalidated = true;
         retireGeneration(generation);
         setInvalidatedSession((prev) => {
-          if (!generation.active) return prev;
-          return prev && prev.sessionKey === sessionKey ? prev : { sessionKey, message: error.message };
+          if (!generation.active || activeSessionKeyRef.current !== capturedSessionKey) return prev;
+          return prev && prev.sessionKey === capturedSessionKey ? prev : { sessionKey: capturedSessionKey, message: error.message };
         });
+        onAuthorizationInvalidatedRef.current?.(capturedSessionKey, error.message);
       };
       const getGenerationToken: GroupAccessTokenProvider = async function getGenerationToken() {
         // Child layout effects may start requests before the provider's layout effect.
@@ -381,13 +392,34 @@ export function WorktreeGroupApiProvider({
   );
   // A discarded render must not retire the still-committed generation.
   useLayoutEffect(function bindGeneration() {
+    activeSessionKeyRef.current = sessionKey;
     generation.active = true;
     return () => { generation.active = false; retireGeneration(generation); };
-  }, [generation]);
-  const isInvalidated = !client || invalidatedSession?.sessionKey === sessionKey;
+  }, [generation, sessionKey]);
+  useLayoutEffect(function syncExternalInvalidation() {
+    if (!externalInvalidated || generation.invalidated) return;
+    generation.invalidated = true;
+    retireGeneration(generation);
+    setInvalidatedSession((prev) => (
+      prev && prev.sessionKey === sessionKey
+        ? prev
+        : {
+          sessionKey,
+          message: externalInvalidationMessage ?? "Group API session has been invalidated.",
+        }
+    ));
+  }, [externalInvalidated, externalInvalidationMessage, generation, sessionKey]);
+  const isInvalidated = !client || externalInvalidated || invalidatedSession?.sessionKey === sessionKey;
   const availableClient = isInvalidated ? null : client;
   const sessionState: WorktreeGroupSessionState = isInvalidated
-    ? { status: "invalidated", message: invalidatedSession?.sessionKey === sessionKey ? invalidatedSession.message : "Group API session generation is invalid." }
+    ? {
+      status: "invalidated",
+      message: externalInvalidated
+        ? (externalInvalidationMessage ?? "Group API session has been invalidated.")
+        : invalidatedSession?.sessionKey === sessionKey
+          ? invalidatedSession.message
+          : "Group API session generation is invalid.",
+    }
     : { status: "ready" };
   return (
     <GroupSessionStateContext.Provider value={sessionState}>

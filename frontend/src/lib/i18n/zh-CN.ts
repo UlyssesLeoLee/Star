@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=8dfe43b54bd9d20bce40e680f4ca7d8ef53db8e348039355de300dfc4e0aacf1
+@cypher schema=1 source_sha256=9aac850e5ce582f7b9172bdd974f3bdf1410723c4d300660f81d47932d86886b
 MERGE (self:File {path:"frontend/src/lib/i18n/zh-CN.ts"})
 MERGE (dictionary:File {path:"frontend/src/lib/i18n/dictionary.ts"})
 MERGE (self)-[:IMPORTS]->(dictionary)
@@ -500,6 +500,17 @@ export const zhCN: Dictionary = {
     identity: { label: "身份与成员", categoryLabel: "系统 / 治理", description: "成员账号、组织架构与鉴权身份" },
     tenant: { label: "租户管理", categoryLabel: "系统 / 治理", description: "多租户隔离与资源配额控制" },
     refactor: { label: "重构专项", categoryLabel: "工作管理", description: "分批次重构已完成任务 · 待办→完成循环" },
+    team: { label: "团队", categoryLabel: "核心工作区", description: "统一团队管理: 人类与 Agent 身份、Agent 供应商、人机小队" },
+    "agent-relationships": { label: "Agent 关系图谱", categoryLabel: "Agent / Worktree", description: "Agent 关系图谱、视图编辑与模板管理" },
+    admin: { label: "管理员后台", categoryLabel: "系统 / 治理", description: "系统管理员控制台与全局配置" },
+    nema: { label: "NEMA 任务", categoryLabel: "Agent / Worktree", description: "文件即任务 · 共同编辑文件自动关联侧车任务" },
+    ops: { label: "运维控制台", categoryLabel: "系统 / 治理", description: "运维控制台与系统健康监控" },
+    sandbox: { label: "沙盒控制台", categoryLabel: "Agent / Worktree", description: "沙盒会话列表与受控命令执行入口" },
+    prototype: { label: "原型实验区", categoryLabel: "Agent / Worktree", description: "设计原型与实验区画廊" },
+    canvas: { label: "无限画布", categoryLabel: "Agent / Worktree", description: "无限画布中心 · 白板、Agent 画布与关系图" },
+    review: { label: "审核中心", categoryLabel: "核心工作区", description: "自审与交叉审核 ReviewRecord 列表" },
+    notification: { label: "站内通知", categoryLabel: "集成 / 安全", description: "站内通知流与订阅偏好管理" },
+    collaboration: { label: "协同工作区", categoryLabel: "系统 / 治理", description: "多用户协同工作区与设备身份管理" },
   },
   // 28 page title/subtitle (key = route, e.g. "/notification" "/agent")
   pageTitles: {

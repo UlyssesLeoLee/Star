@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=59d230b081bc588d99e6c9d291e2ef3e244e0303d091d9ba7b60bb9af7f4b247
+@cypher schema=1 source_sha256=d407d65a78c185561abebb7fb9e981677d6b771cc553ec441086f8f5e313d96e
 MERGE (self:File {path:"frontend/src/app/(app)/__tests__/panels.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/app/(app)/__tests__/panels.test.tsx::U4 minimal panels",kind:"suite"})
 MERGE (self)-[:DEFINES]->(suite)
@@ -161,7 +161,7 @@ describe("U4 minimal panels — render smoke", () => {
 
   it("falls back to MCP panel when /settings?tab= is not implemented", () => {
     // 未实装/未知 tab → 默认 MCP 面板 (不崩溃)
-    setMockLocationSearch("?tab=permissions");
+    setMockLocationSearch("?tab=unknown-tab");
     renderWithI18n(<SettingsPage />);
     expect(screen.getByTestId("mcp-servers-panel")).toBeInTheDocument();
   });
