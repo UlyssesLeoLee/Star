@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=placeholder
+@cypher schema=1 source_sha256=5342d45312db8dced0d7ba4f122d79c3bf4a6582e993f186682479554ac9710b
 MERGE (self:File {path:"crates/star-api-rest/src/defect_outbox/contract.rs"})
 MERGE (module:Symbol {id:"crates/star-api-rest/src/defect_outbox/contract.rs::contract",kind:"module"})
 MERGE (self)-[:DEFINES]->(module)
+@endcypher
 */
 //! Defect Outbox contract: envelope format, event types, validation, and apply decision.
 //!
@@ -43,7 +44,10 @@ pub enum EnvelopeError {
     #[error("malformed payload: {0}")]
     MalformedPayload(String),
     #[error("digest mismatch: expected {expected:?}, got {actual:?}")]
-    DigestMismatch { expected: [u8; EVENT_DIGEST_LEN], actual: [u8; EVENT_DIGEST_LEN] },
+    DigestMismatch {
+        expected: [u8; EVENT_DIGEST_LEN],
+        actual: [u8; EVENT_DIGEST_LEN],
+    },
 }
 
 /// Inbox cursor for durable checkpoint
@@ -52,6 +56,8 @@ pub struct InboxCursor {
     pub consumer_id: String,
     pub producer_id: String,
     pub sequence: i64,
+    #[serde(default)]
+    pub suspended_reason: Option<String>,
     pub updated_at: chrono::DateTime<Utc>,
 }
 
@@ -150,6 +156,7 @@ pub enum ApplyDecision {
     SequenceGap { next_expected: i64 },
     StaleCursor { next_expected: i64 },
     InvalidEnvelope,
+    Suspended { next_expected: i64 },
 }
 
 /// Compute SHA-256 digest of payload
@@ -167,7 +174,9 @@ pub fn event_digest(payload: &serde_json::Value) -> [u8; 32] {
 /// Validate envelope structure and digest
 pub fn validate_envelope(envelope: &Envelope, payload: &Value) -> Result<(), EnvelopeError> {
     if envelope.schema_version != SCHEMA_VERSION {
-        return Err(EnvelopeError::UnsupportedSchemaVersion(envelope.schema_version));
+        return Err(EnvelopeError::UnsupportedSchemaVersion(
+            envelope.schema_version,
+        ));
     }
     match envelope.event_type.as_str() {
         EVENT_TYPE_DEFECT_CREATED
@@ -198,25 +207,40 @@ pub fn decide_apply(
     event: &ReceivedEvent,
     stored_row: Option<&StoredInboxRow>,
 ) -> ApplyDecision {
+    // 0. Suspended cursor must remain fail-closed until reconciled.
+    if cursor.suspended_reason.is_some() {
+        return ApplyDecision::Suspended {
+            next_expected: cursor.sequence + 1,
+        };
+    }
+
     // 1. Sequence check
     if event.envelope.sequence <= cursor.sequence {
         if let Some(stored) = stored_row {
-            if stored.event_id == event.envelope.event_id && stored.payload_digest == event.envelope.digest {
+            if stored.event_id == event.envelope.event_id
+                && stored.payload_digest == event.envelope.digest
+            {
                 return ApplyDecision::Replay;
             }
             return ApplyDecision::DigestConflict;
         }
-        return ApplyDecision::StaleCursor { next_expected: cursor.sequence + 1 };
+        return ApplyDecision::StaleCursor {
+            next_expected: cursor.sequence + 1,
+        };
     }
 
     // 2. Gap check
     if event.envelope.sequence > cursor.sequence + 1 {
-        return ApplyDecision::SequenceGap { next_expected: cursor.sequence + 1 };
+        return ApplyDecision::SequenceGap {
+            next_expected: cursor.sequence + 1,
+        };
     }
 
     // 3. Digest conflict with stored row
     if let Some(stored) = stored_row {
-        if stored.event_id == event.envelope.event_id && stored.payload_digest != event.envelope.digest {
+        if stored.event_id == event.envelope.event_id
+            && stored.payload_digest != event.envelope.digest
+        {
             return ApplyDecision::DigestConflict;
         }
     }
@@ -271,7 +295,10 @@ mod tests {
             payload: json!({"defect_id": "00000000-0000-0000-0000-000000000001"}),
         };
         let payload = json!({"defect_id": "00000000-0000-0000-0000-000000000001"});
-        assert!(matches!(validate_envelope(&envelope, &payload), Err(EnvelopeError::DigestMismatch { .. })));
+        assert!(matches!(
+            validate_envelope(&envelope, &payload),
+            Err(EnvelopeError::DigestMismatch { .. })
+        ));
     }
 
     #[test]
@@ -287,7 +314,10 @@ mod tests {
             digest: event_digest(&json!({})),
             payload: json!({}),
         };
-        assert!(matches!(validate_envelope(&envelope, &json!({})), Err(EnvelopeError::UnknownEventType(_))));
+        assert!(matches!(
+            validate_envelope(&envelope, &json!({})),
+            Err(EnvelopeError::UnknownEventType(_))
+        ));
     }
 
     #[test]
@@ -296,6 +326,7 @@ mod tests {
             consumer_id: CONSUMER_ID.to_string(),
             producer_id: PRODUCER_ID.to_string(),
             sequence: 0,
+            suspended_reason: None,
             updated_at: Utc::now(),
         };
         let envelope = Envelope {
@@ -309,7 +340,10 @@ mod tests {
             digest: [0u8; 32],
             payload: json!({}),
         };
-        let event = ReceivedEvent { envelope, payload: serde_json::json!({}) };
+        let event = ReceivedEvent {
+            envelope,
+            payload: serde_json::json!({}),
+        };
         let decision = decide_apply(&cursor, &event, None);
         assert!(matches!(decision, ApplyDecision::Accept));
     }
@@ -320,6 +354,7 @@ mod tests {
             consumer_id: CONSUMER_ID.to_string(),
             producer_id: PRODUCER_ID.to_string(),
             sequence: 5,
+            suspended_reason: None,
             updated_at: Utc::now(),
         };
         let envelope = Envelope {
@@ -333,8 +368,45 @@ mod tests {
             digest: [0u8; 32],
             payload: json!({}),
         };
-        let event = ReceivedEvent { envelope, payload: serde_json::json!({}) };
+        let event = ReceivedEvent {
+            envelope,
+            payload: serde_json::json!({}),
+        };
         let decision = decide_apply(&cursor, &event, None);
-        assert!(matches!(decision, ApplyDecision::SequenceGap { next_expected: 6 }));
+        assert!(matches!(
+            decision,
+            ApplyDecision::SequenceGap { next_expected: 6 }
+        ));
+    }
+
+    #[test]
+    fn test_decide_apply_suspended_cursor_blocks_replay_and_advance() {
+        let cursor = InboxCursor {
+            consumer_id: CONSUMER_ID.to_string(),
+            producer_id: PRODUCER_ID.to_string(),
+            sequence: 5,
+            suspended_reason: Some("sequence_gap".to_string()),
+            updated_at: Utc::now(),
+        };
+        let envelope = Envelope {
+            schema_version: SCHEMA_VERSION,
+            producer_id: PRODUCER_ID.to_string(),
+            event_type: EVENT_TYPE_DEFECT_CREATED.to_string(),
+            sequence: 6,
+            event_id: uuid::Uuid::new_v4(),
+            correlation_id: uuid::Uuid::new_v4(),
+            timestamp: Utc::now(),
+            digest: [0u8; 32],
+            payload: json!({}),
+        };
+        let event = ReceivedEvent {
+            envelope,
+            payload: serde_json::json!({}),
+        };
+        let decision = decide_apply(&cursor, &event, None);
+        assert!(matches!(
+            decision,
+            ApplyDecision::Suspended { next_expected: 6 }
+        ));
     }
 }

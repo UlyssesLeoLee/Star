@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=11f81a78329e44ad054279d682fe1cadb77d470a6ac732c2ce7cf1e7d1dc42ff
+@cypher schema=1 source_sha256=daa89cce9359882b3f65f2aa1f701eb44c7e6ada171cb9586540bb012ece1f5b
 MERGE (self:File {path:"frontend/src/lib/group/worktreeGroupApi.ts"})
 MERGE (client:Symbol {id:"frontend/src/lib/group/worktreeGroupApi.ts::WorktreeGroupApiClient",kind:"class"})
 MERGE (authFailure:Symbol {id:"frontend/src/lib/group/worktreeGroupApi.ts::WorktreeGroupApiClient.invalidateAuthorization",kind:"method"})
@@ -1384,7 +1384,7 @@ export class WorktreeGroupApiClient {
     signal?: AbortSignal,
   ): Promise<ScheduleRulePage> {
     if (!SCHEDULE_UUID_RE.test(projectId) || !SCHEDULE_UUID_RE.test(engineeringRunId)) {
-      throw new GroupApiError(400, "invalid_request", "Schedule rules require valid project and engineering run UUIDs.");
+      throw new GroupApiError(400, "invalid_request", "Schedule rules require valid project and lane UUIDs.");
     }
     const limit = query.limit ?? DEFAULT_SCHEDULE_RULE_PAGE_LIMIT;
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_SCHEDULE_RULE_PAGE_LIMIT) {
@@ -1413,7 +1413,7 @@ export class WorktreeGroupApiClient {
 
   getBiTaskSummary<T>(runId: string, signal?: AbortSignal): Promise<T> {
     if (!SCHEDULE_UUID_RE.test(runId)) {
-      throw new GroupApiError(400, "invalid_request", "Invalid BI engineering run UUID.");
+      throw new GroupApiError(400, "invalid_request", "Invalid BI lane UUID.");
     }
     return this.request(`/api/v1/engineering-runs/${encodeURIComponent(runId)}/bi/task-summary`, { signal });
   }

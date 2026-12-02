@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=dfa55406076ba330f514eae4ac25e35873581bc857b8cb84f0b69e9346aabd43
+@cypher schema=1 source_sha256=7524fa71975634ab364fc15cba6b4c7d0ff93c90300a761226c371f74c327d80
 MERGE (self:File {path:"crates/star-api-rest/src/error.rs"})
 MERGE (terr:Type {id:"crates/terminal-stack/src/persistence.rs::TerminalStackPersistenceError",kind:"enum"})
 MERGE (self)-[:USES_TYPE]->(terr)
@@ -48,7 +48,8 @@ impl RestError {
             source_module: "star-api-rest".to_string(),
             source_kind: "Auth".to_string(),
             retriable: false,
-            hint: "Use the scoped /api/v1 endpoint that carries the caller's verified session".to_string(),
+            hint: "Use the scoped /api/v1 endpoint that carries the caller's verified session"
+                .to_string(),
         }
     }
 
@@ -877,15 +878,15 @@ impl From<std::io::Error> for RestError {
 impl From<domain_defect::DefectError> for RestError {
     fn from(e: domain_defect::DefectError) -> Self {
         let (code, kind, retriable, hint) = match &e {
-            domain_defect::DefectError::NotFound(msg) => ("RESOURCE_NOT_FOUND", "NotFound", false, "Ensure the defect ID is correct and accessible within your tenant/project"),
-            domain_defect::DefectError::PermissionDenied(msg) => ("POLICY_DENIED", "PermissionDenied", false, "Verify you have developer/project_admin/tenant_admin role for this defect"),
-            domain_defect::DefectError::CrossTenantDenied(defect_tenant, actor_tenant) => ("CROSS_TENANT_DENIED", "CrossTenantDenied", false, "Ensure you are accessing defects within your own tenant"),
-            domain_defect::DefectError::CrossProjectDenied(defect_project, actor_project) => ("CROSS_PROJECT_DENIED", "CrossProjectDenied", false, "Ensure you have access to the project containing this defect"),
-            domain_defect::DefectError::InvalidTransition { from, to, reason } => ("INVALID_STATE_TRANSITION", "InvalidTransition", false, "Check valid state transitions: Triage→Confirmed|PendingInfo|Duplicate|NoAction, Confirmed→InProgress, InProgress→PendingVerify, PendingVerify→Closed|Reopened, Closed→Reopened, Reopened→InProgress"),
-            domain_defect::DefectError::Conflict(msg) => ("CONFLICT", "Conflict", false, "Retry after refreshing; ensure expected_version matches current lifecycle_version"),
-            domain_defect::DefectError::IdempotencyKeyUsed(key) => ("IDEMPOTENCY_KEY_USED", "IdempotencyKeyUsed", false, "Use a new idempotency_key for each operation"),
-            domain_defect::DefectError::VerificationMismatch(msg) => ("VERIFICATION_MISMATCH", "VerificationMismatch", false, "Ensure fix_version matches the defect's current fix_version"),
-            domain_defect::DefectError::Internal(msg) => ("INTERNAL", "Internal", true, "Check server logs for details"),
+            domain_defect::DefectError::NotFound(_) => ("RESOURCE_NOT_FOUND", "NotFound", false, "Ensure the defect ID is correct and accessible within your tenant/project"),
+            domain_defect::DefectError::PermissionDenied(_) => ("POLICY_DENIED", "PermissionDenied", false, "Verify you have developer/project_admin/tenant_admin role for this defect"),
+            domain_defect::DefectError::CrossTenantDenied(_, _) => ("CROSS_TENANT_DENIED", "CrossTenantDenied", false, "Ensure you are accessing defects within your own tenant"),
+            domain_defect::DefectError::CrossProjectDenied(_, _) => ("CROSS_PROJECT_DENIED", "CrossProjectDenied", false, "Ensure you have access to the project containing this defect"),
+            domain_defect::DefectError::InvalidTransition { .. } => ("INVALID_STATE_TRANSITION", "InvalidTransition", false, "Check valid state transitions: Triage→Confirmed|PendingInfo|Duplicate|NoAction, Confirmed→InProgress, InProgress→PendingVerify, PendingVerify→Closed|Reopened, Closed→Reopened, Reopened→InProgress"),
+            domain_defect::DefectError::Conflict(_) => ("CONFLICT", "Conflict", false, "Retry after refreshing; ensure expected_version matches current lifecycle_version"),
+            domain_defect::DefectError::IdempotencyKeyUsed(_) => ("IDEMPOTENCY_KEY_USED", "IdempotencyKeyUsed", false, "Use a new idempotency_key for each operation"),
+            domain_defect::DefectError::VerificationMismatch(_) => ("VERIFICATION_MISMATCH", "VerificationMismatch", false, "Ensure fix_version matches the defect's current fix_version"),
+            domain_defect::DefectError::Internal(_) => ("INTERNAL", "Internal", true, "Check server logs for details"),
         };
         Self {
             code: code.to_string(),
@@ -974,7 +975,7 @@ impl IntoResponse for RestError {
             | "PERMISSION_INVALID_RULE"
             | "PROJECT_INVALID_STATE"
             | "RUNTIME_INVALID_STATE" => StatusCode::UNPROCESSABLE_ENTITY,
-            // 缺陷域 (per G-18): 验证的 fix_version 与缺陷当前修复版本不匹配 —— 
+            // 缺陷域 (per G-18): 验证的 fix_version 与缺陷当前修复版本不匹配 ——
             // 语义可解析但内容不满足 → 422 (区别于 409 的状态冲突)。
             "VERIFICATION_MISMATCH" => StatusCode::UNPROCESSABLE_ENTITY,
             "INTERNAL"
@@ -982,7 +983,7 @@ impl IntoResponse for RestError {
             | "BATCH_WORKER_LEASE_LOST"
             | "BATCH_DATABASE_ERROR"
             | "RUNTIME_INTERNAL" => StatusCode::INTERNAL_SERVER_ERROR,
-            "STORAGE_UNAVAILABLE" => StatusCode::SERVICE_UNAVAILABLE,
+            "STORAGE_UNAVAILABLE" | "SERVICE_UNAVAILABLE" => StatusCode::SERVICE_UNAVAILABLE,
             "BATCH_NOT_IMPLEMENTED" => StatusCode::NOT_IMPLEMENTED,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         };

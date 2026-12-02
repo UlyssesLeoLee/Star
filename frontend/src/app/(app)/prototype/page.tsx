@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=0b63c321926967237e04ba296ab47eb8449268f4c4c83d0f66d61f53ef2b5d2f
+@cypher schema=1 source_sha256=025fa78f2d7801fac6028eb54d1b5eb2a88a54e08615c9a54c602ef6dda2d354
 MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})
 MERGE (self)-[:DEFINES]->(page)
@@ -38,26 +38,9 @@ import {
   GitBranch,
   Loader2,
   XCircle,
-  Eye,
-  EyeOff,
   Key,
-  RotateCw,
 } from "lucide-react";
 import { clsx } from "clsx";
-
-// =====================================================================
-// GemArc API Key 本地持久化
-// =====================================================================
-const GEMARC_KEY_STORAGE = "star-prototype-gemarc-key";
-function getSavedKey(): string {
-  if (typeof window === "undefined") return "";
-  return localStorage.getItem(GEMARC_KEY_STORAGE) ?? "";
-}
-function saveKey(key: string) {
-  if (typeof window === "undefined") return;
-  if (key) localStorage.setItem(GEMARC_KEY_STORAGE, key);
-  else localStorage.removeItem(GEMARC_KEY_STORAGE);
-}
 
 // =====================================================================
 // GemArc MCP 集成 (per INTEGRATION-MAP-GITHUB-REPOS-001 §2.1)
@@ -81,7 +64,7 @@ const GEMARC_PIPELINE: GemArcStep[] = [
   { id: "export", label: "导出", tool: "gemarc_render" },
 ];
 
-async function callGemArc(tool: string, args: Record<string, unknown>, source: "local" | "remote", token?: string) {
+async function callGemArc(tool: string, args: Record<string, unknown>, source: "local" | "remote") {
   const res = await fetch("/api/gemarc", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -94,7 +77,6 @@ async function callGemArc(tool: string, args: Record<string, unknown>, source: "
         arguments: args,
         _meta: {
           source: source === "remote" ? "remote" : "local",
-          ...(token ? { token } : {}),
         },
       },
     }),
@@ -131,24 +113,8 @@ export default function PrototypePage() {
   const [runningStep, setRunningStep] = useState<string | null>(null);
   const [pipelineLog, setPipelineLog] = useState<string>("");
 
-  // GemArc API Key 状态
-  const [apiKey, setApiKey] = useState(getSavedKey);
-  const [showKey, setShowKey] = useState(false);
-  const [keyDirty, setKeyDirty] = useState(false);
-  const [keySaved, setKeySaved] = useState(false);
-
-  // 保存 API Key 到 localStorage
-  const handleSaveKey = useCallback(() => {
-    saveKey(apiKey);
-    setKeyDirty(false);
-    setKeySaved(true);
-    setTimeout(() => setKeySaved(false), 2000);
-    // 重新检查 GemArc 状态
-    checkGemArcStatus(apiKey);
-  }, [apiKey]);
-
   // GemArc 健康检查 (本地 full + 远端 stateless 双通道)
-  const checkGemArcStatus = useCallback((token?: string) => {
+  const checkGemArcStatus = useCallback(() => {
     fetch("/api/gemarc", { method: "GET" })
       .then((r) => r.json())
       .then((d: { local?: { status?: string }; remote?: { status?: string } }) => {
@@ -169,7 +135,6 @@ export default function PrototypePage() {
   // 真实流水线执行 (建模→校验→推演→构建→验证)
   const runPipeline = useCallback(async () => {
     setPipelineLog("");
-    const token = apiKey || undefined;
     for (const step of GEMARC_PIPELINE) {
       setRunningStep(step.id);
       try {
@@ -177,7 +142,6 @@ export default function PrototypePage() {
           step.tool,
           { project: "prototype-demo", query: prompt, note: `device=${device}` },
           dataSource === "sample" ? "remote" : "local",
-          token,
         );
         setPipelineLog((prev) => `${prev}\n[${step.label}] ${out.slice(0, 300)}`);
       } catch (err) {
@@ -187,7 +151,7 @@ export default function PrototypePage() {
       }
     }
     setRunningStep(null);
-  }, [prompt, device, dataSource, apiKey]);
+  }, [prompt, device, dataSource]);
 
   return (
     <div className="flex flex-col h-full bg-bg">
@@ -233,46 +197,13 @@ export default function PrototypePage() {
             </button>
           </div>
 
-          {/* GemArc API Key 配置 */}
+          {/* GemArc 代理鉴权说明 (严格服务端环境变量, 不在浏览器存密钥) */}
           <div className="mt-4 border-t border-line pt-3">
-            <h3 className="text-[10px] font-mono uppercase tracking-wider text-ink-mute mb-2 flex items-center gap-1">
-              <Key size={11} /> GemArc Key
+            <h3 className="text-[10px] font-mono uppercase tracking-wider text-ink-mute mb-1.5 flex items-center gap-1">
+              <Key size={11} /> GemArc 代理状态
             </h3>
-            <div className="relative">
-              <input
-                type={showKey ? "text" : "password"}
-                value={apiKey}
-                onChange={(e) => { setApiKey(e.target.value); setKeyDirty(true); }}
-                placeholder="粘贴 GemArc Token..."
-                data-testid="prototype-gemarc-key-input"
-                className="w-full rounded-lg border border-line bg-bg px-2.5 py-1.5 text-[11px] font-mono text-ink placeholder:text-ink-mute focus:border-accent focus:outline-none pr-16"
-              />
-              <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => setShowKey(!showKey)}
-                  title={showKey ? "隐藏 Key" : "显示 Key"}
-                  className="p-1 rounded text-ink-mute hover:text-ink"
-                >
-                  {showKey ? <EyeOff size={11} /> : <Eye size={11} />}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveKey}
-                  disabled={!keyDirty && !apiKey}
-                  title="保存 Key"
-                  data-testid="prototype-gemarc-key-save"
-                  className={clsx(
-                    "p-1 rounded text-[10px] font-mono font-semibold transition-colors",
-                    keySaved ? "text-ok" : keyDirty ? "text-accent hover:text-accent-soft" : "text-ink-mute",
-                  )}
-                >
-                  {keySaved ? <Check size={11} /> : <RotateCw size={11} />}
-                </button>
-              </div>
-            </div>
-            <p className="mt-1 text-[9px] text-ink-mute">
-              Token 仅保存在浏览器 localStorage，不会上传到服务器。
+            <p className="text-[10px] text-ink-mute leading-relaxed">
+              远端凭证仅由服务端环境变量（GEMARC_MCP_PAT / GEMARC_REMOTE_TOKEN）注入，浏览器不保存或发送私钥。
             </p>
           </div>
         </aside>

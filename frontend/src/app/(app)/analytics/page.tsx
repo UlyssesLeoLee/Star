@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=2fdcb51f80b0e5fcf741ed2087b07b9e9cdce91510e94a381d901a6fc3591bf0
+@cypher schema=1 source_sha256=dca14120da8ff59736598cf88de4839c837f155e8dc1922d9168bae98ae07023
 MERGE (self:File {path:"frontend/src/app/(app)/analytics/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/analytics/page.tsx::AnalyticsPage",kind:"component"})
 MERGE (self)-[:DEFINES]->(page)
@@ -71,13 +71,13 @@ const RECONCILE_PAGE_SIZE = 50;
 function scopeStatusLabel(scope: BiAnalyticsScope): { text: string; tone: "ok" | "warn" | "err" } {
   switch (scope.kind) {
     case "ready":
-      return { text: `服务端 BI 已接通 · Run ${scope.runId.slice(0, 8)}…`, tone: "ok" };
+      return { text: `服务端 BI 已接通 · Lane ${scope.runId.slice(0, 8)}…`, tone: "ok" };
     case "no-session":
       return { text: "服务端 BI 未接通 — 无宿主认证会话 (数字不可与授权数据核对)", tone: "warn" };
     case "invalid-run":
-      return { text: "服务端 BI 未接通 — URL 中 engineering_run_id 格式无效", tone: "err" };
+      return { text: "服务端 BI 未接通 — URL 中 Lane 上下文参数格式无效", tone: "err" };
     case "no-run":
-      return { text: "服务端 BI 未接通 — 无 engineering run 上下文 (缺 ?engineering_run_id=)", tone: "warn" };
+      return { text: "服务端 BI 未接通 — 尚未选中 Lane 上下文", tone: "warn" };
   }
 }
 
@@ -163,8 +163,8 @@ function ServerBiSection({ scope }: { scope: BiAnalyticsScope }) {
             <h2 className="text-sm font-bold text-ink">服务端指标</h2>
             <p className="mt-1 text-xs text-warn" data-testid="analytics-server-bi-empty">{status.text}</p>
             <p className="mt-2 text-[11px] text-ink-dim">
-              服务端 BI 走 <code className="font-mono">/api/v1/engineering-runs/&#123;run&#125;/bi/task-events</code> 授权查询
-              (状态分布 / 完成量均从同一源记录聚合, 可对回核对)。当前页面无 engineering run 上下文, 不展示任何伪装的 BI 数字。
+              服务端 BI 走授权任务事件聚合查询
+              (状态分布 / 完成量均从同一源记录聚合, 可对回核对)。当前页面无 Lane 上下文, 不展示任何伪装的 BI 数字。
               下方图表全部为本地估算, 已在每张图上标注。
             </p>
           </div>

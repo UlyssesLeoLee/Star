@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=placeholder
+@cypher schema=1 source_sha256=f946350315c4f9566bef0aa809e933dda05ea85e6e1451104637905c924a355c
 MERGE (self:File {path:"crates/star-api-rest/src/defect_outbox/consumer.rs"})
 MERGE (port:Type {id:"crates/star-api-rest/src/defect_outbox/consumer.rs::DefectInboxStore",kind:"trait"})
 MERGE (pg:Type {id:"crates/star-api-rest/src/defect_outbox/consumer.rs::PgDefectInboxStore",kind:"struct"})
@@ -9,7 +9,7 @@ MERGE (outcome:Type {id:"crates/star-api-rest/src/defect_outbox/consumer.rs::App
 MERGE (error:Type {id:"crates/star-api-rest/src/defect_outbox/consumer.rs::DefectInboxError",kind:"enum"})
 MERGE (self)-[:DEFINES]->(port),(module)-[:DEFINES]->(pg),(module)-[:DEFINES]->(mem)
 MERGE (self)-[:DEFINES]->(outcome),(module)-[:DEFINES]->(error)
-@cypher
+@endcypher
 */
 //! Defect Notification Inbox consumer: applies Defect Outbox events through its own
 //! idempotent Inbox, updates the local notification projection, and advances
@@ -20,13 +20,9 @@ MERGE (self)-[:DEFINES]->(outcome),(module)-[:DEFINES]->(error)
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::contract::{
-    decide_apply, ApplyDecision, Envelope, InboxCursor, ReceivedEvent,
-    EnvelopeError, StoredInboxRow,
-};
+use super::contract::decide_apply;
 
 /// Result of one durable inbox apply.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,31 +78,70 @@ pub trait DefectInboxStore: Send + Sync {
     ) -> Result<ApplyOutcome, DefectInboxError>;
 
     /// Get current cursor for this consumer/producer pair.
-    async fn get_cursor(&self, consumer_id: &str, producer_id: &str) -> Result<super::contract::InboxCursor, DefectInboxError>;
+    async fn get_cursor(
+        &self,
+        consumer_id: &str,
+        producer_id: &str,
+    ) -> Result<super::contract::InboxCursor, DefectInboxError>;
 
     /// Get stored inbox row by sequence (for replay/digest check).
-    async fn get_stored_row(&self, sequence: i64) -> Result<Option<super::contract::StoredInboxRow>, DefectInboxError>;
+    async fn get_stored_row(
+        &self,
+        sequence: i64,
+    ) -> Result<Option<super::contract::StoredInboxRow>, DefectInboxError>;
 }
 
 /// In-memory implementation (development/testing only)
 pub struct InMemoryDefectInbox {
-    cursor: std::sync::RwLock<super::contract::InboxCursor>,
+    cursors: std::sync::RwLock<
+        std::collections::BTreeMap<(String, String), super::contract::InboxCursor>,
+    >,
     inbox: std::sync::RwLock<std::collections::BTreeMap<i64, super::contract::StoredInboxRow>>,
     projection: std::sync::RwLock<Vec<super::contract::ReceivedEvent>>,
 }
 
 impl InMemoryDefectInbox {
     pub fn new() -> Self {
-        Self {
-            cursor: std::sync::RwLock::new(super::contract::InboxCursor {
+        let mut cursors = std::collections::BTreeMap::new();
+        cursors.insert(
+            ("notification.owner".to_string(), "defect.owner".to_string()),
+            super::contract::InboxCursor {
                 consumer_id: "notification.owner".to_string(),
                 producer_id: "defect.owner".to_string(),
                 sequence: 0,
+                suspended_reason: None,
                 updated_at: chrono::Utc::now(),
-            }),
+            },
+        );
+        Self {
+            cursors: std::sync::RwLock::new(cursors),
             inbox: std::sync::RwLock::new(std::collections::BTreeMap::new()),
             projection: std::sync::RwLock::new(Vec::new()),
         }
+    }
+
+    fn set_suspended(
+        &self,
+        cursor: &super::contract::InboxCursor,
+        reason: &str,
+    ) -> Result<(), DefectInboxError> {
+        let mut guard = self
+            .cursors
+            .write()
+            .map_err(|_| DefectInboxError::Cursor("cursors lock poisoned".into()))?;
+        let key = (cursor.consumer_id.clone(), cursor.producer_id.clone());
+        let entry = guard
+            .entry(key)
+            .or_insert_with(|| super::contract::InboxCursor {
+                consumer_id: cursor.consumer_id.clone(),
+                producer_id: cursor.producer_id.clone(),
+                sequence: cursor.sequence,
+                suspended_reason: None,
+                updated_at: chrono::Utc::now(),
+            });
+        entry.suspended_reason = Some(reason.to_string());
+        entry.updated_at = chrono::Utc::now();
+        Ok(())
     }
 }
 
@@ -118,7 +153,7 @@ impl DefectInboxStore for InMemoryDefectInbox {
         event: &super::contract::ReceivedEvent,
         stored_row: Option<&super::contract::StoredInboxRow>,
     ) -> Result<ApplyOutcome, DefectInboxError> {
-        let decision = decide_apply(&cursor, &event, stored_row);
+        let decision = decide_apply(cursor, event, stored_row);
 
         match decision {
             super::contract::ApplyDecision::Accept => {
@@ -128,60 +163,126 @@ impl DefectInboxStore for InMemoryDefectInbox {
 
                 // Store inbox row
                 let row = super::contract::StoredInboxRow {
-                    sequence: event.envelope.sequence,
+                    sequence: seq,
                     event_type: event.envelope.event_type.clone(),
                     event_id: event.envelope.event_id,
                     correlation_id: event.envelope.correlation_id,
                     payload_digest: event.envelope.digest,
                     payload: event.payload.clone(),
-                    received_at: chrono::Utc::now(),
-                    applied_at: Some(chrono::Utc::now()),
-                    receipt_id: Some(uuid::Uuid::new_v4()),
+                    received_at: now,
+                    applied_at: Some(now),
+                    receipt_id: Some(receipt_id),
                 };
 
-                // Store in memory
-                self.inbox.write().unwrap().insert(event.envelope.sequence, row.clone());
-                self.projection.write().unwrap().push(event.clone());
+                {
+                    let mut inbox_guard = self
+                        .inbox
+                        .write()
+                        .map_err(|_| DefectInboxError::Apply("inbox lock poisoned".into()))?;
+                    inbox_guard.insert(seq, row);
+                }
+                {
+                    let mut proj_guard = self.projection.write().map_err(|_| {
+                        DefectInboxError::Projection("projection lock poisoned".into())
+                    })?;
+                    proj_guard.push(event.clone());
+                }
 
-                // Advance cursor
-                let mut cursor_guard = self.cursor.write().unwrap();
-                cursor_guard.sequence = event.envelope.sequence;
-                cursor_guard.updated_at = chrono::Utc::now();
-                let next_seq = cursor_guard.sequence + 1;
+                // Advance cursor for (consumer_id, producer_id)
+                let next_seq =
+                    {
+                        let mut cursors_guard = self.cursors.write().map_err(|_| {
+                            DefectInboxError::Cursor("cursors lock poisoned".into())
+                        })?;
+                        let key = (cursor.consumer_id.clone(), cursor.producer_id.clone());
+                        let entry = cursors_guard.entry(key).or_insert_with(|| {
+                            super::contract::InboxCursor {
+                                consumer_id: cursor.consumer_id.clone(),
+                                producer_id: cursor.producer_id.clone(),
+                                sequence: 0,
+                                suspended_reason: None,
+                                updated_at: now,
+                            }
+                        });
+                        entry.sequence = seq;
+                        entry.suspended_reason = None;
+                        entry.updated_at = now;
+                        entry.sequence + 1
+                    };
 
                 Ok(ApplyOutcome::Committed {
-                    receipt_id: uuid::Uuid::new_v4(),
-                    committed_at: chrono::Utc::now(),
+                    receipt_id,
+                    committed_at: now,
                     next_expected_sequence: next_seq,
                 })
             }
             super::contract::ApplyDecision::Replay => {
+                let receipt_id = stored_row
+                    .and_then(|r| r.receipt_id)
+                    .unwrap_or_else(uuid::Uuid::new_v4);
+                let committed_at = stored_row
+                    .and_then(|r| r.applied_at)
+                    .unwrap_or_else(chrono::Utc::now);
                 Ok(ApplyOutcome::ExactReplay {
-                    receipt_id: uuid::Uuid::new_v4(),
-                    committed_at: chrono::Utc::now(),
+                    receipt_id,
+                    committed_at,
                 })
             }
             super::contract::ApplyDecision::DigestConflict => {
+                self.set_suspended(cursor, "digest_conflict")?;
                 Ok(ApplyOutcome::DigestConflict)
             }
             super::contract::ApplyDecision::SequenceGap { next_expected } => {
-                Ok(ApplyOutcome::SequenceGap { next_expected_sequence: next_expected })
+                self.set_suspended(cursor, "sequence_gap")?;
+                Ok(ApplyOutcome::SequenceGap {
+                    next_expected_sequence: next_expected,
+                })
             }
             super::contract::ApplyDecision::StaleCursor { next_expected } => {
-                Ok(ApplyOutcome::StaleCursor { next_expected_sequence: next_expected })
+                self.set_suspended(cursor, "retention_gap")?;
+                Ok(ApplyOutcome::StaleCursor {
+                    next_expected_sequence: next_expected,
+                })
             }
-            super::contract::ApplyDecision::InvalidEnvelope => {
-                Ok(ApplyOutcome::Rejected)
+            super::contract::ApplyDecision::InvalidEnvelope => Ok(ApplyOutcome::Rejected),
+            super::contract::ApplyDecision::Suspended { next_expected } => {
+                Ok(ApplyOutcome::Suspended {
+                    next_expected_sequence: next_expected,
+                })
             }
         }
     }
 
-    async fn get_cursor(&self, _consumer_id: &str, _producer_id: &str) -> Result<super::contract::InboxCursor, DefectInboxError> {
-        Ok(self.cursor.read().unwrap().clone())
+    async fn get_cursor(
+        &self,
+        consumer_id: &str,
+        producer_id: &str,
+    ) -> Result<super::contract::InboxCursor, DefectInboxError> {
+        let cursors_guard = self
+            .cursors
+            .read()
+            .map_err(|_| DefectInboxError::Cursor("cursors lock poisoned".into()))?;
+        Ok(cursors_guard
+            .get(&(consumer_id.to_string(), producer_id.to_string()))
+            .cloned()
+            .unwrap_or_else(|| super::contract::InboxCursor {
+                consumer_id: consumer_id.to_string(),
+                producer_id: producer_id.to_string(),
+                sequence: 0,
+                suspended_reason: None,
+                updated_at: chrono::Utc::now(),
+            }))
     }
 
-    async fn get_stored_row(&self, sequence: i64) -> Result<Option<super::contract::StoredInboxRow>, DefectInboxError> {
-        Ok(self.inbox.read().unwrap().get(&sequence).cloned())
+    async fn get_stored_row(
+        &self,
+        sequence: i64,
+    ) -> Result<Option<super::contract::StoredInboxRow>, DefectInboxError> {
+        let inbox_guard = self
+            .inbox
+            .read()
+            .map_err(|_| DefectInboxError::Apply("inbox lock poisoned".into()))?;
+        Ok(inbox_guard.get(&sequence).cloned())
     }
 }
 
@@ -218,8 +319,6 @@ impl DefectInboxStore for PgDefectInboxStore {
         event: &super::contract::ReceivedEvent,
         stored_row: Option<&super::contract::StoredInboxRow>,
     ) -> Result<ApplyOutcome, DefectInboxError> {
-        use sqlx::Row;
-
         let decision = decide_apply(cursor, event, stored_row);
         match decision {
             super::contract::ApplyDecision::Accept => {
@@ -310,8 +409,9 @@ impl DefectInboxStore for PgDefectInboxStore {
                 })
             }
             super::contract::ApplyDecision::DigestConflict => {
-                // 同序列不同摘要 → 隔离事故，不覆盖既有行。
+                // 同序列不同摘要 → 隔离事故并挂起游标，不覆盖既有行。
                 self.record_incident(event, "digest_conflict").await?;
+                self.suspend_cursor(cursor, "digest_conflict").await?;
                 Ok(ApplyOutcome::DigestConflict)
             }
             super::contract::ApplyDecision::SequenceGap { next_expected } => {
@@ -330,6 +430,11 @@ impl DefectInboxStore for PgDefectInboxStore {
                 self.record_incident(event, "invalid_envelope").await?;
                 Ok(ApplyOutcome::Rejected)
             }
+            super::contract::ApplyDecision::Suspended { next_expected } => {
+                Ok(ApplyOutcome::Suspended {
+                    next_expected_sequence: next_expected,
+                })
+            }
         }
     }
 
@@ -340,7 +445,7 @@ impl DefectInboxStore for PgDefectInboxStore {
     ) -> Result<super::contract::InboxCursor, DefectInboxError> {
         use sqlx::Row;
         let row = sqlx::query(
-            r#"SELECT consumer_id, producer_id, sequence, updated_at
+            r#"SELECT consumer_id, producer_id, sequence, suspended_reason, updated_at
                FROM defect.notification_inbox_cursor
                WHERE consumer_id=$1 AND producer_id=$2"#,
         )
@@ -355,12 +460,14 @@ impl DefectInboxStore for PgDefectInboxStore {
                 consumer_id: r.get::<String, _>("consumer_id"),
                 producer_id: r.get::<String, _>("producer_id"),
                 sequence: r.get::<i64, _>("sequence"),
+                suspended_reason: r.get::<Option<String>, _>("suspended_reason"),
                 updated_at: r.get::<chrono::DateTime<chrono::Utc>, _>("updated_at"),
             },
             None => super::contract::InboxCursor {
                 consumer_id: consumer_id.to_string(),
                 producer_id: producer_id.to_string(),
                 sequence: 0,
+                suspended_reason: None,
                 updated_at: chrono::Utc::now(),
             },
         })
@@ -448,5 +555,113 @@ impl PgDefectInboxStore {
         .await
         .map_err(|e| DefectInboxError::Apply(e.to_string()))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::contract::{Envelope, ReceivedEvent};
+    use super::*;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn in_memory_inbox_respects_suspended_cursor_and_preserves_receipt() {
+        let inbox = InMemoryDefectInbox::new();
+        let payload = json!({"defect_id": Uuid::new_v4()});
+        let digest = super::super::contract::event_digest(&payload);
+        let event1 = ReceivedEvent {
+            envelope: Envelope {
+                schema_version: super::super::contract::SCHEMA_VERSION,
+                producer_id: "defect.owner".to_string(),
+                event_type: "defect.created".to_string(),
+                sequence: 1,
+                event_id: Uuid::new_v4(),
+                correlation_id: Uuid::new_v4(),
+                timestamp: Utc::now(),
+                digest,
+                payload: payload.clone(),
+            },
+            payload: payload.clone(),
+        };
+
+        let cursor = inbox
+            .get_cursor("notification.owner", "defect.owner")
+            .await
+            .expect("initial cursor");
+        let outcome1 = inbox
+            .apply(&cursor, &event1, None)
+            .await
+            .expect("apply seq 1");
+        let receipt_id = match outcome1 {
+            ApplyOutcome::Committed {
+                receipt_id,
+                next_expected_sequence: 2,
+                ..
+            } => receipt_id,
+            other => panic!("expected Committed, got {other:?}"),
+        };
+
+        // Stored row must carry the exact same receipt_id and replay must return it.
+        let stored = inbox.get_stored_row(1).await.unwrap().expect("stored row");
+        assert_eq!(stored.receipt_id, Some(receipt_id));
+        let cursor_after_1 = inbox
+            .get_cursor("notification.owner", "defect.owner")
+            .await
+            .unwrap();
+        let replay = inbox
+            .apply(&cursor_after_1, &event1, Some(&stored))
+            .await
+            .unwrap();
+        assert!(
+            matches!(replay, ApplyOutcome::ExactReplay { receipt_id: r, .. } if r == receipt_id)
+        );
+
+        // Gap event suspends the cursor fail-closed; subsequent event stays Suspended.
+        let gap_event = ReceivedEvent {
+            envelope: Envelope {
+                sequence: 3,
+                event_id: Uuid::new_v4(),
+                ..event1.envelope.clone()
+            },
+            payload: payload.clone(),
+        };
+        let gap_outcome = inbox
+            .apply(&cursor_after_1, &gap_event, None)
+            .await
+            .unwrap();
+        assert!(matches!(
+            gap_outcome,
+            ApplyOutcome::SequenceGap {
+                next_expected_sequence: 2
+            }
+        ));
+
+        let suspended_cursor = inbox
+            .get_cursor("notification.owner", "defect.owner")
+            .await
+            .unwrap();
+        assert_eq!(
+            suspended_cursor.suspended_reason.as_deref(),
+            Some("sequence_gap")
+        );
+
+        let seq2_event = ReceivedEvent {
+            envelope: Envelope {
+                sequence: 2,
+                event_id: Uuid::new_v4(),
+                ..event1.envelope.clone()
+            },
+            payload,
+        };
+        let blocked = inbox
+            .apply(&suspended_cursor, &seq2_event, None)
+            .await
+            .unwrap();
+        assert!(matches!(
+            blocked,
+            ApplyOutcome::Suspended {
+                next_expected_sequence: 2
+            }
+        ));
     }
 }

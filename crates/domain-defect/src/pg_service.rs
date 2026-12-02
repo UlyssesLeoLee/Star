@@ -1,4 +1,4 @@
-/* @cypher schema=1 source_sha256=b837b9d17119afd749210ae1acd36e3c731d75e0272061c095540a2e449ee654
+/* @cypher schema=1 source_sha256=d6a5a1299a2aff758417b0aa3e86ffd950c8b928f1da89ffd41f640179b73ee0
 MERGE (self:File {path:"crates/domain-defect/src/pg_service.rs"})
 MERGE (svc:Type {id:"crates/domain-defect/src/pg_service.rs::PgDefectService",kind:"struct"})
 MERGE (self)-[:DEFINES]->(svc)
@@ -27,8 +27,28 @@ pub struct PgDefectService {
 }
 
 impl PgDefectService {
+    /// 构造 PostgreSQL 缺陷持久化服务实例。
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    /// 按 SQL `LIMIT`/`OFFSET` 分页读取授权范围内的缺陷列表与总数。
+    pub async fn list_defects_page(
+        &self,
+        project_id: Uuid,
+        lane_id: Option<Uuid>,
+        offset: usize,
+        limit: usize,
+        actor: &ActorContext,
+    ) -> Result<(Vec<DefectListItem>, usize), DefectError> {
+        crate::check_project_access(actor, project_id)?;
+        let mut conn = self
+            .pool
+            .acquire()
+            .await
+            .map_err(|e| DefectError::Internal(e.to_string()))?;
+        set_transaction_scope(&mut conn, actor).await?;
+        list_defects_page_on_connection(&mut conn, project_id, lane_id, offset, limit, actor).await
     }
 }
 
@@ -41,7 +61,10 @@ impl DefectCommandPort for PgDefectService {
     ) -> Result<Defect, DefectError> {
         crate::check_defect_write_capability(actor)?;
         if cmd.tenant_id != actor.tenant_id {
-            return Err(DefectError::CrossTenantDenied(cmd.tenant_id, actor.tenant_id));
+            return Err(DefectError::CrossTenantDenied(
+                cmd.tenant_id,
+                actor.tenant_id,
+            ));
         }
         crate::check_project_access(actor, cmd.project_id)?;
 
@@ -194,13 +217,7 @@ async fn create_defect_on_connection(
               assignee_id, fixer_id, environment, labels, discovery_version, fix_version,
               lifecycle_version, created_at, updated_at, deleted_at)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
-                   $21,$22,$23,$24,$25,$26,$27,$28)
-           RETURNING defect_id, tenant_id, project_id, lane_id, worktree_id, branch_id,
-                     branch_name, title, phenomenon, expected_result, actual_result,
-                     reproduction_steps, impact_scope, discovery_stage, severity, priority,
-                     status, reporter_id, assignee_id, environment, labels,
-                     discovery_version, fix_version, lifecycle_version, created_at,
-                     updated_at, deleted_at"#,
+                   $21,$22,$23,$24,$25,$26,$27,$28)"#,
     )
     .bind(defect_id.as_uuid())
     .bind(cmd.tenant_id)
@@ -230,7 +247,7 @@ async fn create_defect_on_connection(
     .bind(now)
     .bind(now)
     .bind(Option::<chrono::DateTime<chrono::Utc>>::None)
-    .fetch_one(&mut *connection)
+    .execute(&mut *connection)
     .await
     .map_err(|e| DefectError::Internal(e.to_string()))?;
 
@@ -240,12 +257,27 @@ async fn create_defect_on_connection(
         "severity": cmd.severity.as_deref().unwrap_or("unknown"),
         "priority": cmd.priority.as_deref().unwrap_or("unscheduled"),
     });
-    insert_defect_audit(connection, actor, cmd.project_id, defect_id, "defect.created", audit_payload).await?;
-    emit_defect_outbox(connection, "Defect", defect_id, "defect.created", serde_json::json!({
-        "defect_id": defect_id.as_uuid(),
-        "project_id": cmd.project_id,
-        "tenant_id": cmd.tenant_id,
-    })).await?;
+    insert_defect_audit(
+        connection,
+        actor,
+        cmd.project_id,
+        defect_id,
+        "defect.created",
+        audit_payload,
+    )
+    .await?;
+    emit_defect_outbox(
+        connection,
+        "Defect",
+        defect_id,
+        "defect.created",
+        serde_json::json!({
+            "defect_id": defect_id.as_uuid(),
+            "project_id": cmd.project_id,
+            "tenant_id": cmd.tenant_id,
+        }),
+    )
+    .await?;
 
     // 保存幂等回执（失败则命令重试时返回缓存）
     let created = build_defect_from_row(defect_id, cmd, now);
@@ -318,13 +350,12 @@ async fn transition_status_on_connection(
     // 缺陷当前 fix_version 匹配。绕过 submit_verification 直接置 closed
     // 的路径在此被显式拒绝，并返回可理解的阻断原因。
     if cmd.target_status == DefectStatus::Closed {
-        let current_fix: Option<String> = sqlx::query_scalar(
-            "SELECT fix_version FROM defect.work_items WHERE defect_id=$1",
-        )
-        .bind(defect_id.as_uuid())
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(|e| DefectError::Internal(e.to_string()))?;
+        let current_fix: Option<String> =
+            sqlx::query_scalar("SELECT fix_version FROM defect.work_items WHERE defect_id=$1")
+                .bind(defect_id.as_uuid())
+                .fetch_optional(&mut *connection)
+                .await
+                .map_err(|e| DefectError::Internal(e.to_string()))?;
 
         let passed_fix: Option<String> = sqlx::query_scalar(
             r#"SELECT fix_version FROM defect.verifications
@@ -433,26 +464,33 @@ async fn transition_status_on_connection(
         audit_payload["fixer_id"] = serde_json::json!(fixer);
         audit_payload["fixer_declared_by_actor"] = serde_json::json!(cmd.fixer_id.is_some());
     }
-    insert_defect_audit(connection, actor, project_id, defect_id, "defect.transitioned", audit_payload).await?;
-    emit_defect_outbox(connection, "Defect", defect_id, "defect.transitioned", serde_json::json!({
-        "defect_id": defect_id.as_uuid(),
-        "from": from_status.as_str(),
-        "to": cmd.target_status.as_str(),
-    })).await?;
+    insert_defect_audit(
+        connection,
+        actor,
+        project_id,
+        defect_id,
+        "defect.transitioned",
+        audit_payload,
+    )
+    .await?;
+    emit_defect_outbox(
+        connection,
+        "Defect",
+        defect_id,
+        "defect.transitioned",
+        serde_json::json!({
+            "defect_id": defect_id.as_uuid(),
+            "from": from_status.as_str(),
+            "to": cmd.target_status.as_str(),
+        }),
+    )
+    .await?;
 
     // 幂等回执
     // G-11 / N-03: 回执与返回值都必须是完整权威事实（非 stub）。
-    let transitioned = match load_defect_row(connection, defect_id).await? {
-        Some(d) => d,
-        None => build_defect_after_transition(
-            defect_id,
-            tenant_id,
-            project_id,
-            cmd.target_status,
-            new_version,
-            now,
-        ),
-    };
+    let transitioned = load_defect_row(connection, defect_id)
+        .await?
+        .ok_or_else(|| DefectError::NotFound(defect_id.as_uuid().to_string()))?;
     // 回执存完整缺陷 JSON。
     save_defect_idempotency(connection, actor, &cmd.idempotency_key, &transitioned).await?;
 
@@ -598,24 +636,33 @@ async fn submit_verification_on_connection(
             audit_payload["exemption_reason"] = serde_json::json!(reason);
         }
     }
-    insert_defect_audit(connection, actor, project_id, defect_id, event_type, audit_payload).await?;
-    emit_defect_outbox(connection, "Defect", defect_id, "defect.verification_submitted", serde_json::json!({
-        "defect_id": defect_id.as_uuid(),
-        "verification_id": verification_id.as_uuid(),
-        "result": result.as_str(),
-    })).await?;
-
-    // 幂等回执（存完整缺陷 JSON，per G-11 / N-03）
-    let mut updated_defect = build_defect_after_transition(
-        defect_id,
-        tenant_id,
+    insert_defect_audit(
+        connection,
+        actor,
         project_id,
-        new_status,
-        new_version,
-        now,
-    );
-    updated_defect.fix_version = Some(cmd.fix_version.clone());
-    save_defect_idempotency(connection, actor, &cmd.idempotency_key, &updated_defect).await?;
+        defect_id,
+        event_type,
+        audit_payload,
+    )
+    .await?;
+    emit_defect_outbox(
+        connection,
+        "Defect",
+        defect_id,
+        "defect.verification_submitted",
+        serde_json::json!({
+            "defect_id": defect_id.as_uuid(),
+            "verification_id": verification_id.as_uuid(),
+            "result": result.as_str(),
+        }),
+    )
+    .await?;
+
+    // 幂等回执（存完整权威缺陷 JSON，per G-11 / N-03）
+    let defect = load_defect_row(connection, defect_id)
+        .await?
+        .ok_or_else(|| DefectError::NotFound(defect_id.as_uuid().to_string()))?;
+    save_defect_idempotency(connection, actor, &cmd.idempotency_key, &defect).await?;
 
     let verification = DefectVerification {
         id: verification_id,
@@ -628,7 +675,6 @@ async fn submit_verification_on_connection(
         created_at: now,
         deleted_at: None,
     };
-    let defect = build_defect_after_verification(defect_id, tenant_id, project_id, new_status, new_version, now);
 
     Ok((defect, verification))
 }
@@ -637,59 +683,24 @@ async fn submit_verification_on_connection(
 // 查询（非事务锁，仅读取并按租户/Project 过滤）
 // =========================================================================
 
-async fn get_defect_on_connection(
-    connection: &mut PgConnection,
-    defect_id: DefectId,
-    actor: &ActorContext,
-) -> Result<Defect, DefectError> {
-    let row: Option<(String, Uuid, Uuid)> = sqlx::query_as(
-        r#"SELECT status, tenant_id, project_id FROM defect.work_items
-           WHERE defect_id=$1 AND deleted_at IS NULL"#,
-    )
-    .bind(defect_id.as_uuid())
-    .fetch_optional(&mut *connection)
-    .await
-    .map_err(|e| DefectError::Internal(e.to_string()))?;
+type DefectListRow = (
+    Uuid,
+    String,
+    String,
+    String,
+    String,
+    Uuid,
+    Option<Uuid>,
+    Option<Uuid>,
+    Option<Uuid>,
+    Option<String>,
+    Option<String>,
+    i32,
+    chrono::DateTime<chrono::Utc>,
+);
 
-    let (status_str, tenant_id, project_id) =
-        row.ok_or_else(|| DefectError::NotFound(defect_id.as_uuid().to_string()))?;
-
-    if tenant_id != actor.tenant_id {
-        return Err(DefectError::CrossTenantDenied(tenant_id, actor.tenant_id));
-    }
-    crate::check_project_access(actor, project_id)?;
-
-    let status = DefectStatus::from_pg_str(status_str.as_str())
-        .map_err(|_| DefectError::Internal(format!("未知缺陷状态: {status_str}")))?;
-    Ok(build_defect_stub(defect_id, tenant_id, project_id, status))
-}
-
-async fn list_defects_on_connection(
-    connection: &mut PgConnection,
-    project_id: Uuid,
-    lane_id: Option<Uuid>,
-    actor: &ActorContext,
-) -> Result<Vec<DefectListItem>, DefectError> {
-    let rows: Vec<(Uuid, String, String, String, String, Uuid, Option<Uuid>, Option<Uuid>, Option<Uuid>, Option<String>, Option<String>, i32, chrono::DateTime<chrono::Utc>)> =
-        sqlx::query_as(
-            r#"SELECT defect_id, title, status, severity, priority, reporter_id, assignee_id,
-                      lane_id, worktree_id, branch_name, fix_version, lifecycle_version, updated_at
-               FROM defect.work_items
-               WHERE project_id=$1 AND tenant_id=$2 AND deleted_at IS NULL
-                 AND ($3::UUID IS NULL OR lane_id=$3)
-               ORDER BY updated_at DESC"#,
-        )
-        .bind(project_id)
-        .bind(actor.tenant_id)
-        .bind(lane_id)
-        .fetch_all(&mut *connection)
-        .await
-        .map_err(|e| DefectError::Internal(e.to_string()))?;
-
-    // 枚举解析**不静默降级**（per CON-DI-05）：未知值 → Err，
-    // 而不是悄悄变成 Triage/Unknown/Unscheduled。
-    let mut items = Vec::with_capacity(rows.len());
-    for (
+fn defect_list_row_to_item(row: DefectListRow) -> Result<DefectListItem, DefectError> {
+    let (
         id,
         title,
         status_str,
@@ -703,26 +714,115 @@ async fn list_defects_on_connection(
         fix_version,
         lifecycle_version,
         updated_at,
-    ) in rows
-    {
-        items.push(DefectListItem {
-            id: crate::WorkItemId(id),
-            title,
-            status: DefectStatus::from_pg_str(status_str.as_str())
-                .map_err(|_| DefectError::Internal(format!("未知缺陷状态: {status_str}")))?,
-            severity: DefectSeverity::from_pg_str(severity_str.as_str())?,
-            priority: crate::DefectPriority::from_pg_str(priority_str.as_str())?,
-            reporter_id,
-            assignee_id,
-            lane_id,
-            worktree_id: worktree_id.map(crate::WorkItemId),
-            branch_name,
-            fix_version,
-            lifecycle_version: lifecycle_version as u32,
-            updated_at,
-        });
+    ) = row;
+    Ok(DefectListItem {
+        id: crate::WorkItemId(id),
+        title,
+        status: DefectStatus::from_pg_str(status_str.as_str())
+            .map_err(|_| DefectError::Internal(format!("未知缺陷状态: {status_str}")))?,
+        severity: DefectSeverity::from_pg_str(severity_str.as_str())?,
+        priority: crate::DefectPriority::from_pg_str(priority_str.as_str())?,
+        reporter_id,
+        assignee_id,
+        lane_id,
+        worktree_id: worktree_id.map(crate::WorkItemId),
+        branch_name,
+        fix_version,
+        lifecycle_version: lifecycle_version as u32,
+        updated_at,
+    })
+}
+
+async fn get_defect_on_connection(
+    connection: &mut PgConnection,
+    defect_id: DefectId,
+    actor: &ActorContext,
+) -> Result<Defect, DefectError> {
+    let defect = load_defect_row(connection, defect_id)
+        .await?
+        .ok_or_else(|| DefectError::NotFound(defect_id.as_uuid().to_string()))?;
+
+    if defect.tenant_id != actor.tenant_id {
+        return Err(DefectError::CrossTenantDenied(
+            defect.tenant_id,
+            actor.tenant_id,
+        ));
     }
-    Ok(items)
+    crate::check_project_access(actor, defect.project_id)?;
+
+    Ok(defect)
+}
+
+async fn list_defects_on_connection(
+    connection: &mut PgConnection,
+    project_id: Uuid,
+    lane_id: Option<Uuid>,
+    actor: &ActorContext,
+) -> Result<Vec<DefectListItem>, DefectError> {
+    let rows: Vec<DefectListRow> = sqlx::query_as(
+        r#"SELECT defect_id, title, status, severity, priority, reporter_id, assignee_id,
+                  lane_id, worktree_id, branch_name, fix_version, lifecycle_version, updated_at
+           FROM defect.work_items
+           WHERE project_id=$1 AND tenant_id=$2 AND deleted_at IS NULL
+             AND ($3::UUID IS NULL OR lane_id=$3)
+           ORDER BY updated_at DESC"#,
+    )
+    .bind(project_id)
+    .bind(actor.tenant_id)
+    .bind(lane_id)
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(|e| DefectError::Internal(e.to_string()))?;
+
+    // 枚举解析**不静默降级**（per CON-DI-05）：未知值 → Err。
+    rows.into_iter().map(defect_list_row_to_item).collect()
+}
+
+async fn list_defects_page_on_connection(
+    connection: &mut PgConnection,
+    project_id: Uuid,
+    lane_id: Option<Uuid>,
+    offset: usize,
+    limit: usize,
+    actor: &ActorContext,
+) -> Result<(Vec<DefectListItem>, usize), DefectError> {
+    let total_i64: i64 = sqlx::query_scalar(
+        r#"SELECT COUNT(*)
+           FROM defect.work_items
+           WHERE project_id=$1 AND tenant_id=$2 AND deleted_at IS NULL
+             AND ($3::UUID IS NULL OR lane_id=$3)"#,
+    )
+    .bind(project_id)
+    .bind(actor.tenant_id)
+    .bind(lane_id)
+    .fetch_one(&mut *connection)
+    .await
+    .map_err(|e| DefectError::Internal(e.to_string()))?;
+
+    let rows: Vec<DefectListRow> = sqlx::query_as(
+        r#"SELECT defect_id, title, status, severity, priority, reporter_id, assignee_id,
+                  lane_id, worktree_id, branch_name, fix_version, lifecycle_version, updated_at
+           FROM defect.work_items
+           WHERE project_id=$1 AND tenant_id=$2 AND deleted_at IS NULL
+             AND ($3::UUID IS NULL OR lane_id=$3)
+           ORDER BY updated_at DESC
+           LIMIT $4 OFFSET $5"#,
+    )
+    .bind(project_id)
+    .bind(actor.tenant_id)
+    .bind(lane_id)
+    .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+    .bind(i64::try_from(offset).unwrap_or(i64::MAX))
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(|e| DefectError::Internal(e.to_string()))?;
+
+    let items = rows
+        .into_iter()
+        .map(defect_list_row_to_item)
+        .collect::<Result<Vec<_>, _>>()?;
+    let total = usize::try_from(total_i64.max(0)).unwrap_or(usize::MAX);
+    Ok((items, total))
 }
 
 async fn list_verifications_on_connection(
@@ -731,25 +831,41 @@ async fn list_verifications_on_connection(
     actor: &ActorContext,
 ) -> Result<Vec<DefectVerification>, DefectError> {
     // 先校验缺陷归属（与查询端口一致）
-    let defect = get_defect_on_connection(connection, defect_id, actor).await?;
-    let _ = defect;
+    get_defect_on_connection(connection, defect_id, actor).await?;
 
-    let rows: Vec<(Uuid, Uuid, String, Option<String>, String, Option<Uuid>, chrono::DateTime<chrono::Utc>, Option<chrono::DateTime<chrono::Utc>>)> =
-        sqlx::query_as(
-            r#"SELECT id, verifier_id, fix_version, method, result, evidence_id, created_at, deleted_at
+    let rows: Vec<(
+        Uuid,
+        Uuid,
+        String,
+        Option<String>,
+        String,
+        Option<Uuid>,
+        chrono::DateTime<chrono::Utc>,
+        Option<chrono::DateTime<chrono::Utc>>,
+    )> = sqlx::query_as(
+        r#"SELECT id, verifier_id, fix_version, method, result, evidence_id, created_at, deleted_at
                FROM defect.verifications
                WHERE defect_id=$1 AND deleted_at IS NULL
                ORDER BY created_at DESC"#,
-        )
-        .bind(defect_id.as_uuid())
-        .fetch_all(&mut *connection)
-        .await
-        .map_err(|e| DefectError::Internal(e.to_string()))?;
+    )
+    .bind(defect_id.as_uuid())
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(|e| DefectError::Internal(e.to_string()))?;
 
     Ok(rows
         .into_iter()
         .map(
-            |(id, verifier_id, fix_version, method, result_str, evidence_id, created_at, deleted_at)| {
+            |(
+                id,
+                verifier_id,
+                fix_version,
+                method,
+                result_str,
+                evidence_id,
+                created_at,
+                deleted_at,
+            )| {
                 DefectVerification {
                     id: VerificationId(id),
                     defect_id,
@@ -918,14 +1034,13 @@ async fn emit_defect_outbox(
 ) -> Result<(), DefectError> {
     use sha2::{Digest, Sha256};
 
-    let tenant_id: Uuid = sqlx::query_scalar(
-        "SELECT tenant_id FROM defect.work_items WHERE defect_id=$1",
-    )
-    .bind(defect_id.as_uuid())
-    .fetch_optional(&mut *connection)
-    .await
-    .map_err(|e| DefectError::Internal(e.to_string()))?
-    .unwrap_or_else(Uuid::nil);
+    let tenant_id: Uuid =
+        sqlx::query_scalar("SELECT tenant_id FROM defect.work_items WHERE defect_id=$1")
+            .bind(defect_id.as_uuid())
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(|e| DefectError::Internal(e.to_string()))?
+            .unwrap_or_else(Uuid::nil);
 
     let producer_id = "defect.owner";
     let consumer_id = "notification.owner";
@@ -935,9 +1050,24 @@ async fn emit_defect_outbox(
         "aggregate_id": defect_id.as_uuid().to_string(),
         "event": payload,
     });
-    let stream_id = uuid::Uuid::new_v4();
+    // 单一 (producer_id, consumer_id) 有序流：与 notification_inbox(sequence PK) 与
+    // notification_inbox_cursor(consumer_id, producer_id) 对齐，事务锁串行分配递增序号。
+    let mut stream_hasher = Sha256::new();
+    stream_hasher.update(format!("{producer_id}:{consumer_id}").as_bytes());
+    let stream_hash = stream_hasher.finalize();
+    let mut stream_bytes = [0u8; 16];
+    stream_bytes.copy_from_slice(&stream_hash[..16]);
+    stream_bytes[6] = (stream_bytes[6] & 0x0f) | 0x50;
+    stream_bytes[8] = (stream_bytes[8] & 0x3f) | 0x80;
+    let stream_id = Uuid::from_bytes(stream_bytes);
     let event_id = uuid::Uuid::new_v4();
     let correlation_id = uuid::Uuid::new_v4();
+
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind("defect.outbox.notification.owner")
+        .execute(&mut *connection)
+        .await
+        .map_err(|e| DefectError::Internal(e.to_string()))?;
 
     // 同 stream 内分配单调序列
     let next_seq: i64 = sqlx::query_scalar(
@@ -950,7 +1080,8 @@ async fn emit_defect_outbox(
     .map_err(|e| DefectError::Internal(e.to_string()))?;
 
     // event_digest = SHA-256(payload)（与 contract::event_digest 同一算法）
-    let payload_bytes = serde_json::to_vec(&payload).map_err(|e| DefectError::Internal(e.to_string()))?;
+    let payload_bytes =
+        serde_json::to_vec(&payload).map_err(|e| DefectError::Internal(e.to_string()))?;
     let mut hasher = Sha256::new();
     hasher.update(&payload_bytes);
     let digest: Vec<u8> = hasher.finalize().to_vec();
@@ -1024,7 +1155,9 @@ async fn load_defect_row(
         tenant_id: row.get::<Uuid, _>("tenant_id"),
         project_id: row.get::<Uuid, _>("project_id"),
         lane_id: row.get::<Option<Uuid>, _>("lane_id"),
-        worktree_id: row.get::<Option<Uuid>, _>("worktree_id").map(crate::WorkItemId),
+        worktree_id: row
+            .get::<Option<Uuid>, _>("worktree_id")
+            .map(crate::WorkItemId),
         branch_id: row.get::<Option<Uuid>, _>("branch_id"),
         branch_name: row.get::<Option<String>, _>("branch_name"),
         title: row.get::<String, _>("title"),
@@ -1035,16 +1168,9 @@ async fn load_defect_row(
         impact_scope: row.get::<Option<String>, _>("impact_scope"),
         discovery_stage: row
             .get::<Option<String>, _>("discovery_stage")
-            .and_then(|s| match s.as_str() {
-                "requirements" => Some(crate::DiscoveryStage::Requirements),
-                "design" => Some(crate::DiscoveryStage::Design),
-                "implementation" => Some(crate::DiscoveryStage::Implementation),
-                "unit_test" => Some(crate::DiscoveryStage::UnitTest),
-                "integration_test" => Some(crate::DiscoveryStage::IntegrationTest),
-                "system_test" => Some(crate::DiscoveryStage::SystemTest),
-                "release_post" => Some(crate::DiscoveryStage::ReleasePost),
-                _ => Some(crate::DiscoveryStage::Unknown),
-            }),
+            .as_deref()
+            .map(crate::DiscoveryStage::from_pg_str)
+            .transpose()?,
         severity: DefectSeverity::from_pg_str(severity_str.as_str())
             .map_err(|_| DefectError::Internal(format!("未知严重度: {severity_str}")))?,
         priority: crate::DefectPriority::from_pg_str(priority_str.as_str())
@@ -1094,20 +1220,28 @@ fn build_defect_from_row(
             "release_post" => Some(crate::DiscoveryStage::ReleasePost),
             _ => Some(crate::DiscoveryStage::Unknown),
         }),
-        severity: cmd.severity.as_deref().map(|s| match s {
-            "S1" => DefectSeverity::S1,
-            "S2" => DefectSeverity::S2,
-            "S3" => DefectSeverity::S3,
-            "S4" => DefectSeverity::S4,
-            _ => DefectSeverity::Unknown,
-        }).unwrap_or(DefectSeverity::Unknown),
-        priority: cmd.priority.as_deref().map(|s| match s {
-            "P0" => crate::DefectPriority::P0,
-            "P1" => crate::DefectPriority::P1,
-            "P2" => crate::DefectPriority::P2,
-            "P3" => crate::DefectPriority::P3,
-            _ => crate::DefectPriority::Unscheduled,
-        }).unwrap_or(crate::DefectPriority::Unscheduled),
+        severity: cmd
+            .severity
+            .as_deref()
+            .map(|s| match s {
+                "S1" => DefectSeverity::S1,
+                "S2" => DefectSeverity::S2,
+                "S3" => DefectSeverity::S3,
+                "S4" => DefectSeverity::S4,
+                _ => DefectSeverity::Unknown,
+            })
+            .unwrap_or(DefectSeverity::Unknown),
+        priority: cmd
+            .priority
+            .as_deref()
+            .map(|s| match s {
+                "P0" => crate::DefectPriority::P0,
+                "P1" => crate::DefectPriority::P1,
+                "P2" => crate::DefectPriority::P2,
+                "P3" => crate::DefectPriority::P3,
+                _ => crate::DefectPriority::Unscheduled,
+            })
+            .unwrap_or(crate::DefectPriority::Unscheduled),
         status: DefectStatus::Triage,
         reporter_id: cmd.reporter_id,
         assignee_id: None,
@@ -1120,124 +1254,6 @@ fn build_defect_from_row(
         lifecycle_version: 1,
         created_at: now,
         updated_at: now,
-        deleted_at: None,
-    }
-}
-
-fn build_defect_after_transition(
-    defect_id: DefectId,
-    tenant_id: Uuid,
-    project_id: Uuid,
-    status: DefectStatus,
-    version: i32,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Defect {
-    Defect {
-        id: defect_id,
-        tenant_id,
-        project_id,
-        lane_id: None,
-        worktree_id: None,
-        branch_id: None,
-        branch_name: None,
-        title: String::new(),
-        phenomenon: String::new(),
-        expected_result: None,
-        actual_result: None,
-        reproduction_steps: None,
-        impact_scope: None,
-        discovery_stage: None,
-        severity: DefectSeverity::Unknown,
-        priority: crate::DefectPriority::Unscheduled,
-        status,
-        reporter_id: Uuid::nil(),
-        assignee_id: None,
-        fixer_id: None,
-        environment: None,
-        labels: vec![],
-        discovery_version: None,
-        fix_version: None,
-        lifecycle_version: version as u32,
-        created_at: now,
-        updated_at: now,
-        deleted_at: None,
-    }
-}
-
-fn build_defect_after_verification(
-    defect_id: DefectId,
-    tenant_id: Uuid,
-    project_id: Uuid,
-    status: DefectStatus,
-    version: i32,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Defect {
-    Defect {
-        id: defect_id,
-        tenant_id,
-        project_id,
-        lane_id: None,
-        worktree_id: None,
-        branch_id: None,
-        branch_name: None,
-        title: String::new(),
-        phenomenon: String::new(),
-        expected_result: None,
-        actual_result: None,
-        reproduction_steps: None,
-        impact_scope: None,
-        discovery_stage: None,
-        severity: DefectSeverity::Unknown,
-        priority: crate::DefectPriority::Unscheduled,
-        status,
-        reporter_id: Uuid::nil(),
-        assignee_id: None,
-        fixer_id: None,
-        environment: None,
-        labels: vec![],
-        discovery_version: None,
-        fix_version: None,
-        lifecycle_version: version as u32,
-        created_at: now,
-        updated_at: now,
-        deleted_at: None,
-    }
-}
-
-fn build_defect_stub(
-    defect_id: DefectId,
-    tenant_id: Uuid,
-    project_id: Uuid,
-    status: DefectStatus,
-) -> Defect {
-    Defect {
-        id: defect_id,
-        tenant_id,
-        project_id,
-        lane_id: None,
-        worktree_id: None,
-        branch_id: None,
-        branch_name: None,
-        title: String::new(),
-        phenomenon: String::new(),
-        expected_result: None,
-        actual_result: None,
-        reproduction_steps: None,
-        impact_scope: None,
-        discovery_stage: None,
-        severity: DefectSeverity::Unknown,
-        priority: crate::DefectPriority::Unscheduled,
-        status,
-        reporter_id: Uuid::nil(),
-        assignee_id: None,
-        fixer_id: None,
-        environment: None,
-        labels: vec![],
-        discovery_version: None,
-        fix_version: None,
-        lifecycle_version: 1,
-        created_at: chrono::Utc::now(),
-        updated_at: chrono::Utc::now(),
         deleted_at: None,
     }
 }

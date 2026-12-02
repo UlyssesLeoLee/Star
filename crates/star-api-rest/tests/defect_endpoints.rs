@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*!
-@cypher schema=1 source_sha256=placeholder
+@cypher schema=1 source_sha256=9820bcbdebefb45a1d199df95e8db12e4da70d54327f3e5c9ea29e9c4fb13552
 MERGE (self:File {path:"crates/star-api-rest/tests/defect_endpoints.rs"})
 MERGE (suite:Symbol {id:"crates/star-api-rest/tests/defect_endpoints.rs::defect_endpoints",kind:"test_suite"})
 MERGE (self)-[:DEFINES]->(suite)
-@cypher
+@endcypher
 */
 //! 缺陷 REST 契约测试（per DD §6.3 IT 阶梯）
 //!
@@ -57,10 +57,7 @@ fn get_with_session(path: &str) -> Request<Body> {
 }
 
 fn get_without_session(path: &str) -> Request<Body> {
-    Request::builder()
-        .uri(path)
-        .body(Body::empty())
-        .unwrap()
+    Request::builder().uri(path).body(Body::empty()).unwrap()
 }
 
 async fn send(app: &Router, req: Request<Body>) -> (StatusCode, serde_json::Value) {
@@ -112,7 +109,9 @@ async fn defect_list_returns_pagination_and_degradation_metadata() {
     let app = app();
     let (status, body) = send(
         &app,
-        get_with_session(&format!("/defects?project_id={PROJECT}&page=2&page_size=10")),
+        get_with_session(&format!(
+            "/defects?project_id={PROJECT}&page=2&page_size=10"
+        )),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -254,4 +253,39 @@ async fn defect_routes_mounted_in_production_router() {
         "缺陷路由应存在且 fail-closed（401），实际: {}",
         resp.status()
     );
+}
+
+/// 未配置 PG 时，生产构造 `DefectService::new(None)` 必须 fail-closed 返回 503（不回退到 InMemory）。
+#[tokio::test]
+async fn defect_production_service_without_pg_fails_closed_503() {
+    let app = defects::router_with_service_for_test(defects::DefectService::new(None));
+
+    let (get_status, get_body) = send(
+        &app,
+        get_with_session(&format!("/defects?project_id={PROJECT}")),
+    )
+    .await;
+    assert_eq!(get_status, StatusCode::SERVICE_UNAVAILABLE, "{get_body}");
+    assert_eq!(get_body["error"]["code"], json!("STORAGE_UNAVAILABLE"));
+
+    let create_req = Request::builder()
+        .method("POST")
+        .uri("/defects")
+        .header("content-type", "application/json")
+        .extension(verified_user())
+        .body(Body::from(
+            serde_json::to_vec(&json!({
+                "tenant_id": TENANT,
+                "project_id": PROJECT,
+                "title": "fail-closed check",
+                "phenomenon": "must not persist to memory in prod",
+                "reporter_id": USER,
+                "labels": []
+            }))
+            .unwrap(),
+        ))
+        .unwrap();
+    let (post_status, post_body) = send(&app, create_req).await;
+    assert_eq!(post_status, StatusCode::SERVICE_UNAVAILABLE, "{post_body}");
+    assert_eq!(post_body["error"]["code"], json!("STORAGE_UNAVAILABLE"));
 }

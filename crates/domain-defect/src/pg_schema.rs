@@ -7,7 +7,7 @@
 //! （物理迁移：`db/migrations/2026-11-25-defect-domain-phase-a.sql`，含 RLS 与审计不可变触发器）。
 
 /*
-@cypher schema=1 source_sha256=f33005db91b354c4cd273b33d33272a6a7d370fdfe8141f7658bf7c8f02a3b86
+@cypher schema=1 source_sha256=550b8f0a57990c41a0ca0a2d2afede48a9fe55f3e4751646771d7e7ed7e22303
 MERGE (self:File {path:"crates/domain-defect/src/pg_schema.rs"})
 MERGE (allTables:Symbol {id:"crates/domain-defect/src/pg_schema.rs::CREATE_ALL_TABLES",kind:"const"})
 MERGE (workItems:Table {name:"defect.work_items",type:"table",class:"T_scd2"})
@@ -246,7 +246,6 @@ CREATE TABLE IF NOT EXISTS defect.status_events (
 CREATE INDEX IF NOT EXISTS idx_defect_status_events_defect_time ON defect.status_events(defect_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_defect_status_events_type ON defect.status_events(event_type);
 "#;
-
 
 /// 通知 Inbox 幂等行（per G-8 消费者回路）
 pub const CREATE_TABLE_DEFECT_NOTIFICATION_INBOX: &str = r#"

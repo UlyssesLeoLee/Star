@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=a9ca09473686d2a781ce959fdce8053e31a87dc3ebb9c30f64bce5f759545cdf
+@cypher schema=1 source_sha256=e0ef50796682bdfe7493304bcf361719fda759b4f48b5b1222c2b3389e4d322c
 MERGE (self:File {path:"frontend/src/app/workflow/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/workflow/page.tsx::WorkflowPage",kind:"component"})
 MERGE (scheduleSection:Symbol {id:"frontend/src/app/workflow/page.tsx::AuthorizedScheduleRulesSection",kind:"component"})
@@ -36,7 +36,7 @@ const MAX_LOADED_SCHEDULE_RULES = 200;
 function formatScheduleError(error: unknown): string {
   if (error instanceof GroupApiError) {
     if (error.status === 401) return "宿主会话认证已失效，请重新连接后重试。";
-    if (error.status === 403) return "当前账号无权读取该 Engineering Run 的定时规则 (403)。";
+    if (error.status === 403) return "当前账号无权读取该 Lane 的定时规则 (403)。";
     return `${error.message} (${error.code})`;
   }
   return error instanceof Error ? error.message : "读取定时规则失败。";
@@ -208,7 +208,7 @@ function AuthorizedScheduleRulesSection() {
         </div>
       ) : !focusedProjectId || !focusedRunId ? (
         <p className="text-xs text-ink-mute py-3" data-testid="workflow-schedule-no-focus">
-          请先在左侧 Project → Lane → Worktree 目录树中选中一个 Worktree，以查看对应 Engineering Run 的定时规则。
+          请先在左侧 Project → Lane → Worktree 目录树中选中一个 Worktree，以查看对应 Lane 的定时规则。
         </p>
       ) : loading ? (
         <p className="text-xs text-ink-mute py-3" data-testid="workflow-schedule-loading">
@@ -228,7 +228,7 @@ function AuthorizedScheduleRulesSection() {
         </div>
       ) : rules.length === 0 ? (
         <p className="text-xs text-ink-mute py-3" data-testid="workflow-schedule-empty">
-          当前 Engineering Run 暂无已配置的定时规则。
+          当前 Lane 暂无已配置的定时规则。
         </p>
       ) : (
         <div className="space-y-3">
