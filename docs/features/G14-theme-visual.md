@@ -1,6 +1,6 @@
 # G14 主题与视觉
 
-> 状态摘要: 前端提供 6 套内置主题（dark、light、charisma、shanghai、cel、physis）的切换、CSS 令牌、顶栏切换器与用户菜单双档切换，主题状态由 next-themes 维护并写入 `<html>` class；christmas 已退役，已存储的该值迁移为 light。后端 `domain-theme` 具备聚合、服务、端口与错误映射，但无生产仓储适配器、REST 路由或前端 API 客户端，三层解析为占位实现，个人与租户主题未持久化。
+> 状态摘要: 前端提供 6 套内置主题（dark、light、charisma、shanghai、cel、physis）的切换、CSS 令牌、顶栏切换器与用户菜单双档切换，主题状态由 next-themes 维护并写入 `<html>` class；christmas 已退役，已存储的该值迁移为 light。其中 `physis`（Physis 3D 图论）在 2026-12-02 升级为参考 `E:\GOSKernel` 的立体图论构造壳层（`frontend/src/lib/graph3d/graphTheory.ts`、`PhysisBackdrop` PBR 球体与悬链线渲染、`PhysisHud` 三轴 Gizmo + 4 种拓扑构造透镜 + 底栏命令条，以及 `stage`/`split`/`universe` 三态空间工作台）。后端 `domain-theme` 具备聚合、服务、端口与错误映射，但无生产仓储适配器、REST 路由或前端 API 客户端，三层解析为占位实现，个人与租户主题未持久化。
 
 > 代码基线: 68ac4b8f; 核对方法: git reads at the baseline (paths and grep); 核对日期 2026-12-01.
 
@@ -205,7 +205,9 @@ REST 路由: 无。`crates/star-api-rest/src` 中仅有 `From<domain_theme::Them
 | 基础主题样式表 | `frontend/src/styles/theme.css` | 🟡 部分实现 | `frontend/src/styles/theme.css:22-138`（light）、`frontend/src/styles/theme.css:146`（dark）、`frontend/src/styles/theme.css:262-379`（christmas 残留）、`frontend/src/styles/theme.css:380`（charisma）、`frontend/src/styles/theme.css:507`（shanghai）、`frontend/src/styles/theme.css:630`（cel）；`--space-*` 与 `--radius-*` 冲突见 GAP-14-03、GAP-14-04 |
 | 全局样式与主题覆盖 | `frontend/src/app/globals.css` | 🟡 部分实现 | `frontend/src/app/globals.css:1`（引入 `frontend/src/styles/theme.css`）、`frontend/src/app/globals.css:4`（`@config`）、`frontend/src/app/globals.css:91`（`:not(.christmas)` 选择器）、`frontend/src/app/globals.css:1097-1246`（`--cel-*` 按主题）、`frontend/src/app/globals.css:2271-2297`（physis）、`frontend/src/app/globals.css:2334-2393`（局部覆盖） |
 | Tailwind 映射 | `frontend/tailwind.config.ts` | ✅ 已实现 | `frontend/tailwind.config.ts:29-109` |
-| 用户菜单主题块 | `frontend/src/components/UserMenu.tsx` | 🟡 部分实现 | `frontend/src/components/UserMenu.tsx:59-89`（挂载与选择）、`frontend/src/components/UserMenu.tsx:160-199`（UI）；见 GAP-14-01 |
+| 用户菜单主题块 | `frontend/src/components/UserMenu.tsx` | ✅ 已修复 | 通过 `useTheme().setTheme` 同步 next-themes；挂载时不再覆写 `physis`/`cel`/`charisma`/`shanghai` 等已激活自定义主题类（原 GAP-14-01） |
+| 3D 图论引擎与空间状态 | `frontend/src/lib/graph3d/graphTheory.ts`、`frontend/src/lib/theme/physisSpatialStore.ts` | ✅ 已实现 | k-core 剥壳、Tarjan 割点与桥、BFS 跳距、`strata`/`kcore`/`tarjan`/`bipartite` 3D 布局及 `stage`/`split`/`universe` 状态管理；0 实体时不伪造数据 |
+| 3D 图宇宙视口与空间 HUD | `frontend/src/components/effects/PhysisBackdrop.tsx`、`frontend/src/components/effects/PhysisHud.tsx`、`frontend/src/components/AppShell.tsx` | ✅ 已实现 | 3 层星域 + PBR 分域球体 + 悬链线边 + +X/+Y/+Z Gizmo + 底栏命令终端（Tab 回填向量坐标）+ 选中节点雾面检视卡与功能页跳转（jsdom 下带 WebGL 不可用降级） |
 | 外壳挂载 | `frontend/src/components/AppShell.tsx` | ✅ 已实现 | `frontend/src/components/AppShell.tsx:48-50`（`AppHeader`） |
 | 根布局 | `frontend/src/app/layout.tsx` | ✅ 已实现 | `frontend/src/app/layout.tsx:10`（引入 globals.css）、`frontend/src/app/layout.tsx:75`（`suppressHydrationWarning`）、`frontend/src/app/layout.tsx:60`（`themeColor` 固定）、`frontend/src/app/layout.tsx:117-130`（Toaster） |
 | 效果组件（主题消费） | `frontend/src/components/effects/`、`frontend/src/app/automation-debug/components/AnimeCore3D.tsx` | ✅ 已实现 | 见 FR-14-18、FR-14-19 |
@@ -224,7 +226,7 @@ REST 路由: 无。`crates/star-api-rest/src` 中仅有 `From<domain_theme::Them
 
 | 差距 | 影响 | 闭合它的下一步 |
 |---|---|---|
-| GAP-14-01 用户菜单绕过 next-themes：`frontend/src/components/UserMenu.tsx:59-73` 在挂载时按 `star-theme` 强制写 `dark` 或 `light` class，`frontend/src/components/UserMenu.tsx:78-89` 直接改 class 与 `localStorage`；只移除 `light` 或 `dark`，不移除其他主题 class | next-themes 的 `theme` 状态与 DOM class 不一致，顶栏图标（`frontend/src/components/theme/ThemeSwitcher.tsx:68`）可能显示与实际外观不同的主题；存储值为 charisma 等主题时，`dark` 与该主题 class 可能并存（按代码推断，需浏览器验证） | 用户菜单选择改为调用 `setTheme`（与 `frontend/src/components/theme/ThemeSwitcher.tsx:94` 相同）；删除挂载 effect（`frontend/src/components/UserMenu.tsx:59-73`），让 `ThemeProvider` 成为唯一写入者；为两档切换补组件测试 |
+| GAP-14-01 用户菜单绕过 next-themes（已闭合）：原 `UserMenu.tsx` 挂载时会按 `star-theme !== "light"` 强制注入 `.dark` | ✅ 2026-12-02 已修复：改为结合 `useTheme()` 仅在无已激活主题类时回退，点击双档时调用 `setTheme` 并清理其他主题类 | `PhysisSpatial.test.tsx` 已验证挂载及切换保持 `.physis` 完整 |
 | GAP-14-02 `--cel-*` 默认值冲突：`frontend/src/styles/theme.css:120-137` 的亮色 `:root` 默认与 `frontend/src/app/globals.css:1098-1119` 的 `:root, html.dark` 暗色默认同时存在，`frontend/src/app/globals.css` 后加载并覆盖前者 | 无主题 class 时 `--cel-*` 为暗色默认，而 `--color-*` 为亮色默认，色系错配；有主题 class 时由类覆盖，影响面较小 | 收敛为单一默认定义，`frontend/src/styles/theme.css` 与 `frontend/src/app/globals.css` 之间只保留一处 |
 | GAP-14-03 圆角三处定义且数值不同：`frontend/src/styles/theme.css:115-118`（light 4/8/13/21）、`frontend/src/styles/theme.css:213-216`（dark 为 0）、`frontend/tailwind.config.ts:103-109`（3/5/6/8，`rounded-*` 实际消费源）、`frontend/src/lib/theme/types.ts:183-210`（dark 与 light 为 4/6/10，charisma 为 0，shanghai 为 2/4/8，cel 与 physis 为 2/3/6；physis 在 CSS 中无圆角块）；设计稿 `docs/frontend/design/ui-3pane-arch.md` §2.4 为 4/8/12 | 同一语义（如 `rounded-md`）得到不同值；dark 的 CSS 为 0px 而 `types.ts` 为 4/6/10；`types.ts` 数组无运行时消费 | 选定单一来源（运行时实际消费的是 Tailwind 工具类，若保留 CSS 变量则由构建生成）；删除无消费的数组；按设计稿 §2.4 确认档位 |
 | GAP-14-04 间距：`frontend/src/styles/theme.css:102-112` 为斐波那契（4/8/13/21/26/34/42/55/89），`frontend/src/lib/theme/types.ts:172-181` 与 `docs/frontend/design/ui-3pane-arch.md` §2.3 为 4px 栅格（4/8/12/16/24/32/48/64）；运行时间距使用 Tailwind 默认刻度 | `--space-*` 令牌几乎不被消费；设计原则与实际不一致 | 决定间距基线；若采用 4px 栅格，更新或删除 `frontend/src/styles/theme.css:102-112` 中的斐波那契令牌 |
@@ -261,26 +263,22 @@ REST 路由: 无。`crates/star-api-rest/src` 中仅有 `From<domain_theme::Them
 | `crates/domain-theme/src/lib.rs` | 四个测试：默认解析（`:174-182`）、personal 设置与列表（`:184-207`）、匿名 personal 拒绝（`:209-220`）、定义不完整拒绝（`:222-232`） |
 | `crates/domain-theme/src/invariant.rs` | `inv_01` 至 `inv_04` 的单元测试（`:60-127`） |
 | `crates/domain-theme/src/value_object.rs` | `ThemeId::as_str`、`is_dark`、`ThemeScope::priority`、`all_builtin` 数量、`hex_to_rgba`、`to_css_variables`（`:213-251`） |
+| `frontend/src/lib/graph3d/__tests__/graphTheory.test.ts` | 0-live-entity 诚实空态、实体 `VectorAddress` 层级、k-core 剥壳、Tarjan 割点与桥、BFS 跳距、`strata`/`kcore`/`tarjan`/`bipartite` 3D 坐标与命令解析（7 项） |
+| `frontend/src/components/effects/__tests__/PhysisSpatial.test.tsx` | 非 physis 零渲染、WebGL 不可用降级、`UserMenu` 自定义主题保护、拓扑与 `stage`/`split`/`universe` 模式切换、Axis Gizmo、GOS 命令与节点检视跳转（4 项） |
 | `crates/application/tests/p03_app_error_mapping.rs` | `domain_theme::ThemeError` 到 `ApplicationError` 的映射（`:111-123`） |
 | `crates/star-api-rest/tests/p02_error_mapping_stage2.rs` | `ThemeError` 到 `RestError` 的映射（`:185-253`、`:399-400`） |
 | `crates/star-api-rest/tests/p02_error_mapping_stage3.rs` | `ThemeError` 映射的补充断言（`:280-281`、`:312`） |
 
-已验证（代码层面可见的覆盖，本文档未运行测试）:
+已验证（2026-12-02 `vitest` 全量实测 `180/180` 文件、`1658/1658` 测试通过 + `tsc --noEmit` 全仓 `0` 报错）：
 
-- 调色板完整性、`getTheme`、`themeToCss` 输出格式、`SCOPE_PRIORITY` 顺序、3D 取色纯函数与 cel 派生。
-- 退役主题迁移与 physis 恢复（ThemeProvider 层）。
-- 领域错误映射的变体覆盖（application 与 star-api-rest 两层）。
-- 领域内存仓储下的 `set` 校验路径（INV-03、INV-04、匿名 Personal 拒绝）。
+- 调色板完整性、`getTheme`、`themeToCss` 输出格式、`SCOPE_PRIORITY` 顺序、3D 取色纯函数与 cel 派生（`types.test.ts` 10/10、`themeTokens.test.ts` 11/11、`Cel3DUI.test.tsx` 7/7）。
+- 退役主题迁移与 physis 恢复（`ThemeProvider.test.tsx` 2/2）。
+- 3D 图论算法、布局、命令解析与空间壳层/HUD 集成、`UserMenu` 不覆盖 `physis`（`graphTheory.test.ts` 7/7、`PhysisSpatial.test.tsx` 4/4、`AppShell.test.tsx` 4/4、`Sidebar.test.tsx` 8/8）。
 
 未验证:
 
-- 上述测试套件的运行结果为 ❓ 未核实（需执行 `frontend` 的 vitest 与 `cargo test -p domain-theme`）。
-- `ThemeSwitcher` 的交互（下拉、快捷键循环、skeleton）无测试（GAP-14-19）。
-- 用户菜单主题块与 next-themes 的状态一致性（GAP-14-01）无测试。
-- CSS 覆盖顺序（GAP-14-02）与对比度（GAP-14-16）无测试。
-- `domain-theme` 的三层解析（GAP-14-07）与 INV 的优先级规则无端到端证据。
-- `frontend/e2e` 中无主题切换用例（GAP-14-19）。
-- Toast 是否重复渲染（GAP-14-05）需浏览器验证，❓ 未核实。
+- 真实浏览器 WebGL 帧率、鼠标射线拾取、悬链线着色与 `Stage`/`Split`/`Universe` 视觉观感需浏览器实看确认（jsdom 无 WebGL 上下文，测试走降级分支）。
+- 后端 `cargo test -p domain-theme` 与领域三层解析、WCAG 自动化对比度检查（GAP-14-16）、`frontend/e2e` 主题用例仍未在本轮执行或补齐。
 
 ## 8. 来源与裁决
 

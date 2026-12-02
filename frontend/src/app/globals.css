@@ -1236,25 +1236,35 @@ html.cel {
   --cel-glint-rim: rgba(37, 99, 235, 0.15);
 }
 
-/* ── 7. PHYSIS 3D 物理 (深空紫蓝 × 量子青 × 星云紫 × 恒星橙) ── */
+/* ── 7. PHYSIS 3D 图论构造 (参考 GOSKernel N.12 深空观测台 × 电光青/品红/琥珀) ── */
 html.physis {
-  --cel-bg: #0b0e1c;
-  --cel-surface-card: #12163a;
-  --cel-surface-sub: #1a1f4d;
-  --cel-surface-stage: #0d1126;
-  --cel-card-ramp: linear-gradient(145deg, #232a63 0%, #232a63 35%, #171c47 35%, #171c47 70%, #0d1126 70%, #0d1126 100%);
-  --cel-crimson: #ff5c7a;
-  --cel-cyan: #7c8cff;
-  --cel-gold: #ffb86b;
-  --cel-ink: #2b3163;
-  --cel-text-primary: #e2e8ff;
-  --cel-text-secondary: #8b93c9;
-  --cel-screentone-dot: rgba(124, 140, 255, 0.14);
-  --cel-shadow-color: #05060f;
-  --cel-bevel-hi: rgba(226, 232, 255, 0.10);
-  --cel-bevel-lo: rgba(5, 6, 15, 0.55);
-  --cel-glint-color: rgba(226, 232, 255, 0.22);
-  --cel-glint-rim: rgba(124, 140, 255, 0.20);
+  --cel-bg: #05080f;
+  --cel-surface-card: #0e142e;
+  --cel-surface-sub: #161f47;
+  --cel-surface-stage: #090d1f;
+  --cel-card-ramp: linear-gradient(155deg, rgba(22, 31, 71, 0.86) 0%, rgba(14, 20, 46, 0.82) 55%, rgba(8, 12, 28, 0.90) 100%);
+  --cel-crimson: #ff3d8b;
+  --cel-cyan: #4ad0ff;
+  --cel-gold: #ffa14a;
+  --cel-ink: #27447a;
+  --cel-text-primary: #eef2f8;
+  --cel-text-secondary: #a4b0c0;
+  --cel-screentone-dot: rgba(74, 208, 255, 0.08);
+  --cel-shadow-color: rgba(4, 8, 20, 0.85);
+  --cel-bevel-hi: rgba(74, 208, 255, 0.24);
+  --cel-bevel-lo: rgba(4, 8, 20, 0.65);
+  --cel-glint-color: rgba(74, 208, 255, 0.25);
+  --cel-glint-rim: rgba(255, 61, 139, 0.22);
+  --physis-sidebar-w: 12px;
+}
+
+@media (min-width: 768px) {
+  html.physis {
+    --physis-sidebar-w: 274px;
+  }
+  html.physis[data-fold="collapsed"] {
+    --physis-sidebar-w: 82px;
+  }
 }
 
 /* 1. Comic Halftone & Screentone Patterns */
@@ -2277,68 +2287,188 @@ html.cel .btn-primary:active,
 }
 
 /* ══════════════════════════════════════════════════════════════════
-   Physis 3D 物理主题 (per 2026-11-14: 全 3D 主题)
-   深紫蓝空间 + three.js 物理背景层 (PhysisBackdrop)
+   Physis 3D 立体图论主题 (参考 E:\GOSKernel 空间图原生宇宙 × 悬浮雾面棱镜)
+   与 2D 主题根本区分: 全屏交互式 3D 图宇宙为底 + 悬浮玻璃工作台 + 细底栏终端
    ══════════════════════════════════════════════════════════════════ */
 html.physis,
 html.physis body,
 .physis body,
 body.physis {
   --color-bg: #0b0e1c;
-  --color-text-dim: #aab3e8;
-  --color-text-mute: #969fd1;
+  --color-text-dim: #a4b0c0;
+  --color-text-mute: #7484ab;
   --color-surface: #0b0e1c;
   --color-surface-2: #12163a;
-  --color-surface-elevated: #1a1f4d;
-  --color-border: #2b3163;
-  --color-text: #e2e8ff;
-  --color-primary: #7c8cff;
-  --color-primary-glow: rgba(124, 140, 255, 0.45);
-  --color-secondary: #9c6bff;
-  --accent-DEFAULT: #7c8cff;
-  --ok-DEFAULT: #5ad2ff;
-  --warn-DEFAULT: #ffb86b;
-  --err-DEFAULT: #ff5c7a;
+  --color-surface-elevated: #1a2348;
+  --color-border: #2a3b6e;
+  --color-text: #eef2f8;
+  --color-primary: #4ad0ff;
+  --color-primary-glow: rgba(74, 208, 255, 0.42);
+  --color-secondary: #ff3d8b;
+  --accent-DEFAULT: #4ad0ff;
+  --ok-DEFAULT: #4adf95;
+  --warn-DEFAULT: #ffa14a;
+  --err-DEFAULT: #ff3d8b;
   background-color: var(--color-surface, #0b0e1c);
-  color: var(--color-text, #e2e8ff);
-  /* 深空渐变 + 微星光 (3D 背景层在其上渲染粒子) */
-  background-image:
-    radial-gradient(ellipse at 20% -10%, rgba(124, 140, 255, 0.18), transparent 55%),
-    radial-gradient(ellipse at 80% 110%, rgba(156, 107, 255, 0.15), transparent 55%);
+  color: var(--color-text, #eef2f8);
+  /* GOSKernel N.12 深海军蓝到深黑真空渐变: 让 3D 球与悬链线清晰脱颖而出 */
+  background-image: linear-gradient(180deg, #0a0f24 0%, #05080f 100%);
   background-attachment: fixed;
 }
 
-/* physis 主题: 卡片/面板 3D 深度感 (游戏化) */
+/* 隐去 2D 网点与扁平双圆角光晕, 保留纯粹星域深度 */
+html.physis .bg-screentone,
+html.physis .bg-screentone-dense {
+  background-image: none !important;
+}
+html.physis .physis-ambient-2d {
+  display: none !important;
+}
+
+/* ── 立体棱镜控件覆盖: 摆脱 2D 赛璐璐硬描边方盒, 转为半透雾面微光边 ── */
+html.physis .cel-btn-3d,
+html.physis .ui-3d-tab,
+html.physis .ui-3d-chip,
+html.physis .ui-3d-nav-tree-row,
+html.physis .ui-3d-nav-tree-toggle {
+  border-radius: 10px !important;
+  border: 1px solid rgba(74, 208, 255, 0.24) !important;
+  background-image: linear-gradient(145deg, rgba(22, 31, 71, 0.72), rgba(10, 15, 36, 0.80)) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(238, 242, 248, 0.10),
+    0 6px 18px rgba(4, 8, 20, 0.48) !important;
+}
+
+html.physis :is(.ui-3d-tab, .ui-3d-chip, .ui-3d-nav-tree-row):is([aria-pressed="true"], [aria-selected="true"], [data-active="true"]) {
+  border-color: rgba(74, 208, 255, 0.65) !important;
+  color: #4ad0ff !important;
+  box-shadow:
+    inset 0 1px 0 rgba(74, 208, 255, 0.35),
+    0 0 18px rgba(74, 208, 255, 0.22) !important;
+}
+
+html.physis .cel-shadow,
+html.physis .cel-shadow-lg {
+  box-shadow:
+    0 18px 44px rgba(3, 6, 18, 0.72),
+    0 0 0 1px rgba(74, 208, 255, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+/* ── 空间化导航壳层: 左侧栏、顶栏、聊天栏均变为悬浮玻璃体 ── */
+html.physis [data-testid="app-sidebar"] {
+  margin: 10px 0 58px 10px;
+  height: calc(100dvh - 68px) !important;
+  max-height: calc(100dvh - 68px);
+  border-radius: 16px;
+  border: 1px solid rgba(74, 208, 255, 0.24) !important;
+  background: rgba(11, 16, 36, 0.74) !important;
+  backdrop-filter: blur(18px) saturate(135%);
+  box-shadow:
+    0 20px 48px rgba(3, 6, 18, 0.68),
+    inset 2px 0 0 rgba(74, 208, 255, 0.42);
+}
+
+html.physis [data-testid="app-header"] {
+  margin: 10px 14px 0 14px;
+  height: 62px !important;
+  border-radius: 14px;
+  border: 1px solid rgba(74, 208, 255, 0.25) !important;
+  background: rgba(12, 18, 42, 0.72) !important;
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow:
+    0 14px 36px rgba(3, 6, 18, 0.62),
+    inset 0 1px 0 rgba(74, 208, 255, 0.25);
+}
+
+html.physis [data-testid="right-chat-rail"] {
+  top: 10px !important;
+  right: 10px !important;
+  height: calc(100vh - 20px) !important;
+  border-radius: 16px;
+  border: 1px solid rgba(74, 208, 255, 0.24) !important;
+  background: rgba(11, 16, 36, 0.76) !important;
+  backdrop-filter: blur(18px) saturate(135%);
+}
+
+/* ── 空间工作区 3 种形态 (Stage / Split / Universe) ── */
+html.physis .physis-workspace-frame {
+  pointer-events: none;
+  padding-left: 12px;
+  padding-right: calc(var(--chat-rail-w, 56px) + 18px) !important;
+}
+
+html.physis [data-testid="app-main"] {
+  pointer-events: auto;
+  border-radius: 18px;
+  border: 1px solid rgba(74, 208, 255, 0.24);
+  background: rgba(10, 15, 34, 0.78);
+  backdrop-filter: blur(16px) saturate(130%);
+  box-shadow:
+    0 24px 64px rgba(2, 5, 16, 0.76),
+    inset 0 1px 0 rgba(74, 208, 255, 0.22),
+    inset 2px 0 0 rgba(74, 208, 255, 0.45);
+  margin-top: 58px;
+  margin-bottom: 58px;
+  min-height: 280px !important;
+  max-height: calc(100vh - 196px);
+  transition:
+    width 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    max-width 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 200ms ease,
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html.physis [data-physis-mode="stage"] [data-testid="app-main"] {
+  max-width: min(1140px, 100%);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+html.physis [data-physis-mode="split"] [data-testid="app-main"] {
+  width: clamp(320px, 50%, 760px);
+  max-width: none;
+  margin-left: auto;
+  margin-right: 0;
+  border-left: 2px solid rgba(74, 208, 255, 0.45);
+}
+
+html.physis [data-physis-mode="universe"] [data-testid="app-main"] {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.95) translateY(10px);
+}
+
+/* physis 主题: 卡片/面板 3D 深度感 */
 html.physis .card,
 html.physis [class*="bg-bg-card"] {
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(12px);
   box-shadow:
-    0 8px 24px rgba(11, 14, 28, 0.6),
-    0 0 0 1px rgba(124, 140, 255, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    0 10px 28px rgba(4, 8, 20, 0.58),
+    0 0 0 1px rgba(74, 208, 255, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
   transition: transform 0.18s ease-out, box-shadow 0.18s ease-out;
 }
 
-/* physis 主题: 卡片悬浮 3D 抬升 + 光边 */
 html.physis .card:hover,
 html.physis [class*="bg-bg-card"]:hover {
   transform: translateY(-2px);
   box-shadow:
-    0 14px 34px rgba(11, 14, 28, 0.7),
-    0 0 0 1px rgba(124, 140, 255, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    0 16px 36px rgba(4, 8, 20, 0.72),
+    0 0 0 1px rgba(74, 208, 255, 0.42),
+    inset 0 1px 0 rgba(74, 208, 255, 0.12);
 }
 
-/* physis 主题: 按钮按压弹跳 (游戏手感) */
+/* physis 主题: 按钮按压弹跳 */
 html.physis button:active,
 html.physis a:active {
-  transform: scale(0.96);
+  transform: scale(0.97);
   transition: transform 0.08s ease-out;
 }
 
 /* physis 主题: 激活 tab 发光下划线 */
 html.physis [class*="border-accent"][class*="border-b-2"] {
-  box-shadow: 0 2px 12px rgba(124, 140, 255, 0.55);
+  box-shadow: 0 2px 12px rgba(74, 208, 255, 0.50);
 }
 
 
@@ -2387,21 +2517,21 @@ html.cel {
 html.physis {
   color-scheme: dark;
   --popover-bg: #12163a;
-  --color-success: #5ad2ff;
-  --color-warning: #ffb86b;
-  --color-danger: #ff5c7a;
-  --color-neutral: #aab3e8;
-  --color-info: #5ad2ff;
+  --color-success: #4adf95;
+  --color-warning: #ffa14a;
+  --color-danger: #ff3d8b;
+  --color-neutral: #a4b0c0;
+  --color-info: #4ad0ff;
   --bg-DEFAULT: #0b0e1c;
   --bg-soft: #12163a;
-  --bg-lighter: #1a1f4d;
+  --bg-lighter: #1a2348;
   --bg-card: #12163a;
-  --ink-DEFAULT: #e2e8ff;
-  --ink-dim: #aab3e8;
-  --ink-mute: #969fd1;
-  --line-DEFAULT: #2b3163;
-  --border-DEFAULT: #2b3163;
-  --color-on-primary: #0b0e1c;
+  --ink-DEFAULT: #eef2f8;
+  --ink-dim: #a4b0c0;
+  --ink-mute: #7484ab;
+  --line-DEFAULT: #2a3b6e;
+  --border-DEFAULT: #2a3b6e;
+  --color-on-primary: #05080f;
 }
 
 html:is(.light, .shanghai, .cel, .physis) .btn-primary {

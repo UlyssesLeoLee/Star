@@ -1,7 +1,7 @@
 "use client";
 
 /*
-@cypher schema=1 source_sha256=c6d653a80d677110aa39c8731e446b512a73502dcd2734f57ddf299a34f1f014
+@cypher schema=1 source_sha256=339edb6f6d7d3f7923453ae5dd0bb074ce57f6d6957f07a98d41dc1314c4092c
 MERGE (self:File {path:"frontend/src/components/theme/ThemeSwitcher.tsx"})
 MERGE (themeTypes:File {path:"frontend/src/lib/theme/types.ts"})
 MERGE (self)-[:IMPORTS]->(themeTypes)
@@ -59,7 +59,7 @@ export function ThemeSwitcher() {
   const getThemeIcon = (t?: (typeof THEMES)[number]) => {
     if (!t) return "🌙";
     if (t.id === "cel") return "🎞️";
-    if (t.id === "physis") return "🧊";
+    if (t.id === "physis") return "💠";
     if (t.id === "shanghai") return "🪭";
     if (t.id === "charisma") return "✨";
     return t.isDark ? "🌙" : "☀️";

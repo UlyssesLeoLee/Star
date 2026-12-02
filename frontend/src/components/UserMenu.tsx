@@ -12,7 +12,7 @@
 //   6. 安全退出
 // =====================================================================
 /*
-@cypher schema=1 source_sha256=688608c7c1f7d81739150853399e9f97f7bc3c8aada3cc849ce2b4a29e35860f
+@cypher schema=1 source_sha256=f41932dd57bc77442d059677f58575f66bdb3cc3e9b46fe8537590b5a1a0f9a1
 MERGE (self:File {path:"frontend/src/components/UserMenu.tsx"})
 MERGE (menu:Symbol {id:"frontend/src/components/UserMenu.tsx::UserMenu",kind:"component"})
 MERGE (guardedLink:Symbol {id:"frontend/src/components/navigation/GuardedLink.tsx::GuardedLink",kind:"component"})
@@ -23,6 +23,7 @@ MERGE (menu)-[:CALLS]->(guardedLink)
 */
 
 import { useState, useRef, useEffect } from "react";
+import { useTheme } from "next-themes";
 import {
   User,
   Terminal,
@@ -47,8 +48,11 @@ import {
   type Language,
 } from "@/lib/i18n";
 
+const ALL_THEME_CLASSES = ["light", "dark", "christmas", "charisma", "shanghai", "cel", "physis"] as const;
+
 export function UserMenu() {
   const { t, tx, language, setLanguage, mounted: i18nMounted } = useTranslation();
+  const { resolvedTheme, setTheme } = useTheme();
   const [open, setOpen] = useState(false);
   const [isDark, setIsDark] = useState(true);
   const [mounted, setMounted] = useState(false);
@@ -59,33 +63,36 @@ export function UserMenu() {
   useEffect(() => {
     setMounted(true);
     if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("star-theme");
-      if (saved === "light") {
+      const saved = resolvedTheme ?? localStorage.getItem("star-theme");
+      if (saved === "light" || saved === "shanghai" || saved === "cel") {
         setIsDark(false);
-        document.documentElement.classList.remove("dark");
-        document.documentElement.classList.add("light");
       } else {
         setIsDark(true);
-        document.documentElement.classList.remove("light");
-        document.documentElement.classList.add("dark");
+      }
+      // 仅在尚未应用任何主题类时才回退 dark, 避免破坏 physis / cel / charisma 等已选主题
+      const root = document.documentElement;
+      const hasAnyThemeClass = ALL_THEME_CLASSES.some((c) => root.classList.contains(c));
+      if (!saved && !hasAnyThemeClass) {
+        root.classList.add("dark");
       }
     }
-  }, []);
+  }, [resolvedTheme]);
   // i18nMounted is read once to ensure I18nProvider effect has run; we don't gate UI on it
   // because translation dictionary always returns a value (zh-CN is the SSR fallback).
   void i18nMounted;
 
   const selectTheme = (dark: boolean) => {
+    const target = dark ? "dark" : "light";
     setIsDark(dark);
-    if (dark) {
-      document.documentElement.classList.remove("light");
-      document.documentElement.classList.add("dark");
-      localStorage.setItem("star-theme", "dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-      document.documentElement.classList.add("light");
-      localStorage.setItem("star-theme", "light");
+    if (typeof setTheme === "function") {
+      setTheme(target);
     }
+    const root = document.documentElement;
+    ALL_THEME_CLASSES.forEach((cls) => {
+      if (cls !== target) root.classList.remove(cls);
+    });
+    root.classList.add(target);
+    localStorage.setItem("star-theme", target);
   };
 
   const selectLanguage = (next: Language) => {

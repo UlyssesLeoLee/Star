@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=bc1a7bc1712dc512790b5ee5f82fd0bfc064ed8ad4920f88b9628265de937cda
+@cypher schema=1 source_sha256=954ec19677c96ec7190ebb44799f968b1a977c36089c5cf42b09d67f3d46f7a1
 MERGE (self:File {path:"frontend/src/components/AppShell.tsx"})
 @endcypher
 */
@@ -16,11 +16,15 @@ MERGE (self:File {path:"frontend/src/components/AppShell.tsx"})
 //   宽屏下 mx-auto 会在 sidebar 右侧留出很大的左侧空白 (per 2026-09-07 反馈:
 //   项目页面左边距过大, 应接近 agent-view 的贴边观感, 但仍需正常文档滚动/不能 overflow-hidden)
 // =====================================================================
+"use client";
+
 import { ReactNode, Suspense } from "react";
+import { useTheme } from "next-themes";
 import { AppHeader } from "./AppHeader";
 import { RightChatRail } from "./chat/RightChatRail";
 import { PhysisBackdrop } from "./effects/PhysisBackdrop";
 import { PhysisHud } from "./effects/PhysisHud";
+import { usePhysisSpatialStore } from "@/lib/theme/physisSpatialStore";
 
 export interface AppShellProps {
   children: ReactNode;
@@ -29,16 +33,20 @@ export interface AppShellProps {
 }
 
 export function AppShell({ children, fullBleed = false, wide = false }: AppShellProps) {
+  const { resolvedTheme } = useTheme();
+  const physisViewMode = usePhysisSpatialStore((s) => s.viewMode);
+
   return (
     <div
       data-testid="app-shell"
+      data-physis-mode={resolvedTheme === "physis" ? physisViewMode : undefined}
       className="min-h-screen bg-bg bg-[var(--cel-bg)] text-ink text-[var(--cel-text-primary)] transition-colors duration-200 relative"
     >
-      {/* Physis 3D 物理背景层 + 游戏化 HUD (仅 physis 主题挂载) */}
+      {/* Physis 3D 图论构造交互场景 + GOSKernel HUD (仅 physis 主题挂载) */}
       <PhysisBackdrop />
       <PhysisHud />
       {/* 3渲2 Ambient Screentone & Glow Backdrops */}
-      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+      <div className="physis-ambient-2d fixed inset-0 pointer-events-none z-0 overflow-hidden">
         <div className="absolute inset-0 bg-screentone opacity-15" />
         <div className="absolute -top-40 -left-40 w-96 h-96 bg-[var(--cel-crimson, var(--err-DEFAULT))] rounded-full blur-[160px] opacity-10" />
         <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-[var(--cel-cyan, var(--accent-DEFAULT))] rounded-full blur-[160px] opacity-10" />
@@ -55,7 +63,7 @@ export function AppShell({ children, fullBleed = false, wide = false }: AppShell
       {/* 主区 + 全局右侧可折叠聊天栏 (per 2026-11-14: 所有界面通用;
           header 76px → 高度按 76px 对齐, 聊天栏顶端不被截断) */}
       <div
-        className="relative z-10 flex"
+        className="physis-workspace-frame relative z-10 flex"
         style={{ height: "calc(100vh - 76px)", paddingRight: "var(--chat-rail-w, 56px)" }}
       >
         <main
