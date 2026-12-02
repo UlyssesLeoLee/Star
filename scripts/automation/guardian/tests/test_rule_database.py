@@ -1,3 +1,8 @@
+# @cypher schema=1 source_sha256=95c494290873395294d2aca4e2d158f064414f4a43401d128628a5d8c377559e
+# MERGE (self:File {path:"scripts/automation/guardian/tests/test_rule_database.py"})
+# MERGE (target:File {path:"scripts/automation/guardian/rule_database.py"})
+# MERGE (self)-[:TESTS]->(target)
+# @endcypher
 """T2.2 单元测试 - RuleDatabase (per WBS-002 T2.2 + DD §7.2).
 
 8+ TC, 覆盖加载/熱更新/schema 校驗失敗/thread safety.
@@ -76,17 +81,18 @@ def test_load_valid_rules(tmp_rules):
 
 
 def test_load_invalid_json_keeps_old(tmp_path):
-    """FR-6.1: 坏 JSON 保留旧 rules (fail-open)."""
+    """FR-6.1: 坏 JSON 触发 RuleLoadError → fail-closed (0 rules)."""
     p = tmp_path / "bad.json"
     p.write_text("{ invalid", encoding="utf-8")
     db = RuleDatabase(p, enable_watcher=False)
     rules = db.get_rules()
+    # fail-closed: 规则加载失败 → 0 rules (无旧规则可保留)
     assert rules == [], f"坏 JSON 应 0 规则, 实际 {len(rules)}"
     db.stop()
 
 
 def test_load_schema_violation_keeps_old(tmp_path):
-    """schema 不通过, 0 规则加载, 不抛."""
+    """schema 不通过, 触发 RuleLoadError, 0 规则加载."""
     p = tmp_path / "bad_schema.json"
     p.write_text(json.dumps({"schema_version": "1.0", "rules": [{"id": "BAD", "name": "x"}]}), encoding="utf-8")
     db = RuleDatabase(p, enable_watcher=False)
@@ -116,8 +122,8 @@ def test_reload_after_modify(tmp_rules):
     db.stop()
 
 
-def test_reload_bad_pattern_skipped(tmp_path):
-    """regex 编译失败跳过单条规则, 不阻断其他."""
+def test_bad_pattern_fails_closed(tmp_path):
+    """任一规则 regex 编译失败即整库 fail-closed (不保留半套规则, per commit 588da0a4)."""
     p = tmp_path / "mixed.json"
     p.write_text(json.dumps({
         "schema_version": "1.0",
@@ -127,9 +133,28 @@ def test_reload_bad_pattern_skipped(tmp_path):
         ]
     }), encoding="utf-8")
     db = RuleDatabase(p, enable_watcher=False)
-    rules = db.get_rules()
-    assert len(rules) == 1  # bad 跳过, 留 1 条
-    assert rules[0].id == "R-BLOCK-001"
+    assert db.get_rules() == []
+    assert not db.is_healthy()
+    db.stop()
+
+
+def test_watcher_reload_failure_clears_rules_and_marks_unhealthy(tmp_rules):
+    """热更新写入损坏 JSON 时, 清空已加载规则并进入不健康态 (fail-closed)."""
+    db = RuleDatabase(tmp_rules, enable_watcher=False)
+    assert db.is_healthy()
+    assert len(db.get_rules()) == 15
+
+    tmp_rules.write_text("{ broken", encoding="utf-8")
+    db._handle_path_modified(tmp_rules)
+    assert db.get_rules() == []
+    assert not db.is_healthy()
+
+    # 修复规则文件后重载恢复健康
+    valid = json.loads(RULES_PATH.read_text(encoding="utf-8"))
+    tmp_rules.write_text(json.dumps(valid, ensure_ascii=False), encoding="utf-8")
+    db._handle_path_modified(tmp_rules)
+    assert db.is_healthy()
+    assert len(db.get_rules()) == 15
     db.stop()
 
 

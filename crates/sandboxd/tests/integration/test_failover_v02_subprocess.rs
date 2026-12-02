@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=372434858b42d278c5c0f56a3f8f97cd2417fe23c2c5ac4082217f0eb4ce843a
+@cypher schema=1 source_sha256=74691f97428d66c994875c12866c51e13d09451e066c89715a8b656de23f00d7
 MERGE (self:File {path:"crates/sandboxd/tests/integration/test_failover_v02_subprocess.rs"})
 @endcypher
 */
@@ -44,7 +44,7 @@ async fn unavailable_daemon_detected() {
 }
 
 #[tokio::test]
-async fn failover_runs_subprocess() {
+async fn failover_is_blocked_fail_closed() {
     let client = SandboxdClient::new(dead_addr());
     let cmd = CommandSpec::new(
         vec!["echo".to_string(), "fallback-ok".to_string()],
@@ -53,25 +53,22 @@ async fn failover_runs_subprocess() {
         true,
     );
     let run = client.run_with_failover(&cmd, &fallback_spec(), 30).await;
-    assert!(run.degraded, "expected degraded path");
     assert!(
-        run.result.stdout.contains("fallback-ok"),
-        "stdout: {} stderr: {}",
-        run.result.stdout,
-        run.result.stderr
+        !run.degraded,
+        "fail-closed contract must never enter degraded fallback"
     );
-    assert_eq!(run.result.returncode, 0);
-    // 降级违规标注 (per FR-7.1 告警联动)
-    assert!(run
-        .result
-        .hit_violations
-        .iter()
-        .any(|v| v.starts_with("failover:")));
-    assert!(run.detail.contains("degraded"));
+    assert!(
+        run.result.is_none(),
+        "blocked run must produce no execution result"
+    );
+    assert!(
+        !run.reason.is_empty(),
+        "blocked run must record explicit reason"
+    );
 }
 
 #[tokio::test]
-async fn fallback_disabled_returns_error_result() {
+async fn fallback_disabled_remains_blocked_without_result() {
     let client = SandboxdClient::new(dead_addr());
     let cmd = CommandSpec::new(
         vec!["echo".to_string(), "x".to_string()],
@@ -82,14 +79,13 @@ async fn fallback_disabled_returns_error_result() {
     let run = client
         .run_with_failover(&cmd, &FallbackSpec::disabled(), 30)
         .await;
-    assert!(run.degraded);
-    assert_eq!(run.result.returncode, -1);
-    assert!(run.result.stderr.contains("disabled"));
+    assert!(!run.degraded);
+    assert!(run.result.is_none());
+    assert!(!run.reason.is_empty());
 }
 
 #[tokio::test]
-async fn fallback_respects_command_timeout() {
-    // 降级路径同样受命令级超时约束 (per FR-4.2 派生)
+async fn unreachable_daemon_does_not_spawn_fallback_subprocess() {
     let client = SandboxdClient::new(dead_addr());
     #[cfg(windows)]
     let cmd = CommandSpec::new(
@@ -111,6 +107,7 @@ async fn fallback_respects_command_timeout() {
         true,
     );
     let run = client.run_with_failover(&cmd, &fallback_spec(), 1).await;
-    assert!(run.degraded);
-    assert_eq!(run.result.returncode, sandboxd::backend::TIMEOUT_EXIT_CODE);
+    assert!(!run.degraded);
+    assert!(run.result.is_none());
+    assert!(!run.reason.is_empty());
 }

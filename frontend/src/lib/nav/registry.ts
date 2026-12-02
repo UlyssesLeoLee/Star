@@ -1,6 +1,19 @@
 /*
-@cypher schema=1 source_sha256=bac84c9c329eda35a045bbd84e9b70654bad5dc270ff51ecd945e872aab1a065
+@cypher schema=1 source_sha256=03931a93299dbd7e6882b855f8e1b48668dccd216ed6c72ea571ffb22bad608a
 MERGE (self:File {path:"frontend/src/lib/nav/registry.ts"})
+MERGE (allModules:Symbol {id:"frontend/src/lib/nav/registry.ts::ALL_MODULES",kind:"constant"})
+MERGE (matrixGroups:Symbol {id:"frontend/src/lib/nav/registry.ts::MODULE_GROUPS",kind:"constant"})
+MERGE (matrixIds:Symbol {id:"frontend/src/lib/nav/registry.ts::matrixModuleIds",kind:"constant"})
+MERGE (matrixModules:Symbol {id:"frontend/src/lib/nav/registry.ts::MATRIX_MODULES",kind:"constant"})
+MERGE (matrixAliases:Symbol {id:"frontend/src/lib/nav/registry.ts::MATRIX_SEARCH_ALIASES",kind:"constant"})
+MERGE (self)-[:DEFINES]->(allModules)
+MERGE (self)-[:DEFINES]->(matrixGroups)
+MERGE (self)-[:DEFINES]->(matrixIds)
+MERGE (self)-[:DEFINES]->(matrixModules)
+MERGE (self)-[:DEFINES]->(matrixAliases)
+MERGE (matrixModules)-[:READS]->(allModules)
+MERGE (matrixIds)-[:READS]->(matrixGroups)
+MERGE (matrixModules)-[:READS]->(matrixIds)
 @endcypher
 */
 import {
@@ -45,6 +58,8 @@ import {
   Bell,
   ShieldAlert,
   Palette,
+  SlidersHorizontal,
+  GitMerge,
 } from "lucide-react";
 
 export type ModuleCategory =
@@ -205,21 +220,21 @@ export const ALL_MODULES: ModuleDefinition[] = [
     isCore: true,
   },
   {
-    id: "team",
-    label: "团队",
-    code: "TM",
-    href: "/team",
-    // 统一团队模块: 身份与成员 + agent中心 合并 (per 用户指令)
-    //   - 人类与 Agent 身份统一列表 (store.identities, 按 type 分区)
-    //   - 给 Agent 选供应商 (LLM provider / model / baseUrl / apiKey)
-    //   - 给人类与 Agent 创建小队 (TeamPanel 小队区)
-    //   - Agent 会话中心 (store.agentSessions + 14 状态机)
-    category: "agent",
-    categoryLabel: "Worktree / Agent",
-    description: "统一团队管理: 人类与 Agent 身份、Agent 供应商、人机小队",
-    icon: Users,
-    isCore: true,
-  },
+      id: "team",
+      label: "团队",
+      code: "TM",
+      href: "/team",
+      // 统一团队模块: 身份与成员 + agent中心 合并 (per 用户指令)
+      //   - 人类与 Agent 身份统一列表 (store.identities, 按 type 分区)
+      //   - 给 Agent 选供应商 (LLM provider / model / baseUrl / apiKey)
+      //   - 给人类与 Agent 创建小队 (TeamPanel 小队区)
+      //   - Agent 会话中心 (store.agentSessions + 14 状态机)
+      category: "core",
+      categoryLabel: "Organization",
+      description: "统一团队管理: 人类与 Agent 身份、Agent 供应商、人机小队",
+      icon: Users,
+      isCore: true,
+    },
   {
     id: "agents",
     label: "Agents",
@@ -257,16 +272,16 @@ export const ALL_MODULES: ModuleDefinition[] = [
     isCore: true,
   },
   {
-    id: "advanced-settings",
-    label: "Advanced Settings",
-    code: "ADV",
-    href: "/settings/advanced/hooks",
-    category: "system",
-    categoryLabel: "System Extensions",
-    description: "Skills、Hooks、MCP 与 Plugins 的统一高级设置入口",
-    icon: Settings,
-    isCore: true,
-  },
+      id: "advanced-settings",
+      label: "Advanced Settings",
+      code: "ADV",
+      href: "/settings/advanced/hooks",
+      category: "system",
+      categoryLabel: "System Extensions",
+      description: "Skills、Hooks、MCP 与 Plugins 的统一高级设置入口",
+      icon: SlidersHorizontal,
+      isCore: true,
+    },
   {
     id: "remote",
     label: "Remote Control",
@@ -363,30 +378,18 @@ export const ALL_MODULES: ModuleDefinition[] = [
     description: "人机协作反馈回路与异常预警",
     icon: MessageCircleWarning,
   },
+  // Per 2026-11-16: /agent-view 路由删除 (redirect 移入 legacy 表) —
+  //   入口改为 Canvas「Agent 画布」标签 (?tab=agent), 已合并入 development 模块
   {
-    // Per 2026-09-05 11:25 JST 用户发令: 无限画布形式的 agent 视图, 自动选
-    // 当前工作 agent, 关联 worktree + work-items (跟 kanban / worktree 共享 store)
-    // per 2026-11-16: /agent-view 路由删除 (redirect 移入 legacy 表) —
-    //   入口改为 Canvas「Agent 画布」标签 (?tab=agent)
-    id: "agent-view",
-    label: "Agent View",
-    code: "AV",
-    href: "/canvas/canvas-001?tab=agent",
-    category: "agent",
-    categoryLabel: "Worktree / Agent",
-    description: "Canvas「Agent 画布」标签入口 (Agent 拓扑无限画布, per 2026-11-16 /agent-view 路由删除)",
-    icon: Bot,
-  },
-  {
-    id: "agent-relationships",
-    label: "Agent Relationships",
-    code: "AR",
-    href: "/agent-relationships",
-    category: "agent",
-    categoryLabel: "Worktree / Agent",
-    description: "Agent 关系图谱 (成就/编辑/模板/视图, per 2026-11-15 canvas 自审补注册)",
-    icon: Network,
-  },
+      id: "agent-relationships",
+      label: "Agent Relationships",
+      code: "AR",
+      href: "/agent-relationships",
+      category: "agent",
+      categoryLabel: "Worktree / Agent",
+      description: "Agent 关系图谱 (成就/编辑/模板/视图, per 2026-11-15 canvas 自审补注册)",
+      icon: GitMerge,
+    },
 
   // ── Work Management Modules ──────────────────────────────────────
   {
@@ -400,15 +403,15 @@ export const ALL_MODULES: ModuleDefinition[] = [
     icon: Workflow,
   },
   {
-    id: "development",
-    label: "Development Hub",
-    code: "DEV",
-    href: "/canvas/canvas-001?tab=agent",
-    category: "work",
-    categoryLabel: "Work Management",
-    description: "变更集 ChangeSet 与分支代码协同",
-    icon: Hammer,
-  },
+      id: "development",
+      label: "Development Hub",
+      code: "DEV",
+      href: "/canvas/canvas-001?tab=agent",
+      category: "work",
+      categoryLabel: "Work Management",
+      description: "变更集 ChangeSet 与分支代码协同 + Agent Canvas (原 /agent-view 路由已删除, 重定向至此)",
+      icon: Hammer,
+    },
   {
     id: "planning",
     label: "Planning Hub",
@@ -462,37 +465,37 @@ export const ALL_MODULES: ModuleDefinition[] = [
     icon: Code2,
   },
   {
-    id: "webhooks",
-    label: "Webhooks",
-    code: "WHK",
-    href: "/settings/developer?tab=webhooks",
-    category: "integration",
-    categoryLabel: "Integration & Security",
-    description: "出站 Webhook endpoint + 5 域预置通知模板",
-    icon: Webhook,
-  },
-  {
-    id: "cli-profiles",
-    label: "CLI Profiles",
-    code: "CLI",
-    href: "/settings/cli-profiles",
-    category: "integration",
-    categoryLabel: "Integration & Security",
-    description: "命令行环境配置与凭据模板",
-    icon: Terminal,
-  },
-  {
-      id: "search",
-      label: "Universal Search",
-      code: "SRC",
-      href: "/search",
+      id: "webhooks",
+      label: "Webhooks",
+      code: "WHK",
+      href: "/settings/developer?tab=webhooks",
       category: "integration",
       categoryLabel: "Integration & Security",
-      description: "全域跨模块语义检索与索引",
-      icon: Search,
+      description: "出站 Webhook endpoint + 5 域预置通知模板 (Settings → Developer Console 子标签)",
+      icon: Webhook,
     },
+  {
+        id: "cli-profiles",
+        label: "CLI Profiles",
+        code: "CLI",
+        href: "/settings/cli-profiles",
+        category: "integration",
+        categoryLabel: "Integration & Security",
+        description: "命令行环境配置与凭据模板",
+        icon: Terminal,
+      },
+    {
+        id: "search",
+        label: "Universal Search",
+        code: "SRC",
+        href: "/search",
+        category: "integration",
+        categoryLabel: "Integration & Security",
+        description: "全域跨模块语义检索与索引",
+        icon: Search,
+      },
 
-      // ── System & Meta ────────────────────────────────────────────────
+        // ── System & Meta ────────────────────────────────────────────────
       {
         id: "local-runtime",
         label: "Local Runtime",
@@ -700,19 +703,19 @@ export type NavGroupId =
 export const NAV_GROUPS: Record<NavGroupId, string[]> = {
   // per 2026-11-14 artifact 设计: Branch 功能 tabs 在顶栏 (DEFAULT_HEADER_TABS),
   // 侧栏收敛为 项目列表(LANE树) + 全局组(收件箱/Agent中心/分析) + 管理(4子组)
-  "home-core": [],
+  "home-core": ["review", "settings"],
   // 全局组 (per artifact: 左栏底部 全局)
   "home-personal": ["inbox", "agents", "analytics"],
   // 项目与工作流类 (worktree/agent/feedback/validation/review 收纳)
   project: ["projects", "planning", "issues", "worktree", "feedback", "validation", "review"],
   // 视图: 其余视图族
   view: ["timeline", "backlog", "refactor", "search"],
-  // per §1.2.1 管理 → 组织 (Workspace 无路由 → 缺标; settings = 租户全局配置)
-  "admin-org": ["tenant", "identity", "permission", "settings"],
-  // per §1.2.1 管理 → 集成 (SCM/Integration/Notification + 新路由)
-  "admin-integration": ["scm", "integration", "notification", "webhooks", "api-keys", "cli-profiles"],
-  // per §1.2.1 管理 → 运维 (7 运维控制台 首; LocalRuntime/Audit/Automation/Collaboration + remote)
-  "admin-ops": ["ops", "local-runtime", "audit", "automation", "collaboration", "remote"],
+  // per §1.2.1 管理 → 组织 (团队/身份/权限/租户/协同)
+    "admin-org": ["team", "identity", "permission", "tenant", "collaboration"],
+    // per §1.2.1 管理 → 集成 (SCM/Integration/Notification + 新路由)
+      "admin-integration": ["scm", "integration", "notification", "api-keys", "cli-profiles"],
+    // per §1.2.1 管理 → 运维 (7 运维控制台 首; LocalRuntime/Audit/Automation + remote)
+    "admin-ops": ["ops", "local-runtime", "audit", "automation", "remote"],
   // per §1.2.1 管理 → 开发者 (过渡: Development/Workflow/Relation/Context + 内部页)
   "admin-dev": [
     "development",
@@ -730,8 +733,8 @@ export const NAV_GROUPS: Record<NavGroupId, string[]> = {
 };
 
 export const NAV_GROUP_ORDER: NavGroupId[] = [
-  "home-core",
   "home-personal",
+  "home-core",
   "project",
   "view",
   "admin-org",
@@ -743,75 +746,61 @@ export const NAV_GROUP_ORDER: NavGroupId[] = [
 
 
 // =====================================================================
-// MODULE_GROUPS — 模块汇总 (per 2026-11-14 用户发令: 添加模块界面汇总成
-// 少数模块, 近似功能做成标签, 降低认知负荷)
-// 归并依据: 44 个实际模块 + 页面合并图 (Sitemap.dc.html) 参考结构
-//   Branch 固定页签(任务/画布) + 可添加页签(验证/BI/插件) + 全局组 + 设置
-// 归并结果: 6 模块 + 设置(右上角用户菜单, 不算模块)
-//   1. 任务 (看板/Backlog/时间线/问题/规划/Sprint/Worktree)
-//   2. 画布 (白板/Agent画布/关系图 — 只无限画布类, per 二轮收紧)
-//   3. 执行 (开发/重构/NEMA/验证/反馈)
-//   4. 分析 (概览/运维/审计/沙盒)
-//   5. Agent 中心 (会话/Runtime/远程/搜索 + 收件箱流)
-//   6. 插件 (集成/Webhooks/开发者控制台/SCM/自动化)
+// APP MATRIX curated groups. ALL_MODULES remains the compatibility registry for
+// existing pins, links and search; a matrix entry is not proof of live capability.
 // =====================================================================
+export type ModuleGroupId = "tasks" | "canvas" | "execution" | "analytics" | "agents" | "plugins";
+
 export interface ModuleGroupDef {
-  /** 组 id (英文 key) */
-  id: string;
-  /** 组显示名 (zh) */
-  name: string;
-  /** 组副标题 (一句话说明) */
-  blurb: string;
-  /** 组内模块 (标签) — registry 模块 id */
+  id: ModuleGroupId;
+  /** Curated module IDs, not all compatibility entries. */
   tabs: string[];
-  /** 点击添加时默认加到顶栏的标签 (默认 = 第一个) */
-  defaultTab?: string;
+  defaultTab: string;
 }
 
 export const MODULE_GROUPS: ModuleGroupDef[] = [
   {
     id: "tasks",
-    name: "任务",
-    blurb: "看板 · 迭代 · 规划 · Worktree 全生命周期",
-    tabs: ["kanban", "backlog", "timeline", "issues", "planning", "worktree"],
+    tabs: ["projects", "kanban"],
     defaultTab: "kanban",
   },
   {
     id: "canvas",
-    name: "画布",
-    blurb: "全部无限画布集中: 白板/Agent画布/关系图 (标签切换)",
-    tabs: ["canvas", "agent-view", "agent-relationships"],
+    tabs: ["canvas", "nema"],
     defaultTab: "canvas",
   },
   {
     id: "execution",
-    name: "执行",
-    blurb: "开发 · 重构 · NEMA · 验证 · 反馈 · 原型",
-    tabs: ["development", "refactor", "nema", "validation", "feedback", "prototype"],
-    defaultTab: "development",
+    tabs: ["workflow"],
+    defaultTab: "workflow",
   },
   {
     id: "analytics",
-    name: "分析",
-    blurb: "概览 · 运维 · 审计日志 · 沙盒",
-    tabs: ["analytics", "ops", "audit", "sandbox"],
+    tabs: ["analytics"],
     defaultTab: "analytics",
   },
   {
     id: "agents",
-    name: "Agent 中心",
-    blurb: "会话 · Runtime · 远程 · 搜索 · 收件箱流",
-    tabs: ["agents", "agent-windows", "local-runtime", "remote", "search", "inbox", "review", "notification", "comment"],
+    tabs: ["team", "agents", "inbox"],
     defaultTab: "agents",
   },
   {
     id: "plugins",
-    name: "插件",
-    blurb: "集成 · Webhooks · 开发者控制台 · SCM · 自动化",
-    tabs: ["integration", "webhooks", "developer-console", "scm", "automation"],
-    defaultTab: "integration",
+    tabs: ["settings", "scm"],
+    defaultTab: "settings",
   },
 ];
+
+const matrixModuleIds = new Set(MODULE_GROUPS.flatMap((group) => group.tabs));
+export const MATRIX_MODULES = ALL_MODULES.filter((module) => matrixModuleIds.has(module.id));
+
+/** Former entries whose existing views are reachable from a retained module. */
+export const MATRIX_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  projects: ["timeline", "backlog"],
+  kanban: ["issues"],
+  inbox: ["notification"],
+  settings: ["advanced-settings", "api-keys", "cli-profiles", "developer-console", "webhooks", "identity", "permission", "tenant", "integration"],
+};
 
 /** 设置域模块 (右上角用户菜单, 不算汇总模块) */
 export const SETTINGS_DOMAIN_IDS = [

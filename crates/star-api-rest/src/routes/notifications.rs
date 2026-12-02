@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=0000000000000000000000000000000000000000000000000000000000000000
+@cypher schema=1 source_sha256=76a6ab3a576d8f5916ad67d3a0251ff29f71b2807b9162d6843969e6816c34f6
 MERGE (self:File {path:"crates/star-api-rest/src/routes/notifications.rs"})
 MERGE (state:Type {id:"crates/star-api-rest/src/routes/notifications.rs::NotificationsApiState",kind:"struct"})
 MERGE (notif:Type {id:"crates/star-api-rest/src/routes/notifications.rs::Notification",kind:"struct"})
@@ -59,6 +59,17 @@ MERGE (state)-[:HAS]->(notif)
 MERGE (state)-[:HAS]->(comment)
 MERGE (state)-[:USES_TYPE]->(storeTrait)
 MERGE (inMemStore)-[:IMPLEMENTS]->(storeTrait)
+MERGE (pad:Symbol {id:"crates/star-api-rest/src/routes/notifications.rs::InMemoryNotifyStore.unavailable",kind:"method"})
+MERGE (gate:Symbol {id:"crates/star-api-rest/src/routes/notifications.rs::InMemoryNotifyStore.ensure_writable",kind:"method"})
+MERGE (prod:Symbol {id:"crates/star-api-rest/src/routes/notifications.rs::production_store",kind:"function"})
+MERGE (errMap:Symbol {id:"crates/star-api-rest/src/routes/notifications.rs::outbox_internal",kind:"function"})
+MERGE (self)-[:DEFINES]->(pad)
+MERGE (self)-[:DEFINES]->(gate)
+MERGE (self)-[:DEFINES]->(prod)
+MERGE (self)-[:DEFINES]->(errMap)
+MERGE (prod)-[:CALLS]->(pad)
+MERGE (inMemStore)-[:CALLS]->(gate)
+MERGE (errMap)-[:EMITS]->(err503:Symbol {id:"crates/star-api-rest/src/error.rs::STORAGE_UNAVAILABLE",kind:"error_code"})
 MERGE (pgStore)-[:IMPLEMENTS]->(storeTrait)
 MERGE (authMw)-[:CALLS]->(:Symbol {id:"crates/star-api-rest/src/auth/mod.rs::verify_token",kind:"function"})
 @endcypher
@@ -301,6 +312,13 @@ pub enum NotifyStoreError {
     Serialization(String),
 }
 
+/// 通知分页结果 (storage 层直接返回有界页 + 精确总数)
+#[derive(Debug, Clone)]
+pub struct NotificationPage {
+    pub notifications: Vec<Notification>,
+    pub total: i64,
+}
+
 /// 通知/评论/outbox 持久化端口。
 ///
 /// 内存实现 (`InMemoryNotifyStore`) 与 PostgreSQL 实现 (`PgNotifyStore`)
@@ -322,6 +340,14 @@ pub trait NotifyStore: Send + Sync {
         id: &str,
         read: bool,
     ) -> Result<Option<Notification>, NotifyStoreError>;
+    /// 按收件人设置已读状态: 租户广播 (`recipient_user_id == None`) 在提供
+    /// `actor_user_id` 时仅更新该用户视角, 避免污染同租户其他成员未读态。
+    async fn set_notification_read_for_actor(
+        &self,
+        id: &str,
+        actor_user_id: Option<&str>,
+        read: bool,
+    ) -> Result<Option<Notification>, NotifyStoreError>;
     /// 列表: tenant/recipient/kind/unread_only 过滤 (None = 不过滤该维度)
     async fn list_notifications(
         &self,
@@ -330,6 +356,16 @@ pub trait NotifyStore: Send + Sync {
         kind: Option<NotificationKind>,
         unread_only: bool,
     ) -> Result<Vec<Notification>, NotifyStoreError>;
+    /// 存储层有界分页列表 (`created_at DESC, id DESC` + `limit/offset` + `total`)
+    async fn list_notifications_page(
+        &self,
+        tenant_id: Option<&str>,
+        recipient_user_id: Option<&str>,
+        kind: Option<NotificationKind>,
+        unread_only: bool,
+        limit: i64,
+        offset: i64,
+    ) -> Result<NotificationPage, NotifyStoreError>;
     /// 未读计数 (同列表的过滤维度; 服务端单一真源)
     async fn unread_count(
         &self,
@@ -380,9 +416,13 @@ pub trait NotifyStore: Send + Sync {
 /// 内存实现 (port trait 双实现之一; 数据在 store 而非 handler)
 pub struct InMemoryNotifyStore {
     notifications: Mutex<HashMap<String, Notification>>,
+    broadcast_reads: Mutex<HashMap<(String, String), bool>>,
     comments: Mutex<HashMap<String, Comment>>,
     outbox: Mutex<HashMap<String, OutboxEvent>>,
     idem_keys: Mutex<HashMap<String, String>>,
+    /// Some(reason) => 生产持久化缺失/不可用时的占位 store。
+    /// 读返回空、写一律 Unavailable: 绝不把"进程内存收下了"当作持久回执。
+    unavailable: Option<String>,
 }
 
 impl InMemoryNotifyStore {
@@ -390,9 +430,27 @@ impl InMemoryNotifyStore {
     pub fn new() -> Self {
         Self {
             notifications: Mutex::new(HashMap::new()),
+            broadcast_reads: Mutex::new(HashMap::new()),
             comments: Mutex::new(HashMap::new()),
             outbox: Mutex::new(HashMap::new()),
             idem_keys: Mutex::new(HashMap::new()),
+            unavailable: None,
+        }
+    }
+
+    /// 构建**拒绝写入**的占位 store (生产未配置持久化时 fail-closed)。
+    /// 读路径返回空集, 使 UI 显示"无数据"而不是伪造的持久回执。
+    pub fn unavailable(reason: impl Into<String>) -> Self {
+        let mut store = Self::new();
+        store.unavailable = Some(reason.into());
+        store
+    }
+
+    /// 写入口统一闸门 (per P0: 生产持久化不可用时不得返回成功)
+    fn ensure_writable(&self) -> Result<(), NotifyStoreError> {
+        match &self.unavailable {
+            Some(reason) => Err(NotifyStoreError::Unavailable(reason.clone())),
+            None => Ok(()),
         }
     }
 }
@@ -410,6 +468,7 @@ impl NotifyStore for InMemoryNotifyStore {
         n: Notification,
         idempotency_key: Option<&str>,
     ) -> Result<InsertOutcome, NotifyStoreError> {
+        self.ensure_writable()?;
         if let Some(key) = idempotency_key {
             let mut keys = self.idem_keys.lock().expect("notify idem poisoned");
             if keys.contains_key(key) {
@@ -438,10 +497,31 @@ impl NotifyStore for InMemoryNotifyStore {
         id: &str,
         read: bool,
     ) -> Result<Option<Notification>, NotifyStoreError> {
+        self.set_notification_read_for_actor(id, None, read).await
+    }
+
+    async fn set_notification_read_for_actor(
+        &self,
+        id: &str,
+        actor_user_id: Option<&str>,
+        read: bool,
+    ) -> Result<Option<Notification>, NotifyStoreError> {
+        self.ensure_writable()?;
         let mut store = self.notifications.lock().expect("notifications poisoned");
         let Some(n) = store.get_mut(id) else {
             return Ok(None);
         };
+        if n.recipient_user_id.is_none() {
+            if let Some(user_id) = actor_user_id {
+                self.broadcast_reads
+                    .lock()
+                    .expect("broadcast_reads poisoned")
+                    .insert((n.id.clone(), user_id.to_string()), read);
+                let mut view = n.clone();
+                view.read = read;
+                return Ok(Some(view));
+            }
+        }
         n.read = read;
         Ok(Some(n.clone()))
     }
@@ -453,10 +533,12 @@ impl NotifyStore for InMemoryNotifyStore {
         kind: Option<NotificationKind>,
         unread_only: bool,
     ) -> Result<Vec<Notification>, NotifyStoreError> {
-        Ok(self
-            .notifications
+        let store = self.notifications.lock().expect("notifications poisoned");
+        let reads = self
+            .broadcast_reads
             .lock()
-            .expect("notifications poisoned")
+            .expect("broadcast_reads poisoned");
+        let mut matched: Vec<Notification> = store
             .values()
             .filter(|n| tenant_id.is_none_or(|t| n.tenant_id == t))
             .filter(|n| {
@@ -465,9 +547,45 @@ impl NotifyStore for InMemoryNotifyStore {
                 })
             })
             .filter(|n| kind.is_none_or(|k| n.kind == k))
+            .map(|n| {
+                let mut item = n.clone();
+                if item.recipient_user_id.is_none() {
+                    if let Some(user_id) = recipient_user_id {
+                        if let Some(&actor_read) =
+                            reads.get(&(item.id.clone(), user_id.to_string()))
+                        {
+                            item.read = actor_read;
+                        }
+                    }
+                }
+                item
+            })
             .filter(|n| !unread_only || !n.read)
-            .cloned()
-            .collect())
+            .collect();
+        matched.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
+        Ok(matched)
+    }
+
+    async fn list_notifications_page(
+        &self,
+        tenant_id: Option<&str>,
+        recipient_user_id: Option<&str>,
+        kind: Option<NotificationKind>,
+        unread_only: bool,
+        limit: i64,
+        offset: i64,
+    ) -> Result<NotificationPage, NotifyStoreError> {
+        let matched = self
+            .list_notifications(tenant_id, recipient_user_id, kind, unread_only)
+            .await?;
+        let total = matched.len() as i64;
+        let limit = limit.clamp(1, MAX_LIMIT) as usize;
+        let offset = offset.max(0) as usize;
+        let notifications = matched.into_iter().skip(offset).take(limit).collect();
+        Ok(NotificationPage {
+            notifications,
+            total,
+        })
     }
 
     async fn unread_count(
@@ -476,14 +594,27 @@ impl NotifyStore for InMemoryNotifyStore {
         recipient_user_id: Option<&str>,
     ) -> Result<i64, NotifyStoreError> {
         let store = self.notifications.lock().expect("notifications poisoned");
+        let reads = self
+            .broadcast_reads
+            .lock()
+            .expect("broadcast_reads poisoned");
         Ok(store
             .values()
-            .filter(|n| !n.read)
             .filter(|n| tenant_id.is_none_or(|t| n.tenant_id == t))
             .filter(|n| {
                 recipient_user_id.is_none_or(|r| {
                     n.recipient_user_id.as_deref() == Some(r) || n.recipient_user_id.is_none()
                 })
+            })
+            .filter(|n| {
+                let effective_read = if n.recipient_user_id.is_none() {
+                    recipient_user_id
+                        .and_then(|r| reads.get(&(n.id.clone(), r.to_string())).copied())
+                        .unwrap_or(n.read)
+                } else {
+                    n.read
+                };
+                !effective_read
             })
             .count() as i64)
     }
@@ -493,6 +624,7 @@ impl NotifyStore for InMemoryNotifyStore {
         c: Comment,
         idempotency_key: Option<&str>,
     ) -> Result<InsertOutcome, NotifyStoreError> {
+        self.ensure_writable()?;
         if let Some(key) = idempotency_key {
             let mut keys = self.idem_keys.lock().expect("notify idem poisoned");
             if keys.contains_key(key) {
@@ -517,6 +649,7 @@ impl NotifyStore for InMemoryNotifyStore {
     }
 
     async fn remove_comment(&self, id: &str) -> Result<bool, NotifyStoreError> {
+        self.ensure_writable()?;
         Ok(self
             .comments
             .lock()
@@ -544,6 +677,7 @@ impl NotifyStore for InMemoryNotifyStore {
     }
 
     async fn enqueue_outbox(&self, ev: OutboxEvent) -> Result<(), NotifyStoreError> {
+        self.ensure_writable()?;
         self.outbox
             .lock()
             .expect("outbox poisoned")
@@ -569,6 +703,7 @@ impl NotifyStore for InMemoryNotifyStore {
     }
 
     async fn mark_outbox_delivered(&self, event_id: &str) -> Result<(), NotifyStoreError> {
+        self.ensure_writable()?;
         if let Some(ev) = self
             .outbox
             .lock()
@@ -587,6 +722,7 @@ impl NotifyStore for InMemoryNotifyStore {
         next_attempt_at_ms: i64,
         dead: bool,
     ) -> Result<(), NotifyStoreError> {
+        self.ensure_writable()?;
         if let Some(ev) = self
             .outbox
             .lock()
@@ -610,6 +746,7 @@ impl NotifyStore for InMemoryNotifyStore {
 pub const NOTIFY_PG_DDL: &str = "\
 CREATE TABLE IF NOT EXISTS p0_notifications (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, subject_url TEXT, actor_id TEXT, actor_name TEXT, target_type TEXT, target_id TEXT, recipient_user_id TEXT, read BOOLEAN NOT NULL DEFAULT FALSE, created_at TEXT NOT NULL, idempotency_key TEXT)
 CREATE UNIQUE INDEX IF NOT EXISTS p0_notifications_idem_key_uniq ON p0_notifications (idempotency_key) WHERE idempotency_key IS NOT NULL
+CREATE TABLE IF NOT EXISTS p0_notification_reads (notification_id TEXT NOT NULL, user_id TEXT NOT NULL, read BOOLEAN NOT NULL DEFAULT TRUE, updated_at TEXT NOT NULL, PRIMARY KEY (notification_id, user_id))
 CREATE TABLE IF NOT EXISTS p0_comments (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, author_id TEXT NOT NULL, author_name TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL, idempotency_key TEXT)
 CREATE UNIQUE INDEX IF NOT EXISTS p0_comments_idem_key_uniq ON p0_comments (idempotency_key) WHERE idempotency_key IS NOT NULL
 CREATE TABLE IF NOT EXISTS p0_notify_outbox (event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL, tenant_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at_ms BIGINT NOT NULL, delivered BOOLEAN NOT NULL DEFAULT FALSE, dead BOOLEAN NOT NULL DEFAULT FALSE)";
@@ -689,6 +826,37 @@ impl NotifyStore for PgNotifyStore {
         id: &str,
         read: bool,
     ) -> Result<Option<Notification>, NotifyStoreError> {
+        self.set_notification_read_for_actor(id, None, read).await
+    }
+
+    async fn set_notification_read_for_actor(
+        &self,
+        id: &str,
+        actor_user_id: Option<&str>,
+        read: bool,
+    ) -> Result<Option<Notification>, NotifyStoreError> {
+        let Some(existing) = self.get_notification(id).await? else {
+            return Ok(None);
+        };
+        if existing.recipient_user_id.is_none() {
+            if let Some(user_id) = actor_user_id {
+                sqlx::query(
+                    "INSERT INTO p0_notification_reads (notification_id, user_id, read, updated_at) \
+                     VALUES ($1, $2, $3, $4) \
+                     ON CONFLICT (notification_id, user_id) DO UPDATE SET read = EXCLUDED.read, updated_at = EXCLUDED.updated_at",
+                )
+                .bind(id)
+                .bind(user_id)
+                .bind(read)
+                .bind(chrono::Utc::now().to_rfc3339())
+                .execute(&self.pool)
+                .await
+                .map_err(|e| NotifyStoreError::Unavailable(e.to_string()))?;
+                let mut updated = existing;
+                updated.read = read;
+                return Ok(Some(updated));
+            }
+        }
         let row = sqlx::query_as::<_, NotificationRow>(
             "UPDATE p0_notifications SET read = $2 WHERE id = $1 RETURNING *",
         )
@@ -707,29 +875,95 @@ impl NotifyStore for PgNotifyStore {
         kind: Option<NotificationKind>,
         unread_only: bool,
     ) -> Result<Vec<Notification>, NotifyStoreError> {
-        // 维度固定由 handler 传参, SQL 动态拼 tenant/recipient/kind 过滤
-        // (全部 ? 值绑定, 无注入面)
-        let mut sql = String::from(
-            "SELECT * FROM p0_notifications WHERE TRUE \
-             AND ($1::text IS NULL OR tenant_id = $1) \
-             AND ($2::text IS NULL OR recipient_user_id = $2 OR ($2::text IS NOT NULL AND recipient_user_id IS NULL)) \
-             AND ($3::text IS NULL OR kind = $3)",
-        );
-        if unread_only {
-            sql.push_str(" AND read = FALSE");
-        }
-        sql.push_str(" ORDER BY created_at DESC, id DESC");
-        let rows = sqlx::query_as::<_, NotificationRow>(&sql)
-            .bind(tenant_id.map(|s| s.to_string()))
-            .bind(recipient_user_id.map(|s| s.to_string()))
-            .bind(kind.map(|k| serde_kind_str(&k).to_string()))
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|e| NotifyStoreError::Unavailable(e.to_string()))?;
+        let rows = sqlx::query_as::<_, NotificationRow>(
+            "SELECT n.id, n.tenant_id, n.kind, n.subject, n.body, n.subject_url, \
+             n.actor_id, n.actor_name, n.target_type, n.target_id, n.recipient_user_id, \
+             CASE WHEN n.recipient_user_id IS NULL AND $2::text IS NOT NULL \
+                  THEN COALESCE(r.read, n.read) ELSE n.read END AS read, \
+             n.created_at, n.idempotency_key \
+             FROM p0_notifications n \
+             LEFT JOIN p0_notification_reads r ON r.notification_id = n.id AND r.user_id = $2::text \
+             WHERE ($1::text IS NULL OR n.tenant_id = $1) \
+             AND ($2::text IS NULL OR n.recipient_user_id = $2 OR ($2::text IS NOT NULL AND n.recipient_user_id IS NULL)) \
+             AND ($3::text IS NULL OR n.kind = $3) \
+             AND (NOT $4::boolean OR (CASE WHEN n.recipient_user_id IS NULL AND $2::text IS NOT NULL THEN COALESCE(r.read, n.read) ELSE n.read END) = FALSE) \
+             ORDER BY n.created_at DESC, n.id DESC",
+        )
+        .bind(tenant_id.map(|s| s.to_string()))
+        .bind(recipient_user_id.map(|s| s.to_string()))
+        .bind(kind.map(|k| serde_kind_str(&k).to_string()))
+        .bind(unread_only)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotifyStoreError::Unavailable(e.to_string()))?;
         Ok(rows
             .into_iter()
             .map(NotificationRow::into_notification)
             .collect())
+    }
+
+    async fn list_notifications_page(
+        &self,
+        tenant_id: Option<&str>,
+        recipient_user_id: Option<&str>,
+        kind: Option<NotificationKind>,
+        unread_only: bool,
+        limit: i64,
+        offset: i64,
+    ) -> Result<NotificationPage, NotifyStoreError> {
+        let limit = limit.clamp(1, MAX_LIMIT);
+        let offset = offset.max(0);
+        let tenant_bind = tenant_id.map(|s| s.to_string());
+        let recipient_bind = recipient_user_id.map(|s| s.to_string());
+        let kind_bind = kind.map(|k| serde_kind_str(&k).to_string());
+
+        let total: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM p0_notifications n \
+             LEFT JOIN p0_notification_reads r ON r.notification_id = n.id AND r.user_id = $2::text \
+             WHERE ($1::text IS NULL OR n.tenant_id = $1) \
+             AND ($2::text IS NULL OR n.recipient_user_id = $2 OR ($2::text IS NOT NULL AND n.recipient_user_id IS NULL)) \
+             AND ($3::text IS NULL OR n.kind = $3) \
+             AND (NOT $4::boolean OR (CASE WHEN n.recipient_user_id IS NULL AND $2::text IS NOT NULL THEN COALESCE(r.read, n.read) ELSE n.read END) = FALSE)",
+        )
+        .bind(&tenant_bind)
+        .bind(&recipient_bind)
+        .bind(&kind_bind)
+        .bind(unread_only)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| NotifyStoreError::Unavailable(e.to_string()))?;
+
+        let rows = sqlx::query_as::<_, NotificationRow>(
+            "SELECT n.id, n.tenant_id, n.kind, n.subject, n.body, n.subject_url, \
+             n.actor_id, n.actor_name, n.target_type, n.target_id, n.recipient_user_id, \
+             CASE WHEN n.recipient_user_id IS NULL AND $2::text IS NOT NULL \
+                  THEN COALESCE(r.read, n.read) ELSE n.read END AS read, \
+             n.created_at, n.idempotency_key \
+             FROM p0_notifications n \
+             LEFT JOIN p0_notification_reads r ON r.notification_id = n.id AND r.user_id = $2::text \
+             WHERE ($1::text IS NULL OR n.tenant_id = $1) \
+             AND ($2::text IS NULL OR n.recipient_user_id = $2 OR ($2::text IS NOT NULL AND n.recipient_user_id IS NULL)) \
+             AND ($3::text IS NULL OR n.kind = $3) \
+             AND (NOT $4::boolean OR (CASE WHEN n.recipient_user_id IS NULL AND $2::text IS NOT NULL THEN COALESCE(r.read, n.read) ELSE n.read END) = FALSE) \
+             ORDER BY n.created_at DESC, n.id DESC LIMIT $5 OFFSET $6",
+        )
+        .bind(&tenant_bind)
+        .bind(&recipient_bind)
+        .bind(&kind_bind)
+        .bind(unread_only)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotifyStoreError::Unavailable(e.to_string()))?;
+
+        Ok(NotificationPage {
+            notifications: rows
+                .into_iter()
+                .map(NotificationRow::into_notification)
+                .collect(),
+            total: total.0,
+        })
     }
 
     async fn unread_count(
@@ -738,9 +972,11 @@ impl NotifyStore for PgNotifyStore {
         recipient_user_id: Option<&str>,
     ) -> Result<i64, NotifyStoreError> {
         let row: (i64,) = sqlx::query_as(
-            "SELECT COUNT(*) FROM p0_notifications WHERE read = FALSE \
-             AND ($1::text IS NULL OR tenant_id = $1) \
-             AND ($2::text IS NULL OR recipient_user_id = $2 OR ($2::text IS NOT NULL AND recipient_user_id IS NULL))",
+            "SELECT COUNT(*) FROM p0_notifications n \
+             LEFT JOIN p0_notification_reads r ON r.notification_id = n.id AND r.user_id = $2::text \
+             WHERE ($1::text IS NULL OR n.tenant_id = $1) \
+             AND ($2::text IS NULL OR n.recipient_user_id = $2 OR ($2::text IS NOT NULL AND n.recipient_user_id IS NULL)) \
+             AND (CASE WHEN n.recipient_user_id IS NULL AND $2::text IS NOT NULL THEN COALESCE(r.read, n.read) ELSE n.read END) = FALSE",
         )
         .bind(tenant_id.map(|s| s.to_string()))
         .bind(recipient_user_id.map(|s| s.to_string()))
@@ -1188,15 +1424,19 @@ fn production_store() -> Arc<dyn NotifyStore> {
                 Arc::new(PgNotifyStore::new(pool))
             }
             Err(e) => {
-                tracing::warn!(error = %e, "notifications: DATABASE_URL invalid, falling back to in-memory (data lost on restart)");
-                Arc::new(InMemoryNotifyStore::new())
+                tracing::error!(error = %e, "notifications: DATABASE_URL invalid; refusing in-memory writes");
+                Arc::new(InMemoryNotifyStore::unavailable(format!(
+                    "DATABASE_URL invalid: {e}"
+                )))
             }
         },
         _ => {
-            tracing::warn!(
-                "notifications: DATABASE_URL not set, using in-memory store (data lost on restart)"
+            tracing::error!(
+                "notifications: DATABASE_URL not set; refusing in-memory writes (no durable receipt)"
             );
-            Arc::new(InMemoryNotifyStore::new())
+            Arc::new(InMemoryNotifyStore::unavailable(
+                "DATABASE_URL not set: persistent notification store unavailable".to_string(),
+            ))
         }
     }
 }
@@ -1455,6 +1695,17 @@ fn recipient_denied(actor_user: &str, notification_id: &str) -> RestError {
 
 /// 500 INTERNAL (outbox 入队/投递失败, 数据已在 outbox 待重试)
 fn outbox_internal(err: &NotifyStoreError) -> RestError {
+    // 持久化层不可用 => 503 且明确"未签发持久回执"; 不得让调用方误以为已落库。
+    if let NotifyStoreError::Unavailable(reason) = err {
+        return RestError {
+            code: "STORAGE_UNAVAILABLE".to_string(),
+            message: format!("notification store unavailable: {reason}"),
+            source_module: "star-api-rest".to_string(),
+            source_kind: "NotifyStore".to_string(),
+            retriable: true,
+            hint: "No durable receipt was issued; retry once persistence is configured".to_string(),
+        };
+    }
     RestError {
         code: "INTERNAL".to_string(),
         message: format!("outbox delivery failed: {err}"),
@@ -1707,23 +1958,27 @@ pub async fn list_notifications(
     let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let offset = query.offset.unwrap_or(0).max(0);
 
-    let mut matched = state
+    let page = state
         .store
-        .list_notifications(query.tenant_id.as_deref(), None, kind_filter, unread_only)
+        .list_notifications_page(
+            query.tenant_id.as_deref(),
+            None,
+            kind_filter,
+            unread_only,
+            limit,
+            offset,
+        )
         .await
         .map_err(|e| outbox_internal(&e))?;
-    matched.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
-
-    let total = matched.len() as i64;
-    let page: Vec<Value> = matched
-        .into_iter()
-        .skip(offset as usize)
-        .take(limit as usize)
-        .map(|n| notification_to_value(&n))
+    let total = page.total;
+    let items: Vec<Value> = page
+        .notifications
+        .iter()
+        .map(notification_to_value)
         .collect();
 
     Ok(Json(RestResponse::ok(json!({
-        "notifications": page,
+        "notifications": items,
         "total": total,
         "limit": limit,
         "offset": offset,
@@ -1986,28 +2241,27 @@ pub async fn list_notifications_verified(
     let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let offset = query.offset.unwrap_or(0).max(0);
 
-    let mut matched = state
+    let page = state
         .store
-        .list_notifications(
+        .list_notifications_page(
             Some(&actor_tenant),
             Some(&actor_user),
             kind_filter,
             unread_only,
+            limit,
+            offset,
         )
         .await
         .map_err(|e| outbox_internal(&e))?;
-    matched.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
-
-    let total = matched.len() as i64;
-    let page: Vec<Value> = matched
-        .into_iter()
-        .skip(offset as usize)
-        .take(limit as usize)
-        .map(|n| notification_to_value(&n))
+    let total = page.total;
+    let items: Vec<Value> = page
+        .notifications
+        .iter()
+        .map(notification_to_value)
         .collect();
 
     Ok(Json(RestResponse::ok(json!({
-        "notifications": page,
+        "notifications": items,
         "total": total,
         "limit": limit,
         "offset": offset,
@@ -2139,7 +2393,7 @@ pub async fn patch_notification_read_verified(
     }
     let notif = state
         .store
-        .set_notification_read(&id, req.read)
+        .set_notification_read_for_actor(&id, Some(&actor_user), req.read)
         .await
         .map_err(|e| outbox_internal(&e))?
         .ok_or_else(|| notif_not_found(&id))?;
@@ -2174,7 +2428,7 @@ pub async fn mark_notification_read_verified(
     }
     let notif = state
         .store
-        .set_notification_read(&id, true)
+        .set_notification_read_for_actor(&id, Some(&actor_user), true)
         .await
         .map_err(|e| outbox_internal(&e))?
         .ok_or_else(|| notif_not_found(&id))?;

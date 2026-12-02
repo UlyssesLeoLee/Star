@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""
-scripts/automation/dispatcher.py — 子代理 dispatch 基类
+# @cypher schema=1 source_sha256=a68aa1aee3200bcd13b7a88cd4179b7ef075531fcff71bab7200728ff029e11b
+# MERGE (self:File {path:"scripts/automation/dispatcher.py"})
+# MERGE (dispatcher:Type {id:"scripts/automation/dispatcher.py::SubagentDispatcher",kind:"class"})
+# MERGE (invoke:Symbol {id:"scripts/automation/dispatcher.py::SubagentDispatcher.invoke",kind:"method"})
+# MERGE (guard:Symbol {id:"scripts/automation/dispatcher.py::PreToolUse hook",kind:"block"})
+# MERGE (self)-[:DEFINES]->(dispatcher)
+# MERGE (dispatcher)-[:HAS_METHOD]->(invoke)
+# MERGE (invoke)-[:CALLS]->(guard)
+# @endcypher
+"""scripts/automation/dispatcher.py — 子代理 dispatch 基类
 (per docs/automation-design.md §3.1 + §6.1)
 
 替代 root → 子代理 RPC 黑盒调用, 走 exec 显式启动进程, 可观测可重试可重放。
@@ -236,41 +244,49 @@ class SubagentDispatcher:
             )
 
         # === PreToolUse hook (per FR-1.2 + NFR-S-4) ===
-        if os.environ.get("STAR_PRE_TOOL_USE_GUARD", "1") != "0":
-            try:
-                from guardian.pre_tool_use_guard import (
-                    PreToolUseGuard, ToolCall, Decision as PTGDecision,
-                )
-                from guardian.rule_database import RuleDatabase
-                from guardian.audit_logger import AuditLogger
-                from guardian.paths import GUARDIAN_PATHS
-                _ptg_db = RuleDatabase(GUARDIAN_PATHS.rules, enable_watcher=False)
-                _ptg_audit = AuditLogger(GUARDIAN_PATHS.audit_log)
-                _ptg_guard = PreToolUseGuard(_ptg_db, _ptg_audit)
-                # 用 brief 内容作 scan_target
-                brief_content = brief_path.read_text(encoding="utf-8", errors="replace") if brief_path.exists() else ""
-                _ptg_decision = _ptg_guard.evaluate(ToolCall(
-                    tool_name="mcp_dispatch",
-                    tool_args={"task_id": task_id, "brief_path": str(brief_path), "brief_content": brief_content[:500]},
-                    session_id=os.environ.get("Mavis_SESSION_ID", task_id),
-                    agent_role=agent or "subagent",
-                ))
-                if _ptg_decision == PTGDecision.BLOCK:
-                    # 阻断, 不 invoke
-                    _ptg_db.stop()
-                    raise DispatchBlockedError(
-                        f"PreToolUse guard BLOCK on dispatch {task_id} "
-                        f"(brief content: {brief_content[:100]!r})"
-                    )
-                # ASK / WARN: 当前仅 log, 实际 ASK 应该走 ask_user (Mavis runtime 集成层)
-                # 留 Mavis 集成时再加
+        # 2026-11-27 P0-2: 守卫不再提供环境变量关闭开关; 任何异常均 fail-closed 阻断。
+        try:
+            from guardian.pre_tool_use_guard import (
+                PreToolUseGuard, ToolCall, Decision as PTGDecision,
+            )
+            from guardian.rule_database import RuleDatabase
+            from guardian.audit_logger import AuditLogger
+            from guardian.paths import GUARDIAN_PATHS
+            _ptg_db = RuleDatabase(GUARDIAN_PATHS.rules, enable_watcher=False)
+            _ptg_audit = AuditLogger(GUARDIAN_PATHS.audit_log)
+            _ptg_guard = PreToolUseGuard(_ptg_db, _ptg_audit)
+            # 用 brief 内容作 scan_target
+            brief_content = brief_path.read_text(encoding="utf-8", errors="replace") if brief_path.exists() else ""
+            _ptg_decision = _ptg_guard.evaluate(ToolCall(
+                tool_name="mcp_dispatch",
+                tool_args={"task_id": task_id, "brief_path": str(brief_path), "brief_content": brief_content[:500]},
+                session_id=os.environ.get("Mavis_SESSION_ID", task_id),
+                agent_role=agent or "subagent",
+            ))
+            if _ptg_decision == PTGDecision.BLOCK:
+                # 阻断, 不 invoke
                 _ptg_db.stop()
-            except DispatchBlockedError:
-                raise
-            except Exception as _e:  # noqa: BLE001
-                # fail-open: guardian 自身错误不阻断 dispatch
+                raise DispatchBlockedError(
+                    f"PreToolUse guard BLOCK on dispatch {task_id} "
+                    f"(brief content: {brief_content[:100]!r})"
+                )
+            # ASK / WARN: 2026-11-27 P0-2 仅记录警告; 实际 ASK 需 Mavis 集成层 ask_user() (当前无集成时视为 BLOCK)。
+            if _ptg_decision == PTGDecision.ASK:
                 import sys as _sys
-                print(f"[WARN] PreToolUse guard skip (fail-open): {_e}", file=_sys.stderr)
+                print(f"[WARN] PreToolUse guard ASK on dispatch {task_id} — no ask_user integration, treating as BLOCK", file=_sys.stderr)
+                _ptg_db.stop()
+                raise DispatchBlockedError(
+                    f"PreToolUse guard ASK on dispatch {task_id} (no ask_user integration)"
+                )
+            _ptg_db.stop()
+        except DispatchBlockedError:
+            raise
+        except Exception as _e:  # noqa: BLE001
+            # 2026-11-27 P0-2: guardian 自身错误不再 fail-open; 统一 fail-closed 阻断。
+            import sys as _sys
+            print(f"[ERROR] PreToolUse guard error (fail-closed): {_e}", file=_sys.stderr)
+            raise DispatchBlockedError(f"PreToolUse guard error (fail-closed): {_e}") from _e
+
         if agent is None:
             # fallback: 从 brief 文本解析
             content = brief_path.read_text(encoding="utf-8")

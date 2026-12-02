@@ -195,7 +195,7 @@ export default function KanbanPage() {
   const [serverRefreshKey, setServerRefreshKey] = useState(0);
   const serverMode =
     hostConnected && runDirectory.client !== null && selectedWorktreeId !== "";
-  const createDisabled = unauthorized || !hostConnected;
+  const createDisabled = unauthorized || !hostConnected || !serverMode;
 
   const newIdempotencyKey = () =>
     `kanban-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -280,10 +280,18 @@ export default function KanbanPage() {
     // 未接入/未授权: 禁止写本地 seed (per 2026-11-16, 本地 seed 不冒充正式任务)
     if (createDisabled) {
       setCreateFailure({
-        reason: unauthorized ? "当前会话未授权 (401)" : "宿主会话未接入",
+        reason: unauthorized
+          ? "当前会话未授权 (401)"
+          : !hostConnected
+            ? "宿主会话未接入"
+            : runDirectory.client === null
+              ? "目录会话不可用"
+              : "未选择 Worktree 上下文",
         hint: unauthorized
           ? "会话已失效 — 重新登录后再创建任务卡。"
-          : "需要宿主接入授权会话后才能创建服务端任务卡。",
+          : !hostConnected
+            ? "需要宿主接入授权会话后才能创建服务端任务卡。"
+            : "先在目录中选中 Worktree，再创建任务卡；本地草稿不会冒充正式任务。",
         link: "/settings",
       });
       return;
@@ -333,51 +341,6 @@ export default function KanbanPage() {
         }
       }
       return;
-    }
-    try {
-      const tenantId = session?.payload.tenant_id;
-      const reporterId = session?.payload.user_id;
-      if (!tenantId || !reporterId) {
-        throw new Error("缺少必要上下文: tenant_id/reporter_id");
-      }
-      addWorkItem({
-        tenant_id: tenantId,
-        project_id: projectId || "",
-        title,
-        kind: "task",
-        status: "todo",
-        priority: "p2",
-        reporter_id: reporterId,
-        story_points: Number(draftPoints) || 3,
-        labels: [
-          ...(draftIpaFlow ? [draftIpaFlow.split(" ")[0]] : []),
-          ...(draftFile && draftFile !== "无" ? [`file:${draftFile}`] : []),
-        ],
-        workflow_id: draftWorkflow || undefined,
-        description:
-          draftFile && draftFile !== "无"
-            ? `关联文件: ${draftFile}`
-            : undefined,
-        // per 2026-11-21: 本地创建同样绑定当前 branch (隔离数据; 本地无 UUID, 按名绑定)
-        branch_id: selectedBranch || null,
-        branch_name: selectedBranch || null,
-        // per 2026-11-22: 日历点击日期创建时预填 due_date
-        due_date: dueDateOverride || undefined,
-        // P0: 标记本地任务, 用于可见集合分离
-        localOnly: true as any,
-      });
-      setDraftTitle("");
-      setDraftIpaFlow("ipa-s05-002 ソースコード作成");
-      setDraftWorkflow("");
-      setDraftFile("");
-      setDraftPoints("3");
-      setDueDateOverride(null);
-      setActiveView("IPA 流程图");
-    } catch {
-      setCreateFailure({
-        reason: "本地创建失败",
-        hint: "本地 store 写入异常 — 刷新页面后重试。",
-      });
     }
   };
 
@@ -739,7 +702,7 @@ export default function KanbanPage() {
         {/* 视图 tabs (?view= 深链) */}
         <div
           data-testid="kanban-view-tabs"
-          className="flex items-center gap-1 border-b border-line"
+          className="flex items-center gap-1.5 py-1 border-b border-line"
         >
           {VIEW_TABS.map((tab) => (
             <button
@@ -747,8 +710,9 @@ export default function KanbanPage() {
               type="button"
               onClick={() => setActiveView(tab)}
               data-testid={`kanban-view-tab-${tab}`}
+              data-active={activeView === tab ? "true" : "false"}
               className={clsx(
-                "px-3 py-2 text-sm border-b-2 -mb-px transition-colors",
+                "ui-3d-tab px-3 py-2 text-sm border-b-2 -mb-px transition-all",
                 activeView === tab
                   ? "border-accent text-accent font-semibold"
                   : "border-transparent text-ink-dim hover:text-ink",
@@ -762,42 +726,47 @@ export default function KanbanPage() {
         {/* Branch 上下文条 (per 2026-11-15 用户发令: 不放右侧栏位, 内容进中心区域) */}
         <div
           data-testid="kanban-branch-context"
-          className="flex items-center gap-2 flex-wrap text-[11px]"
+          className="flex items-center justify-between gap-2 flex-wrap text-[11px]"
         >
-          {selectedBranch ? (
+          <div className="flex items-center gap-2 flex-wrap">
+            {selectedBranch ? (
+              <a
+                href="/worktree"
+                className="flex items-center gap-1.5 rounded-full border border-ok/40 bg-ok/10 px-2.5 py-1 font-semibold text-ok hover:bg-ok/20 transition-colors"
+              >
+                <GitBranch size={11} /> {selectedBranch}
+                {selectedWorktree ? ` · ${selectedWorktree.name}` : ""}
+              </a>
+            ) : (
+              <span className="flex items-center gap-1.5 rounded-full border border-line bg-bg-card px-2.5 py-1 text-ink-dim">
+                <GitBranch size={11} /> 未选择 Branch — 在左侧目录树选择 Worktree
+                → Branch 进入隔离视图
+              </span>
+            )}
             <a
-              href="/worktree"
-              className="flex items-center gap-1.5 rounded-full border border-ok/40 bg-ok/10 px-2.5 py-1 font-semibold text-ok hover:bg-ok/20 transition-colors"
+              href="/canvas/canvas-001"
+              className="flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 font-semibold text-accent hover:bg-accent/20 transition-colors"
             >
-              <GitBranch size={11} /> {selectedBranch}
-              {selectedWorktree ? ` · ${selectedWorktree.name}` : ""}
+              <PenTool size={11} /> 画布
             </a>
-          ) : (
-            <span className="flex items-center gap-1.5 rounded-full border border-line bg-bg-card px-2.5 py-1 text-ink-dim">
-              <GitBranch size={11} /> 未选择 Branch — 在左侧目录树选择 Worktree
-              → Branch 进入隔离视图
+            <span className="flex items-center gap-1 text-ink-mute">
+              <Users size={11} />
+              <span className="flex -space-x-1">
+                {identities.slice(0, 4).map((who, i) => (
+                  <span
+                    key={who.id ?? i}
+                    title={who.display_name}
+                    className="size-5 rounded-full border border-line bg-accent/15 text-accent text-[10px] font-bold grid place-items-center"
+                  >
+                    {who.display_name?.slice(0, 1) ?? "?"}
+                  </span>
+                ))}
+              </span>
+              {identities.length} 在线
             </span>
-          )}
-          <a
-            href="/canvas/canvas-001"
-            className="flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 font-semibold text-accent hover:bg-accent/20 transition-colors"
-          >
-            <PenTool size={11} /> 画布
-          </a>
-          <span className="flex items-center gap-1 text-ink-mute">
-            <Users size={11} />
-            <span className="flex -space-x-1">
-              {identities.slice(0, 4).map((who, i) => (
-                <span
-                  key={who.id ?? i}
-                  title={who.display_name}
-                  className="size-5 rounded-full border border-line bg-accent/15 text-accent text-[10px] font-bold grid place-items-center"
-                >
-                  {who.display_name?.slice(0, 1) ?? "?"}
-                </span>
-              ))}
-            </span>
-            {identities.length} 在线
+          </div>
+          <span className="pill font-mono text-[10px] font-bold text-[var(--cel-cyan,var(--accent-DEFAULT))] border border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-card,var(--color-surface-2))] shrink-0">
+            {serverMode ? "SYNC: LIVE" : "MODE: LOCAL"}
           </span>
         </div>
 
@@ -843,7 +812,7 @@ export default function KanbanPage() {
         {/* 新任务卡创建栏 (per 1b · 任务 · IPA 看板 mockup: 标题 + IPA 流程 + 工作流) */}
         <div
           data-testid="kanban-create-bar"
-          className="flex items-center gap-2 flex-wrap rounded-xl border border-line bg-bg-card p-3"
+          className="card card-compact flex items-center gap-2 flex-wrap rounded-xl !p-3"
         >
           <input
             value={draftTitle}
@@ -925,8 +894,7 @@ export default function KanbanPage() {
             onClick={() => void handleCreateTaskCard()}
             disabled={createDisabled || !draftTitle.trim()}
             data-testid="kanban-create-submit"
-            className="h-8 px-4 rounded-lg text-white text-xs font-semibold hover:bg-accent-soft disabled:opacity-50 flex items-center gap-1"
-            style={{ backgroundColor: "var(--accent-DEFAULT, #1D4ED8)" }}
+            className="btn-primary cel-btn-3d h-8 px-4 rounded-lg text-xs font-semibold disabled:opacity-50 flex items-center gap-1"
           >
             开卡
           </button>
@@ -939,8 +907,8 @@ export default function KanbanPage() {
             className="flex items-center gap-1.5 text-[11px] text-warn"
           >
             <span className="size-1.5 rounded-full bg-warn" />
-            未接入授权会话 — 创建与移动操作已禁用 (本地 seed
-            数据不作为任务事实写入)。宿主会话接入后自动恢复。
+            缺少授权写入上下文 (宿主会话 / Worktree) — 创建与移动已禁用；
+            本地 seed 与本地草稿不冒充正式任务。上下文齐备后自动恢复。
           </div>
         )}
 
@@ -953,7 +921,7 @@ export default function KanbanPage() {
             <span key={stage.id} className="flex items-center gap-2">
               <span
                 className={clsx(
-                  "px-2 py-0.5 rounded-full border",
+                  "pill px-2 py-0.5 rounded-full border",
                   i === 1
                     ? "bg-accent/10 border-accent/50 text-accent font-semibold"
                     : "border-line bg-bg-card",
@@ -1122,7 +1090,7 @@ export default function KanbanPage() {
                           if (wid)
                             setDrawerMode({ kind: "view", workItemId: wid });
                         }}
-                        className="text-[11px] px-2 py-1 rounded-lg bg-accent text-white hover:bg-accent-soft flex items-center gap-1"
+                        className="btn-primary cel-btn-3d !min-h-[28px] !px-2.5 !py-1 text-[11px] flex items-center gap-1"
                       >
                         <FileText size={11} /> 打开为任务
                       </button>

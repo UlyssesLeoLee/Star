@@ -153,6 +153,8 @@ pub trait NotificationDispatcher {
 - `notification.notification(user_id, status, created_at DESC)` — 未读列表
 - `notification.template(project_id, event_type, channel_kinds)` — 模板查找
 
+**持久化可用性**:生产环境的通知与评论写入只落 PostgreSQL(`notification` schema)。未配置或非法的 `DATABASE_URL` 时,写操作返回 `STORAGE_UNAVAILABLE`(见 §8),不签发持久回执;读操作返回空集。
+
 ## 7. 鉴权与授权
 
 **Permission 字符串**:
@@ -174,6 +176,7 @@ pub trait NotificationDispatcher {
 | `N-003` | 403 | 非本人访问 Channel |
 | `N-004` | 409 | Channel 已存在(同 kind) |
 | `N-005` | 422 | 邮件发送失败(进入 DLQ) |
+| `STORAGE_UNAVAILABLE` | 503 | 生产持久化未配置(`DATABASE_URL` 缺失或非法)或存储不可用;写操作拒绝且不签发持久回执;`retriable: true` |
 
 ## 9. 实施任务分解
 

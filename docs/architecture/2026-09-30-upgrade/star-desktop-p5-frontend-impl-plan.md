@@ -8,18 +8,18 @@
 
 ## 1. 目标
 
-把 Tauri 端 KanbanBoard 从根目录 frontend/src/components/board/KanbanBoard.tsx (580 行, W/T/M swimlane) 适配为 crates/star-desktop/frontend/src/components/KanbanBoard.tsx (243 行, 630ec19c 落地), 不是把根目录文件原样嵌入; 未移植根目录的列增删改名 (onAddColumn、onRemoveColumn、onRenameColumn), 未分类项的处理与根目录不同 (桌面端落入 W 泳道); WIP 限制提示已保留。
+把 Tauri 端 KanbanBoard 从根目录 frontend/src/components/board/KanbanBoard.tsx (585 行, W/T/M swimlane) 适配为 crates/star-desktop/frontend/src/components/KanbanBoard.tsx (243 行, 630ec19c 落地), 不是把根目录文件原样嵌入; 未移植根目录的列增删改名 (onAddColumn、onRemoveColumn、onRenameColumn), 未分类项的处理与根目录不同 (桌面端落入 W 泳道); WIP 限制提示已保留。
 
 ## 2. 现状分析
 
-> 下表各行以 2026-11-16 的工作区代码为准; LOC 为 wc -l 结果。
+> 下表 LOC 为 wc -l 结果: KanbanBoard.tsx 与 KanbanCard.tsx 以 2026-11-30 的工作区为准, 其余各行以 2026-11-16 的工作区代码为准。
 
 ### 2.1 frontend/src/components/board/ 现有资源
 
 | 文件 | LOC | 用途 |
 |---|---|---|
-| KanbanBoard.tsx | 580 | Kanban 看板列容器 (默认 5 列, 来自 frontend/src/mocks/data/kanban.ts 的 KANBAN_COLUMNS: todo / in_progress / review / blocked / done; × W/T/M swimlane); 无授权数据时渲染 StatusNotice 诚实态, 不渲染本地 seed 任务卡 |
-| KanbanCard.tsx | 234 | 卡片组件 (桌面端对应 crates/star-desktop/frontend/src/components/KanbanCard.tsx 159 行) |
+| KanbanBoard.tsx | 585 | Kanban 看板列容器 (默认 5 列, 来自 frontend/src/mocks/data/kanban.ts 的 KANBAN_COLUMNS: todo / in_progress / review / blocked / done; × W/T/M swimlane); 无授权数据时渲染 StatusNotice 诚实态, 不渲染本地 seed 任务卡 |
+| KanbanCard.tsx | 263 | 卡片组件 (桌面端对应 crates/star-desktop/frontend/src/components/KanbanCard.tsx 159 行) |
 | board 目录其他 | - | 共 4 个 React 组件 (ArchGraphModal / KanbanFilters / TaskCardCommand / WorkItemDetailDrawer)；桌面 components 目录共 3 个 (BoardView / KanbanBoard / KanbanCard) |
 
 ### 2.2 frontend/ vs crates/star-desktop/frontend/ 对比
@@ -64,8 +64,8 @@
 
 ### 3.2 阶段 2（原计划 PR-246，实际 PR #247 b8f0a18a / PR #248 508e7fee / PR #249 630ec19c / PR #251 0a596d8e）: KanbanBoard.tsx 复制 + 适配 — 部分落地（桌面端为适配重写，非逐行复制）
 
-- crates/star-desktop/frontend/src/components/KanbanBoard.tsx: 已落地 (commit 630ec19c, PR #249), 由 frontend/src/components/board/KanbanBoard.tsx (当前 580 行) 移植重写为 243 行的 Vite/React 19 版本: 去除 "use client" 与 Next.js 依赖; 数据经 props (workItems) 注入, 组件本身不调用 Tauri IPC; IPC 由 BoardView.tsx 经 hooks/useTauriWorkItems.ts (invoke list_work_items) 提供并作为 props 传入。
-- crates/star-desktop/frontend/src/components/KanbanCard.tsx: 已落地 (508e7fee, PR #248), 159 行移植版 (根目录 234 行): 以 react-router-dom 的 useNavigate 替代 next/navigation 的 useRouter, 去除 lucide-react 图标依赖与 StatusPill、i18n 等项目模块依赖; 展示型组件, 不直接调用 Tauri IPC (components/ 内无 invoke), 数据经 KanbanBoard props 传入。
+- crates/star-desktop/frontend/src/components/KanbanBoard.tsx: 已落地 (commit 630ec19c, PR #249), 由 frontend/src/components/board/KanbanBoard.tsx (当前 585 行) 移植重写为 243 行的 Vite/React 19 版本: 去除 "use client" 与 Next.js 依赖; 数据经 props (workItems) 注入, 组件本身不调用 Tauri IPC; IPC 由 BoardView.tsx 经 hooks/useTauriWorkItems.ts (invoke list_work_items) 提供并作为 props 传入。
+- crates/star-desktop/frontend/src/components/KanbanCard.tsx: 已落地 (508e7fee, PR #248), 159 行移植版 (根目录 263 行): 以 react-router-dom 的 useNavigate 替代 next/navigation 的 useRouter, 去除 lucide-react 图标依赖与 StatusPill、i18n 等项目模块依赖; 展示型组件, 不直接调用 Tauri IPC (components/ 内无 invoke), 数据经 KanbanBoard props 传入。
 - crates/star-desktop/frontend/src/types/ids.ts: 已落地 (b8f0a18a, PR #247): WorkItemStatus (6 值 type union, 与根目录一致)、Wtm (type alias 'W' | 'T' | 'M'; 根目录无同名类型, 对应根目录 WtmCategory 去掉 uncategorized)、WorkItem (interface; 字段名部分一致, 但 id 为 string、priority 为大写 P0-P3、assignee 与 w_t_m 的类型和可选性不同)。为 TypeScript 类型的移植, 非 enum/struct 逐字复制。
 - crates/star-desktop/frontend/src/lib/wasm/layout-engine.ts 未创建 (桌面端无 src/lib/)。布局能力由 hooks/useLayoutEngine.ts 承接 (0a596d8e, PR #251), 为 Tauri 侧移植 (头注释: 源自根仓 frontend/src/lib/wasm/layout-engine.ts, 285 行), 非拷贝; 仓内无已提交的 layout-engine .wasm 产物, 运行时回退 JS (ready 为 false)。消费方: components/BoardView.tsx (算法选择与 WASM 状态显示) 与 pages/WorktreeVizPage.tsx (120 节点布局演示, dd045314, PR #270)。
 - crates/star-desktop/frontend/src/lib/wasm/query-engine.ts 未创建。查询能力由 hooks/useQueryEngine.ts 承接 (0a596d8e, PR #251), 为 Tauri 侧移植 (源自根仓 query-engine.ts, 283 行), 仅导出 Keyword、parseDslKeywords 与 useQueryEngine; 仓内无 query-engine .wasm 产物, 运行时回退 JS。
@@ -99,7 +99,7 @@
 | 守门 | 状态 |
 |---|---|
 | **#7 unsafe_code = forbid** | 已完成 — Tauri Rust 部分: PR #239 落地 workspace lint (根 Cargo.toml [workspace.lints.rust] unsafe_code = forbid; star-desktop 清单 [lints] workspace = true, 现位于 crates/star-desktop/src-tauri/Cargo.toml); crate 源码级 #![forbid(unsafe_code)] 随后续 PR 补齐: lib.rs (81b03503, #240)、ipc_adapter.rs (44e386bb, #241)、db_adapter.rs (e8156b43, #245)、main.rs (4de395d4) |
-| **#11 缺标比错标** | 待完成: 前端组件仅部分移植。KanbanCard (508e7fee, 159 行, 根目录 234 行) 与 KanbanBoard (630ec19c, 243 行, 根目录 580 行) 已落地为 Tauri 端适配副本; 根目录 board 目录的 KanbanFilters、WorkItemDetailDrawer、TaskCardCommand、ArchGraphModal 未移植; 逐文件差异 (行数、列增删改名、未分类泳道) 需显式列出, 未列出的项不视为已同步。 |
+| **#11 缺标比错标** | 待完成: 前端组件仅部分移植。KanbanCard (508e7fee, 159 行, 根目录 263 行) 与 KanbanBoard (630ec19c, 243 行, 根目录 585 行) 已落地为 Tauri 端适配副本; 根目录 board 目录的 KanbanFilters、WorkItemDetailDrawer、TaskCardCommand、ArchGraphModal 未移植; 逐文件差异 (行数、列增删改名、未分类泳道) 需显式列出, 未列出的项不视为已同步。 |
 | **#19 0 动 V0.1 业务 logic** | ⚠️ 非逐字副本: 根目录 frontend/src/components/board/KanbanBoard.tsx 未被 Tauri 端修改; Tauri 端 crates/star-desktop/frontend/src/components/KanbanBoard.tsx 为 243 行的适配重写, 而非 580 行原件副本: 保留 W/T/M 泳道与 WIP 超限提示, 列集合为 6 列 (含 wontfix; 根目录 KANBAN_COLUMNS 为 5 列), 未分类项落入 W 泳道, 不含 StatusPill、Tooltip、粒子提示与 i18n; 根目录该文件在 630ec19c 之后另有 4 次提交 (5864582b 无授权数据诚实态 unavailableState、08b03c2d 主题 token、d3370e65 测试对齐、f1d2fa40 文案去除第三方产品名); 业务逻辑差异未逐行核对。 |
 | **#14 v4 PR review** | 无正式评审记录: PR #244 已于 2026-09-30 合并, GitHub 正式 review 数为 0 (可用 gh api repos/UlyssesLeoLee/Star/pulls/244/reviews 核验), 仅有 bot 评论; P5 实施 PR #246 至 #252 已全部合并 (df099df1 至 a1616b5a), 同样无正式 review。仓库不保存评审结论, 评审状态以 GitHub 记录为准。 |
 
@@ -133,5 +133,5 @@
 - PR #229 [WASM frontend hook](https://github.com/UlyssesLeoLee/Star/pull/229)
 - PR #231 [query-engine React hook](https://github.com/UlyssesLeoLee/Star/pull/231)
 - PR #234 [/wasm-demo 演示页](https://github.com/UlyssesLeoLee/Star/pull/234) — 09c8ee2f 新增 frontend/src/app/wasm-demo/page.tsx 与测试, 演示 layout-engine / query-engine WASM 的布局算法选择; 代码与提交历史中不存在 KafkaBoardLayout (仅本计划文档提及该名称)。
-- frontend/src/components/board/KanbanBoard.tsx (580 LOC)
+- frontend/src/components/board/KanbanBoard.tsx (585 LOC)
 - crates/star-desktop/README.md (Tauri 2.0 PoC P0→P10 架构 + IPC 命令 + 已完成步骤记录; 不含本计划的 React/Vite 移植步骤)

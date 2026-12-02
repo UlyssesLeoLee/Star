@@ -93,16 +93,16 @@ const [open, setOpen] = useState(false);
       data-testid="right-chat-rail"
       className={clsx(
         // per 2026-11-15 用户发令: 右侧聊天栏顶格 (fixed top-0 顶到视口最顶, 不被 header 挤压)
-        "fixed top-0 right-0 z-40 h-screen border-l-2 border-line bg-bg-card/95 backdrop-blur-xl flex flex-col transition-all duration-200",
+        "fixed top-0 right-0 z-40 h-screen border-l-2 border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-card,var(--color-surface-2))]/95 backdrop-blur-xl flex flex-col transition-all duration-200",
         open ? "w-80" : "w-14",
       )}
     >
       {/* 顶部 header 行: 占满上方空间 (per 2026-11-14 用户发令) */}
-      <div className="shrink-0 border-b border-line flex items-center justify-between px-3 py-2.5 bg-bg-card">
+      <div className="shrink-0 border-b-2 border-[var(--cel-ink,var(--color-border))] flex items-center justify-between px-3 py-2.5 bg-[var(--cel-surface-card,var(--color-surface-2))]">
         {open ? (
           <>
-            <span className="text-xs font-bold text-ink flex items-center gap-1.5">
-              <MessageSquare size={13} className="text-accent" /> 聊天
+            <span className="text-xs font-black tracking-wide text-[var(--cel-text-primary,var(--color-text))] flex items-center gap-2">
+              <MessageSquare size={13} className="text-[var(--cel-gold,var(--color-accent))]" /> 聊天
             </span>
             <button
               type="button"
@@ -110,7 +110,7 @@ const [open, setOpen] = useState(false);
               data-testid="chat-rail-collapse"
               aria-label="折叠聊天栏"
               title="折叠聊天栏"
-              className="p-1 rounded hover:bg-bg-soft text-ink-mute hover:text-accent"
+              className="cel-btn-3d p-1 rounded border border-line/60 bg-bg-soft hover:bg-bg-card text-ink-mute hover:text-accent transition-all"
             >
               <PanelRightClose size={14} />
             </button>
@@ -122,7 +122,7 @@ const [open, setOpen] = useState(false);
             data-testid="chat-rail-expand"
             aria-label="展开聊天栏"
             title="展开聊天栏"
-            className="flex flex-col items-center gap-2 w-full py-2.5 rounded-lg text-ink-mute hover:text-accent hover:bg-accent/10 transition-colors"
+            className="cel-btn-3d flex flex-col items-center gap-2 w-full py-2.5 rounded-lg border border-line/60 bg-bg-soft text-ink-mute hover:text-accent hover:bg-accent/10 transition-all"
           >
             {/* 折叠/展开按钮在上 (用户一眼识别) */}
             <PanelRightOpen size={14} />
@@ -179,8 +179,9 @@ const [open, setOpen] = useState(false);
               type="button"
               onClick={() => setAgentSettings({ thinkingMode: !agentSettings.thinkingMode })}
               aria-pressed={agentSettings.thinkingMode}
+              data-active={agentSettings.thinkingMode ? "true" : "false"}
               data-testid="chat-rail-thinking"
-              className={`flex-1 rounded border px-1.5 py-0.5 text-[9px] font-semibold transition-colors ${agentSettings.thinkingMode ? "border-accent bg-accent/15 text-accent" : "border-line text-ink-mute hover:text-ink"}`}
+              className={`ui-3d-chip flex-1 rounded border px-1.5 py-0.5 text-[9px] font-semibold transition-all ${agentSettings.thinkingMode ? "border-accent bg-accent/15 text-accent font-bold" : "border-line text-ink-mute hover:text-ink"}`}
             >
               思考模式 {agentSettings.thinkingMode ? "ON" : "OFF"}
             </button>
@@ -188,8 +189,9 @@ const [open, setOpen] = useState(false);
               type="button"
               onClick={() => setAgentSettings({ autoMode: !agentSettings.autoMode })}
               aria-pressed={agentSettings.autoMode}
+              data-active={agentSettings.autoMode ? "true" : "false"}
               data-testid="chat-rail-automode"
-              className={`flex-1 rounded border px-1.5 py-0.5 text-[9px] font-semibold transition-colors ${agentSettings.autoMode ? "border-accent bg-accent/15 text-accent" : "border-line text-ink-mute hover:text-ink"}`}
+              className={`ui-3d-chip flex-1 rounded border px-1.5 py-0.5 text-[9px] font-semibold transition-all ${agentSettings.autoMode ? "border-accent bg-accent/15 text-accent font-bold" : "border-line text-ink-mute hover:text-ink"}`}
             >
               自动模式 {agentSettings.autoMode ? "ON" : "OFF"}
             </button>
@@ -204,7 +206,7 @@ const [open, setOpen] = useState(false);
             type="button"
             data-testid="chat-rail-dm-toggle"
             onClick={() => setDmOpen((v) => !v)}
-            className="flex w-full items-center gap-1.5 px-2 py-1.5 text-[9px] font-semibold text-ink-dim hover:text-accent"
+            className="cel-btn-3d flex w-full items-center gap-1.5 px-2.5 py-1.5 text-[9px] font-semibold text-ink-dim hover:text-accent"
           >
             <MessagesSquare size={11} />
             即时通信
@@ -224,16 +226,17 @@ const [open, setOpen] = useState(false);
           className="shrink-0 border-b border-line bg-bg-card px-2 py-1.5"
           data-testid="chat-rail-scope-bar"
         >
-          <div className="flex items-center gap-0.5 rounded-lg bg-bg-soft p-0.5" role="group" aria-label="聊天范围">
+          <div className="flex items-center gap-1.5 rounded-lg bg-bg-soft p-1" role="group" aria-label="聊天范围">
             <button
               type="button"
               onClick={() => setChatScope("WORKTREE")}
               data-testid="chat-rail-scope-worktree"
               aria-pressed={chatScope === "WORKTREE"}
+              data-active={chatScope === "WORKTREE" ? "true" : "false"}
               className={clsx(
-                "flex-1 rounded-md px-2 py-1 text-[10px] font-semibold transition-colors",
+                "ui-3d-chip flex-1 rounded-md px-2 py-1 text-[10px] font-semibold transition-all",
                 chatScope === "WORKTREE"
-                  ? "bg-accent text-white shadow-sm"
+                  ? "bg-accent text-white shadow-sm font-bold"
                   : "text-ink-dim hover:text-ink",
               )}
             >
@@ -244,10 +247,11 @@ const [open, setOpen] = useState(false);
               onClick={() => setChatScope("GLOBAL")}
               data-testid="chat-rail-scope-global"
               aria-pressed={chatScope === "GLOBAL"}
+              data-active={chatScope === "GLOBAL" ? "true" : "false"}
               className={clsx(
-                "flex-1 rounded-md px-2 py-1 text-[10px] font-semibold transition-colors",
+                "ui-3d-chip flex-1 rounded-md px-2 py-1 text-[10px] font-semibold transition-all",
                 chatScope === "GLOBAL"
-                  ? "bg-accent text-white shadow-sm"
+                  ? "bg-accent text-white shadow-sm font-bold"
                   : "text-ink-dim hover:text-ink",
               )}
             >

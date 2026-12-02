@@ -16,8 +16,10 @@ serde_json = { workspace = true }
 async-trait = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }
+sha2 = { workspace = true }
 chrono = { workspace = true }
 tokio = { workspace = true }
+sqlx = { workspace = true, features = ["postgres", "uuid", "chrono", "json", "macros"] }
 
 # 复用 star-context 的 ActorContext（唯一权威定义）
 star-context = { path = "../star-context" }
@@ -27,6 +29,7 @@ domain-work-item = { path = "../domain-work-item" }
 [dev-dependencies]
 tokio = { workspace = true }
 uuid = { workspace = true }
+sha2 = { workspace = true }
 
 [lints]
 workspace = true

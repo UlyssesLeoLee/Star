@@ -1,14 +1,17 @@
 /*
-@cypher schema=1 source_sha256=c045d3a5b5d0db1e931e26f7f9d6afc2a978a7ffe51afeed6b5305b9a7dc5be1
+@cypher schema=1 source_sha256=2791bfe5d4d41c6d7a97c507b992a4ce3ea025b87b734b5cace79212d87597b4
 MERGE (self:File {path:"frontend/src/app/(app)/inbox/__tests__/inbox.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/app/(app)/inbox/__tests__/inbox.test.tsx::inbox 真实通知 API",kind:"suite"})
 MERGE (page:File {path:"frontend/src/app/(app)/inbox/page.tsx"})
 MERGE (i18n:File {path:"frontend/src/lib/i18n"})
 MERGE (server:File {path:"frontend/src/mocks/server.ts"})
+MERGE (notifApi:File {path:"frontend/src/lib/notifications/notificationsApi.ts"})
 MERGE (self)-[:DEFINES]->(suite)
 MERGE (self)-[:IMPORTS]->(page)
 MERGE (self)-[:IMPORTS]->(i18n)
 MERGE (self)-[:IMPORTS]->(server)
+MERGE (self)-[:IMPORTS]->(notifApi)
+MERGE (suite)-[:TESTS]->(page)
 @endcypher
 */
 // =====================================================================
@@ -28,14 +31,15 @@ MERGE (self)-[:IMPORTS]->(server)
 //   (per 守门 #25: 集成测试不发真 HTTP)
 // =====================================================================
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { act, render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { StrictMode, type ReactNode } from "react";
 import { http, HttpResponse, delay } from "msw";
 import InboxPage from "../page";
 import { I18nProvider } from "@/lib/i18n";
 import { server } from "@/mocks/server";
 import type { Notification } from "@/types/notifications";
+import * as notificationsApi from "@/lib/notifications/notificationsApi";
 
 function renderWithI18n(ui: ReactNode) {
   return render(<I18nProvider initialLanguage="zh-CN">{ui}</I18nProvider>);
@@ -98,6 +102,20 @@ function ok(data: unknown) {
   return HttpResponse.json({ data, meta: {} });
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+function storageChanged(key: string | null, storageArea: Storage = window.localStorage) {
+  const event = new StorageEvent("storage", { key, storageArea });
+  Object.defineProperty(event, "oldValue", { get: () => { throw new Error("old value must not be read"); } });
+  Object.defineProperty(event, "newValue", { get: () => { throw new Error("new value must not be read"); } });
+  return event;
+}
+
 const MOCK_FIXTURE_MARKERS = [/PR #44/, /n-00[1-9]/, /wt-context-cache/, /budget_alert/];
 
 describe("inbox 真实通知 API", () => {
@@ -106,6 +124,7 @@ describe("inbox 真实通知 API", () => {
   });
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
   });
 
   it("real-mode 未开启 → 诚实未接入态, 不渲染 mock 通知", async () => {
@@ -217,9 +236,11 @@ describe("inbox 真实通知 API", () => {
     fireEvent.click(screen.getByTestId("inbox-mark-read"));
     await waitFor(() => expect(screen.getByTestId("inbox-unread-count")).toHaveTextContent("0"));
     await waitFor(() => expect(screen.getByTestId("inbox-unread-count")).toHaveTextContent("1"));
-    // 回滚提示展示
+    // 只恢复显示；服务端结果需要重新读取才能确认。
     expect(screen.getByTestId("status-notice-failed")).toBeInTheDocument();
-    expect(screen.getByText(/已回滚/)).toBeInTheDocument();
+    expect(screen.getByTestId("inbox-write-unconfirmed")).toHaveTextContent("仅恢复了显示状态");
+    expect(screen.getByTestId("inbox-write-unconfirmed")).toHaveTextContent("服务端可能已完成写入");
+    expect(screen.getByTestId("inbox-mark-read")).toBeDisabled();
   });
 
   it("已读切换成功 → 走真实 API 并更新状态", async () => {
@@ -244,5 +265,378 @@ describe("inbox 真实通知 API", () => {
     expect(patchCount).toBe(1);
     // 按钮切换为 标为未读
     expect(screen.getByTestId("inbox-mark-read")).toHaveTextContent("标为未读");
+  });
+
+  it.each([401, 403])("PATCH %i 清除通知并要求显式重试", async (status) => {
+    enableRealMode();
+    let listCount = 0;
+    let patchCount = 0;
+    server.use(
+      http.get("/api/v1/notifications", () => {
+        listCount += 1;
+        return ok({ notifications: [REAL_NOTIFS[0]], total: 1, limit: 200, offset: 0 });
+      }),
+      http.patch("/api/v1/notifications/:id", () => {
+        patchCount += 1;
+        return HttpResponse.json({ error: { code: "unauthorized" } }, { status });
+      }),
+    );
+    renderWithI18n(<InboxPage />);
+    await screen.findByTestId("inbox-item-notif-1");
+
+    fireEvent.click(screen.getByTestId("inbox-mark-read"));
+    expect(await screen.findByTestId("status-notice-unauthorized")).toBeInTheDocument();
+    expect(screen.queryByTestId("inbox-list")).toBeNull();
+    expect(screen.queryByTestId("inbox-detail")).toBeNull();
+    expect(screen.queryByText(REAL_NOTIFS[0].subject)).toBeNull();
+    expect(patchCount).toBe(1);
+    expect(listCount).toBe(1);
+
+    fireEvent.click(screen.getByTestId("inbox-retry"));
+    expect(await screen.findByTestId("inbox-item-notif-1")).toBeInTheDocument();
+    expect(listCount).toBe(2);
+    expect(patchCount).toBe(1);
+  });
+
+  it("失权后，较早的列表成功响应不能恢复旧通知", async () => {
+    enableRealMode();
+    const oldList = deferred<Notification[]>();
+    const list = vi.spyOn(notificationsApi, "listNotifications")
+      .mockReturnValueOnce(oldList.promise)
+      .mockResolvedValueOnce([REAL_NOTIFS[0]]);
+    vi.spyOn(notificationsApi, "markRead").mockRejectedValue(
+      new notificationsApi.NotificationsApiError("unauthorized", "unauthorized", 401),
+    );
+    render(<StrictMode><I18nProvider initialLanguage="zh-CN"><InboxPage /></I18nProvider></StrictMode>);
+    await screen.findByTestId("inbox-item-notif-1");
+    expect(list).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByTestId("inbox-mark-read"));
+    await screen.findByTestId("status-notice-unauthorized");
+    await act(async () => {
+      oldList.resolve([REAL_NOTIFS[0]]);
+      await oldList.promise;
+    });
+    expect(screen.getByTestId("status-notice-unauthorized")).toBeInTheDocument();
+    expect(screen.queryByTestId("inbox-list")).toBeNull();
+  });
+
+  it.each(["success", "unauthorized"] as const)(
+    "重试后忽略失权前的旧写入 %s 响应",
+    async (oldOutcome) => {
+      enableRealMode();
+      const oldMutation = deferred<Notification>();
+      const list = vi.spyOn(notificationsApi, "listNotifications")
+        .mockResolvedValue([REAL_NOTIFS[0], REAL_NOTIFS[1]]);
+      const oldWrite = vi.spyOn(notificationsApi, "markRead").mockReturnValue(oldMutation.promise);
+      const deniedWrite = vi.spyOn(notificationsApi, "markUnread").mockRejectedValue(
+        new notificationsApi.NotificationsApiError("forbidden", "unauthorized", 403),
+      );
+      renderWithI18n(<InboxPage />);
+      await screen.findByTestId("inbox-item-notif-1");
+      fireEvent.click(screen.getByTestId("inbox-mark-read"));
+      fireEvent.click(screen.getByTestId("inbox-item-notif-2"));
+      fireEvent.click(screen.getByTestId("inbox-mark-read"));
+      await screen.findByTestId("status-notice-unauthorized");
+      expect(oldWrite).toHaveBeenCalledTimes(1);
+      expect(deniedWrite).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByTestId("inbox-retry"));
+      await screen.findByTestId("inbox-item-notif-1");
+      expect(screen.getByTestId("inbox-unread-count")).toHaveTextContent("1");
+      expect(screen.getByTestId("inbox-write-unconfirmed")).toHaveTextContent("结果仍未确认");
+      expect(screen.getByTestId("inbox-mark-read")).toBeDisabled();
+      await act(async () => {
+        if (oldOutcome === "success") {
+          oldMutation.resolve({ ...REAL_NOTIFS[0], read: true });
+          await oldMutation.promise;
+        } else {
+          oldMutation.reject(new notificationsApi.NotificationsApiError("expired", "unauthorized", 401));
+          await oldMutation.promise.catch(() => undefined);
+        }
+      });
+      expect(screen.queryByTestId("status-notice-unauthorized")).toBeNull();
+      expect(screen.getByTestId("inbox-unread-count")).toHaveTextContent("1");
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(oldWrite).toHaveBeenCalledTimes(1);
+      expect(deniedWrite).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("同一通知的写入未结束时不会再次发送", async () => {
+    enableRealMode();
+    const pending = deferred<Notification>();
+    vi.spyOn(notificationsApi, "listNotifications").mockResolvedValue([REAL_NOTIFS[0]]);
+    const markRead = vi.spyOn(notificationsApi, "markRead").mockReturnValue(pending.promise);
+    const markUnread = vi.spyOn(notificationsApi, "markUnread");
+    renderWithI18n(<InboxPage />);
+    await screen.findByTestId("inbox-item-notif-1");
+
+    const button = screen.getByTestId("inbox-mark-read");
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(markRead).toHaveBeenCalledTimes(1);
+    expect(markUnread).not.toHaveBeenCalled();
+    await act(async () => {
+      pending.resolve({ ...REAL_NOTIFS[0], read: true });
+      await pending.promise;
+    });
+    expect(button).toBeEnabled();
+    expect(button).toHaveTextContent("标为未读");
+  });
+
+  it.each(["real_api_key", "real_api_base", "use_real_api", null])(
+    "跨文档存储事件 %s 退役当前收件箱，直到显式重试",
+    async (key) => {
+      enableRealMode();
+      const list = vi.spyOn(notificationsApi, "listNotifications").mockResolvedValue([REAL_NOTIFS[0]]);
+      const markRead = vi.spyOn(notificationsApi, "markRead");
+      renderWithI18n(<InboxPage />);
+      await screen.findByTestId("inbox-item-notif-1");
+
+      act(() => { window.dispatchEvent(storageChanged(key)); });
+      expect(screen.getByTestId("status-notice-disconnected")).toHaveTextContent("通知连接设置已变化");
+      expect(screen.queryByTestId("inbox-list")).toBeNull();
+      expect(screen.queryByTestId("inbox-detail")).toBeNull();
+      expect(screen.queryByText(REAL_NOTIFS[0].subject)).toBeNull();
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(markRead).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByTestId("inbox-retry"));
+      expect(await screen.findByTestId("inbox-item-notif-1")).toBeInTheDocument();
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(markRead).not.toHaveBeenCalled();
+    },
+  );
+
+  it("忽略无关的本地存储及其他存储区域变更", async () => {
+    enableRealMode();
+    const list = vi.spyOn(notificationsApi, "listNotifications").mockResolvedValue([REAL_NOTIFS[0]]);
+    renderWithI18n(<InboxPage />);
+    await screen.findByTestId("inbox-item-notif-1");
+
+    act(() => {
+      window.dispatchEvent(storageChanged("star-theme"));
+      window.dispatchEvent(storageChanged("real_api_key", window.sessionStorage));
+      window.dispatchEvent(storageChanged(null, window.sessionStorage));
+    });
+    expect(screen.getByTestId("inbox-item-notif-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("status-notice-disconnected")).toBeNull();
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it("存储事件发生后即使尚未重渲染也不能发起写入", async () => {
+    enableRealMode();
+    vi.spyOn(notificationsApi, "listNotifications").mockResolvedValue([REAL_NOTIFS[0]]);
+    const markRead = vi.spyOn(notificationsApi, "markRead");
+    renderWithI18n(<InboxPage />);
+    await screen.findByTestId("inbox-item-notif-1");
+    const oldButton = screen.getByTestId("inbox-mark-read");
+
+    act(() => {
+      window.dispatchEvent(storageChanged("real_api_key"));
+      expect(oldButton.isConnected).toBe(true);
+      oldButton.click();
+    });
+    expect(markRead).not.toHaveBeenCalled();
+    expect(screen.getByTestId("status-notice-disconnected")).toBeInTheDocument();
+  });
+
+  it("存储事件后忽略迟到的旧列表结果", async () => {
+    enableRealMode();
+    const oldList = deferred<Notification[]>();
+    const list = vi.spyOn(notificationsApi, "listNotifications")
+      .mockReturnValueOnce(oldList.promise)
+      .mockResolvedValueOnce([REAL_NOTIFS[0]]);
+    render(<StrictMode><I18nProvider initialLanguage="zh-CN"><InboxPage /></I18nProvider></StrictMode>);
+    await screen.findByTestId("inbox-item-notif-1");
+    expect(list).toHaveBeenCalledTimes(2);
+
+    act(() => { window.dispatchEvent(storageChanged("real_api_base")); });
+    await act(async () => {
+      oldList.resolve([REAL_NOTIFS[0]]);
+      await oldList.promise;
+    });
+    expect(screen.getByTestId("status-notice-disconnected")).toBeInTheDocument();
+    expect(screen.queryByTestId("inbox-list")).toBeNull();
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["success", "unauthorized"] as const)(
+    "存储事件后的重试不被旧写入 %s 结果覆盖",
+    async (oldOutcome) => {
+      enableRealMode();
+      const oldMutation = deferred<Notification>();
+      const list = vi.spyOn(notificationsApi, "listNotifications").mockResolvedValue([REAL_NOTIFS[0]]);
+      const markRead = vi.spyOn(notificationsApi, "markRead").mockReturnValue(oldMutation.promise);
+      renderWithI18n(<InboxPage />);
+      await screen.findByTestId("inbox-item-notif-1");
+      fireEvent.click(screen.getByTestId("inbox-mark-read"));
+
+      act(() => { window.dispatchEvent(storageChanged("use_real_api")); });
+      expect(screen.getByTestId("status-notice-disconnected")).toBeInTheDocument();
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(markRead).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByTestId("inbox-retry"));
+      await screen.findByTestId("inbox-item-notif-1");
+      expect(screen.getByTestId("inbox-unread-count")).toHaveTextContent("1");
+      expect(screen.getByTestId("inbox-write-unconfirmed")).toHaveTextContent("结果仍未确认");
+      expect(screen.getByTestId("inbox-mark-read")).toBeDisabled();
+
+      await act(async () => {
+        if (oldOutcome === "success") {
+          oldMutation.resolve({ ...REAL_NOTIFS[0], read: true });
+          await oldMutation.promise;
+        } else {
+          oldMutation.reject(new notificationsApi.NotificationsApiError("expired", "unauthorized", 401));
+          await oldMutation.promise.catch(() => undefined);
+        }
+      });
+      expect(screen.queryByTestId("status-notice-unauthorized")).toBeNull();
+      expect(screen.getByTestId("inbox-unread-count")).toHaveTextContent("1");
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(markRead).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("服务端已写入但响应失败时，主动读取只展示快照、不确认写入或重放", async () => {
+    enableRealMode();
+    let serverRead = false;
+    let listCount = 0;
+    let patchCount = 0;
+    server.use(
+      http.get("/api/v1/notifications", () => {
+        listCount += 1;
+        return ok({ notifications: [{ ...REAL_NOTIFS[0], read: serverRead }], total: 1, limit: 200, offset: 0 });
+      }),
+      http.patch("/api/v1/notifications/:id", () => {
+        patchCount += 1;
+        serverRead = true;
+        return HttpResponse.json({ error: { code: "response_lost" } }, { status: 500 });
+      }),
+    );
+    renderWithI18n(<InboxPage />);
+    await screen.findByTestId("inbox-item-notif-1");
+
+    fireEvent.click(screen.getByTestId("inbox-mark-read"));
+    const notice = await screen.findByTestId("inbox-write-unconfirmed");
+    expect(notice).toHaveTextContent("仅恢复了显示状态");
+    expect(notice).toHaveTextContent("服务端可能已完成写入");
+    expect(screen.getByTestId("inbox-unread-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("inbox-mark-read")).toBeDisabled();
+    expect(listCount).toBe(1);
+    expect(patchCount).toBe(1);
+
+    fireEvent.click(screen.getByTestId("inbox-reconcile"));
+    await waitFor(() => expect(screen.getByTestId("inbox-unread-count")).toHaveTextContent("0"));
+    expect(screen.getByTestId("inbox-write-unconfirmed")).toHaveTextContent("结果仍未确认");
+    expect(screen.getByTestId("inbox-mark-read")).toHaveTextContent("标为未读");
+    expect(screen.getByTestId("inbox-mark-read")).toBeDisabled();
+    expect(listCount).toBe(2);
+    expect(patchCount).toBe(1);
+  });
+
+  it("快照早于服务端迟到提交时仍保持未确认且不重新开放写入", async () => {
+    enableRealMode();
+    let serverRead = false;
+    let listCount = 0;
+    let patchCount = 0;
+    server.use(
+      http.get("/api/v1/notifications", () => {
+        listCount += 1;
+        return ok({ notifications: [{ ...REAL_NOTIFS[0], read: serverRead }], total: 1, limit: 200, offset: 0 });
+      }),
+      http.patch("/api/v1/notifications/:id", () => {
+        patchCount += 1;
+        return HttpResponse.json({ error: { code: "response_lost" } }, { status: 500 });
+      }),
+    );
+    renderWithI18n(<InboxPage />);
+    await screen.findByTestId("inbox-item-notif-1");
+    fireEvent.click(screen.getByTestId("inbox-mark-read"));
+    await screen.findByTestId("inbox-write-unconfirmed");
+
+    fireEvent.click(screen.getByTestId("inbox-reconcile"));
+    await screen.findByTestId("inbox-item-notif-1");
+    expect(screen.getByTestId("inbox-unread-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("inbox-write-unconfirmed")).toHaveTextContent("结果仍未确认");
+    expect(screen.getByTestId("inbox-mark-read")).toBeDisabled();
+    expect(patchCount).toBe(1);
+
+    // The original request commits on the server only after the snapshot above.
+    serverRead = true;
+    fireEvent.click(screen.getByTestId("inbox-reconcile"));
+    await waitFor(() => expect(screen.getByTestId("inbox-unread-count")).toHaveTextContent("0"));
+    expect(screen.getByTestId("inbox-write-unconfirmed")).toHaveTextContent("结果仍未确认");
+    expect(screen.getByTestId("inbox-mark-read")).toBeDisabled();
+    expect(listCount).toBe(3);
+    expect(patchCount).toBe(1);
+  });
+
+  it("快照读取失败并重试后仍保留未知写入结果", async () => {
+    enableRealMode();
+    let listCount = 0;
+    let patchCount = 0;
+    server.use(
+      http.get("/api/v1/notifications", () => {
+        listCount += 1;
+        if (listCount === 2) return HttpResponse.json({ error: {} }, { status: 500 });
+        return ok({ notifications: [REAL_NOTIFS[0]], total: 1, limit: 200, offset: 0 });
+      }),
+      http.patch("/api/v1/notifications/:id", () => {
+        patchCount += 1;
+        return HttpResponse.json({ error: {} }, { status: 500 });
+      }),
+    );
+    renderWithI18n(<InboxPage />);
+    await screen.findByTestId("inbox-item-notif-1");
+    fireEvent.click(screen.getByTestId("inbox-mark-read"));
+    await screen.findByTestId("inbox-write-unconfirmed");
+
+    fireEvent.click(screen.getByTestId("inbox-reconcile"));
+    await screen.findByTestId("inbox-retry");
+    fireEvent.click(screen.getByTestId("inbox-retry"));
+    await screen.findByTestId("inbox-item-notif-1");
+    expect(screen.getByTestId("inbox-write-unconfirmed")).toHaveTextContent("结果仍未确认");
+    expect(screen.getByTestId("inbox-mark-read")).toBeDisabled();
+    expect(listCount).toBe(3);
+    expect(patchCount).toBe(1);
+  });
+
+  it("核对前等待其他已发送写入结束", async () => {
+    enableRealMode();
+    const pending = deferred<Notification>();
+    const list = vi.spyOn(notificationsApi, "listNotifications")
+      .mockResolvedValue([REAL_NOTIFS[0], REAL_NOTIFS[1]]);
+    const markRead = vi.spyOn(notificationsApi, "markRead").mockReturnValue(pending.promise);
+    const markUnread = vi.spyOn(notificationsApi, "markUnread").mockRejectedValue(
+      new notificationsApi.NotificationsApiError("server error", "http_error", 500),
+    );
+    renderWithI18n(<InboxPage />);
+    await screen.findByTestId("inbox-item-notif-1");
+    fireEvent.click(screen.getByTestId("inbox-mark-read"));
+    fireEvent.click(screen.getByTestId("inbox-item-notif-2"));
+    fireEvent.click(screen.getByTestId("inbox-mark-read"));
+    await screen.findByTestId("inbox-write-unconfirmed");
+
+    const reconcile = screen.getByTestId("inbox-reconcile");
+    expect(reconcile).toBeDisabled();
+    expect(screen.getByText("正在等待其他更新结束。")).toBeInTheDocument();
+    fireEvent.click(reconcile);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(markRead).toHaveBeenCalledTimes(1);
+    expect(markUnread).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      pending.resolve({ ...REAL_NOTIFS[0], read: true });
+      await pending.promise;
+    });
+    expect(reconcile).toBeEnabled();
+    fireEvent.click(reconcile);
+    await screen.findByTestId("inbox-item-notif-1");
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(markRead).toHaveBeenCalledTimes(1);
+    expect(markUnread).toHaveBeenCalledTimes(1);
   });
 });

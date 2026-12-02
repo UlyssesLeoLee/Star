@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=f3e3d10003a0aba4f696d19b7bb3e3361faee9f67220e36287959df65f2392fa
+@cypher schema=1 source_sha256=8a8e40724c0d07f0ad938ef5af72191839a942cd44cf77f907791e1dd2190432
 MERGE (self:File {path:"frontend/src/lib/i18n/en.ts"})
 MERGE (dictionary:File {path:"frontend/src/lib/i18n/dictionary.ts"})
 MERGE (self)-[:IMPORTS]->(dictionary)
@@ -182,8 +182,33 @@ export const en: Dictionary = {
   appMatrix: {
     title: "APP MATRIX // Tactical Matrix & Navigation Customization",
     subtitle: "Pin frequently used apps to the shortcuts or header tabs.",
-    capabilities: "25+ CAPABILITIES",
-    searchPlaceholder: "Search 25+ modules, short codes (e.g. KB, SCM, WT, AUD)...",
+    capabilities: "MODULES",
+    searchPlaceholder: "Search modules, functions, or codes (e.g. Kanban, SCM)…",
+    groupSummary: "Grouped by purpose. Pin a group's default module to the header.",
+    viewAll: "All modules",
+    noResults: "No matching modules found.",
+    availabilityNote: "Some capabilities still need integration; check each page for access and connection status.",
+    groups: {
+      tasks: { label: "Projects & Tasks", description: "Projects · Board · Sprint" },
+      canvas: { label: "Canvas & Files", description: "Canvas · File collaboration" },
+      execution: { label: "Workflow", description: "Flow definitions and transitions" },
+      analytics: { label: "Analytics", description: "Metrics and reports" },
+      agents: { label: "Teams & Collaboration", description: "Team · Agents · Inbox" },
+      plugins: { label: "Connections & Settings", description: "Capability settings · Source control" },
+    },
+    modules: {
+      projects: { label: "Projects", description: "View projects, timelines, backlogs, and worktrees." },
+      kanban: { label: "Task Board", description: "Manage the task board, sprints, and task cards." },
+      canvas: { label: "Canvas", description: "View canvases and object relationships; collaboration depends on the connection." },
+      nema: { label: "File Collaboration", description: "Register files and .nema records; live collaboration is not connected yet." },
+      workflow: { label: "Workflow", description: "View flow definitions and transitions; production orchestration is not connected yet." },
+      analytics: { label: "Analytics", description: "View engineering metrics and reports; some metrics use demo data." },
+      team: { label: "Team", description: "View members and Agent teams; some data is local only." },
+      agents: { label: "Agent Center", description: "View Agent sessions, runtime status, and connection results." },
+      inbox: { label: "Inbox", description: "Receive and handle notifications and items for the current account." },
+      settings: { label: "Settings", description: "Manage account, permissions, Skills, Hooks, MCP, and Plugins settings." },
+      scm: { label: "Source Control", description: "View repositories and change requests; this page currently uses local data." },
+    },
     resetDefault: "Reset Default",
     resetDefaultTitle: "Restore system default navigation",
     done: "Done",
@@ -462,6 +487,17 @@ export const en: Dictionary = {
     identity: { label: "Identity & Members", categoryLabel: "System / Meta", description: "Member accounts, organization and identity authentication" },
     tenant: { label: "Tenant Admin", categoryLabel: "System / Meta", description: "Multi-tenant isolation and resource quota control" },
     refactor: { label: "Refactor Sweep", categoryLabel: "Work Management", description: "Batch refactor completed tasks through an open-to-done cycle" },
+    team: { label: "Team", categoryLabel: "Core Workspace", description: "Unified team management: member & agent identities, providers, and squads" },
+    "agent-relationships": { label: "Agent Relationships", categoryLabel: "Agent / Worktree", description: "Agent relationship topology graph, editor, and templates" },
+    admin: { label: "Admin Console", categoryLabel: "System / Meta", description: "Administrator console and global workspace controls" },
+    nema: { label: "NEMA Tasks", categoryLabel: "Agent / Worktree", description: "Files as tasks with synchronized sidecar execution context" },
+    ops: { label: "Ops Console", categoryLabel: "System / Meta", description: "Operations console and runtime diagnostics" },
+    sandbox: { label: "Sandbox", categoryLabel: "Agent / Worktree", description: "Sandbox session directory and controlled command runner" },
+    prototype: { label: "Prototype", categoryLabel: "Agent / Worktree", description: "Design prototypes and interactive workspace gallery" },
+    canvas: { label: "Canvas", categoryLabel: "Agent / Worktree", description: "Infinite canvas hub with whiteboard, agent view, and relation graph" },
+    review: { label: "Review", categoryLabel: "Core Workspace", description: "Self-review and cross-review ReviewRecord queue" },
+    notification: { label: "Notifications", categoryLabel: "Integration / Security", description: "In-app notification feed and subscription management" },
+    collaboration: { label: "Collaboration", categoryLabel: "System / Meta", description: "Multi-user collaborative workspace and device identities" },
   },
   // 28 page title/subtitle (mirror zh-CN shape; English source = registry)
   pageTitles: {

@@ -1,3 +1,11 @@
+# @cypher schema=1 source_sha256=0693ed7ba1e29b8e5bf2c8b9d683881d027078bda96ea2617d07500f9e116f7b
+# MERGE (self:File {path:"scripts/automation/guardian/rule_database.py"})
+# MERGE (db:Type {id:"scripts/automation/guardian/rule_database.py::RuleDatabase",kind:"class"})
+# MERGE (err:Type {id:"scripts/automation/guardian/rule_database.py::RuleLoadError",kind:"class"})
+# MERGE (self)-[:DEFINES]->(db)
+# MERGE (self)-[:DEFINES]->(err)
+# MERGE (db)-[:RAISES]->(err)
+# @endcypher
 """RuleDatabase PM-2: 規則加載 / 熱更新 / schema 校驗.
 
 Per DD-PRE-TOOL-USE-GUARD-001.md §2.2 + SRS-PRE-TOOL-USE-GUARD-001.md §4.3.1.
@@ -87,7 +95,7 @@ def _validate_schema(data: dict) -> List[str]:
 
 
 class RuleLoadError(Exception):
-    """規則加載失敗, 用于 fail-open 判斷."""
+    """規則加載失敗, 触发 fail-closed."""
     pass
 
 
@@ -100,36 +108,61 @@ class RuleDatabase:
     def __init__(self, rules_path: Path, enable_watcher: bool = True):
         self._path = Path(rules_path)
         self._rules: List[Rule] = []
+        self._failure: Optional[str] = None
         self._lock = threading.RLock()
         self._observer = None
-        self._load_rules()
+        try:
+            self._load_rules()
+        except RuleLoadError:
+            # _load_rules 已清空规则并记录 _failure；Guard.evaluate 将据此 BLOCK
+            pass
         if enable_watcher:
             self._try_start_watcher()
 
     def get_rules(self) -> List[Rule]:
-        """線程安全讀取, 返回拷貝避免外部修改."""
+        """線程安全讀取, 返回拷貝避免外部修改.
+
+        如果规则加载失败(不健康状态), 返回空列表.
+        调用者应检查 is_healthy() 并在不健康时 fail-closed.
+        """
         with self._lock:
             return list(self._rules)
 
+    def is_healthy(self) -> bool:
+        """规则是否可用."""
+        with self._lock:
+            return self._failure is None and len(self._rules) > 0
+
+    def _mark_unhealthy(self, reason: str) -> None:
+        with self._lock:
+            self._rules = []
+            self._failure = reason
+
     def _load_rules(self) -> None:
-        """加載規則, 失敗 → 保留舊 rules + WARN log (per FR-6.1)."""
+        """加載規則, 失敗 → 清空规则、记录故障并抛出 RuleLoadError (per FR-6.1 fail-closed)."""
         try:
             with self._path.open("r", encoding="utf-8") as f:
                 data = json.load(f)
         except (OSError, json.JSONDecodeError) as e:
-            logger.warning("Rule load failed (IO/JSON), keeping old rules: %s", e)
-            return
+            msg = f"rule load failed: {e}"
+            self._mark_unhealthy(msg)
+            logger.error("Rule load failed (IO/JSON), fail-closed: %s", e)
+            raise RuleLoadError(msg) from e
         errors = _validate_schema(data)
         if errors:
-            logger.warning("Rule schema validation failed, keeping old rules: %s", errors[:3])
-            return
+            msg = f"schema validation failed: {errors[:3]}"
+            self._mark_unhealthy(msg)
+            logger.error("Rule schema validation failed, fail-closed: %s", errors[:3])
+            raise RuleLoadError(msg)
         new_rules: List[Rule] = []
         for r in data["rules"]:
             try:
                 compiled = re.compile(r["pattern"], re.MULTILINE | re.DOTALL)
             except re.error as e:
-                logger.warning("Rule %s pattern compile failed, skipping: %s", r["id"], e)
-                continue
+                msg = f"rule {r['id']} pattern compile failed: {e}"
+                self._mark_unhealthy(msg)
+                logger.error("Rule %s pattern compile failed, fail-closed: %s", r["id"], e)
+                raise RuleLoadError(msg) from e
             new_rules.append(Rule(
                 id=r["id"],
                 name=r["name"],
@@ -141,7 +174,31 @@ class RuleDatabase:
             ))
         with self._lock:
             self._rules = new_rules
+            self._failure = None
         logger.info("Loaded %d rules from %s", len(new_rules), self._path)
+
+    def _reload_safe(self, trigger: str) -> int:
+        """原子重载规则集; 失败时保持 fail-closed 状态并返回 0."""
+        try:
+            self._load_rules()
+        except RuleLoadError as e:
+            self._mark_unhealthy(str(e))
+            logger.error("Rules %s failed, fail-closed: %s", trigger, e)
+            return 0
+        return len(self.get_rules())
+
+    def reload(self) -> int:
+        """手動 reload, 返回當前 rules 數量 (for testing)."""
+        return self._reload_safe("reload")
+
+    def _handle_path_modified(self, src_path: Path | str) -> None:
+        """处理规则文件变更事件; 目标文件匹配时触发 fail-closed 重载."""
+        try:
+            if Path(src_path).resolve() == self._path.resolve():
+                logger.info("Rules file modified, reloading...")
+                self._reload_safe("watcher reload")
+        except OSError:
+            pass
 
     def _try_start_watcher(self) -> None:
         """嘗試啟動 watchdog, 失敗 graceful fallback (no-watcher, 仍可手動 reload)."""
@@ -157,12 +214,7 @@ class RuleDatabase:
             class _Handler(FileSystemEventHandler):
                 def on_modified(self, event):
                     if not event.is_directory:
-                        try:
-                            if Path(event.src_path).resolve() == db._path.resolve():
-                                logger.info("Rules file modified, reloading...")
-                                db._load_rules()
-                        except OSError:
-                            pass
+                        db._handle_path_modified(event.src_path)
 
             self._observer = Observer()
             self._observer.schedule(_Handler(), str(self._path.parent), recursive=False)
@@ -182,8 +234,3 @@ class RuleDatabase:
             except Exception:
                 pass
             self._observer = None
-
-    def reload(self) -> int:
-        """手動 reload, 返回當前 rules 數量 (for testing)."""
-        self._load_rules()
-        return len(self.get_rules())

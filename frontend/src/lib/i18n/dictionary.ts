@@ -1,11 +1,13 @@
 // =====================================================================
 /*
-@cypher schema=1 source_sha256=b4fb31bc912c13a4343946760c089eee940c9e03a7af2c82d0036242cc089b23
+@cypher schema=1 source_sha256=8e8f6925ac205835f4f3daf2fec4cf580f3ac0a482defce59cbd0ca6586074d7
 MERGE (self:File {path:"frontend/src/lib/i18n/dictionary.ts"})
 MERGE (category:Type {id:"frontend/src/lib/i18n/dictionary.ts::CategoryDef",kind:"interface"})
 MERGE (module:Type {id:"frontend/src/lib/i18n/dictionary.ts::ModuleI18n",kind:"interface"})
 MERGE (pageTitle:Type {id:"frontend/src/lib/i18n/dictionary.ts::PageTitleI18n",kind:"interface"})
 MERGE (dictionary:Type {id:"frontend/src/lib/i18n/dictionary.ts::Dictionary",kind:"interface"})
+MERGE (matrixGroups:Symbol {id:"frontend/src/lib/i18n/dictionary.ts::Dictionary.appMatrix.groups",kind:"property"})
+MERGE (matrixModules:Symbol {id:"frontend/src/lib/i18n/dictionary.ts::Dictionary.appMatrix.modules",kind:"property"})
 MERGE (runDirectory:Symbol {id:"frontend/src/lib/i18n/dictionary.ts::Dictionary.runDirectory",kind:"property"})
 MERGE (sidebarOtherPages:Symbol {id:"frontend/src/lib/i18n/dictionary.ts::Dictionary.sidebar.otherPages",kind:"property"})
 MERGE (sidebarProjectNavigation:Symbol {id:"frontend/src/lib/i18n/dictionary.ts::Dictionary.sidebar.projectNavigation",kind:"property"})
@@ -34,6 +36,8 @@ MERGE (self)-[:DEFINES]->(category)
 MERGE (self)-[:DEFINES]->(module)
 MERGE (self)-[:DEFINES]->(pageTitle)
 MERGE (self)-[:DEFINES]->(dictionary)
+MERGE (dictionary)-[:DEFINES]->(matrixGroups)
+MERGE (dictionary)-[:DEFINES]->(matrixModules)
 MERGE (dictionary)-[:DEFINES]->(runDirectory)
 MERGE (dictionary)-[:DEFINES]->(sidebarOtherPages)
 MERGE (dictionary)-[:DEFINES]->(sidebarProjectNavigation)
@@ -266,8 +270,17 @@ export interface Dictionary {
   appMatrix: {
     title: string;                 // "APP MATRIX // ..."
     subtitle: string;              // "默认仅展示核心功能..."
-    capabilities: string;          // "25+ CAPABILITIES"
-    searchPlaceholder: string;     // "快速检索 25+ 业务模块..."
+    capabilities: string;
+    searchPlaceholder: string;
+    groupSummary: string;
+    viewAll: string;
+    noResults: string;
+    availabilityNote: string;
+    groups: Record<"tasks" | "canvas" | "execution" | "analytics" | "agents" | "plugins", {
+      label: string;
+      description: string;
+    }>;
+    modules: Record<string, { label: string; description: string }>;
     resetDefault: string;          // "重置默认"
     resetDefaultTitle: string;     // "恢复系统默认导航"
     done: string;                  // "完成定制 (Done)"

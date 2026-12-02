@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=2f976cf1cd29e16d4b72bd839b09afe5c7ceb80e2a053d117b3000b4f07ac14e
+@cypher schema=1 source_sha256=2b78ae87007aea126992e6e3c0098deac89d9f2a4cd4a3758b9ddca03910b2db
 MERGE (self:File {path:"frontend/src/lib/nav/navStore.ts"})
 MERGE (store:Symbol {id:"frontend/src/lib/nav/navStore.ts::useNavStore",kind:"hook"})
 MERGE (defaults:Symbol {id:"frontend/src/lib/nav/navStore.ts::DEFAULT_SIDEBAR_ITEMS",kind:"constant"})
@@ -19,7 +19,7 @@ MERGE (self)-[:IMPORTS]->(registry)
 
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { ALL_MODULES, MODULE_MAP, NAV_GROUPS, type ModuleDefinition } from "./registry";
+import { ALL_MODULES, MODULE_MAP, type ModuleDefinition } from "./registry";
 
 /**
  * Sidebar 折叠状态 (per 2026-09-03 12:36 JST 拍板)
@@ -146,34 +146,56 @@ type PersistedNavState = Pick<
   | "shortcutButtons"
 >;
 
+function normalizeModuleIdList(value: unknown, fallback: string[], fallbackIfAllInvalid = false): string[] {
+  if (!Array.isArray(value)) {
+    return fallback;
+  }
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const item of value) {
+    if (typeof item === "string" && MODULE_MAP.has(item) && !seen.has(item)) {
+      seen.add(item);
+      normalized.push(item);
+    }
+  }
+  if (fallbackIfAllInvalid && value.length > 0 && normalized.length === 0) {
+    return fallback;
+  }
+  return normalized;
+}
+
+function normalizeShortcutButtons(value: unknown): ShortcutButton[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const normalized: ShortcutButton[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const candidate = item as Partial<ShortcutButton>;
+    if (
+      typeof candidate.id === "string" &&
+      candidate.id.length > 0 &&
+      typeof candidate.label === "string" &&
+      typeof candidate.icon === "string" &&
+      typeof candidate.href === "string" &&
+      typeof candidate.category === "string" &&
+      typeof candidate.createdAt === "string" &&
+      !seen.has(candidate.id)
+    ) {
+      seen.add(candidate.id);
+      normalized.push(candidate as ShortcutButton);
+    }
+  }
+  return normalized;
+}
+
 function migratePersistedNavState(persistedState: unknown): PersistedNavState {
   const persisted = persistedState as Partial<PersistedNavState> | null;
-  const storedSidebarItems = Array.isArray(persisted?.sidebarItemIds)
-    ? persisted.sidebarItemIds
-    : DEFAULT_SIDEBAR_ITEMS;
-  const storedPinnedViews = Array.isArray(persisted?.pinnedViewIds)
-    ? persisted.pinnedViewIds
-    : DEFAULT_PINNED_VIEWS;
-  const storedShortcutButtons = Array.isArray(persisted?.shortcutButtons)
-    ? persisted.shortcutButtons
-    : [];
-
-  // per 2026-11-14 实测对照设计书: NAV_GROUPS 5 组已全量承载模块,
-  // 旧版预填的 sidebar/pinned 一次性清理 (组内已显示, 不再重复渲染)
-  const mappedIds = new Set<string>(Object.values(NAV_GROUPS).flat());
-  const cleanedSidebar = storedSidebarItems.filter((id) => !mappedIds.has(id));
-  const cleanedPinned = storedPinnedViews.filter((id) => !mappedIds.has(id));
-
-  // per 2026-11-14 artifact 重排 (v8): 顶栏从 inbox/issues/projects/agents/analytics
-  // 改为 Branch 功能 5 tabs — 旧持久化的 headerTabIds 一次性替换, 不复用
-  // (否则浏览器 localStorage 残留旧 tabs, UI 看起来"没变化")
-  const headerTabIds = Array.isArray(persisted?.headerTabIds)
-    ? persisted.headerTabIds
-    : DEFAULT_HEADER_TABS;
-  const hasLegacyHeaderTabs = headerTabIds.some((id) =>
-    ["inbox", "issues", "projects", "agents", "analytics"].includes(id),
-  );
-  const cleanedHeaderTabs = hasLegacyHeaderTabs ? DEFAULT_HEADER_TABS : headerTabIds;
+  const cleanedSidebar = normalizeModuleIdList(persisted?.sidebarItemIds, DEFAULT_SIDEBAR_ITEMS);
+  const cleanedPinned = normalizeModuleIdList(persisted?.pinnedViewIds, DEFAULT_PINNED_VIEWS);
+  const cleanedHeaderTabs = normalizeModuleIdList(persisted?.headerTabIds, DEFAULT_HEADER_TABS, true);
+  const storedShortcutButtons = normalizeShortcutButtons(persisted?.shortcutButtons);
 
   return {
     sidebarItemIds: cleanedSidebar,
@@ -323,8 +345,8 @@ export const useNavStore = create<NavState>()(
     {
       // bump v4: WBS §23.32-A — worktree 模块移出 sidebar/pinned, kanban/timeline/backlog 归并 pinned
       name: "star-nav-store:v2",
-      // v9 (2026-11-14): v8 的 migrate 沿用了旧持久化 headerTabIds — 再跑一次强制替换
-      version: 9,
+      // v10 (2026-12-02): preserve existing valid sidebar pins, pinned views, header tabs, and shortcut buttons across upgrades
+      version: 10,
       migrate: (persistedState) => migratePersistedNavState(persistedState),
       storage: createJSONStorage(() => (typeof window !== "undefined" ? localStorage : {
         getItem: () => null,

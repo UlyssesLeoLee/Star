@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=3dc50ebbcb85d9b2e61dbc33b35470d82611ebad8768e7ff95bc2c33383e23ee
+@cypher schema=1 source_sha256=86968a3058ea24f4dd8c912ddb19307159f0a22e57ec281e1a40bfde45f41753
 MERGE (self:File {path:"frontend/src/app/(app)/projects/ProjectsClient.tsx"})
 MERGE (dateUtils:File {path:"frontend/src/lib/gantt/dateUtils.ts"})
 MERGE (projectsClient:Function {name:"ProjectsClient", language:"typescript", visibility:"public"})
@@ -82,10 +82,7 @@ import {
 } from "@/lib/cookies";
 import { StatusNotice } from "@/components/status/StatusNotice";
 import { useWorktreeGroupApi, useWorktreeGroupSessionState } from "@/lib/group/groupProjection";
-import { WorkItemDetailDrawer, type WorkItemDrawerMode } from "@/components/board/WorkItemDetailDrawer";
 import { GanttChart } from "@/components/gantt";
-import { IpaSkillWorkflowBoard } from "@/components/ipa-skills/IpaSkillWorkflowBoard";
-import { IPA_SKILL_CATALOG } from "@/lib/ipa-skills/catalog";
 import { CalendarView } from "@/components/calendar/CalendarView";
 import { buildEvents } from "@/components/calendar/events";
 import {
@@ -99,7 +96,7 @@ import {
   Activity,
   Clock,
   GitBranch,
-  Workflow,
+  Layers,
 } from "lucide-react";
 import { format } from "date-fns";
 import {
@@ -127,14 +124,14 @@ import {
 
 // 5 tab 类型已迁出到 @/lib/cookies (per 2026-09-01 16:41 JST cookie-default 拍板, server 需要共享)
 // per 2026-11-17 去重: kanban tab 合并进 /kanban 顶层路由 (2026-11-14 拍板延续),
-// 本页 tabs = Timeline / Backlog / Agents / Worktrees / IPA 技能 (kanban 保留为 legacy
-// cookie/URL 值, 由 redirect effect 转发 /kanban)。
+// per 2026-11-27 二次去重: IPA 技能合并进 /kanban (已含 IPA 流程图 tab),
+// 本页 tabs = Timeline / Backlog / Agents / Worktrees / Lane 管理
 const TAB_ITEMS: Array<{ id: ProjectsTabId; label: string; icon: React.ReactNode }> = [
   { id: "timeline",  label: "Timeline",  icon: <SquareChartGantt size={12} /> },
   { id: "backlog",   label: "Backlog",   icon: <LayoutDashboard size={12} /> },
   { id: "agents",    label: "Agents",    icon: <Users size={12} /> },
   { id: "worktrees", label: "Worktrees", icon: <GitBranch size={12} /> },
-  { id: "ipa",       label: "IPA 技能",  icon: <Workflow size={12} /> },
+  { id: "lane",      label: "Lane 管理", icon: <Layers size={12} /> },
 ];
 
 // Kanban 列已随 tab 合并进 /kanban (per 2026-11-17 去重), 本页不再内联 KANBAN_COLUMNS 副本。
@@ -214,12 +211,13 @@ export default function ProjectsClient({ initialTab }: { initialTab: ProjectsTab
   useEffect(() => {
     setTabInternal(initialTab);
   }, [initialTab]);
-  // per 2026-11-17 去重: kanban 已合并进 /kanban 顶层路由 — 老 ?tab=kanban /
-  // cookie=kanban 深链客户端转发到 /kanban (next.config redirects 匹配不了 query,
-  // 这里做客户端兜底, 老链接不 404)。
+  // Forward saved Kanban and IPA links to their shared page.
   useEffect(() => {
     if (initialTab === "kanban") {
       router.replace("/kanban");
+    } else if (initialTab === "ipa") {
+      const params = new URLSearchParams({ view: "IPA 流程图" });
+      router.replace(`/kanban?${params}`);
     }
   }, [initialTab, router]);
   // 切 tab 时同步写 cookie (per 2026-09-01 16:41 JST cookie-default 拍板)
@@ -362,11 +360,6 @@ export default function ProjectsClient({ initialTab }: { initialTab: ProjectsTab
     () => identities.filter((u) => projectMemberIds.includes(u.id)),
     [identities, projectMemberIds],
   );
-
-  // ---- Kanban 卡 Drawer 状态 (per 2026-08-31 12:07 JST 拍板: 替换 inline add) ----
-  // per 2026-11-17 去重: 任务看板已合并进 /kanban, 本页 Drawer 仅供 IPA 技能 tab
-  // 的任务卡打开 (onOpenTaskCard) 使用。
-  const [workItemDrawer, setWorkItemDrawer] = useState<WorkItemDrawerMode | null>(null);
 
   // ---- ProjectCalendar: project 过滤的 events ----
   const projectEvents = useMemo(
@@ -544,17 +537,17 @@ export default function ProjectsClient({ initialTab }: { initialTab: ProjectsTab
       />
 
       {/* ---- Project Telemetry Deck (3渲2 触觉物理卡片) ---- */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-        <CelCard3D className="h-full">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 [perspective:900px]">
+        <CelCard3D className="h-full" depthLayers>
           <Stat bare label="Open Tasks" value={kpis.open} hint="待处理 / 进行中" tone="info" />
         </CelCard3D>
-        <CelCard3D className="h-full">
+        <CelCard3D className="h-full" depthLayers>
           <Stat bare label="Completed" value={kpis.closed} hint="已闭环事项" tone="ok" />
         </CelCard3D>
-        <CelCard3D className="h-full">
+        <CelCard3D className="h-full" depthLayers>
           <Stat bare label="Active Agents" value={kpis.activeAgents} hint="自律代理人" tone="warn" />
         </CelCard3D>
-        <CelCard3D className="h-full">
+        <CelCard3D className="h-full" depthLayers>
           <Stat bare label="Worktrees" value={kpis.worktrees} hint="隔离工作区分支" tone="default" />
         </CelCard3D>
       </div>
@@ -573,20 +566,21 @@ export default function ProjectsClient({ initialTab }: { initialTab: ProjectsTab
             t.id === "backlog" ? projectWorkItems.filter((w) => w.status === "todo").length :
             t.id === "agents" ? projectMembers.length :
             t.id === "worktrees" ? projectWorktrees.length :
-            t.id === "ipa" ? IPA_SKILL_CATALOG.length :
             undefined,
         }))}
       />
 
       {/* ---- 下行 FilterBar: 筛选标签页里的内容 + timeline 子标签页 (per WBS §23.32-B) ---- */}
-      <ProjectsFilterBar
-        filter={projectFilter}
-        onChange={setProjectFilterWithUrl}
-        tab={tab}
-        memberChips={projectMembers.map((m) => ({ id: m.id, label: m.display_name }))}
-        calendarView={calendarView}
-        onCalendarViewChange={setCalendarView}
-      />
+      {tab !== "lane" && (
+        <ProjectsFilterBar
+          filter={projectFilter}
+          onChange={setProjectFilterWithUrl}
+          tab={tab}
+          memberChips={projectMembers.map((m) => ({ id: m.id, label: m.display_name }))}
+          calendarView={calendarView}
+          onCalendarViewChange={setCalendarView}
+        />
+      )}
 
       {/* ---- Tab content (per 2026-08-29 22:49 JST 拍板 5 tab; per 2026-11-17 去重
              Kanban 合并进 /kanban 顶层路由, 本页剩 Timeline / Backlog / Agents / Worktrees / IPA) ---- */}
@@ -753,23 +747,15 @@ export default function ProjectsClient({ initialTab }: { initialTab: ProjectsTab
         </div>
       )}
 
-      {tab === "ipa" && (
-        <div data-testid="projects-ipa-tab">
-          <DomainMarker domain="match" label="IPA 技能工作流 (per 2026-11-11 用户发令: 技能 = 任务卡, 与 kanban 同一套内容)" />
-          <IpaSkillWorkflowBoard
-            projectId={selectedProjectId}
-            tenantId={selectedProject?.tenant_id ?? "00000000-0000-0000-0000-000000000001"}
-            reporterId={selectedProject?.owner_id}
-            onOpenTaskCard={(workItemId) => setWorkItemDrawer({ kind: "view", workItemId })}
-          />
-          <WorkItemDetailDrawer
-            open={workItemDrawer}
-            onClose={() => setWorkItemDrawer(null)}
-            projectId={selectedProjectId}
-            projectKey={selectedProject?.key}
-            tenantId={selectedProject?.tenant_id}
-            reporterId={selectedProject?.owner_id}
-          />
+      {tab === "lane" && (
+        <div data-testid="projects-lane-tab" className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-ink-mute">{t.sidebar.projectDirectoryHint}</p>
+          <Link
+            href={selectedProjectId ? `/worktree?project_id=${encodeURIComponent(selectedProjectId)}` : "/worktree"}
+            className="btn-primary text-xs"
+          >
+            {t.sidebar.projectDirectoryTitle}
+          </Link>
         </div>
       )}
     </div>
@@ -817,11 +803,12 @@ function ProjectSwitcher({
             key={p.id}
             type="button"
             data-testid={`project-switcher-${p.id}`}
+            data-active={active ? "true" : "false"}
             onClick={() => onSelect(p.id)}
             className={
-              "group flex items-center gap-2 px-3 py-2 rounded border transition-colors whitespace-nowrap " +
+              "ui-3d-tab group flex items-center gap-2 px-3 py-2 rounded border transition-all whitespace-nowrap " +
               (active
-                ? "border-accent/60 bg-accent/10 text-ink"
+                ? "border-accent/60 bg-accent/10 text-ink font-bold"
                 : "border-line bg-bg-soft/40 text-ink-dim hover:border-accent/40 hover:text-ink")
             }
           >

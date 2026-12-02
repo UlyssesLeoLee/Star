@@ -4,6 +4,8 @@ MERGE (self:File {path:"frontend/src/app/(app)/kanban/page.test.tsx"})
 MERGE (localMode:Symbol {id:"frontend/src/app/(app)/kanban/page.test.tsx::shows_local_mode_label_without_host_session",kind:"test"})
 MERGE (serverMode:Symbol {id:"frontend/src/app/(app)/kanban/page.test.tsx::renders_server_truth_when_host_session_and_worktree_context_are_present",kind:"test"})
 MERGE (conflict:Symbol {id:"frontend/src/app/(app)/kanban/page.test.tsx::move_conflict_shows_explicit_feedback",kind:"test"})
+MERGE (noLocal:Symbol {id:"frontend/src/app/(app)/kanban/page.test.tsx::host_without_worktree_cannot_create_local_task",kind:"test"})
+MERGE (self)-[:DEFINES]->(noLocal)
 MERGE (self)-[:DEFINES]->(localMode)
 MERGE (self)-[:DEFINES]->(serverMode)
 MERGE (self)-[:DEFINES]->(conflict)
@@ -179,6 +181,20 @@ describe("KanbanPage P1 统一通道", () => {
     const drawer = await screen.findByTestId("work-item-drawer-root", {}, { timeout: 5000 });
     expect(drawer).toBeInTheDocument();
     expect(await screen.findByTestId("work-item-drawer-title")).toHaveValue("P1 统一卡");
+  });
+
+  it("宿主会话存在但未选 Worktree 时不落本地任务 (禁止本地冒充)", async () => {
+    const fetcher = vi.fn(async () =>
+      new Response(JSON.stringify(listEnvelope([])), { status: 200 }),
+    ) as unknown as typeof fetch;
+    renderServerHarness(fetcher);
+
+    await screen.findByTestId("kanban-data-source");
+    expect(screen.getByTestId("kanban-create-title")).toBeDisabled();
+    expect(screen.getByTestId("kanban-create-submit")).toBeDisabled();
+    expect(screen.getByTestId("kanban-create-disabled-hint")).toHaveTextContent("Worktree");
+    fireEvent.click(screen.getByTestId("kanban-create-submit"));
+    expect(useStore.getState().workItems).toHaveLength(0);
   });
 
   it("深链 ?work_item= 指向未水合的卡时不开空 Drawer (本地模式诚实留痕)", async () => {

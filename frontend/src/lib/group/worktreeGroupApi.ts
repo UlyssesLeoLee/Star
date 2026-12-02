@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=bdca515e15db24638fbcaedb839f285d9b6a5dc163543e955916c8a6acee506c
+@cypher schema=1 source_sha256=daa89cce9359882b3f65f2aa1f701eb44c7e6ada171cb9586540bb012ece1f5b
 MERGE (self:File {path:"frontend/src/lib/group/worktreeGroupApi.ts"})
 MERGE (client:Symbol {id:"frontend/src/lib/group/worktreeGroupApi.ts::WorktreeGroupApiClient",kind:"class"})
 MERGE (authFailure:Symbol {id:"frontend/src/lib/group/worktreeGroupApi.ts::WorktreeGroupApiClient.invalidateAuthorization",kind:"method"})
@@ -1376,6 +1376,166 @@ export class WorktreeGroupApiClient {
       },
     );
   }
+
+  async listScheduleRules(
+    projectId: string,
+    engineeringRunId: string,
+    query: ScheduleRuleListQuery = {},
+    signal?: AbortSignal,
+  ): Promise<ScheduleRulePage> {
+    if (!SCHEDULE_UUID_RE.test(projectId) || !SCHEDULE_UUID_RE.test(engineeringRunId)) {
+      throw new GroupApiError(400, "invalid_request", "Schedule rules require valid project and lane UUIDs.");
+    }
+    const limit = query.limit ?? DEFAULT_SCHEDULE_RULE_PAGE_LIMIT;
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_SCHEDULE_RULE_PAGE_LIMIT) {
+      throw new GroupApiError(400, "invalid_schedule_rule_page", "Schedule rule page limit must be between 1 and 100.");
+    }
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (query.after_rule_id !== undefined) {
+      if (!SCHEDULE_UUID_RE.test(query.after_rule_id) || query.after_rule_id === NIL_UUID) {
+        throw new GroupApiError(400, "invalid_schedule_rule_page", "Schedule rule pagination cursor must be a non-nil UUID.");
+      }
+      params.set("after_rule_id", query.after_rule_id);
+    }
+    const payload: unknown = await this.request(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/engineering-runs/${encodeURIComponent(engineeringRunId)}/automation/schedule-rules?${params.toString()}`,
+      { signal },
+    );
+    return validateScheduleRulePage(payload, projectId, engineeringRunId, query.after_rule_id);
+  }
+
+  listBiTaskEvents<T>(path: string, signal?: AbortSignal): Promise<T> {
+    if (!/^\/api\/v1\/engineering-runs\/[0-9a-f-]{36}\/bi\/task-events(?:\?.*)?$/i.test(path)) {
+      throw new GroupApiError(400, "invalid_request", "Invalid BI task-events route.");
+    }
+    return this.request(path, { signal });
+  }
+
+  getBiTaskSummary<T>(runId: string, signal?: AbortSignal): Promise<T> {
+    if (!SCHEDULE_UUID_RE.test(runId)) {
+      throw new GroupApiError(400, "invalid_request", "Invalid BI lane UUID.");
+    }
+    return this.request(`/api/v1/engineering-runs/${encodeURIComponent(runId)}/bi/task-summary`, { signal });
+  }
+}
+
+const SCHEDULE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NIL_UUID = "00000000-0000-0000-0000-000000000000";
+const DEFAULT_SCHEDULE_RULE_PAGE_LIMIT = 50;
+const MAX_SCHEDULE_RULE_PAGE_LIMIT = 100;
+
+export interface ScheduleRuleListQuery {
+  limit?: number;
+  after_rule_id?: string;
+}
+
+export interface ScheduleRuleRecord {
+  rule_id: string;
+  rule_version: number;
+  display_name: string;
+  enabled: boolean;
+  cron_expression: string;
+  time_zone: string;
+  project_id: string;
+  engineering_run_id: string;
+  worktree_id: string;
+  work_item_id: string;
+  run_as_actor_id: string;
+  changed_by?: string;
+  overlap_policy?: string;
+  misfire_policy?: string;
+  pause_policy?: string;
+  deadline_seconds?: number;
+  updated_at?: string;
+  created_at?: string;
+}
+
+export interface ScheduleRulePage {
+  project_id: string;
+  engineering_run_id: string;
+  rules: ScheduleRuleRecord[];
+  limit: number;
+  next_after_rule_id: string | null;
+}
+
+function validateScheduleRuleRecord(
+  raw: unknown,
+  expectedProjectId: string,
+  expectedRunId: string,
+): ScheduleRuleRecord {
+  if (!raw || typeof raw !== "object") {
+    throw new GroupApiError(502, "invalid_schedule_rule_response", "Schedule rule entry is not an object.");
+  }
+  const r = raw as Record<string, unknown>;
+  if (
+    typeof r.rule_id !== "string" || !SCHEDULE_UUID_RE.test(r.rule_id) || r.rule_id === NIL_UUID ||
+    typeof r.rule_version !== "number" || !Number.isInteger(r.rule_version) || r.rule_version <= 0 ||
+    typeof r.display_name !== "string" || !r.display_name.trim() ||
+    typeof r.enabled !== "boolean" ||
+    typeof r.cron_expression !== "string" || !r.cron_expression.trim() ||
+    typeof r.time_zone !== "string" || !r.time_zone.trim() ||
+    typeof r.project_id !== "string" || r.project_id.toLowerCase() !== expectedProjectId.toLowerCase() ||
+    typeof r.engineering_run_id !== "string" || r.engineering_run_id.toLowerCase() !== expectedRunId.toLowerCase() ||
+    typeof r.worktree_id !== "string" || !SCHEDULE_UUID_RE.test(r.worktree_id) ||
+    typeof r.work_item_id !== "string" || !SCHEDULE_UUID_RE.test(r.work_item_id) ||
+    typeof r.run_as_actor_id !== "string" || !SCHEDULE_UUID_RE.test(r.run_as_actor_id)
+  ) {
+    throw new GroupApiError(502, "invalid_schedule_rule_response", "Schedule rule payload failed contract validation.");
+  }
+  return r as unknown as ScheduleRuleRecord;
+}
+
+function validateScheduleRulePage(
+  raw: unknown,
+  expectedProjectId: string,
+  expectedRunId: string,
+  requestedAfterRuleId?: string,
+): ScheduleRulePage {
+  if (!raw || typeof raw !== "object") {
+    throw new GroupApiError(502, "invalid_schedule_rule_response", "Schedule rule page payload is not an object.");
+  }
+  const page = raw as Record<string, unknown>;
+  if (
+    typeof page.project_id !== "string" ||
+    page.project_id.toLowerCase() !== expectedProjectId.toLowerCase() ||
+    typeof page.engineering_run_id !== "string" ||
+    page.engineering_run_id.toLowerCase() !== expectedRunId.toLowerCase() ||
+    !Array.isArray(page.rules) ||
+    typeof page.limit !== "number" ||
+    !Number.isInteger(page.limit) ||
+    page.limit < 1 ||
+    page.limit > MAX_SCHEDULE_RULE_PAGE_LIMIT
+  ) {
+    throw new GroupApiError(502, "invalid_schedule_rule_response", "Schedule rule page metadata failed contract validation.");
+  }
+  if (page.rules.length > page.limit) {
+    throw new GroupApiError(502, "invalid_schedule_rule_response", "Schedule rule page exceeded declared limit.");
+  }
+  const rules = page.rules.map((item) => validateScheduleRuleRecord(item, expectedProjectId, expectedRunId));
+  let nextAfter: string | null = null;
+  if (page.next_after_rule_id !== null && page.next_after_rule_id !== undefined) {
+    if (
+      typeof page.next_after_rule_id !== "string" ||
+      !SCHEDULE_UUID_RE.test(page.next_after_rule_id) ||
+      page.next_after_rule_id === NIL_UUID
+    ) {
+      throw new GroupApiError(502, "invalid_schedule_rule_response", "Invalid next_after_rule_id cursor in response.");
+    }
+    if (
+      requestedAfterRuleId &&
+      page.next_after_rule_id.toLowerCase() === requestedAfterRuleId.toLowerCase()
+    ) {
+      throw new GroupApiError(502, "invalid_schedule_rule_response", "Schedule rule cursor did not advance.");
+    }
+    nextAfter = page.next_after_rule_id;
+  }
+  return {
+    project_id: page.project_id,
+    engineering_run_id: page.engineering_run_id,
+    rules,
+    limit: page.limit,
+    next_after_rule_id: nextAfter,
+  };
 }
 
 export interface CanvasOutboxCatchUpOptions {

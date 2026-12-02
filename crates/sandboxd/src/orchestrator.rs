@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=3ce4f55c1e6fefdb0fcd64bdcb4f61fa601401f1b3d154429bda0ca5ad51d6b8
+@cypher schema=1 source_sha256=f9fa3f92e6a23e352f6c8b3cf23996c79266b4760e26dc5aac2375fc87550593
 MERGE (self:File {path:"crates/sandboxd/src/orchestrator.rs"})
 @endcypher
 */
@@ -375,7 +375,7 @@ impl Orchestrator {
             .get(&session_id)
             .ok_or(SandboxdError::SessionNotFound(session_id))?
             .clone();
-        // DD §4.1: Created → Running 首个命令自动迁移; 终态拒绝
+        // DD §4.1: Created -> Running 首个命令自动迁移; 终态拒绝
         {
             let mut st = session.status.lock().expect("status mutex poisoned");
             match *st {
@@ -400,7 +400,9 @@ impl Orchestrator {
             session.workspace_id,
             session.actor_id,
         );
-        let _ = self.audit.record(&start_ev).await;
+        // 必要审计不可用时阻断 (per SANDBOX-BASIC-DESIGN-002.md §1.3 FR-7.1)。
+        // 不执行任何命令，直到 ProcessStart 成功写入审计链。
+        self.audit.record(&start_ev).await?;
         session.logs.push(
             session_id,
             pb::log_entry::EventType::ProcessStart,
@@ -412,7 +414,7 @@ impl Orchestrator {
         self.running_commands.fetch_sub(1, Ordering::SeqCst);
         session.in_flight.fetch_sub(1, Ordering::SeqCst);
         let run_result = result?;
-        // 违规分类 → metrics (per FR-6.1)
+        // 违规分类 -> metrics (per FR-6.1)
         self.classify_violations(&run_result.hit_violations);
         // DD §3.2: audit ProcessExit
         let exit_ev = AuditEvent::audit_event(
@@ -426,7 +428,8 @@ impl Orchestrator {
             session.workspace_id,
             session.actor_id,
         );
-        let _ = self.audit.record(&exit_ev).await;
+        // 必要审计不可用时阻断 (per SANDBOX-BASIC-DESIGN-002.md §1.3 FR-7.1)。
+        self.audit.record(&exit_ev).await?;
         session.logs.push(
             session_id,
             pb::log_entry::EventType::ProcessExit,

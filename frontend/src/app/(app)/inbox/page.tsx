@@ -1,16 +1,72 @@
 /*
-@cypher schema=1 source_sha256=5c7324e3a683433437dc7529ee202bf0f1e1d9eb600c94229bbc1875585e5ea0
+@cypher schema=1 source_sha256=b719edd45a006c4cea8a56d33ade3702cc8d839d2ef89c21e486642ce1e76731
 MERGE (self:File {path:"frontend/src/app/(app)/inbox/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/inbox/page.tsx::InboxPage",kind:"component"})
 MERGE (notifApi:File {path:"frontend/src/lib/notifications/notificationsApi.ts"})
 MERGE (notifTypes:File {path:"frontend/src/types/notifications.ts"})
 MERGE (realMode:File {path:"frontend/src/mocks/real-mode.ts"})
 MERGE (statusNotice:File {path:"frontend/src/components/status/StatusNotice.tsx"})
+MERGE (load:Symbol {id:"frontend/src/app/(app)/inbox/page.tsx::InboxPage.load",kind:"function"})
+MERGE (toggle:Symbol {id:"frontend/src/app/(app)/inbox/page.tsx::InboxPage.toggleRead",kind:"function"})
+MERGE (generation:Symbol {id:"frontend/src/app/(app)/inbox/page.tsx::InboxPage.requestGeneration",kind:"state"})
+MERGE (pending:Symbol {id:"frontend/src/app/(app)/inbox/page.tsx::InboxPage.pendingToggleIds",kind:"state"})
+MERGE (admission:Symbol {id:"frontend/src/app/(app)/inbox/page.tsx::InboxPage.mutationAdmission",kind:"state"})
+MERGE (unconfirmed:Symbol {id:"frontend/src/app/(app)/inbox/page.tsx::InboxPage.writeUnconfirmed",kind:"state"})
+MERGE (unconfirmedRef:Symbol {id:"frontend/src/app/(app)/inbox/page.tsx::InboxPage.unconfirmedWrite",kind:"state"})
+MERGE (snapshotRead:Symbol {id:"frontend/src/app/(app)/inbox/page.tsx::InboxPage.snapshotRead",kind:"state"})
+MERGE (markUnconfirmed:Symbol {id:"frontend/src/app/(app)/inbox/page.tsx::InboxPage.markUnconfirmed",kind:"function"})
+MERGE (reconcile:Symbol {id:"frontend/src/app/(app)/inbox/page.tsx::InboxPage.reconcile",kind:"function"})
+MERGE (storage:Symbol {id:"frontend/src/app/(app)/inbox/page.tsx::InboxPage.onStorage",kind:"function"})
+MERGE (storageKeys:Symbol {id:"frontend/src/app/(app)/inbox/page.tsx::REAL_MODE_STORAGE_KEYS",kind:"constant"})
+MERGE (listNotifications:Symbol {id:"frontend/src/lib/notifications/notificationsApi.ts::listNotifications",kind:"function"})
+MERGE (markRead:Symbol {id:"frontend/src/lib/notifications/notificationsApi.ts::markRead",kind:"function"})
+MERGE (markUnread:Symbol {id:"frontend/src/lib/notifications/notificationsApi.ts::markUnread",kind:"function"})
 MERGE (self)-[:DEFINES]->(page)
+MERGE (page)-[:DEFINES]->(load)
+MERGE (page)-[:DEFINES]->(toggle)
+MERGE (page)-[:DEFINES]->(generation)
+MERGE (page)-[:DEFINES]->(pending)
+MERGE (page)-[:DEFINES]->(admission)
+MERGE (page)-[:DEFINES]->(unconfirmed)
+MERGE (page)-[:DEFINES]->(unconfirmedRef)
+MERGE (page)-[:DEFINES]->(snapshotRead)
+MERGE (page)-[:DEFINES]->(markUnconfirmed)
+MERGE (page)-[:DEFINES]->(reconcile)
+MERGE (page)-[:DEFINES]->(storage)
+MERGE (self)-[:DEFINES]->(storageKeys)
 MERGE (self)-[:IMPORTS]->(notifApi)
 MERGE (self)-[:IMPORTS]->(notifTypes)
 MERGE (self)-[:IMPORTS]->(realMode)
 MERGE (self)-[:IMPORTS]->(statusNotice)
+MERGE (load)-[:CALLS]->(listNotifications)
+MERGE (toggle)-[:CALLS]->(markRead)
+MERGE (toggle)-[:CALLS]->(markUnread)
+MERGE (load)-[:READS]->(generation)
+MERGE (load)-[:WRITES]->(generation)
+MERGE (load)-[:WRITES]->(pending)
+MERGE (load)-[:WRITES]->(admission)
+MERGE (load)-[:READS]->(unconfirmedRef)
+MERGE (load)-[:WRITES]->(snapshotRead)
+MERGE (toggle)-[:READS]->(generation)
+MERGE (toggle)-[:WRITES]->(generation)
+MERGE (toggle)-[:READS]->(pending)
+MERGE (toggle)-[:WRITES]->(pending)
+MERGE (toggle)-[:READS]->(admission)
+MERGE (toggle)-[:WRITES]->(admission)
+MERGE (toggle)-[:CALLS]->(markUnconfirmed)
+MERGE (storage)-[:WRITES]->(generation)
+MERGE (storage)-[:WRITES]->(pending)
+MERGE (storage)-[:WRITES]->(admission)
+MERGE (storage)-[:CALLS]->(markUnconfirmed)
+MERGE (storage)-[:READS]->(pending)
+MERGE (storage)-[:WRITES]->(snapshotRead)
+MERGE (storage)-[:READS]->(storageKeys)
+MERGE (markUnconfirmed)-[:WRITES]->(admission)
+MERGE (markUnconfirmed)-[:WRITES]->(unconfirmedRef)
+MERGE (markUnconfirmed)-[:WRITES]->(unconfirmed)
+MERGE (markUnconfirmed)-[:WRITES]->(snapshotRead)
+MERGE (reconcile)-[:READS]->(pending)
+MERGE (reconcile)-[:CALLS]->(load)
 @endcypher
 */
 "use client";
@@ -26,7 +82,7 @@ MERGE (self)-[:IMPORTS]->(statusNotice)
 //   已读/未读: PATCH /api/v1/notifications/{id} (乐观更新 + 失败回滚)
 // =====================================================================
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, CheckCircle2, GitBranch, RefreshCw } from "lucide-react";
 import { clsx } from "clsx";
 import { getRealModeState } from "@/mocks/real-mode";
@@ -75,7 +131,9 @@ function relativeTime(iso: string, language: string): string {
   return new Intl.DateTimeFormat(locale, { year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 }
 
-type LoadState = "loading" | "ready" | "error";
+type LoadState = "loading" | "ready" | "error" | "configuration-changed";
+
+const REAL_MODE_STORAGE_KEYS = new Set(["real_api_key", "real_api_base", "use_real_api"]);
 
 export default function InboxPage() {
   const { t, tx, language } = useTranslation();
@@ -84,12 +142,33 @@ export default function InboxPage() {
   const [loadError, setLoadError] = useState<unknown>(null);
   const [activeCategory, setActiveCategory] = useState<Category>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [toggleErrorId, setToggleErrorId] = useState<string | null>(null);
+  const [writeUnconfirmed, setWriteUnconfirmed] = useState(false);
+  const [snapshotRead, setSnapshotRead] = useState(false);
+  // An authorization failure retires all requests that could restore old data.
+  const requestGeneration = useRef(0);
+  // This ref closes the interval before a retired view has re-rendered.
+  const mutationAdmission = useRef(false);
+  const unconfirmedWrite = useRef(false);
+  const pendingToggleIds = useRef(new Set<string>());
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
+
+  const markUnconfirmed = useCallback(() => {
+    mutationAdmission.current = false;
+    unconfirmedWrite.current = true;
+    setWriteUnconfirmed(true);
+    setSnapshotRead(false);
+  }, []);
 
   const load = useCallback(async () => {
+    mutationAdmission.current = false;
+    const generation = ++requestGeneration.current;
+    pendingToggleIds.current.clear();
+    setPendingIds(new Set());
+    setNotifs([]);
+    setSelectedId(null);
     setLoadState("loading");
     setLoadError(null);
-    setToggleErrorId(null);
+    setSnapshotRead(false);
     // 未配置 real-mode → 诚实未接入 (不发请求, 原因直接给用户)
     if (!getRealModeState().enabled) {
       setLoadError(new NotificationsApiError("real-mode 未开启", "real_mode_disabled"));
@@ -99,35 +178,96 @@ export default function InboxPage() {
     try {
       // 一次拉满当前单页上限 (后端 limit clamp 1..=200), 不做分页 UI
       const data = await listNotifications({ limit: 200 });
+      if (generation !== requestGeneration.current) return;
+      mutationAdmission.current = !unconfirmedWrite.current;
+      setSnapshotRead(unconfirmedWrite.current);
       setNotifs(data);
       setLoadState("ready");
       setSelectedId((prev) =>
         prev && data.some((n) => n.id === prev) ? prev : (data[0]?.id ?? null),
       );
     } catch (err) {
+      if (generation !== requestGeneration.current) return;
+      mutationAdmission.current = false;
       setNotifs([]);
+      setSelectedId(null);
       setLoadError(err);
       setLoadState("error");
     }
   }, []);
 
   useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && !REAL_MODE_STORAGE_KEYS.has(event.key)) return;
+      if (event.storageArea) {
+        try {
+          if (event.storageArea !== window.localStorage) return;
+        } catch {
+          // If storage access is unavailable, retire the view rather than trusting it.
+        }
+      }
+      mutationAdmission.current = false;
+      requestGeneration.current += 1;
+      if (pendingToggleIds.current.size > 0) markUnconfirmed();
+      pendingToggleIds.current.clear();
+      setPendingIds(new Set());
+      setNotifs([]);
+      setSelectedId(null);
+      setSnapshotRead(false);
+      setLoadError(null);
+      setLoadState("configuration-changed");
+    };
+    window.addEventListener("storage", onStorage);
     void load();
-  }, [load]);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      mutationAdmission.current = false;
+      requestGeneration.current += 1;
+      pendingToggleIds.current.clear();
+    };
+  }, [load, markUnconfirmed]);
+
+  const reconcile = () => {
+    // A still-running write can commit after a read; wait until it has settled.
+    if (pendingToggleIds.current.size === 0) void load();
+  };
 
   // 已读/未读切换: 乐观更新 + 失败回滚 (真实 API)
   const toggleRead = async (n: Notification) => {
+    if (!mutationAdmission.current || loadState !== "ready" || pendingToggleIds.current.has(n.id)) return;
+    const generation = requestGeneration.current;
+    pendingToggleIds.current.add(n.id);
+    setPendingIds(new Set(pendingToggleIds.current));
     const nextRead = !n.read;
-    setToggleErrorId(null);
     setNotifs((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: nextRead } : x)));
     try {
       const updated = nextRead ? await markRead(n.id) : await markUnread(n.id);
+      if (generation !== requestGeneration.current) return;
       // 以真实后端响应为准对齐
       setNotifs((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: updated.read } : x)));
-    } catch {
-      // 失败回滚
+    } catch (err) {
+      if (generation !== requestGeneration.current) return;
+      if (err instanceof NotificationsApiError && err.code === "unauthorized") {
+        mutationAdmission.current = false;
+        requestGeneration.current += 1;
+        if (pendingToggleIds.current.size > 1) markUnconfirmed();
+        pendingToggleIds.current.clear();
+        setPendingIds(new Set());
+        setNotifs([]);
+        setSelectedId(null);
+        setSnapshotRead(false);
+        setLoadError(err);
+        setLoadState("error");
+        return;
+      }
+      // Restore only the displayed value. The server may already have committed.
+      markUnconfirmed();
       setNotifs((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: n.read } : x)));
-      setToggleErrorId(n.id);
+    } finally {
+      if (generation === requestGeneration.current) {
+        pendingToggleIds.current.delete(n.id);
+        setPendingIds(new Set(pendingToggleIds.current));
+      }
     }
   };
 
@@ -150,11 +290,20 @@ export default function InboxPage() {
   let notice: { state: NoticeState; title: string; hint: string } | null = null;
   if (loadState === "loading") {
     notice = { state: "loading", title: t.inbox.loadingTitle, hint: t.inbox.loadingHint };
+  } else if (loadState === "configuration-changed") {
+    const hint = language === "ja"
+      ? "通知接続の設定が変更されました。設定を確認してから再試行してください。"
+      : language === "en"
+        ? "Notification connection settings changed. Check them and retry."
+        : "通知连接设置已变化，请确认设置后重试。";
+    notice = { state: "disconnected", title: t.inbox.disconnectedTitle, hint };
   } else if (loadState === "error") {
     if (loadError instanceof NotificationsApiError && loadError.code === "real_mode_disabled") {
       notice = { state: "disconnected", title: t.inbox.disconnectedTitle, hint: t.inbox.notConfiguredHint };
     } else {
-      const inferred = inferNoticeState(loadError);
+      const inferred = loadError instanceof NotificationsApiError && loadError.code === "unauthorized"
+        ? "unauthorized"
+        : inferNoticeState(loadError);
       if (inferred === "unauthorized") {
         notice = { state: "unauthorized", title: t.inbox.unauthorizedTitle, hint: t.inbox.unauthorizedHint };
       } else if (inferred === "disconnected") {
@@ -170,14 +319,14 @@ export default function InboxPage() {
   return (
     <div className="flex h-full flex-col bg-bg" data-testid="inbox-page">
       {/* 头部: 全局 / 收件箱 */}
-      <header className="border-b border-line bg-bg-card px-4 py-3 flex items-center justify-between">
+      <header className="border-b-2 border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-card,var(--color-surface-2))] px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2 text-sm">
           <span className="text-ink-dim">{t.inbox.global}</span>
           <span className="text-ink-dim">/</span>
-          <h1 className="font-bold text-ink">{t.pageTitles["/inbox"].title}</h1>
+          <h1 className="font-black text-ink">{t.pageTitles["/inbox"].title}</h1>
           {loadState === "ready" && (
             <span
-              className="text-[10px] px-1.5 py-0.5 rounded-full bg-err/10 text-err font-semibold"
+              className="anime-hud-tag"
               data-testid="inbox-unread-count"
             >
               {unread}
@@ -187,15 +336,16 @@ export default function InboxPage() {
       </header>
 
       {/* 分类 tabs */}
-      <div data-testid="inbox-categories" className="border-b border-line bg-bg-card px-3 flex items-center gap-1">
+      <div data-testid="inbox-categories" className="border-b border-line bg-bg-card px-3 py-1 flex items-center gap-1.5">
         {CATEGORY_IDS.map((cat) => (
           <button
             key={cat}
             type="button"
             onClick={() => setActiveCategory(cat)}
             data-testid={`inbox-category-${cat}`}
+            data-active={activeCategory === cat ? "true" : "false"}
             className={clsx(
-              "px-3 py-2 text-sm border-b-2 -mb-px transition-colors",
+              "ui-3d-tab px-3 py-2 text-sm border-b-2 -mb-px transition-all",
               activeCategory === cat
                 ? "border-accent text-accent font-semibold"
                 : "border-transparent text-ink-dim hover:text-ink",
@@ -205,6 +355,40 @@ export default function InboxPage() {
           </button>
         ))}
       </div>
+
+      {loadState === "ready" && writeUnconfirmed && (
+        <div className="space-y-2 border-b border-line p-3" data-testid="inbox-write-unconfirmed">
+          <StatusNotice
+            state="failed"
+            title={language === "ja" ? "更新結果を確認できません" : language === "en" ? "Update result unconfirmed" : "写入结果待确认"}
+            hint={snapshotRead
+              ? language === "ja"
+                ? "現在のスナップショットを読み込みましたが、以前の更新はその後に完了する可能性があります。結果は未確認のため、更新は無効です。"
+                : language === "en"
+                  ? "The current snapshot was read, but the earlier update may complete later. Its result remains unconfirmed and updates are disabled."
+                  : "已读取当前快照，但此前写入可能在读取后才完成；结果仍未确认，写入暂不可用。"
+              : language === "ja"
+                ? "表示のみ元に戻しました。サーバーで更新済みの可能性があります。現在のスナップショットを読んでも結果は未確認のままです。"
+                : language === "en"
+                  ? "Only the displayed state was restored. The server may have applied the update. A snapshot cannot confirm its final result."
+                  : "仅恢复了显示状态；服务端可能已完成写入。读取当前快照后，结果仍待确认。"}
+          />
+          <button
+            type="button"
+            onClick={reconcile}
+            disabled={pendingIds.size > 0}
+            data-testid="inbox-reconcile"
+            className="btn cel-btn-3d inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-line text-ink-dim hover:bg-bg-soft disabled:opacity-50"
+          >
+            <RefreshCw size={12} /> {language === "ja" ? "現在の状態を読み込む" : language === "en" ? "Read current snapshot" : "读取当前快照"}
+          </button>
+          {pendingIds.size > 0 && (
+            <p className="text-xs text-ink-mute">
+              {language === "ja" ? "他の更新が完了するまでお待ちください。" : language === "en" ? "Waiting for other updates to finish." : "正在等待其他更新结束。"}
+            </p>
+          )}
+        </div>
+      )}
 
       {notice ? (
         // 未接入 / 未授权 / 加载 / 失败 / 空 — 诚实展示, 绝不回落 mock
@@ -216,12 +400,12 @@ export default function InboxPage() {
                 {t.inbox.errorDetailLabel}: {errText(loadError)}
               </p>
             )}
-            {loadState === "error" && (
+            {(loadState === "error" || loadState === "configuration-changed") && (
               <button
                 type="button"
                 onClick={() => void load()}
                 data-testid="inbox-retry"
-                className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-line text-ink-dim hover:bg-bg-soft"
+                className="btn cel-btn-3d inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-line text-ink-dim hover:bg-bg-soft"
               >
                 <RefreshCw size={12} /> {t.inbox.retry}
               </button>
@@ -232,7 +416,7 @@ export default function InboxPage() {
         /* 列表 + 详情 */
         <div className="flex flex-1 min-h-0">
           {/* 消息列表 */}
-          <ul className="w-96 shrink-0 border-r border-line overflow-y-auto" data-testid="inbox-list">
+          <ul className="w-96 shrink-0 border-r border-line overflow-y-auto [perspective:900px]" data-testid="inbox-list">
             {visible.map((n) => {
               const cat = categoryOf(n);
               return (
@@ -241,8 +425,10 @@ export default function InboxPage() {
                   data-testid={`inbox-item-${n.id}`}
                   onClick={() => setSelectedId(n.id)}
                   className={clsx(
-                    "px-4 py-3 border-b border-line/60 cursor-pointer transition-colors",
-                    selectedId === n.id ? "bg-accent/5 border-l-2 border-l-accent" : "hover:bg-bg-soft/60",
+                    "px-4 py-3 border-b border-line/60 cursor-pointer transition-all duration-150",
+                    selectedId === n.id
+                      ? "bg-accent/5 border-l-2 border-l-accent shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_3px_0_0_var(--cel-ink)]"
+                      : "hover:bg-bg-soft/60 hover:translate-x-0.5",
                     n.read && "opacity-60",
                   )}
                 >
@@ -269,7 +455,7 @@ export default function InboxPage() {
           {/* 详情面板 */}
           <aside className="flex-1 min-w-0 overflow-y-auto p-4">
             {selected ? (
-              <div data-testid="inbox-detail" className="bg-bg-card rounded-xl border border-line p-4">
+              <div data-testid="inbox-detail" className="card rounded-xl p-4">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className={clsx(
                     "text-[10px] px-1.5 py-0.5 rounded border",
@@ -289,7 +475,7 @@ export default function InboxPage() {
                       target="_blank"
                       rel="noopener noreferrer"
                       data-testid="inbox-open-branch"
-                      className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-accent text-white hover:bg-accent/90"
+                      className="btn-primary cel-btn-3d flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg"
                     >
                       <GitBranch size={12} /> {t.inbox.openInBranch}
                     </a>
@@ -297,17 +483,13 @@ export default function InboxPage() {
                   <button
                     type="button"
                     onClick={() => void toggleRead(selected)}
+                    disabled={writeUnconfirmed || pendingIds.has(selected.id)}
                     data-testid="inbox-mark-read"
-                    className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-line text-ink-dim hover:bg-bg-soft"
+                    className="btn cel-btn-3d flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-line text-ink-dim hover:bg-bg-soft"
                   >
                     <CheckCircle2 size={12} /> {selected.read ? t.inbox.markUnread : t.inbox.markRead}
                   </button>
                 </div>
-                {toggleErrorId === selected.id && (
-                  <div className="mt-3">
-                    <StatusNotice state="failed" title={t.inbox.loadFailedTitle} hint={t.inbox.toggleFailedHint} />
-                  </div>
-                )}
               </div>
             ) : (
               <div className="h-full flex items-center justify-center text-ink-mute text-sm">

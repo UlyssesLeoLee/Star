@@ -77,7 +77,7 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
 - [ ] 7.3 桌面尺寸/窄窗口/缩放/字号/对比度/键盘/焦点/无障碍检查
 - [◐] 7.4 ProjectRunTree 已虚拟化 (rows.slice + VIEWPORT_HEIGHT/OVERSCAN) — 聊天/事件/日志未做有界
 - [ ] 7.5 Hooks 保持"高级设置→Hooks"; Worktree/Lane Detail/BI 展示有效策略并深链
-- [ ] 7.6 修复 Lane 插件页 `/settings?tab=integrations` 未被设置页映射、回落 MCP 的深链；复核 Hooks/Skills/MCP/Plugins 的授权投影和入口。
+- [◐] 7.6 修复 Lane 插件页 `/settings?tab=integrations` 未被设置页映射、回落 MCP 的深链（`LEGACY_TAB_MAP` 已修复并经 Vitest 验证）；Hooks/Skills/MCP/Plugins 的授权投影复核待补。
 
 ### Phase 8 — 实施验收 (贯穿)
 - [x] 8.1 全 session 每批提交均过 tsc 0 / vitest 128·1064 / cgg stamp / 浏览器实测 (自审报告 2026-11-15)
@@ -104,3 +104,4 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
 | 2026-11-15 | v1.4 | 实际状态全量同步: ◐ 半完成项标注意外; 移交 Codex (MAGOS disarm 命令交付用户终端) | 本提交 |
 | 2026-11-15 | v1.5 | 结构定版: Agent 中心拆分 (90111428) + workflow 回归 canvas「流程」标签 (e804a570) + rail 顶格/agent 设置 (d05c6e3c) + 任务卡子窗口全站统一 (3cc5b6b7); WBS 状态回写 | 本提交 |
 | 2026-11-23 | v1.6 | 登记缺陷抽屉接线、剩余 P0 闭环和设置深链；区分 ddb0b6a6 验收与后续 dev/main 代码状态 | 工作区 |
+| 2026-12-02 | v1.7 | 完成 7.6 深链映射修复与测试验证，标记 7.6 为 ◐；同步记录 `navStore` 升级、快捷入口文案、共享宿主代际失效与 `/workflow` 只读 Schedule 规则接线进展 | 工作区 |

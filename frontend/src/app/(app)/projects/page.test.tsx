@@ -1,6 +1,10 @@
 /*
-@cypher schema=1 source_sha256=df4da2b171d4cbf347ed9f58734a6e9b8e923bbea16718e05df4febbdaf0c5ef
+@cypher schema=1 source_sha256=646bf478053201d3e9d37e1d7d7ea8ce3315edac084bd4b31320cafe15547952
 MERGE (self:File {path:"frontend/src/app/(app)/projects/page.test.tsx"})
+MERGE (suite:Symbol {id:"frontend/src/app/(app)/projects/page.test.tsx::ProjectsPage",kind:"suite"})
+MERGE (client:Symbol {id:"frontend/src/app/(app)/projects/ProjectsClient.tsx::ProjectsClient",kind:"component"})
+MERGE (self)-[:DEFINES]->(suite)
+MERGE (suite)-[:TESTS]->(client)
 @endcypher
 */
 // =====================================================================
@@ -82,7 +86,7 @@ describe("ProjectsPage", () => {
     resetStore();
   });
 
-  it("renders project switcher + 5 tabs by default (per 2026-11-17 去重: Kanban 已移入 /kanban)", () => {
+  it("renders the project switcher and current tabs", () => {
     renderWithI18n(<ProjectsClient initialTab="backlog" />);
     // switcher
     expect(screen.getByTestId("project-switcher")).toBeTruthy();
@@ -90,12 +94,13 @@ describe("ProjectsPage", () => {
     expect(screen.getByTestId("project-switcher-prj-physis")).toBeTruthy();
     expect(screen.getByTestId("project-switcher-prj-stargate")).toBeTruthy();
     expect(screen.getByTestId("project-switcher-prj-mobile")).toBeTruthy();
-    // 5 个 tab 渲染 (Timeline / Backlog / Agents / Worktrees / IPA 技能)
+    // Project views available in the tab bar.
     expect(screen.getByRole("tab", { name: /Timeline|时间线|甘特/i })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Backlog|待办池|待办/i })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Agents|Agent/i })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Worktrees|Worktree/i })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /IPA/i })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Lane/i })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: /IPA/i })).toBeNull();
     // per 2026-11-17 去重: Kanban tab 不再渲染
     expect(screen.queryByRole("tab", { name: /Kanban|看板/i })).toBeNull();
     // 默认 backlog tab
@@ -112,6 +117,22 @@ describe("ProjectsPage", () => {
   it("legacy initialTab=kanban 客户端转发 /kanban (per 2026-11-17 去重, 老链接不 404)", () => {
     renderWithI18n(<ProjectsClient initialTab="kanban" />);
     expect(mockReplace).toHaveBeenCalledWith("/kanban");
+  });
+
+  it("opens the project directory from the Lane tab", () => {
+    renderWithI18n(<ProjectsClient initialTab="backlog" />);
+    fireEvent.click(screen.getByTestId("project-switcher-prj-stargate"));
+    fireEvent.click(screen.getByRole("tab", { name: /Lane/i }));
+    expect(screen.getByTestId("projects-lane-tab")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Project 目录" })).toHaveAttribute("href", "/worktree?project_id=prj-stargate");
+  });
+
+  it("redirects a legacy IPA link to the Kanban IPA view", () => {
+    renderWithI18n(<ProjectsClient initialTab="ipa" />);
+    expect(mockReplace).toHaveBeenCalled();
+    const href = new URL(mockReplace.mock.calls[0][0], window.location.origin);
+    expect(href.pathname).toBe("/kanban");
+    expect(href.searchParams.get("view")).toBe("IPA 流程图");
   });
 
   it("Timeline tab renders Gantt and Calendar", () => {

@@ -18,7 +18,7 @@
 //   cookies.server.ts 加 import "server-only" 让 client bundle 完全不含 next/headers.
 // =====================================================================
 /*
-@cypher schema=1 source_sha256=7b07c5f46668c28db612c3c1c6b0cdefad3f85bd068b043040cca8a13bf858fe
+@cypher schema=1 source_sha256=874ef4f1f2d3c8096f432c5cca443c7f60a552342cd3c417cd8cc8971267e7f7
 MERGE (self:File {path:"frontend/src/lib/cookies.ts"})
 MERGE (tabType:Type {id:"frontend/src/lib/cookies.ts::ProjectsTabId",kind:"type"})
 MERGE (validTabs:Symbol {id:"frontend/src/lib/cookies.ts::VALID_PROJECTS_TABS",kind:"constant"})
@@ -41,7 +41,8 @@ export const VALID_PROJECTS_TABS = [
   "backlog",
   "agents",
   "worktrees",
-  "ipa",
+  "lane",
+  "ipa", // Legacy link to the Kanban IPA view.
 ] as const;
 
 export type ProjectsTabId = (typeof VALID_PROJECTS_TABS)[number];

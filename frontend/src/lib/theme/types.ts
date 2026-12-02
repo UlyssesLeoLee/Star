@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=9571c94861b789fb86b81036b126a854e06334796d4b9c9c969efa7d2682d8f6
+@cypher schema=1 source_sha256=f55549b441619fe8b1571074154bbff6ac0a14e7fc2cd8b50c536f87d0ee52cf
 MERGE (self:File {path:"frontend/src/lib/theme/types.ts"})
 @endcypher
 */
@@ -68,6 +68,7 @@ const STAR_LIGHT_PALETTE: ColorToken[] = [
 const STAR_DARK_PALETTE: ColorToken[] = [
   { name: "--color-primary", hex: "#00F0FF" },
   { name: "--color-secondary", hex: "#FF2A85" },
+  { name: "--color-accent", hex: "#FFC400" },
   { name: "--color-success", hex: "#10B981" },
   { name: "--color-warning", hex: "#F59E0B" },
   { name: "--color-danger", hex: "#FF3366" },
@@ -153,18 +154,20 @@ const STAR_CEL_PALETTE: ColorToken[] = [
   { name: "--color-border", hex: "#1E293B" },
 ];
 
+/** Star 调色板 — Physis 3D 图论构造 (参考 GOSKernel N.12 深空观测台 + 电光青/品红双主色) */
 const STAR_PHYSIS_PALETTE: ColorToken[] = [
-  { name: "--color-primary", hex: "#7C8CFF" },
-  { name: "--color-secondary", hex: "#9C6BFF" },
-  { name: "--color-success", hex: "#5AD2FF" },
-  { name: "--color-warning", hex: "#FFB86B" },
-  { name: "--color-danger", hex: "#FF5C7A" },
-  { name: "--color-neutral", hex: "#AAB3E8" },
+  { name: "--color-primary", hex: "#4AD0FF" },
+  { name: "--color-secondary", hex: "#FF3D8B" },
+  { name: "--color-accent", hex: "#FFA14A" },
+  { name: "--color-success", hex: "#4ADF95" },
+  { name: "--color-warning", hex: "#FFA14A" },
+  { name: "--color-danger", hex: "#FF3D8B" },
+  { name: "--color-neutral", hex: "#A4B0C0" },
   { name: "--color-surface", hex: "#0B0E1C" },
   { name: "--color-surface-2", hex: "#12163A" },
-  { name: "--color-text", hex: "#E2E8FF" },
-  { name: "--color-text-dim", hex: "#AAB3E8" },
-  { name: "--color-border", hex: "#2B3163" },
+  { name: "--color-text", hex: "#EEF2F8" },
+  { name: "--color-text-dim", hex: "#A4B0C0" },
+  { name: "--color-border", hex: "#2A3B6E" },
 ];
 
 /** 间距 token (4px 基础栅格) */
@@ -256,12 +259,12 @@ export const THEMES: ThemeDefinition[] = [
   },
   {
     id: "physis",
-    displayName: "Physis 3D 物理",
+    displayName: "Physis 3D 图论",
     isDark: true,
     colors: STAR_PHYSIS_PALETTE,
     spacings: STAR_SPACING,
     radii: CEL_RADII,
-    version: 1,
+    version: 2,
   },
 ];
 

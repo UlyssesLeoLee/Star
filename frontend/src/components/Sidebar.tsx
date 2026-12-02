@@ -27,6 +27,7 @@ import { clsx } from "clsx";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useEffect } from "react";
 import { ProjectNavigation } from "@/components/nav/ProjectNavigation";
+import { ShortcutButtons } from "@/components/nav/ShortcutButtons";
 import { SidebarShortcuts } from "@/components/nav/SidebarShortcuts";
 import { GuardedLink } from "@/components/navigation/GuardedLink";
 import { ProjectRunTree } from "@/components/run/ProjectRunTree";
@@ -64,22 +65,36 @@ export function Sidebar() {
       data-fold={sidebarFold}
       data-nav-model="project-lane"
       className={clsx(
-        "sticky top-0 z-40 hidden h-dvh shrink-0 flex-col border-r border-line bg-bg-card text-ink transition-[width] md:flex",
+        "sticky top-0 z-40 hidden h-dvh shrink-0 flex-col border-r-2 border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-card,var(--color-surface-2))] text-[var(--cel-text-primary,var(--color-text))] transition-[width] md:flex",
         collapsed ? "w-16" : "w-64",
       )}
     >
       <div
         data-testid="sidebar-brand-block"
-        className={clsx("flex shrink-0 items-center border-b border-line", collapsed ? "flex-col gap-2 px-2 py-3" : "justify-between px-3 py-3")}
+        className={clsx(
+          "flex shrink-0 items-center border-b-2 border-[var(--cel-ink,var(--color-border))]",
+          collapsed ? "flex-col gap-2 px-2 py-3" : "h-[76px] justify-between px-3.5 bg-screentone-dense",
+        )}
       >
         <GuardedLink
           href="/worktree"
           aria-label={t.ariaLabels.starHome}
           data-testid="sidebar-brand"
-          className="flex min-w-0 items-center gap-2.5 rounded focus-visible:outline focus-visible:outline-accent"
+          className="group flex min-w-0 items-center gap-2.5 focus-visible:outline focus-visible:outline-accent [perspective:700px]"
         >
-          <img src="/sidebar-icon.png" width={36} height={36} alt="" className="size-9 shrink-0 rounded border border-line object-cover" />
-          {!collapsed && <span className="truncate text-base font-bold tracking-wide">STAR</span>}
+          <img
+            src="/sidebar-icon.png"
+            width={36}
+            height={36}
+            alt=""
+            className="cel-btn-3d size-9 shrink-0 border-2 border-[var(--cel-ink,var(--color-border))] object-cover shadow-[0_3px_0_0_var(--cel-ink)] transition-transform duration-150 group-hover:-translate-y-0.5"
+          />
+          {!collapsed && (
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate text-sm font-black tracking-wider leading-tight">STAR</span>
+              <span className="font-mono text-[9px] font-bold tracking-widest text-[var(--cel-gold,var(--color-accent))]">CORE // NAV</span>
+            </span>
+          )}
         </GuardedLink>
         <button
           type="button"
@@ -87,13 +102,15 @@ export function Sidebar() {
           title={foldLabel}
           aria-label={foldLabel}
           data-testid="sidebar-fold-toggle"
-          className="shrink-0 rounded p-1.5 text-ink-mute hover:bg-bg-soft hover:text-accent focus-visible:outline focus-visible:outline-accent"
+          className="cel-btn-3d shrink-0 border border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-sub,var(--color-surface))] p-1.5 text-ink-mute hover:border-[var(--cel-cyan,var(--color-primary))] hover:text-[var(--cel-cyan,var(--color-primary))] focus-visible:outline focus-visible:outline-accent"
         >
           <FoldIcon size={16} aria-hidden="true" />
         </button>
       </div>
 
       <ProjectNavigation directory={<ProjectRunTree collapsed={collapsed} />} collapsed={collapsed} />
+      {/* 自定义快捷入口 (per G-6: shortcutButtons 此前无渲染处) */}
+      {!collapsed ? <ShortcutButtons className="px-2 pb-1" /> : null}
       <SidebarShortcuts />
     </aside>
   );

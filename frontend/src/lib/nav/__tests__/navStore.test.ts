@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=f4ec1897d57dae7866e87634cc85801db354c90545c4fa00f5863a7f80816619
+@cypher schema=1 source_sha256=5da9ff6f6257203c74ee23fe51a39389d376734f6ea5b0cc5a03a249591a168c
 MERGE (self:File {path:"frontend/src/lib/nav/__tests__/navStore.test.ts"})
 MERGE (store:Symbol {id:"frontend/src/lib/nav/navStore.ts::useNavStore",kind:"hook"})
 MERGE (suite:Symbol {id:"frontend/src/lib/nav/__tests__/navStore.test.ts::navStore customization",kind:"suite"})
@@ -173,17 +173,26 @@ describe("navStore sidebar fold/scope/selectedProjectId (v2)", () => {
       expect(parsed.state.taskStatusFilter).toBe("review");
     });
 
-  it("adds Advanced Settings once when migrating saved sidebar preferences", async () => {
+  it("preserves valid sidebar, pinned views, header tabs, order, and shortcut buttons from legacy <9 upgrades", async () => {
+    const shortcut = {
+      id: "sc-1",
+      label: "Canvas Hub",
+      icon: "Network",
+      href: "/canvas",
+      category: "custom" as const,
+      createdAt: "2026-11-28T00:00:00Z",
+    };
     window.localStorage.setItem(
       "star-nav-store:v2",
       JSON.stringify({
         state: {
-          sidebarItemIds: ["inbox", "projects"],
-          pinnedViewIds: ["kanban"],
-          headerTabIds: ["projects"],
+          sidebarItemIds: ["projects", "inbox", "unknown-legacy-module", "projects"],
+          pinnedViewIds: ["kanban", "worktree"],
+          headerTabIds: ["projects", "scm", "kanban"],
           sidebarFold: "collapsed",
           sidebarScope: "project",
           selectedProjectId: "proj-migration-test",
+          shortcutButtons: [shortcut],
         },
         version: 0,
       })
@@ -191,24 +200,24 @@ describe("navStore sidebar fold/scope/selectedProjectId (v2)", () => {
 
     await useNavStore.persist.rehydrate();
 
-    // per 2026-11-14: 已映射模块在 migrate 时清理 (组内已显示, 不重复钉选)
-    expect(useNavStore.getState().sidebarItemIds).toEqual([]);
-    expect(useNavStore.getState().sidebarFold).toBe("collapsed");
-    expect(useNavStore.getState().sidebarScope).toBe("project");
-    expect(useNavStore.getState().selectedProjectId).toBe("proj-migration-test");
-
+    const s = useNavStore.getState();
+    expect(s.sidebarItemIds).toEqual(["projects", "inbox"]);
+    expect(s.pinnedViewIds).toEqual(["kanban", "worktree"]);
+    expect(s.headerTabIds).toEqual(["projects", "scm", "kanban"]);
+    expect(s.shortcutButtons).toEqual([shortcut]);
+    expect(s.sidebarFold).toBe("collapsed");
+    expect(s.sidebarScope).toBe("project");
+    expect(s.selectedProjectId).toBe("proj-migration-test");
   });
 
-  // per WBS §23.32-A: worktree 由 Project Worktree Index 承载 — migrate 时从
-  // sidebar/pinned 双区清理; kanban/timeline/backlog 归并进 pinned (去重)。
-  it("migrates v3 state: strips worktree from sidebar/pinned, merges kanban/timeline/backlog into pinned", async () => {
+  it("migrates v3 state while preserving NAV_GROUPS modules, custom pins, and header tabs", async () => {
     window.localStorage.setItem(
       "star-nav-store:v2",
       JSON.stringify({
         state: {
           sidebarItemIds: ["inbox", "projects", "worktree"],
           pinnedViewIds: ["worktree", "webhooks"],
-          headerTabIds: ["projects"],
+          headerTabIds: ["projects", "inbox"],
           sidebarFold: "expanded",
           sidebarScope: "main",
           selectedProjectId: "",
@@ -220,10 +229,69 @@ describe("navStore sidebar fold/scope/selectedProjectId (v2)", () => {
     await useNavStore.persist.rehydrate();
 
     const s = useNavStore.getState();
-    // per 2026-11-14: 已映射模块 (inbox/worktree/kanban/... 均入 5 组) 在 migrate 时清理,
-    // 用户钉选里未映射的自定义项 (webhooks 在 admin-integration 组 → 也清理) → 全空
-    expect(s.sidebarItemIds).toEqual([]);
-    expect(s.pinnedViewIds).toEqual([]);
+    expect(s.sidebarItemIds).toEqual(["inbox", "projects", "worktree"]);
+    expect(s.pinnedViewIds).toEqual(["worktree", "webhooks"]);
+    expect(s.headerTabIds).toEqual(["projects", "inbox"]);
+  });
+
+  it("preserves customizations across v9 upgrade and repeat current-version reload", async () => {
+    const shortcut = {
+      id: "sc-reload",
+      label: "Scm Shortcut",
+      icon: "GitBranch",
+      href: "/scm",
+      category: "custom" as const,
+      createdAt: "2026-11-28T00:00:00Z",
+    };
+    window.localStorage.setItem(
+      "star-nav-store:v2",
+      JSON.stringify({
+        state: {
+          sidebarItemIds: ["team", "scm"],
+          pinnedViewIds: ["canvas", "analytics"],
+          headerTabIds: ["scm", "projects"],
+          shortcutButtons: [shortcut],
+        },
+        version: 9,
+      })
+    );
+
+    await useNavStore.persist.rehydrate();
+
+    expect(useNavStore.getState().sidebarItemIds).toEqual(["team", "scm"]);
+    expect(useNavStore.getState().pinnedViewIds).toEqual(["canvas", "analytics"]);
+    expect(useNavStore.getState().headerTabIds).toEqual(["scm", "projects"]);
+    expect(useNavStore.getState().shortcutButtons).toEqual([shortcut]);
+
+    // Repeat reload at the current persisted version must also retain customizations
+    const persisted = JSON.parse(window.localStorage.getItem("star-nav-store:v2") ?? "{}");
+    expect(persisted.version).toBe(10);
+    await useNavStore.persist.rehydrate();
+
+    expect(useNavStore.getState().sidebarItemIds).toEqual(["team", "scm"]);
+    expect(useNavStore.getState().pinnedViewIds).toEqual(["canvas", "analytics"]);
+    expect(useNavStore.getState().headerTabIds).toEqual(["scm", "projects"]);
+    expect(useNavStore.getState().shortcutButtons).toEqual([shortcut]);
+  });
+
+  it("falls back to default header tabs only when headerTabIds are missing or all invalid", async () => {
+    window.localStorage.setItem(
+      "star-nav-store:v2",
+      JSON.stringify({
+        state: {
+          sidebarItemIds: ["removed-id"],
+          pinnedViewIds: ["removed-pin"],
+          headerTabIds: ["removed-tab"],
+        },
+        version: 8,
+      })
+    );
+
+    await useNavStore.persist.rehydrate();
+
+    expect(useNavStore.getState().sidebarItemIds).toEqual([]);
+    expect(useNavStore.getState().pinnedViewIds).toEqual([]);
+    expect(useNavStore.getState().headerTabIds).toEqual(DEFAULT_HEADER_TABS);
   });
 
   // per 2026-11-22: worktree 现可加入 sidebar/pinned（左侧导航树管理体系）

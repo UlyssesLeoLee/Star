@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=0000000000000000000000000000000000000000000000000000000000000000
+@cypher schema=1 source_sha256=c519801a37fc0de2ba5d03d774ca6e1ffc87851126975b9f8b2e02b86e953741
 MERGE (self:File {path:"frontend/src/app/(app)/analytics/serverAnalytics.ts"})
 MERGE (client:Symbol {id:"frontend/src/app/(app)/analytics/serverAnalytics.ts::BiAnalyticsApiClient",kind:"class"})
 MERGE (request:Symbol {id:"frontend/src/app/(app)/analytics/serverAnalytics.ts::BiAnalyticsApiClient.request",kind:"method"})
@@ -14,6 +14,8 @@ MERGE (groupError:Type {id:"frontend/src/lib/group/worktreeGroupApi.ts::GroupApi
 MERGE (session:Symbol {id:"frontend/src/lib/auth.ts::getSession",kind:"function"})
 MERGE (eventsEndpoint:Endpoint {id:"GET /api/v1/engineering-runs/{engineering_run_id}/bi/task-events",kind:"http_route"})
 MERGE (summaryEndpoint:Endpoint {id:"GET /api/v1/engineering-runs/{engineering_run_id}/bi/task-summary",kind:"http_route"})
+MERGE (runHook:Symbol {id:"frontend/src/lib/run/runDirectorySession.tsx::useRunDirectory",kind:"function"})
+MERGE (groupHook:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::useWorktreeGroupApi",kind:"function"})
 MERGE (self)-[:DEFINES]->(client)
 MERGE (self)-[:DEFINES]->(request)
 MERGE (self)-[:DEFINES]->(listEvents)
@@ -31,6 +33,8 @@ MERGE (summary)-[:CALLS]->(request)
 MERGE (listEvents)-[:TARGETS]->(eventsEndpoint)
 MERGE (summary)-[:TARGETS]->(summaryEndpoint)
 MERGE (token)-[:CALLS]->(session)
+MERGE (scope)-[:CALLS]->(runHook)
+MERGE (scope)-[:CALLS]->(groupHook)
 @endcypher
 */
 // =====================================================================
@@ -45,8 +49,10 @@ MERGE (token)-[:CALLS]->(session)
 
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { GroupApiError } from "@/lib/group/worktreeGroupApi";
+import { GroupApiError, type WorktreeGroupApiClient } from "@/lib/group/worktreeGroupApi";
 import { getSession } from "@/lib/auth";
+import { useWorktreeGroupApi, useWorktreeGroupSessionState } from "@/lib/group/groupProjection";
+import { useRunDirectory } from "@/lib/run/runDirectorySession";
 
 /** 与 WorktreeGroupApiClient 同形的 token 提供者 (每次请求取最新会话 token)。 */
 export type BiAccessTokenProvider = () => Promise<string | null>;
@@ -150,6 +156,7 @@ export class BiAnalyticsApiClient {
     private readonly getAccessToken: BiAccessTokenProvider = defaultBiAccessTokenProvider,
     private readonly fetcher: typeof fetch = fetch,
     baseUrl = "",
+    private readonly groupClient: WorktreeGroupApiClient | null = null,
   ) {
     this.baseUrl = baseUrl.trim().replace(/\/+$/, "");
   }
@@ -186,14 +193,18 @@ export class BiAnalyticsApiClient {
     if (query.before_event_id) params.set("before_event_id", query.before_event_id);
     const serialized = params.toString();
     const suffix = serialized ? `?${serialized}` : "";
-    return this.request(
-      `/api/v1/engineering-runs/${encodeURIComponent(runId)}/bi/task-events${suffix}`,
-      signal,
-    );
+    const path = `/api/v1/engineering-runs/${encodeURIComponent(runId)}/bi/task-events${suffix}`;
+    if (this.groupClient) {
+      return this.groupClient.listBiTaskEvents<BiTaskEventPage>(path, signal);
+    }
+    return this.request(path, signal);
   }
 
   /** 拉取 Run 级任务汇总 (状态分布 + 完成量 + 源记录范围, 与 task-events 同源)。 */
   getTaskSummary(runId: string, signal?: AbortSignal): Promise<BiTaskSummary> {
+    if (this.groupClient) {
+      return this.groupClient.getBiTaskSummary<BiTaskSummary>(runId, signal);
+    }
     return this.request(
       `/api/v1/engineering-runs/${encodeURIComponent(runId)}/bi/task-summary`,
       signal,
@@ -208,24 +219,46 @@ export type BiAnalyticsScope =
   | { kind: "no-run"; runId: null }
   | { kind: "ready"; runId: string; client: BiAnalyticsApiClient };
 
-/** 从当前 URL (engineering_run_id/run_id) + 登录会话推导服务端 BI 可达性。 */
+/** 从当前 URL (engineering_run_id/run_id) + 宿主会话推导服务端 BI 可达性。 */
 export function useBiAnalyticsScope(): BiAnalyticsScope {
   const searchParams = useSearchParams();
-  const client = useMemo(() => new BiAnalyticsApiClient(), []);
-  // 会话检测延迟到挂载后: 首渲染 (含 SSR) 一律 no-session, 避免 hydration 不一致;
-  // 挂载后按真实登录态重新推导。token 本身只在发请求时读取, 不进 state。
-  const [sessionAvailable, setSessionAvailable] = useState(false);
+  const runDirectory = useRunDirectory();
+  const groupClient = useWorktreeGroupApi();
+  const groupSession = useWorktreeGroupSessionState();
+  const fallbackClient = useMemo(() => new BiAnalyticsApiClient(), []);
+  const hostClient = useMemo(
+    () => (groupClient ? new BiAnalyticsApiClient(defaultBiAccessTokenProvider, fetch, "", groupClient) : null),
+    [groupClient],
+  );
+  // 独立 web 预览模式下检测浏览器会话 (SSR 返回 no-session 避免 hydration 不一致)
+  const [fallbackSessionAvailable, setFallbackSessionAvailable] = useState(false);
   useEffect(() => {
-    setSessionAvailable(typeof window !== "undefined" && Boolean(getSession()));
+    setFallbackSessionAvailable(typeof window !== "undefined" && Boolean(getSession()));
   }, []);
-  if (!sessionAvailable) return { kind: "no-session", runId: null };
+
+  const hasHostProvider = runDirectory.status !== "missing" || groupSession.status !== "unavailable";
+  if (hasHostProvider) {
+    if (runDirectory.status !== "ready" || groupSession.status !== "ready" || !hostClient) {
+      return { kind: "no-session", runId: null };
+    }
+  } else if (!fallbackSessionAvailable) {
+    return { kind: "no-session", runId: null };
+  }
+
   const rawRunParam = BI_RUN_PARAM_KEYS
     .map((key) => searchParams.get(key))
     .find((value) => value !== null);
   if (rawRunParam !== undefined && !RUN_ID_RE.test(rawRunParam.trim())) {
     return { kind: "invalid-run", runId: null };
   }
-  const runId = resolveBiRunId(searchParams);
+  const envelopeRunId =
+    runDirectory.focus?.run_context.engineering_run_id ??
+    runDirectory.focus?.focus?.engineering_run_id;
+  const focusedRunId =
+    envelopeRunId && RUN_ID_RE.test(envelopeRunId)
+      ? envelopeRunId.toLowerCase()
+      : null;
+  const runId = resolveBiRunId(searchParams) ?? (hasHostProvider ? focusedRunId : null);
   if (!runId) return { kind: "no-run", runId: null };
-  return { kind: "ready", runId, client };
+  return { kind: "ready", runId, client: hasHostProvider && hostClient ? hostClient : fallbackClient };
 }

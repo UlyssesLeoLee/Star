@@ -190,35 +190,56 @@ body.cel {
     background-color: color-mix(in srgb, var(--popover-bg, #ffffff) 92%, var(--color-surface-elevated, #ffffff));
   }
 
-  /* ── 艺术级三渲二漫画卡片 (Swiss 8pt Grid & Optical Balance) ────────────────────────── */
-  /* ── 艺术级三渲二漫画卡片 (Swiss 8pt Grid & Optical Balance) ────────────────────────── */
+  /* ── 艺术级三渲二漫画卡片 (真实 3D 挤压底座 + 透视悬浮) ────────────────────────── */
   .card {
     border-radius: 0px;
     border: 2px solid var(--cel-ink, #000000);
     background-image: radial-gradient(var(--cel-screentone-dot) 1px, transparent 1px), var(--cel-card-ramp);
     background-size: 10px 10px, auto;
     padding: 1.25rem 1.5rem; /* 20px vert, 24px horiz optical breathing room */
-    transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 120ms ease, border-color 0.15s ease;
-    box-shadow: inset 1px 1px 0 0 var(--cel-bevel-hi), inset -1px -1px 0 0 var(--cel-bevel-lo), 4px 4px 0px 0px var(--cel-shadow-color, #000000);
+    transform-style: preserve-3d;
+    transform: translate3d(0, 0, 0);
+    transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms ease, border-color 0.15s ease;
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 3px 0 0 var(--cel-ink, #000000),
+      3px 0 0 0 var(--cel-ink, #000000),
+      5px 6px 0px 0px var(--cel-shadow-color, #000000);
     position: relative;
   }
   .card:hover {
-    transform: translate(-2px, -2px);
-    box-shadow: inset 1px 1px 0 0 var(--cel-bevel-hi), inset -1px -1px 0 0 var(--cel-bevel-lo), 6px 6px 0px 0px var(--cel-shadow-color, #000000);
-    border-color: var(--cel-cyan, #00f0ff);
+    transform: translate3d(-1px, -1px, 0);
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 4px 0 0 var(--cel-ink, #000000),
+      3px 0 0 0 var(--cel-ink, #000000),
+      6px 7px 0px 0px var(--cel-shadow-color, #000000);
+    border-color: color-mix(in srgb, var(--cel-gold, #ffc400) 55%, var(--cel-ink, #05070c));
   }
 
   /* 紧凑型卡片（看板列、小挂件、状态网格） */
   .card-compact {
     padding: 0.875rem 1rem;
-    box-shadow: inset 1px 1px 0 0 var(--cel-bevel-hi), inset -1px -1px 0 0 var(--cel-bevel-lo), 3px 3px 0px 0px var(--cel-shadow-color, #000000);
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 2px 0 0 var(--cel-ink, #000000),
+      2px 0 0 0 var(--cel-ink, #000000),
+      4px 5px 0px 0px var(--cel-shadow-color, #000000);
   }
   .card-compact:hover {
-    transform: translate(-1px, -1px);
-    box-shadow: inset 1px 1px 0 0 var(--cel-bevel-hi), inset -1px -1px 0 0 var(--cel-bevel-lo), 5px 5px 0px 0px var(--cel-shadow-color, #000000);
+    transform: translate3d(-1px, -1px, 0);
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 3px 0 0 var(--cel-ink, #000000),
+      2px 0 0 0 var(--cel-ink, #000000),
+      5px 6px 0px 0px var(--cel-shadow-color, #000000);
   }
 
-  /* ── 动漫三渲二战术面板 (NPR Stepped Ramp + Breathing Chamfer) ─────────────────────── */
+  /* ── 动漫三渲二战术面板 (NPR Stepped Ramp + 3D Extruded Chamfer) ─────────────────────── */
   .anime-panel {
     position: relative;
     border-radius: 0px;
@@ -226,17 +247,26 @@ body.cel {
     background-image: radial-gradient(var(--cel-screentone-dot) 1px, transparent 1px), var(--cel-card-ramp);
     background-size: 10px 10px, auto;
     padding: 1.25rem 1.5rem; /* 20px / 24px optical gutter */
-    transition: transform 120ms ease, box-shadow 120ms ease;
-    box-shadow: inset 1px 1px 0 0 var(--cel-bevel-hi), inset -1px -1px 0 0 var(--cel-bevel-lo), 5px 5px 0px 0px var(--cel-shadow-color, #000000);
+    transform-style: preserve-3d;
+    transition: transform 140ms ease, box-shadow 140ms ease;
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 4px 0 0 var(--cel-ink, #000000),
+      6px 7px 0px 0px var(--cel-shadow-color, #000000);
     clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
   }
   .anime-panel:hover {
-    transform: translate(-2px, -2px);
-    box-shadow: inset 1px 1px 0 0 var(--cel-bevel-hi), inset -1px -1px 0 0 var(--cel-bevel-lo), 7px 7px 0px 0px var(--cel-shadow-color, #000000);
-    border-color: var(--cel-crimson, #ff184c);
+    transform: translate3d(-1px, -1px, 0);
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 5px 0 0 var(--cel-ink, #000000),
+      7px 8px 0px 0px var(--cel-shadow-color, #000000);
+    border-color: color-mix(in srgb, var(--cel-gold, #ffc400) 55%, var(--cel-ink, #05070c));
   }
 
-  /* ── 战术 HUD 微标签 (Manga Inked HUD Tag) ─────────────────────── */
+  /* ── 战术 HUD 微标签 (3D 凸起铭牌) ─────────────────────── */
   .anime-hud-tag {
     display: inline-flex;
     align-items: center;
@@ -251,13 +281,21 @@ body.cel {
     height: 26px;
     border-radius: 0px;
     border: 1.5px solid var(--cel-ink, #000000);
-    color: var(--cel-cyan, #00f0ff);
+    color: var(--cel-gold, #ffc400);
     background-color: var(--cel-surface-card, #0f1422);
-    box-shadow: inset 1px 1px 0 0 var(--cel-bevel-hi), inset -1px -1px 0 0 var(--cel-bevel-lo), 2px 2px 0px 0px var(--cel-shadow-color, #000000);
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 2px 0 0 var(--cel-ink, #000000),
+      2px 3px 0px 0px var(--cel-shadow-color, #000000);
+    transition: transform 90ms ease, box-shadow 90ms ease;
     line-height: 1;
   }
+  .anime-hud-tag:hover {
+    transform: translate3d(0, -1px, 0);
+  }
 
-  /* ── 二次元三渲二发光徽章 ──────────────────────────────────────── */
+  /* ── 二次元三渲二发光徽章 (3D 凸起铭牌) ──────────────────────────── */
   .anime-badge-neon {
     display: inline-flex;
     align-items: center;
@@ -272,12 +310,16 @@ body.cel {
     border: 2px solid var(--cel-ink, #000000);
     background-color: var(--cel-crimson, #ff184c);
     color: #000000;
-    box-shadow: inset 1px 1px 0 0 rgba(255,255,255,0.35), inset -1px -1px 0 0 rgba(0,0,0,0.3), 3px 3px 0px 0px var(--cel-shadow-color, #000000);
+    box-shadow:
+      inset 1px 1px 0 0 rgba(255,255,255,0.45),
+      inset -1px -1px 0 0 rgba(0,0,0,0.35),
+      0 2px 0 0 var(--cel-ink, #000000),
+      3px 4px 0px 0px var(--cel-shadow-color, #000000);
     font-style: italic;
     line-height: 1;
   }
 
-  /* ── 状态胶囊 (Stepped NPR Pill) ────────────────────────────── */
+  /* ── 状态胶囊 (3D 立体铭牌 Stepped NPR Pill) ────────────────────── */
   .pill {
     display: inline-flex;
     align-items: center;
@@ -291,12 +333,19 @@ body.cel {
     font-family: 'JetBrains Mono', monospace;
     letter-spacing: 0.02em;
     background-color: var(--cel-surface-sub, #151c2c);
-    box-shadow: inset 1px 1px 0 0 var(--cel-bevel-hi), inset -1px -1px 0 0 var(--cel-bevel-lo), 2px 2px 0px 0px var(--cel-shadow-color, #000000);
-    transition: transform 80ms ease;
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 2px 0 0 var(--cel-ink, #000000),
+      2px 3px 0px 0px var(--cel-shadow-color, #000000);
+    transition: transform 90ms ease, box-shadow 90ms ease;
     line-height: 1;
   }
+  .pill:hover {
+    transform: translate3d(0, -1px, 0);
+  }
 
-  /* ── 3D 触觉战术交互按钮 (Standardized Fitts Target: min-h 40px) ───────────────────── */
+  /* ── 3D 机械实体键帽按钮 (Standardized Fitts Target: min-h 40px) ───────────────────── */
   .btn {
     display: inline-flex;
     align-items: center;
@@ -310,18 +359,30 @@ body.cel {
     font-size: 13px;
     font-weight: 700;
     color: var(--cel-text-primary, #ffffff);
-    box-shadow: inset 1px 1px 0 0 var(--cel-bevel-hi), inset -1px -1px 0 0 var(--cel-bevel-lo), 3px 3px 0px 0px var(--cel-shadow-color, #000000);
-    transition: transform 100ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 100ms cubic-bezier(0.16, 1, 0.3, 1);
+    transform-style: preserve-3d;
+    transform: translate3d(0, 0, 0);
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 4px 0 0 var(--cel-ink, #000000),
+      4px 6px 0px 0px var(--cel-shadow-color, #000000);
+    transition: transform 100ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 100ms cubic-bezier(0.16, 1, 0.3, 1), border-color 120ms ease;
     line-height: 1.2;
   }
-  .btn:hover {
-    transform: translate(-2px, -2px);
-    box-shadow: inset 1px 1px 0 0 var(--cel-bevel-hi), inset -1px -1px 0 0 var(--cel-bevel-lo), 5px 5px 0px 0px var(--cel-shadow-color, #000000);
+  .btn:hover:not(:disabled) {
+    transform: translate3d(-1px, -1px, 0);
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 5px 0 0 var(--cel-ink, #000000),
+      5px 7px 0px 0px var(--cel-shadow-color, #000000);
     border-color: var(--cel-cyan, #00f0ff);
   }
-  .btn:active {
-    transform: translate(2px, 2px) !important;
-    box-shadow: inset -1px -1px 0 0 var(--cel-bevel-lo) !important;
+  .btn:active:not(:disabled) {
+    transform: translate3d(1px, 2px, 0) !important;
+    box-shadow:
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 1px 0 0 var(--cel-ink, #000000) !important;
   }
 
   .btn-primary {
@@ -340,18 +401,30 @@ body.cel {
     text-transform: uppercase;
     letter-spacing: 0.06em;
     font-style: italic;
-    box-shadow: inset 1px 1px 0 0 rgba(255,255,255,0.35), inset -1px -1px 0 0 var(--cel-bevel-lo), 4px 4px 0px 0px var(--cel-shadow-color, #000000);
+    transform-style: preserve-3d;
+    transform: translate3d(0, 0, 0);
+    box-shadow:
+      inset 1px 1px 0 0 rgba(255,255,255,0.38),
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 4px 0 0 var(--cel-ink, #000000),
+      4px 6px 0px 0px var(--cel-shadow-color, #000000);
     transition: transform 100ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 100ms cubic-bezier(0.16, 1, 0.3, 1);
     line-height: 1.2;
   }
-  .btn-primary:hover {
-    transform: translate(-2px, -2px);
-    box-shadow: inset 1px 1px 0 0 rgba(255,255,255,0.35), inset -1px -1px 0 0 var(--cel-bevel-lo), 6px 6px 0px 0px var(--cel-shadow-color, #000000);
-    filter: brightness(1.08);
+  .btn-primary:hover:not(:disabled) {
+    transform: translate3d(-1px, -1px, 0);
+    box-shadow:
+      inset 1px 1px 0 0 rgba(255,255,255,0.45),
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 5px 0 0 var(--cel-ink, #000000),
+      5px 7px 0px 0px var(--cel-shadow-color, #000000);
+    filter: brightness(1.06);
   }
-  .btn-primary:active {
-    transform: translate(3px, 3px) !important;
-    box-shadow: inset -1px -1px 0 0 var(--cel-bevel-lo) !important;
+  .btn-primary:active:not(:disabled) {
+    transform: translate3d(1px, 2px, 0) !important;
+    box-shadow:
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 1px 0 0 var(--cel-ink, #000000) !important;
   }
 
   .btn-primary-ghost {
@@ -367,24 +440,56 @@ body.cel {
     font-size: 13px;
     font-weight: 700;
     color: var(--cel-cyan, #00f0ff);
-    box-shadow: inset 1px 1px 0 0 var(--cel-bevel-hi), inset -1px -1px 0 0 var(--cel-bevel-lo), 3px 3px 0px 0px var(--cel-shadow-color, #000000);
+    transform-style: preserve-3d;
+    transform: translate3d(0, 0, 0);
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 4px 0 0 var(--cel-ink, #000000),
+      4px 6px 0px 0px var(--cel-shadow-color, #000000);
     transition: transform 100ms ease, box-shadow 100ms ease;
     line-height: 1.2;
   }
-  .btn-primary-ghost:hover {
-    transform: translate(-2px, -2px);
-    box-shadow: inset 1px 1px 0 0 var(--cel-bevel-hi), inset -1px -1px 0 0 var(--cel-bevel-lo), 5px 5px 0px 0px var(--cel-shadow-color, #000000);
+  .btn-primary-ghost:hover:not(:disabled) {
+    transform: translate3d(-1px, -1px, 0);
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 5px 0 0 var(--cel-ink, #000000),
+      5px 7px 0px 0px var(--cel-shadow-color, #000000);
     border-color: var(--cel-cyan, #00f0ff);
   }
-  .btn-primary-ghost:active {
-    transform: translate(2px, 2px) !important;
-    box-shadow: inset -1px -1px 0 0 var(--cel-bevel-lo) !important;
+  .btn-primary-ghost:active:not(:disabled) {
+    transform: translate3d(1px, 2px, 0) !important;
+    box-shadow:
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 1px 0 0 var(--cel-ink, #000000) !important;
   }
-  .btn-primary-ghost:disabled,
-  .btn-primary:disabled {
-    opacity: 0.4;
+  .btn:disabled,
+  .btn-primary-ghost:disabled {
+    opacity: 0.45;
     cursor: not-allowed;
     box-shadow: none !important;
+    transform: none !important;
+  }
+  .btn-primary:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    box-shadow: none !important;
+    transform: none !important;
+  }
+  html.dark .btn-primary:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+    background-image:
+      radial-gradient(rgba(5, 7, 12, 0.14) 1px, transparent 1px),
+      var(--cel-btn-primary-ramp);
+    border-color: var(--cel-ink, #05070c);
+    color: #05070c;
+    box-shadow:
+      inset 1px 1px 0 0 rgba(255, 255, 255, 0.35),
+      0 2px 0 0 #05070c,
+      2px 2px 0 0 #000000 !important;
     transform: none !important;
   }
 
@@ -419,25 +524,497 @@ body.cel {
     background-color: var(--cel-surface-stage, #1a2438);
   }
 
-  /* 暗夜神格：以硬边色阶和青色焦点统一常用组件。 */
-  html.dark .btn-primary {
-    background: linear-gradient(135deg, #ff6484 0%, #ff6484 32%, #ff184c 32%, #ff184c 72%, #bd123b 72%, #bd123b 100%);
-    color: #080a10;
+  /* 暗夜神格：以美漫三渲二硬边色阶与 80/15/5 色彩心理学统一按钮体系 */
+  html.dark :is(
+    .btn-primary,
+    button[class*="bg-accent"]:not([class*="bg-accent/"]):not([role="tab"]):not([role="switch"]):not(.ui-3d-tab):not(.ui-3d-chip),
+    a[class*="bg-accent"]:not([class*="bg-accent/"]):not([role="tab"])
+  ) {
+    border-radius: 0px;
+    border: 2px solid var(--cel-ink, #05070c);
+    background-color: var(--cel-gold, #ffc400);
+    background-image:
+      radial-gradient(rgba(5, 7, 12, 0.14) 1px, transparent 1px),
+      var(--cel-btn-primary-ramp);
+    background-size: 6px 6px, 100% 100%;
+    color: #05070c;
+    font-weight: 800;
+    transform-style: preserve-3d;
+    transform: translate3d(0, 0, 0);
+    transition: transform 100ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 100ms cubic-bezier(0.16, 1, 0.3, 1), border-color 120ms ease;
+    box-shadow:
+      inset 2px 2px 0 0 rgba(255, 255, 255, 0.58),
+      inset -1px -1px 0 0 rgba(0, 0, 0, 0.45),
+      0 3px 0 0 var(--cel-ink, #05070c),
+      3px 4px 0 0 var(--cel-shadow-color, #000000);
   }
-  html.dark .card,
-  html.dark .anime-panel {
+  html.dark :is(
+    .btn-primary,
+    button[class*="bg-accent"]:not([class*="bg-accent/"]):not([role="tab"]):not([role="switch"]):not(.ui-3d-tab):not(.ui-3d-chip),
+    a[class*="bg-accent"]:not([class*="bg-accent/"]):not([role="tab"])
+  ):hover:not(:disabled) {
+    transform: translate3d(-1px, -1px, 0);
+    border-color: #ffe066;
+    color: #05070c;
+    box-shadow:
+      inset 2px 2px 0 0 rgba(255, 255, 255, 0.68),
+      inset -1px -1px 0 0 rgba(0, 0, 0, 0.5),
+      0 4px 0 0 var(--cel-ink, #05070c),
+      4px 5px 0 0 var(--cel-shadow-color, #000000);
+  }
+  html.dark :is(
+    .btn-primary,
+    button[class*="bg-accent"]:not([class*="bg-accent/"]):not([role="tab"]):not([role="switch"]):not(.ui-3d-tab):not(.ui-3d-chip),
+    a[class*="bg-accent"]:not([class*="bg-accent/"]):not([role="tab"])
+  ):active:not(:disabled) {
+    transform: translate3d(1px, 2px, 0) !important;
+    box-shadow: var(--cel-btn-shadow-press) !important;
+  }
+  html.dark .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 700;
+    transform-style: preserve-3d;
+    transform: translate3d(0, 0, 0);
+    transition: transform 100ms ease, box-shadow 100ms ease, border-color 120ms ease, background-image 120ms ease, color 120ms ease;
+  }
+  html.dark :is(
+    .btn,
+    .btn-secondary,
+    .cel-btn-3d,
+    button[class*="border"]:not([role="tab"]):not([role="treeitem"]):not([role="switch"]):not([role="option"])
+  ):not(.btn-primary):not(.btn-primary-ghost):not([class*="bg-accent"]):not(.ui-3d-tab):not(.ui-3d-chip):not(.ui-3d-nav-tree-row):not(.ui-3d-nav-tree-toggle) {
+    border-radius: 0px !important;
+    border: 2px solid var(--cel-ink, #05070c) !important;
+    background-image: var(--cel-btn-rest-ramp) !important;
+    background-color: #131a28 !important;
+    color: #e2e8f0 !important;
+    box-shadow: var(--cel-btn-shadow-rest) !important;
+    transform-style: preserve-3d;
+    transition: transform 100ms ease, box-shadow 100ms ease, border-color 120ms ease, background-image 120ms ease, color 120ms ease;
+  }
+  html.dark :is(
+    .btn,
+    .btn-secondary,
+    .cel-btn-3d,
+    button[class*="border"]:not([role="tab"]):not([role="treeitem"]):not([role="switch"]):not([role="option"])
+  ):not(.btn-primary):not(.btn-primary-ghost):not([class*="bg-accent"]):not(.ui-3d-tab):not(.ui-3d-chip):not(.ui-3d-nav-tree-row):not(.ui-3d-nav-tree-toggle):hover:not(:disabled) {
+    background-image: var(--cel-btn-hover-ramp) !important;
+    color: var(--cel-gold, #ffc400) !important;
+    border-color: var(--cel-gold, #ffc400) !important;
+    box-shadow: var(--cel-btn-shadow-hover) !important;
+    transform: translate3d(-1px, -1px, 0) !important;
+  }
+  html.dark :is(
+    .btn,
+    .btn-secondary,
+    .cel-btn-3d,
+    button[class*="border"]:not([role="tab"]):not([role="treeitem"]):not([role="switch"]):not([role="option"])
+  ):not(.btn-primary):not(.btn-primary-ghost):not([class*="bg-accent"]):not(.ui-3d-tab):not(.ui-3d-chip):not(.ui-3d-nav-tree-row):not(.ui-3d-nav-tree-toggle):active:not(:disabled) {
+    transform: translate3d(1px, 2px, 0) !important;
+    box-shadow: var(--cel-btn-shadow-press) !important;
+  }
+  html.dark .btn-primary-ghost {
+    border-radius: 0px !important;
+    border: 2px solid var(--cel-ink, #05070c) !important;
+    background-image: var(--cel-btn-active-ramp) !important;
+    color: var(--cel-gold, #ffc400) !important;
+    box-shadow:
+      inset 1px 1px 0 0 rgba(255, 196, 0, 0.35),
+      0 2px 0 0 var(--cel-ink, #05070c),
+      2px 3px 0 0 var(--cel-shadow-color, #000000) !important;
+  }
+  html.dark .btn-primary-ghost:hover:not(:disabled) {
+    transform: translate3d(-1px, -1px, 0) !important;
+    border-color: var(--cel-gold, #ffc400) !important;
+    color: #ffe066 !important;
+    box-shadow: var(--cel-btn-shadow-hover) !important;
+  }
+  html.dark .btn-primary-ghost:active:not(:disabled) {
+    transform: translate3d(1px, 2px, 0) !important;
+    box-shadow: var(--cel-btn-shadow-press) !important;
+  }
+  html.dark :is(.card, .anime-panel, [class*="bg-bg-card"]:not(.popover-solid)) {
     background-color: var(--cel-surface-card);
+    border-radius: 0px;
+    border-color: var(--cel-ink, #05070c);
+    background-image: var(--dark-divinity-grid, radial-gradient(var(--cel-screentone-dot) 1px, transparent 1px)), var(--cel-card-ramp);
+    background-size: 10px 10px, auto;
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      inset -1px -1px 0 0 var(--cel-bevel-lo),
+      0 3px 0 0 var(--cel-ink, #05070c),
+      3px 0 0 0 var(--cel-ink, #05070c),
+      5px 6px 0px 0px var(--cel-shadow-color, #000000);
+  }
+  html.dark header:is([class*="bg-bg-card"]),
+  html.dark aside:is([class*="bg-bg-card"]) {
+    background-image: linear-gradient(180deg, #101727 0%, #0c111c 100%);
+  }
+  html.dark :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    border-radius: 0px;
+    background-color: #090d16;
+    border: 1.5px solid #2b2618;
+    color: var(--cel-text-primary, #ffffff);
+    transform: perspective(500px) translateZ(0px);
+    box-shadow:
+      inset 2px 2px 0 0 rgba(0, 0, 0, 0.78),
+      inset -1px -1px 0 0 rgba(255, 196, 0, 0.14),
+      0 1px 0 0 rgba(255, 196, 0, 0.22);
+    transition: transform 110ms ease, border-color 110ms ease, box-shadow 110ms ease;
+  }
+  html.dark :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):focus {
+    border-color: var(--cel-gold, #ffc400);
+    transform: translate3d(0, -1px, 0);
+    box-shadow:
+      inset 1px 1px 0 0 rgba(0, 0, 0, 0.6),
+      0 2px 0 0 var(--cel-ink, #05070c),
+      2px 3px 0px 0px var(--cel-gold, #ffc400);
+    outline: none;
+  }
+
+  /* ── 通用既有 UI 控件的防溢出美漫三渲二扩展类 (Tabs / Chips / 3D 棱柱进度条) ── */
+  .ui-3d-tab {
+    position: relative;
+    transform-style: preserve-3d;
+    border-radius: 0px !important;
+    border: 1.5px solid var(--cel-ink, #05070c);
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      0 2px 0 0 var(--cel-ink, #05070c);
+    transform: translate3d(0, 0, 0);
+    transition: transform 100ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 100ms ease, border-color 120ms ease, background-image 120ms ease, color 120ms ease;
+  }
+  .ui-3d-tab:not([data-testid^="tab-"]) {
+    background-image: var(--cel-btn-rest-ramp) !important;
+    color: var(--cel-text-secondary, #94a3b8) !important;
+  }
+  .ui-3d-tab:hover:not([data-active="true"]):not([aria-selected="true"]):not([aria-pressed="true"]) {
+    transform: translate3d(0, -1px, 0);
+    border-color: color-mix(in srgb, var(--cel-gold, #ffc400) 65%, var(--cel-ink, #05070c)) !important;
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      0 3px 0 0 var(--cel-ink, #05070c);
+  }
+  html.dark .ui-3d-tab:hover:not([data-active="true"]):not([aria-selected="true"]):not([aria-pressed="true"]) {
+    border-color: color-mix(in srgb, var(--cel-gold, #ffc400) 70%, var(--cel-ink, #05070c)) !important;
+  }
+  .ui-3d-tab:not([data-testid^="tab-"]):hover:not([data-active="true"]):not([aria-selected="true"]):not([aria-pressed="true"]) {
+    color: var(--cel-gold, #ffc400) !important;
+  }
+  .ui-3d-tab:active {
+    transform: translate3d(0, 1px, 0) !important;
+    box-shadow: inset -1px -1px 0 0 var(--cel-bevel-lo), 0 1px 0 0 var(--cel-ink, #05070c) !important;
+  }
+  .ui-3d-tab:not([data-testid^="tab-"]):is([data-active="true"], [aria-selected="true"], [aria-pressed="true"]) {
+    transform: translate3d(0, -1px, 0);
+    border-color: var(--cel-gold, #ffc400) !important;
+    background-image: var(--cel-btn-active-ramp) !important;
+    color: var(--cel-gold, #ffc400) !important;
+    box-shadow:
+      inset 1px 1px 0 0 rgba(255, 196, 0, 0.38),
+      inset 0 -2px 0 0 var(--cel-gold, #ffc400),
+      0 2px 0 0 var(--cel-ink, #05070c) !important;
+  }
+  html.dark .ui-3d-tab:not([data-testid^="tab-"]):is([data-active="true"], [aria-selected="true"], [aria-pressed="true"]) {
+    border-color: var(--cel-gold, #ffc400) !important;
+    background-image: var(--cel-btn-active-ramp) !important;
+    color: var(--cel-gold, #ffc400) !important;
+    box-shadow:
+      inset 1px 1px 0 0 rgba(255, 196, 0, 0.42),
+      inset 0 -2px 0 0 var(--cel-gold, #ffc400),
+      0 2px 0 0 var(--cel-ink, #05070c) !important;
+  }
+  html.dark .ui-3d-tab:not([data-testid^="tab-"]):is([data-active="true"], [aria-selected="true"], [aria-pressed="true"]) .ui-3d-nav-icon-tile {
+    background: var(--cel-gold, #ffc400) !important;
+    color: #05070c !important;
+    border-color: #05070c !important;
+  }
+
+  .ui-3d-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transform-style: preserve-3d;
+    border-radius: 0px !important;
+    border: 1.5px solid var(--cel-ink, #05070c);
+    background-image: var(--cel-btn-rest-ramp) !important;
+    color: var(--cel-text-secondary, #94a3b8);
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      0 2px 0 0 var(--cel-ink, #05070c),
+      2px 2px 0px 0px var(--cel-shadow-color, #000000);
+    transform: translate3d(0, 0, 0);
+    transition: transform 90ms ease, box-shadow 90ms ease, border-color 120ms ease, color 120ms ease;
+  }
+  .ui-3d-chip:hover {
+    transform: translate3d(0, -1px, 0);
+    color: var(--cel-gold, #ffc400) !important;
+    border-color: color-mix(in srgb, var(--cel-gold, #ffc400) 65%, var(--cel-ink, #05070c)) !important;
+  }
+  html.dark .ui-3d-chip:hover {
+    border-color: color-mix(in srgb, var(--cel-gold, #ffc400) 75%, var(--cel-ink, #05070c)) !important;
+    color: var(--cel-gold, #ffc400) !important;
+  }
+  .ui-3d-chip:active {
+    transform: translate3d(0, 1px, 0) !important;
+    box-shadow: 0 0 0 0 var(--cel-ink, #05070c) !important;
+  }
+  .ui-3d-chip[aria-pressed="true"],
+  .ui-3d-chip[aria-selected="true"],
+  .ui-3d-chip[data-active="true"] {
+    transform: translate3d(0, 0, 0);
+    border-color: var(--cel-gold, #ffc400) !important;
+    background-image: var(--cel-btn-active-ramp) !important;
+    color: var(--cel-gold, #ffc400) !important;
+    box-shadow:
+      inset 1px 1px 0 0 rgba(255, 196, 0, 0.38),
+      inset 2px 0 0 0 var(--cel-gold, #ffc400),
+      0 1px 0 0 var(--cel-ink, #05070c) !important;
+  }
+  html.dark .ui-3d-chip:is([aria-pressed="true"], [aria-selected="true"], [data-active="true"]) {
+    border-color: var(--cel-gold, #ffc400) !important;
+    background-image: var(--cel-btn-active-ramp) !important;
+    color: var(--cel-gold, #ffc400) !important;
+    box-shadow:
+      inset 1px 1px 0 0 rgba(255, 196, 0, 0.42),
+      inset 2px 0 0 0 var(--cel-gold, #ffc400),
+      0 1px 0 0 var(--cel-ink, #05070c) !important;
+  }
+
+  /* ── 左侧导航 3D 美漫树形节点 / 折叠键帽 / 图标牌 ────────────────────── */
+  .ui-3d-nav-tree-row {
+    position: relative;
+    transform-style: preserve-3d;
+    border-radius: 0px !important;
+    border: 1.5px solid var(--cel-ink, #05070c) !important;
+    background-image: var(--cel-btn-rest-ramp) !important;
+    color: var(--cel-text-primary, #f8fafc) !important;
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      0 2px 0 0 var(--cel-ink, #05070c),
+      2px 2px 0 0 var(--cel-shadow-color, #000000) !important;
+    transform: translate3d(0, 0, 0);
+    transition: transform 90ms ease, box-shadow 90ms ease, border-color 110ms ease, background-image 110ms ease, color 110ms ease;
+  }
+  .ui-3d-nav-tree-row:hover {
+    transform: translate3d(-1px, -1px, 0);
+    border-color: var(--cel-gold, #ffc400) !important;
+    box-shadow:
+      inset 1px 1px 0 0 rgba(255, 196, 0, 0.35),
+      0 3px 0 0 var(--cel-ink, #05070c),
+      3px 3px 0 0 var(--cel-shadow-color, #000000) !important;
+  }
+  .ui-3d-nav-tree-row:is([aria-selected="true"], [data-active="true"], [aria-current="page"]) {
+    background-image: var(--cel-btn-active-ramp) !important;
+    border-color: var(--cel-gold, #ffc400) !important;
+    color: var(--cel-gold, #ffc400) !important;
+    box-shadow:
+      inset 3px 0 0 0 var(--cel-gold, #ffc400),
+      inset 1px 1px 0 0 rgba(255, 196, 0, 0.35),
+      0 2px 0 0 var(--cel-ink, #05070c),
+      2px 3px 0 0 #000000 !important;
+  }
+  .ui-3d-nav-tree-row:is([aria-selected="true"], [data-active="true"], [aria-current="page"]) .ui-3d-nav-icon-tile {
+    background: var(--cel-gold, #ffc400) !important;
+    color: #05070c !important;
+    border-color: #05070c !important;
+  }
+  .ui-3d-nav-tree-toggle {
+    border-radius: 0px !important;
+    border: 1.5px solid var(--cel-ink, #05070c) !important;
+    background-image: var(--cel-btn-rest-ramp) !important;
+    color: var(--cel-text-secondary, #94a3b8);
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      0 2px 0 0 var(--cel-ink, #05070c);
+    transition: transform 90ms ease, border-color 110ms ease, color 110ms ease;
+  }
+  .ui-3d-nav-tree-toggle:hover {
+    transform: translate3d(0, -1px, 0);
+    border-color: var(--cel-gold, #ffc400) !important;
+    color: var(--cel-gold, #ffc400) !important;
+  }
+  .ui-3d-nav-tree-toggle:active {
+    transform: translate3d(0, 1px, 0);
+    box-shadow: none;
+  }
+  .ui-3d-nav-icon-tile {
+    border-radius: 0px !important;
+    border: 1px solid var(--cel-ink, #05070c);
+    background: rgba(255, 196, 0, 0.14);
+    color: var(--cel-gold, #ffc400);
+    box-shadow: 0 1.5px 0 0 var(--cel-ink, #05070c);
+    transform: translateZ(2px);
+  }
+  .ui-3d-tree-level-project {
+    border-left: 4px solid var(--cel-gold, #ffc400) !important;
+    background-image:
+      radial-gradient(rgba(255, 196, 0, 0.08) 1px, transparent 1px),
+      var(--cel-btn-rest-ramp) !important;
+    background-size: 6px 6px, 100% 100%;
+    box-shadow:
+      inset 1px 1px 0 0 var(--cel-bevel-hi),
+      0 2px 0 0 var(--cel-ink, #05070c),
+      3px 3px 0 0 var(--cel-shadow-color, #000000) !important;
+  }
+  .ui-3d-tree-level-lane {
+    border-left: 3px solid #e6ac00 !important;
+  }
+  .ui-3d-tree-level-worktree {
+    border-left: 3px solid #c89d28 !important;
+  }
+  .ui-3d-tree-level-branch {
+    border-left: 3px solid #ffe066 !important;
+  }
+  .ui-3d-tree-spine {
+    position: relative;
+    margin-left: 0.75rem;
+    padding-left: 0.75rem;
+    border-left: 2px solid #3a321e;
+  }
+  .ui-3d-tree-branch-tick {
+    position: relative;
+  }
+  .ui-3d-tree-branch-tick::before {
+    content: "";
+    position: absolute;
+    left: -0.75rem;
+    top: 50%;
+    width: 10px;
+    height: 2px;
+    background: #3a321e;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+  .ui-3d-tree-branch-tick::after {
+    content: "";
+    position: absolute;
+    left: calc(-0.75rem - 2px);
+    top: 50%;
+    width: 4px;
+    height: 4px;
+    background: var(--cel-gold, #ffc400);
+    border: 1px solid var(--cel-ink, #05070c);
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+  .ui-3d-tree-tag {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 8px;
+    font-weight: 900;
+    letter-spacing: 0.05em;
+    padding: 1px 4px;
+    line-height: 1.2;
+    border: 1px solid var(--cel-ink, #05070c);
+    background: rgba(5, 7, 12, 0.55);
+  }
+
+  .ui-3d-progress-track {
+    position: relative;
+    height: 14px;
+    border-radius: 0px;
+    border: 1.5px solid var(--cel-ink, #05070c);
+    background: #070b14;
+    box-shadow:
+      inset 2px 2px 0 0 rgba(0, 0, 0, 0.8),
+      inset -1px -1px 0 0 rgba(255, 196, 0, 0.16),
+      0 2px 0 0 var(--cel-ink, #05070c);
+    overflow: hidden;
+  }
+  .ui-3d-progress-fill {
+    height: 100%;
+    background: linear-gradient(
+      135deg,
+      #ffe066 0%,
+      #ffe066 35%,
+      var(--cel-gold, #ffc400) 35%,
+      var(--cel-gold, #ffc400) 72%,
+      #b38600 72%,
+      #b38600 100%
+    );
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.55),
+      inset -2px 0 0 0 rgba(255, 255, 255, 0.45);
+    transition: width 450ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .cel-card-pulse {
+    animation: cel-card-breathe 3s ease-in-out infinite;
+  }
+
+  html.dark [data-testid^="tab-"]:not([data-testid^="tab-icon-tile-"]) {
+    border-radius: 0px !important;
+    border: 2px solid var(--cel-ink, #05070c) !important;
+    background-image: var(--cel-btn-rest-ramp) !important;
+    background-color: #131a28 !important;
+    color: #cbd5e1 !important;
+    box-shadow: var(--cel-btn-shadow-rest) !important;
+  }
+  html.dark [data-testid^="tab-"]:not([data-testid^="tab-icon-tile-"]):hover:not([data-active="true"]) {
+    background-image: var(--cel-btn-hover-ramp) !important;
+    border-color: var(--cel-gold, #ffc400) !important;
+    color: var(--cel-gold, #ffc400) !important;
+    box-shadow: var(--cel-btn-shadow-hover) !important;
+    transform: translate3d(-1px, -1px, 0) !important;
+  }
+  html.dark [data-testid^="tab-"]:not([data-testid^="tab-icon-tile-"])[data-active="true"] {
+    background-image: var(--cel-btn-active-ramp) !important;
+    border-color: var(--cel-gold, #ffc400) !important;
+    color: var(--cel-gold, #ffc400) !important;
+    box-shadow:
+      inset 0 -3px 0 0 var(--cel-gold, #ffc400),
+      inset 1px 1px 0 0 rgba(255, 196, 0, 0.45),
+      0 3px 0 0 #05070c,
+      3px 4px 0 0 #000000 !important;
+  }
+  html.dark [data-testid^="tab-icon-tile-"] {
+    border-radius: 0px !important;
+    border: 1px solid var(--cel-ink, #05070c) !important;
+    background: rgba(255, 196, 0, 0.14) !important;
+    color: var(--cel-gold, #ffc400) !important;
+    box-shadow: 0 1.5px 0 0 var(--cel-ink, #05070c) !important;
+  }
+  html.dark [data-testid^="tab-"]:not([data-testid^="tab-icon-tile-"])[data-active="true"] [data-testid^="tab-icon-tile-"] {
+    background: var(--cel-gold, #ffc400) !important;
+    color: #05070c !important;
+    border-color: #05070c !important;
+  }
+  .divinity-3d-frame {
+    position: relative;
+    border: 2px solid var(--cel-ink, #05070c);
+    background-color: var(--cel-surface-stage, #192338);
+    background-image: radial-gradient(var(--cel-screentone-dot) 1px, transparent 1px);
+    background-size: 8px 8px;
+    box-shadow: inset 1px 1px 0 0 var(--cel-bevel-hi), inset -1px -1px 0 0 var(--cel-bevel-lo), 3px 3px 0px 0px var(--cel-shadow-color, #000000);
+  }
+  .divinity-hud-strip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: 1.5px solid var(--cel-ink, #05070c);
+    background-color: var(--cel-surface-sub, #121929);
+    padding: 4px 10px;
+    box-shadow: inset 1px 1px 0 0 var(--cel-bevel-hi), 2px 2px 0px 0px var(--cel-shadow-color, #000000);
   }
   html.dark :is(button, a, input, select, textarea, [tabindex]):focus-visible {
-    outline: 2px solid var(--cel-cyan);
+    outline: 2px solid var(--cel-gold, #ffc400);
     outline-offset: 3px;
   }
   @media (prefers-reduced-motion: reduce) {
-    html.dark :is(.card, .anime-panel, .btn, .btn-primary, .btn-primary-ghost, .lift-on-hover) {
+    html.dark :is(.card, .anime-panel, .btn, .btn-primary, .btn-primary-ghost, .btn-secondary, .ui-3d-tab, .ui-3d-chip, .ui-3d-nav-tree-row, .ui-3d-nav-tree-toggle, .lift-on-hover) {
       transition: none;
     }
-    html.dark :is(.card, .anime-panel, .btn, .btn-primary, .btn-primary-ghost, .lift-on-hover):hover {
+    html.dark :is(.card, .anime-panel, .btn, .btn-primary, .btn-primary-ghost, .btn-secondary, .ui-3d-tab, .ui-3d-chip, .ui-3d-nav-tree-row, .ui-3d-nav-tree-toggle, .lift-on-hover):hover {
       transform: none;
+    }
+    .cel-card-pulse {
+      animation: none;
+      opacity: 0.3;
     }
   }
 
@@ -510,6 +1087,10 @@ body.cel {
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; transform: scale(1); }
   50%      { opacity: 0.55; transform: scale(0.85); }
+}
+@keyframes cel-card-breathe {
+  0%, 100% { opacity: 0.2; transform: translateZ(-1px) scale(1); }
+  50%      { opacity: 0.45; transform: translateZ(-1px) scale(1.003); }
 }
 
 /* ============================================================================
@@ -655,25 +1236,35 @@ html.cel {
   --cel-glint-rim: rgba(37, 99, 235, 0.15);
 }
 
-/* ── 7. PHYSIS 3D 物理 (深空紫蓝 × 量子青 × 星云紫 × 恒星橙) ── */
+/* ── 7. PHYSIS 3D 图论构造 (参考 GOSKernel N.12 深空观测台 × 电光青/品红/琥珀) ── */
 html.physis {
-  --cel-bg: #0b0e1c;
-  --cel-surface-card: #12163a;
-  --cel-surface-sub: #1a1f4d;
-  --cel-surface-stage: #0d1126;
-  --cel-card-ramp: linear-gradient(145deg, #232a63 0%, #232a63 35%, #171c47 35%, #171c47 70%, #0d1126 70%, #0d1126 100%);
-  --cel-crimson: #ff5c7a;
-  --cel-cyan: #7c8cff;
-  --cel-gold: #ffb86b;
-  --cel-ink: #2b3163;
-  --cel-text-primary: #e2e8ff;
-  --cel-text-secondary: #8b93c9;
-  --cel-screentone-dot: rgba(124, 140, 255, 0.14);
-  --cel-shadow-color: #05060f;
-  --cel-bevel-hi: rgba(226, 232, 255, 0.10);
-  --cel-bevel-lo: rgba(5, 6, 15, 0.55);
-  --cel-glint-color: rgba(226, 232, 255, 0.22);
-  --cel-glint-rim: rgba(124, 140, 255, 0.20);
+  --cel-bg: #05080f;
+  --cel-surface-card: #0e142e;
+  --cel-surface-sub: #161f47;
+  --cel-surface-stage: #090d1f;
+  --cel-card-ramp: linear-gradient(155deg, rgba(22, 31, 71, 0.86) 0%, rgba(14, 20, 46, 0.82) 55%, rgba(8, 12, 28, 0.90) 100%);
+  --cel-crimson: #ff3d8b;
+  --cel-cyan: #4ad0ff;
+  --cel-gold: #ffa14a;
+  --cel-ink: #27447a;
+  --cel-text-primary: #eef2f8;
+  --cel-text-secondary: #a4b0c0;
+  --cel-screentone-dot: rgba(74, 208, 255, 0.08);
+  --cel-shadow-color: rgba(4, 8, 20, 0.85);
+  --cel-bevel-hi: rgba(74, 208, 255, 0.24);
+  --cel-bevel-lo: rgba(4, 8, 20, 0.65);
+  --cel-glint-color: rgba(74, 208, 255, 0.25);
+  --cel-glint-rim: rgba(255, 61, 139, 0.22);
+  --physis-sidebar-w: 12px;
+}
+
+@media (min-width: 768px) {
+  html.physis {
+    --physis-sidebar-w: 274px;
+  }
+  html.physis[data-fold="collapsed"] {
+    --physis-sidebar-w: 82px;
+  }
 }
 
 /* 1. Comic Halftone & Screentone Patterns */
@@ -776,11 +1367,11 @@ html.physis {
 }
 
 .cel-btn-3d:hover {
-  transform: translate(-1px, -1px);
+  transform: translate3d(-1px, -1px, 0);
 }
 
 .cel-btn-3d:active {
-  transform: translate(3px, 3px) !important;
+  transform: translate3d(1px, 2px, 0) !important;
   box-shadow: inset -1px -1px 0 0 var(--cel-bevel-lo) !important;
 }
 
@@ -1696,68 +2287,188 @@ html.cel .btn-primary:active,
 }
 
 /* ══════════════════════════════════════════════════════════════════
-   Physis 3D 物理主题 (per 2026-11-14: 全 3D 主题)
-   深紫蓝空间 + three.js 物理背景层 (PhysisBackdrop)
+   Physis 3D 立体图论主题 (参考 E:\GOSKernel 空间图原生宇宙 × 悬浮雾面棱镜)
+   与 2D 主题根本区分: 全屏交互式 3D 图宇宙为底 + 悬浮玻璃工作台 + 细底栏终端
    ══════════════════════════════════════════════════════════════════ */
 html.physis,
 html.physis body,
 .physis body,
 body.physis {
   --color-bg: #0b0e1c;
-  --color-text-dim: #aab3e8;
-  --color-text-mute: #969fd1;
+  --color-text-dim: #a4b0c0;
+  --color-text-mute: #7484ab;
   --color-surface: #0b0e1c;
   --color-surface-2: #12163a;
-  --color-surface-elevated: #1a1f4d;
-  --color-border: #2b3163;
-  --color-text: #e2e8ff;
-  --color-primary: #7c8cff;
-  --color-primary-glow: rgba(124, 140, 255, 0.45);
-  --color-secondary: #9c6bff;
-  --accent-DEFAULT: #7c8cff;
-  --ok-DEFAULT: #5ad2ff;
-  --warn-DEFAULT: #ffb86b;
-  --err-DEFAULT: #ff5c7a;
+  --color-surface-elevated: #1a2348;
+  --color-border: #2a3b6e;
+  --color-text: #eef2f8;
+  --color-primary: #4ad0ff;
+  --color-primary-glow: rgba(74, 208, 255, 0.42);
+  --color-secondary: #ff3d8b;
+  --accent-DEFAULT: #4ad0ff;
+  --ok-DEFAULT: #4adf95;
+  --warn-DEFAULT: #ffa14a;
+  --err-DEFAULT: #ff3d8b;
   background-color: var(--color-surface, #0b0e1c);
-  color: var(--color-text, #e2e8ff);
-  /* 深空渐变 + 微星光 (3D 背景层在其上渲染粒子) */
-  background-image:
-    radial-gradient(ellipse at 20% -10%, rgba(124, 140, 255, 0.18), transparent 55%),
-    radial-gradient(ellipse at 80% 110%, rgba(156, 107, 255, 0.15), transparent 55%);
+  color: var(--color-text, #eef2f8);
+  /* GOSKernel N.12 深海军蓝到深黑真空渐变: 让 3D 球与悬链线清晰脱颖而出 */
+  background-image: linear-gradient(180deg, #0a0f24 0%, #05080f 100%);
   background-attachment: fixed;
 }
 
-/* physis 主题: 卡片/面板 3D 深度感 (游戏化) */
+/* 隐去 2D 网点与扁平双圆角光晕, 保留纯粹星域深度 */
+html.physis .bg-screentone,
+html.physis .bg-screentone-dense {
+  background-image: none !important;
+}
+html.physis .physis-ambient-2d {
+  display: none !important;
+}
+
+/* ── 立体棱镜控件覆盖: 摆脱 2D 赛璐璐硬描边方盒, 转为半透雾面微光边 ── */
+html.physis .cel-btn-3d,
+html.physis .ui-3d-tab,
+html.physis .ui-3d-chip,
+html.physis .ui-3d-nav-tree-row,
+html.physis .ui-3d-nav-tree-toggle {
+  border-radius: 10px !important;
+  border: 1px solid rgba(74, 208, 255, 0.24) !important;
+  background-image: linear-gradient(145deg, rgba(22, 31, 71, 0.72), rgba(10, 15, 36, 0.80)) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(238, 242, 248, 0.10),
+    0 6px 18px rgba(4, 8, 20, 0.48) !important;
+}
+
+html.physis :is(.ui-3d-tab, .ui-3d-chip, .ui-3d-nav-tree-row):is([aria-pressed="true"], [aria-selected="true"], [data-active="true"]) {
+  border-color: rgba(74, 208, 255, 0.65) !important;
+  color: #4ad0ff !important;
+  box-shadow:
+    inset 0 1px 0 rgba(74, 208, 255, 0.35),
+    0 0 18px rgba(74, 208, 255, 0.22) !important;
+}
+
+html.physis .cel-shadow,
+html.physis .cel-shadow-lg {
+  box-shadow:
+    0 18px 44px rgba(3, 6, 18, 0.72),
+    0 0 0 1px rgba(74, 208, 255, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+/* ── 空间化导航壳层: 左侧栏、顶栏、聊天栏均变为悬浮玻璃体 ── */
+html.physis [data-testid="app-sidebar"] {
+  margin: 10px 0 58px 10px;
+  height: calc(100dvh - 68px) !important;
+  max-height: calc(100dvh - 68px);
+  border-radius: 16px;
+  border: 1px solid rgba(74, 208, 255, 0.24) !important;
+  background: rgba(11, 16, 36, 0.74) !important;
+  backdrop-filter: blur(18px) saturate(135%);
+  box-shadow:
+    0 20px 48px rgba(3, 6, 18, 0.68),
+    inset 2px 0 0 rgba(74, 208, 255, 0.42);
+}
+
+html.physis [data-testid="app-header"] {
+  margin: 10px 14px 0 14px;
+  height: 62px !important;
+  border-radius: 14px;
+  border: 1px solid rgba(74, 208, 255, 0.25) !important;
+  background: rgba(12, 18, 42, 0.72) !important;
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow:
+    0 14px 36px rgba(3, 6, 18, 0.62),
+    inset 0 1px 0 rgba(74, 208, 255, 0.25);
+}
+
+html.physis [data-testid="right-chat-rail"] {
+  top: 10px !important;
+  right: 10px !important;
+  height: calc(100vh - 20px) !important;
+  border-radius: 16px;
+  border: 1px solid rgba(74, 208, 255, 0.24) !important;
+  background: rgba(11, 16, 36, 0.76) !important;
+  backdrop-filter: blur(18px) saturate(135%);
+}
+
+/* ── 空间工作区 3 种形态 (Stage / Split / Universe) ── */
+html.physis .physis-workspace-frame {
+  pointer-events: none;
+  padding-left: 12px;
+  padding-right: calc(var(--chat-rail-w, 56px) + 18px) !important;
+}
+
+html.physis [data-testid="app-main"] {
+  pointer-events: auto;
+  border-radius: 18px;
+  border: 1px solid rgba(74, 208, 255, 0.24);
+  background: rgba(10, 15, 34, 0.78);
+  backdrop-filter: blur(16px) saturate(130%);
+  box-shadow:
+    0 24px 64px rgba(2, 5, 16, 0.76),
+    inset 0 1px 0 rgba(74, 208, 255, 0.22),
+    inset 2px 0 0 rgba(74, 208, 255, 0.45);
+  margin-top: 58px;
+  margin-bottom: 58px;
+  min-height: 280px !important;
+  max-height: calc(100vh - 196px);
+  transition:
+    width 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    max-width 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 200ms ease,
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html.physis [data-physis-mode="stage"] [data-testid="app-main"] {
+  max-width: min(1140px, 100%);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+html.physis [data-physis-mode="split"] [data-testid="app-main"] {
+  width: clamp(320px, 50%, 760px);
+  max-width: none;
+  margin-left: auto;
+  margin-right: 0;
+  border-left: 2px solid rgba(74, 208, 255, 0.45);
+}
+
+html.physis [data-physis-mode="universe"] [data-testid="app-main"] {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.95) translateY(10px);
+}
+
+/* physis 主题: 卡片/面板 3D 深度感 */
 html.physis .card,
 html.physis [class*="bg-bg-card"] {
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(12px);
   box-shadow:
-    0 8px 24px rgba(11, 14, 28, 0.6),
-    0 0 0 1px rgba(124, 140, 255, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    0 10px 28px rgba(4, 8, 20, 0.58),
+    0 0 0 1px rgba(74, 208, 255, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
   transition: transform 0.18s ease-out, box-shadow 0.18s ease-out;
 }
 
-/* physis 主题: 卡片悬浮 3D 抬升 + 光边 */
 html.physis .card:hover,
 html.physis [class*="bg-bg-card"]:hover {
   transform: translateY(-2px);
   box-shadow:
-    0 14px 34px rgba(11, 14, 28, 0.7),
-    0 0 0 1px rgba(124, 140, 255, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    0 16px 36px rgba(4, 8, 20, 0.72),
+    0 0 0 1px rgba(74, 208, 255, 0.42),
+    inset 0 1px 0 rgba(74, 208, 255, 0.12);
 }
 
-/* physis 主题: 按钮按压弹跳 (游戏手感) */
+/* physis 主题: 按钮按压弹跳 */
 html.physis button:active,
 html.physis a:active {
-  transform: scale(0.96);
+  transform: scale(0.97);
   transition: transform 0.08s ease-out;
 }
 
 /* physis 主题: 激活 tab 发光下划线 */
 html.physis [class*="border-accent"][class*="border-b-2"] {
-  box-shadow: 0 2px 12px rgba(124, 140, 255, 0.55);
+  box-shadow: 0 2px 12px rgba(74, 208, 255, 0.50);
 }
 
 
@@ -1806,21 +2517,21 @@ html.cel {
 html.physis {
   color-scheme: dark;
   --popover-bg: #12163a;
-  --color-success: #5ad2ff;
-  --color-warning: #ffb86b;
-  --color-danger: #ff5c7a;
-  --color-neutral: #aab3e8;
-  --color-info: #5ad2ff;
+  --color-success: #4adf95;
+  --color-warning: #ffa14a;
+  --color-danger: #ff3d8b;
+  --color-neutral: #a4b0c0;
+  --color-info: #4ad0ff;
   --bg-DEFAULT: #0b0e1c;
   --bg-soft: #12163a;
-  --bg-lighter: #1a1f4d;
+  --bg-lighter: #1a2348;
   --bg-card: #12163a;
-  --ink-DEFAULT: #e2e8ff;
-  --ink-dim: #aab3e8;
-  --ink-mute: #969fd1;
-  --line-DEFAULT: #2b3163;
-  --border-DEFAULT: #2b3163;
-  --color-on-primary: #0b0e1c;
+  --ink-DEFAULT: #eef2f8;
+  --ink-dim: #a4b0c0;
+  --ink-mute: #7484ab;
+  --line-DEFAULT: #2a3b6e;
+  --border-DEFAULT: #2a3b6e;
+  --color-on-primary: #05080f;
 }
 
 html:is(.light, .shanghai, .cel, .physis) .btn-primary {

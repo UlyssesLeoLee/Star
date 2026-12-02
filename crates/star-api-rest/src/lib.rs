@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=ab6d86927f11cfa9c325c150de74d44c76a1115618c1d8a3fd278d553e068a82
+@cypher schema=1 source_sha256=84064a8e0c6a4f5ebf9824ce3d12bcfbb2d2927b5caaf48753fefb979226565b
 MERGE (self:File {path:"crates/star-api-rest/src/lib.rs"})
 MERGE (router:Symbol {id:"crates/star-api-rest/src/lib.rs::build_router",kind:"function"})
 MERGE (oauthRouter:Symbol {id:"crates/star-api-rest/src/lib.rs::build_oauth_router",kind:"function"})
@@ -23,9 +23,11 @@ MERGE (mrRouter:Symbol {id:"crates/star-api-rest/src/routes/merge_requests.rs::r
 MERGE (reviewRouter:Symbol {id:"crates/star-api-rest/src/routes/reviews.rs::router",kind:"function"})
 MERGE (pipeRouter:Symbol {id:"crates/star-api-rest/src/routes/pipelines.rs::router",kind:"function"})
 MERGE (scmState:Type {id:"crates/star-api-rest/src/routes/scm_state.rs::ScmApiState",kind:"struct"})
-MERGE (mrCompat:Symbol {id:"crates/star-api-rest/src/routes/merge_requests.rs::create_compat",kind:"function"})
-MERGE (reviewCompat:Symbol {id:"crates/star-api-rest/src/routes/reviews.rs::request_compat",kind:"function"})
-MERGE (pipeCompat:Symbol {id:"crates/star-api-rest/src/routes/pipelines.rs::get_status_compat",kind:"function"})
+MERGE (productionApp:Symbol {id:"crates/star-api-rest/src/lib.rs::build_production_app",kind:"function"})
+MERGE (productionDeps:Type {id:"crates/star-api-rest/src/lib.rs::ProductionAppDeps",kind:"struct"})
+MERGE (groupRouter:Symbol {id:"crates/star-api-rest/src/group_api.rs::build_group_router",kind:"function"})
+MERGE (googleRouter:Symbol {id:"crates/star-api-rest/src/auth/google.rs::router",kind:"function"})
+MERGE (wsFilesRouter:Symbol {id:"crates/star-api-rest/src/workspace_files.rs::router",kind:"function"})
 MERGE (self)-[:DEFINES]->(supplemental)
 MERGE (self)-[:DEFINES]->(scmRouter)
 MERGE (self)-[:DEFINES]->(mirror)
@@ -35,9 +37,11 @@ MERGE (scmRouter)-[:CALLS]->(mrRouter)
 MERGE (scmRouter)-[:CALLS]->(reviewRouter)
 MERGE (scmRouter)-[:CALLS]->(pipeRouter)
 MERGE (scmRouter)-[:USES_TYPE]->(scmState)
-MERGE (mirror)-[:CALLS]->(mrCompat)
-MERGE (mirror)-[:CALLS]->(reviewCompat)
-MERGE (mirror)-[:CALLS]->(pipeCompat)
+MERGE (productionApp)-[:CALLS]->(groupRouter)
+MERGE (productionApp)-[:CALLS]->(supplemental)
+MERGE (productionApp)-[:CALLS]->(scmRouter)
+MERGE (productionApp)-[:CALLS]->(googleRouter)
+MERGE (productionApp)-[:CALLS]->(wsFilesRouter)
 @endcypher
 */
 //! `crates/star-api-rest` — STAR Developer REST API
@@ -78,6 +82,7 @@ pub mod response;
 pub mod routes;
 // Local Runtime HTTP 端点 (domain-local-runtime 接线) — 已注册于 routes/mod.rs (routes::runtime)
 pub mod workspace_files;
+pub mod defect_outbox;
 
 use axum::{
     routing::{delete, get, patch, post},
@@ -173,6 +178,9 @@ pub fn build_supplemental_routers() -> Router {
         .nest("/api/v1/im", routes::im::router())
         .nest("/api/v1/notifications", routes::notifications::router())
         .nest("/api/v1/comments", routes::notifications::comments_router())
+        // ── 缺陷域 (per G-15)：独立 router 自带 JWT 验签 middleware，
+        // 不能并入 legacy mirror（那里只有 auth_layer_stub）。
+        .nest("/api/v1", routes::defects::router())
         // ── F15 G-01 第二批 (2026-11-18): legacy `build_router` 的其余
         // 44 条路由同样从未进生产二进制。全部为自持 state (OnceLock /
         // 内存态) 的无外部依赖 handler, 路径与 group 域 60 条路由零冲突
@@ -196,6 +204,55 @@ pub fn build_scm_router(state: routes::scm_state::ScmApiState) -> Router {
         .merge(routes::pipelines::router(state))
 }
 
+/// 生产二进制的依赖集合 (由 `main.rs` 构造; 组成方式由本 crate 决定)。
+pub struct ProductionAppDeps {
+    /// group 域 state: JWT 配置 + 连接池 + 各 owner port。
+    pub group_api_state: group_api::GroupApiState,
+    /// SCM 生产 state: 与 group 域同一份 JWT 配置与设备绑定仓储。
+    pub scm_state: routes::scm_state::ScmApiState,
+    /// Google 登录 (网页版 JWT 签发)。
+    pub google_auth: auth::google::GoogleAuthState,
+    /// BI task-event readiness 路由; 未启用 ingestion 时为 `None`。
+    pub bi_readiness: Option<Router>,
+}
+
+/// **生产 app 的唯一组装入口** (2026-11-27, P0-1)。
+///
+/// `main.rs` 与 `tests/production_router.rs` 都经由本函数组装, 因此测试断言
+/// 的组合就是生产实际服务的组合。此前两边各写一条 `.merge(...)` 链, 测试
+/// 覆盖不到 SCM 与 legacy 镜像的交叉面, 重叠路由只能在启动时才暴露。
+///
+/// 语义约定:
+/// - legacy 镜像 (`build_supplemental_routers`) 不再拥有 `/merge-requests`、
+///   `/reviews`、`/pipelines/{id}`; 这三条路径的唯一 owner 是 `build_scm_router`。
+/// - 若将来有模块重复注册同一 `(path, method)`, Axum 在本函数返回前 panic。
+///   panic 是期望行为: 宁可启动失败, 不可静默选中两个 owner 中的一个。
+pub fn build_production_app(deps: ProductionAppDeps) -> Router {
+    let ProductionAppDeps {
+        group_api_state,
+        scm_state,
+        google_auth,
+        bi_readiness,
+    } = deps;
+
+    let app = group_api::build_group_router(group_api_state)
+        // F15 G-01 (2026-11-17): 其余 8 模块路由进生产二进制
+        .merge(build_supplemental_routers())
+        // 2026-11-11: 网页版关联本地文件夹 (受控只读, 白名单 STAR_FILE_ROOTS)
+        .merge(workspace_files::router(
+            workspace_files::WorkspaceFilesState::from_env(),
+        ))
+        // 2026-11-19 批次 B: SCM 真实化路由 (共享 service + 真实 JWT + 设备代际)
+        .merge(build_scm_router(scm_state))
+        // 2026-11-11: Google 登录
+        .merge(auth::google::router(google_auth));
+
+    match bi_readiness {
+        Some(readiness) => app.merge(readiness),
+        None => app,
+    }
+}
+
 /// legacy `build_router` 的 41 条 MCP 镜像 / 内核门面 / webhooks / exclusion
 /// 路由 (不含 8 个已 nest 的模块; SCM 3 条 2026-11-19 起由 build_scm_router
 /// 挂真实鉴权版), 路径形态与 `build_router` 内完全一致。
@@ -211,6 +268,11 @@ fn build_legacy_mirror_routes() -> Router {
         .route("/work-items", post(routes::work_items::create))
         .route("/work-items/{id}", patch(routes::work_items::update))
         .route("/workspaces/{id}", get(routes::workspaces::get_by_id))
+        // 缺陷路由**不在此处直挂 handler**（per G-15）：直挂会绕过
+        // `routes::defects::router()` 自带的 JWT 验签 middleware，
+        // 导致 fail-closed 的 `VerifiedDefectActor` extractor 拿不到
+        // 已验证会话 → 全部 401。改为在 `build_supplemental_routers()`
+        // 里 `.nest("/api/v1", routes::defects::router())` 单独挂载。
         // 4 内核 crate 门面 (ide-collab-core/star-git-core/argo-core/sandtree-core)
         .route("/collab/session", get(routes::integrations::collab_session))
         .route(
@@ -254,16 +316,7 @@ fn build_legacy_mirror_routes() -> Router {
         )
         .route("/code/context", get(routes::code::get_context))
         .route("/context", get(routes::context::get))
-        // ── SCM 协作链 (MR → review → validation → pipeline → submission) ──
-        // 2026-11-19 批次 B: MR/review/pipeline 生产版已挂真实 JWT + 共享 service
-        // (见 build_scm_router); legacy 预览骨架仅保留 *_compat 无鉴权版。
-        .route(
-            "/merge-requests",
-            post(routes::merge_requests::create_compat),
-        )
-        .route("/reviews", post(routes::reviews::request_compat))
         .route("/validations", post(routes::validations::run))
-        .route("/pipelines/{id}", get(routes::pipelines::get_status_compat))
         .route("/submissions", post(routes::submissions::submit))
         // ── webhooks 端点 CRUD + 投递记录 ──
         .route("/webhooks/endpoints", get(routes::webhooks::list_endpoints))
@@ -450,9 +503,6 @@ mod tests {
         routes::webhooks::endpoints().reset();
         // async reset (tokio::sync::RwLock)
         routes::workspaces::service().reset().await;
-        routes::merge_requests::service().reset().await;
-        routes::reviews::service().reset().await;
-        routes::pipelines::service().reset().await;
     }
 
     /// 路由注册 (build_router 不 panic) 烟雾测试
@@ -476,10 +526,10 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::OK);
     }
 
-    /// 业务端点现状: Phase I Batch 1 接线后, work-items 真实返回 (200 + JSON),
-    /// 不是 501 (per `docs/briefs/star-api-rest-phase-i-batch-1.md`)
+    /// 2026-11-27 P0-1: 无会话来源的 work-items 兼容读路径已关闭, 返回 401
+    /// (旧行为是 nil-tenant actor 读全表 → 200)。
     #[tokio::test]
-    async fn business_endpoint_returns_real_data_after_phase_i_batch_1() {
+    async fn work_items_compat_read_is_closed_after_scm_realign() {
         reset_all_state().await;
         let app = build_router();
         let resp = app
@@ -491,19 +541,12 @@ mod tests {
             )
             .await
             .unwrap();
-        // Phase I Batch 1 真实接线后, /work-items 走 `routes::work_items::search`
-        // → `InMemoryWorkItemService::list_with_filter` → 200 + JSON {data: {query, total, issues}}
-        // (空 query + nil-tenant actor 走真实 service 路径, 返回空 list)
-        assert_eq!(resp.status(), StatusCode::OK);
+        // 2026-11-27 P0-1: 未鉴权的兼容读路径已关闭。没有 tenant/user 来源时
+        // 不再伪造 nil-tenant actor 读全表, 统一 401。
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
         let body_bytes = axum::body::to_bytes(resp.into_body(), 1024).await.unwrap();
         let body: Value = serde_json::from_slice(&body_bytes).unwrap();
-        assert!(body.get("data").is_some(), "data field missing");
-        let data = body.get("data").unwrap();
-        assert!(data.get("query").is_some(), "data.query missing");
-        assert!(data.get("total").is_some(), "data.total missing");
-        assert!(data.get("issues").is_some(), "data.issues missing");
-        let issues = data.get("issues").unwrap().as_array().unwrap();
-        assert_eq!(issues.len(), 0, "fresh service should return empty list");
+        assert_eq!(body["error"]["code"], "UNAUTHENTICATED");
     }
 
     /// Phase I Batch 1 实证: POST /worktrees 真实调用 `InMemoryWorktreeService::create_worktree`
@@ -566,10 +609,12 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     }
 
-    /// Phase I Batch 2 实证: POST /merge-requests 真实调用 `InMemoryScmService::create_mr`
-    /// 空 title → validation 400 (handler 显式检查, 非 axum 422 解析错)
+    /// Phase I Batch 2 修订 (2026-11-27): SCM 路径的唯一 owner 是 `build_scm_router`
+    /// (真实 JWT + 设备代际)。legacy `build_router` 不再挂匿名 compat 版, 因此
+    /// 同样的 POST 在这里是 404, 而不是空 title 的 400 —— 400 会说明请求已经
+    /// 到达了一个不认识调用方的 handler。
     #[tokio::test]
-    async fn post_merge_requests_empty_title_returns_400_after_phase_i_batch_2() {
+    async fn post_merge_requests_is_not_mounted_on_legacy_router() {
         reset_all_state().await;
         let app = build_router();
         let body_json = serde_json::json!({
@@ -589,8 +634,8 @@ mod tests {
             )
             .await
             .unwrap();
-        // 空 title → handler 显式 validation → 400
-        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        // legacy 路由表里没有 /merge-requests → 404; 带 JWT 的版本在 build_production_app
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     }
 
     /// Phase I Batch 2 实证: GET /code/search?q=foo 真实调用 `InMemorySearchService::search`

@@ -1,9 +1,10 @@
 /*
-@cypher schema=1 source_sha256=9cfd2d9ff5e2ae5877647cdc2e9e0d7fce6adc0c5f06dafff14846f23432e022
+@cypher schema=1 source_sha256=a8a1b706824b762eb4ff6295bec06c14bf0c7daceb8558c4785ab1acfb890dd0
 MERGE (self:File {path:"frontend/src/lib/run/runDirectorySession.test.tsx"})
 MERGE (provider:Symbol {id:"frontend/src/lib/run/runDirectorySession.tsx::RunDirectoryProvider", kind:"function"})
 MERGE (hook:Symbol {id:"frontend/src/lib/run/runDirectorySession.tsx::useRunDirectory", kind:"function"})
 MERGE (client:Symbol {id:"frontend/src/lib/run/runDirectoryApi.ts::RunDirectoryApiClient.listProjects", kind:"method"})
+MERGE (store:File {path:"frontend/src/lib/store.ts"})
 MERGE (missing:Symbol {id:"frontend/src/lib/run/runDirectorySession.test.tsx::missing host session remains fail closed", kind:"test"})
 MERGE (missingToken:Symbol {id:"frontend/src/lib/run/runDirectorySession.test.tsx::missing host token invalidates the directory before fetching", kind:"test"})
 MERGE (ready:Symbol {id:"frontend/src/lib/run/runDirectorySession.test.tsx::host session exposes a ready client and Run focus", kind:"test"})
@@ -26,6 +27,7 @@ MERGE (ready)-[:TESTS]->(hook)
 MERGE (invalidated)-[:TESTS]->(provider)
 MERGE (invalidated)-[:TESTS]->(hook)
 MERGE (invalidated)-[:CALLS]->(client)
+MERGE (invalidated)-[:CALLS]->(store)
 MERGE (forbidden)-[:TESTS]->(provider)
 MERGE (forbidden)-[:TESTS]->(hook)
 MERGE (forbidden)-[:CALLS]->(client)
@@ -44,6 +46,7 @@ import {
   type RunDirectoryHostSession,
 } from "./runDirectorySession";
 import type { RunContextEnvelope } from "./runDirectoryApi";
+import { useStore } from "@/lib/store";
 
 const RUN_ID = "10000000-0000-4000-8000-000000000001";
 const PROJECT_ID = "10000000-0000-4000-8000-000000000002";
@@ -175,6 +178,11 @@ describe("RunDirectoryProvider host session", () => {
   });
 
   it("blocks the directory and clears focus when authorization is invalidated", async () => {
+    useStore.setState({
+      projects: [{ id: PROJECT_ID }] as never,
+      lanes: [{ id: "lane" }] as never,
+      worktrees: [{ id: "worktree" }] as never,
+    });
     const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 401 }));
     const { result } = renderHook(() => useRunDirectory(), { wrapper: wrapperFor(createHostSession("generation-1", fetcher)) });
     const focus = contextFixture();
@@ -195,6 +203,9 @@ describe("RunDirectoryProvider host session", () => {
       expect(result.current.client).toBeNull();
       expect(result.current.focus).toBeNull();
     });
+    expect(useStore.getState().projects).toHaveLength(0);
+    expect(useStore.getState().lanes).toHaveLength(0);
+    expect(useStore.getState().worktrees).toHaveLength(0);
   });
 
   it("keeps the host session and current focus after a scoped 403", async () => {
@@ -261,5 +272,79 @@ describe("RunDirectoryProvider host session", () => {
     expect(result.current.focus).not.toBeNull();
     act(() => result.current.clearFocus());
     expect(result.current.focus).toBeNull();
+  });
+
+  it("stays blocked on same generation even when host swaps fetcher or token callback identity", async () => {
+    const fetcher1 = vi.fn<typeof fetch>(async () => new Response(null, { status: 401 }));
+    let session = createHostSession("generation-locked", fetcher1);
+    const wrapper = ({ children }: PropsWithChildren) => <RunDirectoryProvider session={session}>{children}</RunDirectoryProvider>;
+    const { result, rerender } = renderHook(() => useRunDirectory(), { wrapper });
+
+    await act(async () => {
+      await expect(result.current.client!.listProjects()).rejects.toMatchObject({ status: 401 });
+    });
+    await waitFor(() => expect(result.current.status).toBe("blocked"));
+
+    // Host rerenders with brand new callbacks under the SAME revoked generation.
+    session = {
+      generation: "generation-locked",
+      getAccessToken: vi.fn(async () => "new-wrapper-token"),
+      fetcher: vi.fn<typeof fetch>(async () => new Response("{}", { status: 200 })),
+    };
+    rerender();
+
+    expect(result.current.status).toBe("blocked");
+    expect(result.current.client).toBeNull();
+    expect(result.current.focus).toBeNull();
+  });
+
+  it("clears stale directory store cache on generation switch and ignores delayed 401 from retired generation", async () => {
+    type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void };
+    const deferred = <T,>(): Deferred<T> => {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((res) => { resolve = res; });
+      return { promise, resolve };
+    };
+    const stale401 = deferred<Response>();
+    const oldFetcher = vi.fn<typeof fetch>(() => stale401.promise);
+    const newFetcher = vi.fn<typeof fetch>(async () => new Response("{}", { status: 200 }));
+
+    let session: RunDirectoryHostSession | null = createHostSession("generation-1", oldFetcher);
+    const wrapper = ({ children }: PropsWithChildren) => <RunDirectoryProvider session={session}>{children}</RunDirectoryProvider>;
+    const { result, rerender } = renderHook(() => useRunDirectory(), { wrapper });
+
+    useStore.setState({
+      projects: [{ id: PROJECT_ID }] as never,
+      lanes: [{ id: "lane-old" }] as never,
+      worktrees: [{ id: "wt-old" }] as never,
+    });
+    const oldClient = result.current.client!;
+    const pendingOldRequest = oldClient.listProjects().catch((err) => err);
+
+    // Replace host session generation before old response settles.
+    session = createHostSession("generation-2", newFetcher);
+    rerender();
+
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(useStore.getState().projects).toEqual([]);
+    expect(useStore.getState().lanes).toEqual([]);
+    expect(useStore.getState().worktrees).toEqual([]);
+
+    // Populate generation-2 directory cache and focus, then settle generation-1 with a delayed 401.
+    useStore.setState({
+      projects: [{ id: "proj-new" }] as never,
+      lanes: [{ id: "lane-new" }] as never,
+      worktrees: [{ id: "wt-new" }] as never,
+    });
+    act(() => result.current.setFocus(contextFixture()));
+    stale401.resolve(new Response(null, { status: 401 }));
+    await pendingOldRequest;
+
+    expect(result.current.status).toBe("ready");
+    expect(result.current.client).not.toBeNull();
+    expect(result.current.focus).not.toBeNull();
+    expect(useStore.getState().projects).toHaveLength(1);
+    expect(useStore.getState().lanes).toHaveLength(1);
+    expect(useStore.getState().worktrees).toHaveLength(1);
   });
 });

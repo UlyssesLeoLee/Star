@@ -1,8 +1,10 @@
 /*
-@cypher schema=1 source_sha256=3fac6262830f7a41ac5936a375531411c7591ae03d5c5955f2d4b963b4a01034
+@cypher schema=1 source_sha256=7524fa71975634ab364fc15cba6b4c7d0ff93c90300a761226c371f74c327d80
 MERGE (self:File {path:"crates/star-api-rest/src/error.rs"})
 MERGE (terr:Type {id:"crates/terminal-stack/src/persistence.rs::TerminalStackPersistenceError",kind:"enum"})
 MERGE (self)-[:USES_TYPE]->(terr)
+MERGE (unauthenticated:Symbol {id:"crates/star-api-rest/src/error.rs::RestError.unauthenticated",kind:"method"})
+MERGE (self)-[:DEFINES]->(unauthenticated)
 @endcypher
 */
 // SPDX-License-Identifier: MIT OR Apache-2.0
@@ -38,6 +40,19 @@ pub struct RestError {
 }
 
 impl RestError {
+    /// 兼容路由没有可信会话来源 (不构造默认 actor, 不隐式授权)。
+    pub fn unauthenticated(message: impl Into<String>) -> Self {
+        Self {
+            code: "UNAUTHENTICATED".to_string(),
+            message: message.into(),
+            source_module: "star-api-rest".to_string(),
+            source_kind: "Auth".to_string(),
+            retriable: false,
+            hint: "Use the scoped /api/v1 endpoint that carries the caller's verified session"
+                .to_string(),
+        }
+    }
+
     /// 业务端点未实装 (P2 阶段 worker 子代理实装时移除)
     pub fn not_implemented(method: &str, path: &str) -> Self {
         Self {
@@ -860,6 +875,30 @@ impl From<std::io::Error> for RestError {
     }
 }
 
+impl From<domain_defect::DefectError> for RestError {
+    fn from(e: domain_defect::DefectError) -> Self {
+        let (code, kind, retriable, hint) = match &e {
+            domain_defect::DefectError::NotFound(_) => ("RESOURCE_NOT_FOUND", "NotFound", false, "Ensure the defect ID is correct and accessible within your tenant/project"),
+            domain_defect::DefectError::PermissionDenied(_) => ("POLICY_DENIED", "PermissionDenied", false, "Verify you have developer/project_admin/tenant_admin role for this defect"),
+            domain_defect::DefectError::CrossTenantDenied(_, _) => ("CROSS_TENANT_DENIED", "CrossTenantDenied", false, "Ensure you are accessing defects within your own tenant"),
+            domain_defect::DefectError::CrossProjectDenied(_, _) => ("CROSS_PROJECT_DENIED", "CrossProjectDenied", false, "Ensure you have access to the project containing this defect"),
+            domain_defect::DefectError::InvalidTransition { .. } => ("INVALID_STATE_TRANSITION", "InvalidTransition", false, "Check valid state transitions: Triage→Confirmed|PendingInfo|Duplicate|NoAction, Confirmed→InProgress, InProgress→PendingVerify, PendingVerify→Closed|Reopened, Closed→Reopened, Reopened→InProgress"),
+            domain_defect::DefectError::Conflict(_) => ("CONFLICT", "Conflict", false, "Retry after refreshing; ensure expected_version matches current lifecycle_version"),
+            domain_defect::DefectError::IdempotencyKeyUsed(_) => ("IDEMPOTENCY_KEY_USED", "IdempotencyKeyUsed", false, "Use a new idempotency_key for each operation"),
+            domain_defect::DefectError::VerificationMismatch(_) => ("VERIFICATION_MISMATCH", "VerificationMismatch", false, "Ensure fix_version matches the defect's current fix_version"),
+            domain_defect::DefectError::Internal(_) => ("INTERNAL", "Internal", true, "Check server logs for details"),
+        };
+        Self {
+            code: code.to_string(),
+            message: e.to_string(),
+            source_module: "domain-defect".to_string(),
+            source_kind: kind.to_string(),
+            retriable,
+            hint: hint.to_string(),
+        }
+    }
+}
+
 impl IntoResponse for RestError {
     fn into_response(self) -> axum::response::Response {
         // per spec §2.4: code → HTTP status 映射
@@ -882,11 +921,14 @@ impl IntoResponse for RestError {
             | "PERMISSION_NOT_FOUND"
             | "PROJECT_NOT_FOUND"
             | "RUNTIME_NOT_FOUND" => StatusCode::NOT_FOUND,
-            "BATCH_UNAUTHENTICATED" => StatusCode::UNAUTHORIZED,
+            "BATCH_UNAUTHENTICATED" | "UNAUTHENTICATED" => StatusCode::UNAUTHORIZED,
             "POLICY_DENIED" | "FB_PERMISSION_DENIED" | "AGENT_WORKTREE_MISMATCH" => {
                 StatusCode::FORBIDDEN
             }
             "RUNTIME_PERMISSION_DENIED" | "RUNTIME_CROSS_TENANT_DENIED" => StatusCode::FORBIDDEN,
+            // 缺陷域 (per DD §2.1.1 + G-18): 跨租户/跨 Project 属"被拒绝范围" → 403，
+            // 与 401（会话能力失效）严格区分 (per SRS §5.2)。
+            "CROSS_TENANT_DENIED" | "CROSS_PROJECT_DENIED" => StatusCode::FORBIDDEN,
             "WORKTREE_CONFLICT"
             | "INTEGRATION_CONFLICT"
             | "COMMENT_CONFLICT"
@@ -906,6 +948,9 @@ impl IntoResponse for RestError {
             | "PROJECT_CONFLICT"
             | "PROJECT_SLUG_EXISTS"
             | "RUNTIME_CONFLICT" => StatusCode::CONFLICT,
+            // 缺陷域 (per G-18): 非法状态流转 = 当前状态与目标状态冲突；
+            // 幂等键复用（同键不同请求）= 与既有命令冲突。两者都是 409。
+            "INVALID_STATE_TRANSITION" | "IDEMPOTENCY_KEY_USED" => StatusCode::CONFLICT,
             "BATCH_NODE_TIMEOUT" => StatusCode::REQUEST_TIMEOUT,
             "BATCH_ENGINE_OVERLOADED" => StatusCode::SERVICE_UNAVAILABLE,
             "FB_INVALID_STATE_TRANSITION"
@@ -930,11 +975,15 @@ impl IntoResponse for RestError {
             | "PERMISSION_INVALID_RULE"
             | "PROJECT_INVALID_STATE"
             | "RUNTIME_INVALID_STATE" => StatusCode::UNPROCESSABLE_ENTITY,
+            // 缺陷域 (per G-18): 验证的 fix_version 与缺陷当前修复版本不匹配 ——
+            // 语义可解析但内容不满足 → 422 (区别于 409 的状态冲突)。
+            "VERIFICATION_MISMATCH" => StatusCode::UNPROCESSABLE_ENTITY,
             "INTERNAL"
             | "BATCH_NODE_EXECUTION_FAILED"
             | "BATCH_WORKER_LEASE_LOST"
             | "BATCH_DATABASE_ERROR"
             | "RUNTIME_INTERNAL" => StatusCode::INTERNAL_SERVER_ERROR,
+            "STORAGE_UNAVAILABLE" | "SERVICE_UNAVAILABLE" => StatusCode::SERVICE_UNAVAILABLE,
             "BATCH_NOT_IMPLEMENTED" => StatusCode::NOT_IMPLEMENTED,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         };

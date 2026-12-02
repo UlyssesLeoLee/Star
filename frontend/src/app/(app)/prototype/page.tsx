@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=0b63c321926967237e04ba296ab47eb8449268f4c4c83d0f66d61f53ef2b5d2f
+@cypher schema=1 source_sha256=025fa78f2d7801fac6028eb54d1b5eb2a88a54e08615c9a54c602ef6dda2d354
 MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})
 MERGE (self)-[:DEFINES]->(page)
@@ -38,6 +38,7 @@ import {
   GitBranch,
   Loader2,
   XCircle,
+  Key,
 } from "lucide-react";
 import { clsx } from "clsx";
 
@@ -46,7 +47,7 @@ import { clsx } from "clsx";
 // 流水线 建模→校验→推演→构建→验证→导出 = GemArc tools
 //   gemarc_brief(建模) → gemarc_validate(校验) → gemarc_simulate(推演)
 //   → gemarc_build(构建) → gemarc_verify(验证)
-// 经 /api/gemarc 代理调用本地 GemArc Streamable HTTP (E:\\GemArc)
+// 经 /api/gemarc 代理调用远端 GemArc Streamable HTTP (gem-arc.vercel.app/mcp)
 // =====================================================================
 interface GemArcStep {
   id: string;
@@ -67,7 +68,18 @@ async function callGemArc(tool: string, args: Record<string, unknown>, source: "
   const res = await fetch("/api/gemarc", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method: "tools/call", params: { name: tool, arguments: args, _meta: { source: source === "remote" ? "remote" : "local" } } }),
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: Date.now(),
+      method: "tools/call",
+      params: {
+        name: tool,
+        arguments: args,
+        _meta: {
+          source: source === "remote" ? "remote" : "local",
+        },
+      },
+    }),
   });
   if (!res.ok) throw new Error(`gemarc ${tool}: HTTP ${res.status}`);
   const payload = await res.json();
@@ -102,7 +114,7 @@ export default function PrototypePage() {
   const [pipelineLog, setPipelineLog] = useState<string>("");
 
   // GemArc 健康检查 (本地 full + 远端 stateless 双通道)
-  useEffect(() => {
+  const checkGemArcStatus = useCallback(() => {
     fetch("/api/gemarc", { method: "GET" })
       .then((r) => r.json())
       .then((d: { local?: { status?: string }; remote?: { status?: string } }) => {
@@ -115,6 +127,10 @@ export default function PrototypePage() {
       })
       .catch(() => setGemarcStatus("down"));
   }, [dataSource]);
+
+  useEffect(() => {
+    checkGemArcStatus();
+  }, [checkGemArcStatus]);
 
   // 真实流水线执行 (建模→校验→推演→构建→验证)
   const runPipeline = useCallback(async () => {
@@ -179,6 +195,16 @@ export default function PrototypePage() {
             <button type="button" className="mt-1.5 w-full text-xs py-1.5 rounded-lg border border-dashed border-line text-ink-dim hover:border-accent/60 flex items-center justify-center gap-1">
               + 文件 / 截图 / 任务卡
             </button>
+          </div>
+
+          {/* GemArc 代理鉴权说明 (严格服务端环境变量, 不在浏览器存密钥) */}
+          <div className="mt-4 border-t border-line pt-3">
+            <h3 className="text-[10px] font-mono uppercase tracking-wider text-ink-mute mb-1.5 flex items-center gap-1">
+              <Key size={11} /> GemArc 代理状态
+            </h3>
+            <p className="text-[10px] text-ink-mute leading-relaxed">
+              远端凭证仅由服务端环境变量（GEMARC_MCP_PAT / GEMARC_REMOTE_TOKEN）注入，浏览器不保存或发送私钥。
+            </p>
           </div>
         </aside>
 

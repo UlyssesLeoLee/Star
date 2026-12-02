@@ -6,14 +6,17 @@
 // - onError 全局 handler 接 dev console 调试用
 // =====================================================================
 /*
-@cypher schema=1 source_sha256=3ff9e30910f131e98c9ad203b97b51134795401d4ec4917bc1a89cb1ec04e2f7
+@cypher schema=1 source_sha256=796c0d71fdff32fa97048307bed37e5d97412fb7055463c828dae33867fa73b8
 MERGE (self:File {path:"frontend/src/app/providers.tsx"})
 MERGE (providers:Symbol {id:"frontend/src/app/providers.tsx::Providers",kind:"function"})
+MERGE (trustedBaseUrl:Symbol {id:"frontend/src/app/providers.tsx::resolveTrustedGroupBaseUrl",kind:"function"})
 MERGE (runProvider:Symbol {id:"frontend/src/lib/run/runDirectorySession.tsx::RunDirectoryProvider",kind:"function"})
 MERGE (groupProvider:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::WorktreeGroupApiProvider",kind:"function"})
 MERGE (navigationGuard:Symbol {id:"frontend/src/lib/navigation/UnsavedNavigationGuard.tsx::UnsavedNavigationGuardProvider",kind:"component"})
 MERGE (themeProvider:Symbol {id:"frontend/src/components/theme/ThemeProvider.tsx::ThemeProvider",kind:"function"})
 MERGE (self)-[:DEFINES]->(providers)
+MERGE (self)-[:DEFINES]->(trustedBaseUrl)
+MERGE (providers)-[:CALLS]->(trustedBaseUrl)
 MERGE (providers)-[:CALLS]->(runProvider)
 MERGE (providers)-[:CALLS]->(groupProvider)
 MERGE (providers)-[:CALLS]->(navigationGuard)
@@ -22,13 +25,41 @@ MERGE (providers)-[:CALLS]->(themeProvider)
 */
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "react-hot-toast";
 import { ThemeProvider } from "@/components/theme/ThemeProvider";
-import { RunDirectoryProvider, type RunDirectoryHostSession } from "@/lib/run/runDirectorySession";
+import {
+  RunDirectoryProvider,
+  type RunDirectoryExternalInvalidation,
+  type RunDirectoryHostSession,
+} from "@/lib/run/runDirectorySession";
 import { WorktreeGroupApiProvider } from "@/lib/group/groupProjection";
 import { UnsavedNavigationGuardProvider } from "@/lib/navigation/UnsavedNavigationGuard";
+
+const MAX_TRACKED_HOST_INVALIDATIONS = 16;
+
+function resolveTrustedGroupBaseUrl(session: RunDirectoryHostSession): string | undefined {
+  const raw = session.baseUrl?.trim();
+  if (!raw) return undefined;
+  if (raw.startsWith("/") && !raw.startsWith("//")) return raw;
+  try {
+    const targetOrigin = new URL(raw).origin;
+    const trusted = session.trustedOrigins ?? [];
+    if (trusted.some((origin) => {
+      try {
+        return new URL(origin).origin === targetOrigin;
+      } catch {
+        return false;
+      }
+    })) {
+      return raw;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
 
 export function Providers({ children, runDirectorySession = null }: { children: React.ReactNode; runDirectorySession?: RunDirectoryHostSession | null }) {
   // useState 保证 QueryClient 在 React 生命周期内只创建 1 次
@@ -45,17 +76,38 @@ export function Providers({ children, runDirectorySession = null }: { children: 
         },
       })
   );
+  const [invalidations, setInvalidations] = useState<RunDirectoryExternalInvalidation[]>([]);
+  const invalidateHostGeneration = useCallback((generation: string, message?: string) => {
+    setInvalidations((prev) => {
+      if (prev.some((entry) => entry.generation === generation)) return prev;
+      const next = [...prev, { generation, message }];
+      return next.length > MAX_TRACKED_HOST_INVALIDATIONS
+        ? next.slice(next.length - MAX_TRACKED_HOST_INVALIDATIONS)
+        : next;
+    });
+  }, []);
+  const currentInvalidation = runDirectorySession
+    ? invalidations.find((entry) => entry.generation === runDirectorySession.generation) ?? null
+    : null;
 
   return (
     <UnsavedNavigationGuardProvider>
       <ThemeProvider defaultTheme="light">
         <QueryClientProvider client={client}>
-          <RunDirectoryProvider session={runDirectorySession}>
+          <RunDirectoryProvider
+            session={runDirectorySession}
+            externalInvalidation={currentInvalidation}
+            onAuthorizationError={invalidateHostGeneration}
+          >
             {runDirectorySession ? (
               <WorktreeGroupApiProvider
                 getAccessToken={runDirectorySession.getAccessToken}
                 sessionKey={runDirectorySession.generation}
+                baseUrl={resolveTrustedGroupBaseUrl(runDirectorySession)}
                 fetcher={runDirectorySession.fetcher}
+                externalInvalidated={Boolean(currentInvalidation || runDirectorySession.invalidated)}
+                externalInvalidationMessage={currentInvalidation?.message}
+                onAuthorizationInvalidated={invalidateHostGeneration}
               >
                 {children}
               </WorktreeGroupApiProvider>
