@@ -27,39 +27,24 @@ import {
   SquareChartGantt,
   LayoutDashboard,
   Users,
-  Building2,
   FileText,
   MessageSquare,
   Workflow,
-  ShieldCheck,
-  Hammer,
-  Calendar,
   GitBranch,
-  MessageCircleWarning,
-  ListTodo,
-  GitFork,
-  Plug,
-  Search,
-  Server,
-  Boxes,
-  History,
-  Zap,
-  Network,
-  Briefcase,
   Key,
   Terminal,
   Sparkles,
   Monitor,
-  FolderOpen,
   Smartphone,
   RefreshCw,
-  Webhook,
   Code2,
-  Bell,
   ShieldAlert,
   Palette,
   SlidersHorizontal,
-  GitMerge,
+  Server,
+  Boxes,
+  Zap,
+  Network,
 } from "lucide-react";
 
 export type ModuleCategory =
@@ -215,7 +200,7 @@ export const ALL_MODULES: ModuleDefinition[] = [
     // Per 2026-09-02 16:13 JST 域分色: Projects 是项目工作区, 归 work 域
     category: "work",
     categoryLabel: "Core Workspace",
-    description: "多面板项目工作区 (Timeline / Backlog / Agents / Worktrees / IPA 技能; per 2026-11-17 去重 Kanban 并入 /kanban)",
+    description: "多面板项目工作区 (Timeline / Backlog / Agents / Worktrees / Lane 管理; Kanban 已并入 /kanban)",
     icon: FolderKanban,
     isCore: true,
   },
@@ -348,48 +333,6 @@ export const ALL_MODULES: ModuleDefinition[] = [
     description: "Git Worktree 隔离分支工作流与状态机",
     icon: GitBranch,
   },
-  {
-    id: "validation",
-    label: "Validation Test",
-    code: "VAL",
-    href: "/canvas/canvas-001?tab=agent",
-    category: "agent",
-    categoryLabel: "Worktree / Agent",
-    description: "自动化用例验证与断言测试套件",
-    icon: ShieldCheck,
-  },
-  {
-    id: "context",
-    label: "Context Graph",
-    code: "CTX",
-    href: "/context",
-    category: "agent",
-    categoryLabel: "Worktree / Agent",
-    description: "Agent 上下文知识图谱与决策包",
-    icon: ListTodo,
-  },
-  {
-    id: "feedback",
-    label: "Agent Feedback",
-    code: "FB",
-    href: "/inbox?type=feedback",
-    category: "agent",
-    categoryLabel: "Worktree / Agent",
-    description: "人机协作反馈回路与异常预警",
-    icon: MessageCircleWarning,
-  },
-  // Per 2026-11-16: /agent-view 路由删除 (redirect 移入 legacy 表) —
-  //   入口改为 Canvas「Agent 画布」标签 (?tab=agent), 已合并入 development 模块
-  {
-      id: "agent-relationships",
-      label: "Agent Relationships",
-      code: "AR",
-      href: "/agent-relationships",
-      category: "agent",
-      categoryLabel: "Worktree / Agent",
-      description: "Agent 关系图谱 (成就/编辑/模板/视图, per 2026-11-15 canvas 自审补注册)",
-      icon: GitMerge,
-    },
 
   // ── Work Management Modules ──────────────────────────────────────
   {
@@ -402,48 +345,8 @@ export const ALL_MODULES: ModuleDefinition[] = [
     description: "自动化工作流编排与状态流转规则",
     icon: Workflow,
   },
-  {
-      id: "development",
-      label: "Development Hub",
-      code: "DEV",
-      href: "/canvas/canvas-001?tab=agent",
-      category: "work",
-      categoryLabel: "Work Management",
-      description: "变更集 ChangeSet 与分支代码协同 + Agent Canvas (原 /agent-view 路由已删除, 重定向至此)",
-      icon: Hammer,
-    },
-  {
-    id: "planning",
-    label: "Planning Hub",
-    code: "PLN",
-    href: "/planning",
-    category: "work",
-    categoryLabel: "Work Management",
-    description: "Sprint 迭代规划与容量负荷评估",
-    icon: Calendar,
-  },
 
   // ── Integrations & Security ──────────────────────────────────────
-  {
-    id: "scm",
-    label: "SCM Provider",
-    code: "SCM",
-    href: "/scm",
-    category: "integration",
-    categoryLabel: "Integration & Security",
-    description: "Git VCS 仓库与 Pull Request 追踪",
-    icon: GitFork,
-  },
-  {
-    id: "integration",
-    label: "MCP Integrations",
-    code: "MCP",
-    href: "/integration",
-    category: "integration",
-    categoryLabel: "Integration & Security",
-    description: "第三方工具链与 MCP 服务连接网关",
-    icon: Plug,
-  },
   {
     id: "api-keys",
     label: "API Keys & Secrets",
@@ -465,16 +368,6 @@ export const ALL_MODULES: ModuleDefinition[] = [
     icon: Code2,
   },
   {
-      id: "webhooks",
-      label: "Webhooks",
-      code: "WHK",
-      href: "/settings/developer?tab=webhooks",
-      category: "integration",
-      categoryLabel: "Integration & Security",
-      description: "出站 Webhook endpoint + 5 域预置通知模板 (Settings → Developer Console 子标签)",
-      icon: Webhook,
-    },
-  {
         id: "cli-profiles",
         label: "CLI Profiles",
         code: "CLI",
@@ -483,16 +376,6 @@ export const ALL_MODULES: ModuleDefinition[] = [
         categoryLabel: "Integration & Security",
         description: "命令行环境配置与凭据模板",
         icon: Terminal,
-      },
-    {
-        id: "search",
-        label: "Universal Search",
-        code: "SRC",
-        href: "/search",
-        category: "integration",
-        categoryLabel: "Integration & Security",
-        description: "全域跨模块语义检索与索引",
-        icon: Search,
       },
 
         // ── System & Meta ────────────────────────────────────────────────
@@ -506,16 +389,6 @@ export const ALL_MODULES: ModuleDefinition[] = [
         description: "本地容器执行时与守护进程控制台",
         icon: Server,
       },
-      {
-        id: "audit",
-    label: "Audit Log",
-    code: "AUD",
-    href: "/audit",
-    category: "system",
-    categoryLabel: "System & Meta",
-    description: "不可篡改操作合规审计日志",
-    icon: History,
-  },
   {
     id: "automation",
     label: "Automation Triggers",
@@ -527,36 +400,6 @@ export const ALL_MODULES: ModuleDefinition[] = [
     icon: Zap,
   },
   {
-    id: "relation",
-    label: "Entity Relations",
-    code: "REL",
-    href: "/relation",
-    category: "system",
-    categoryLabel: "System & Meta",
-    description: "跨域实体依赖网状图谱",
-    icon: Network,
-  },
-  {
-    id: "permission",
-    label: "RBAC Permissions",
-    code: "SEC",
-    href: "/permission",
-    category: "system",
-    categoryLabel: "System & Meta",
-    description: "细粒度角色权限策略矩阵",
-    icon: ShieldCheck,
-  },
-  {
-    id: "identity",
-    label: "Identity & Members",
-    code: "IDN",
-    href: "/identity",
-    category: "system",
-    categoryLabel: "System & Meta",
-    description: "成员账号、组织架构与鉴权身份",
-    icon: Users,
-  },
-  {
     id: "admin",
     label: "Admin Console",
     code: "ADM",
@@ -565,16 +408,6 @@ export const ALL_MODULES: ModuleDefinition[] = [
     categoryLabel: "System & Meta",
     description: "管理员后台 (Google 登录 · lidian727@gmail.com 唯一管理员)",
     icon: ShieldAlert,
-  },
-  {
-    id: "tenant",
-    label: "Tenant Admin",
-    code: "TNT",
-    href: "/tenant",
-    category: "system",
-    categoryLabel: "System & Meta",
-    description: "多租户隔离与资源配额控制",
-    icon: Building2,
   },
   // ── Refactor Sweep (per 2026-09-02 10:41 JST 拍板) ──
   // 分批对已完成任务做重构, 5 状态 todo/doing/testing/review/done 看板,
@@ -626,7 +459,7 @@ export const ALL_MODULES: ModuleDefinition[] = [
     href: "/prototype",
     category: "agent",
     categoryLabel: "Worktree / Agent",
-    description: "设计原型与实验区画廊 (wireframe / 游戏 / IPA 看板原型)",
+    description: "设计原型与实验区画廊 (wireframe / 游戏 / 瀑布式流程原型)",
     icon: Palette,
   },
   {
@@ -649,26 +482,6 @@ export const ALL_MODULES: ModuleDefinition[] = [
     description: "自审 / 交叉审核 ReviewRecord 列表 (按 Status 分组, per requirements §27.4 RVW-001/002)",
     icon: MessageSquare,
     isCore: true,
-  },
-  {
-    id: "notification",
-    label: "Notifications",
-    code: "NTF",
-    href: "/notification",
-    category: "integration",
-    categoryLabel: "Integration & Security",
-    description: "站内通知与订阅管理 (per ui-3pane-arch §1.2.1 管理→集成)",
-    icon: Bell,
-  },
-  {
-    id: "collaboration",
-    label: "Collaboration",
-    code: "COL",
-    href: "/collaboration",
-    category: "system",
-    categoryLabel: "System & Meta",
-    description: "多用户协同工作区与设备身份 (per ui-3pane-arch §1.2.1 管理→运维)",
-    icon: Users,
   },
 ];
 
@@ -706,24 +519,20 @@ export const NAV_GROUPS: Record<NavGroupId, string[]> = {
   "home-core": ["review", "settings"],
   // 全局组 (per artifact: 左栏底部 全局)
   "home-personal": ["inbox", "agents", "analytics"],
-  // 项目与工作流类 (worktree/agent/feedback/validation/review 收纳)
-  project: ["projects", "planning", "issues", "worktree", "feedback", "validation", "review"],
-  // 视图: 其余视图族
-  view: ["timeline", "backlog", "refactor", "search"],
-  // per §1.2.1 管理 → 组织 (团队/身份/权限/租户/协同)
-    "admin-org": ["team", "identity", "permission", "tenant", "collaboration"],
-    // per §1.2.1 管理 → 集成 (SCM/Integration/Notification + 新路由)
-      "admin-integration": ["scm", "integration", "notification", "api-keys", "cli-profiles"],
-    // per §1.2.1 管理 → 运维 (7 运维控制台 首; LocalRuntime/Audit/Automation + remote)
-    "admin-ops": ["ops", "local-runtime", "audit", "automation", "remote"],
-  // per §1.2.1 管理 → 开发者 (过渡: Development/Workflow/Relation/Context + 内部页)
+  // 项目与工作流类
+  project: ["projects", "issues", "worktree", "review"],
+  // 视图: 保留的子视图与专项看板
+  view: ["timeline", "backlog", "refactor"],
+  // 管理 → 组织
+  "admin-org": ["team"],
+  // 管理 → 集成
+  "admin-integration": ["api-keys", "cli-profiles"],
+  // 管理 → 运维
+  "admin-ops": ["ops", "local-runtime", "automation", "remote"],
+  // 管理 → 开发者
   "admin-dev": [
-    "development",
     "workflow",
-    "relation",
-    "context",
     "agent-windows",
-    "agent-view",
     "advanced-settings",
     "developer-console",
     "admin",
@@ -746,8 +555,8 @@ export const NAV_GROUP_ORDER: NavGroupId[] = [
 
 
 // =====================================================================
-// APP MATRIX curated groups. ALL_MODULES remains the compatibility registry for
-// existing pins, links and search; a matrix entry is not proof of live capability.
+// APP MATRIX curated groups. Shadowed/duplicate compatibility routes have been
+// retired from ALL_MODULES and handled via redirects + search keywords.
 // =====================================================================
 export type ModuleGroupId = "tasks" | "canvas" | "execution" | "analytics" | "agents" | "plugins";
 
@@ -786,7 +595,7 @@ export const MODULE_GROUPS: ModuleGroupDef[] = [
   },
   {
     id: "plugins",
-    tabs: ["settings", "scm"],
+    tabs: ["settings"],
     defaultTab: "settings",
   },
 ];
@@ -798,11 +607,18 @@ export const MATRIX_MODULES = ALL_MODULES.filter((module) => matrixModuleIds.has
 export const MATRIX_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   projects: ["timeline", "backlog"],
   kanban: ["issues"],
-  inbox: ["notification"],
-  settings: ["advanced-settings", "api-keys", "cli-profiles", "developer-console", "webhooks", "identity", "permission", "tenant", "integration"],
+};
+
+/** Retired module/domain keywords mapped to consolidated matrix cards for search discoverability. */
+export const MATRIX_SEARCH_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
+  projects: ["scm", "collaboration", "relation", "代码托管", "仓库", "协同", "关系"],
+  kanban: ["planning", "board", "work-item", "waterfall", "瀑布", "规划", "需求"],
+  canvas: ["agent-relationships", "development", "validation", "关系图", "拓扑", "画布"],
+  inbox: ["notification", "feedback", "audit", "context", "search", "通知", "反馈", "审计", "提及"],
+  settings: ["advanced-settings", "hooks", "skills", "mcp", "plugins", "api-keys", "cli-profiles", "developer-console", "webhooks", "identity", "permission", "tenant", "integration", "权限", "成员", "租户", "集成", "凭据"],
 };
 
 /** 设置域模块 (右上角用户菜单, 不算汇总模块) */
 export const SETTINGS_DOMAIN_IDS = [
-  "settings", "advanced-settings", "identity", "permission", "tenant", "admin", "api-keys", "cli-profiles",
+  "settings", "advanced-settings", "admin", "api-keys", "cli-profiles", "developer-console",
 ] as const;

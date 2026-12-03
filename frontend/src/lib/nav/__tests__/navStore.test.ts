@@ -27,11 +27,11 @@ describe("navStore customization", () => {
 
   it("adds and removes items from sidebar dynamically", () => {
     const { addSidebarItem, removeSidebarItem } = useNavStore.getState();
-    addSidebarItem("scm");
-    expect(useNavStore.getState().sidebarItemIds).toContain("scm");
+    addSidebarItem("workflow");
+    expect(useNavStore.getState().sidebarItemIds).toContain("workflow");
 
-    removeSidebarItem("scm");
-    expect(useNavStore.getState().sidebarItemIds).not.toContain("scm");
+    removeSidebarItem("workflow");
+    expect(useNavStore.getState().sidebarItemIds).not.toContain("workflow");
   });
 
   it("adds and removes tabs from header dynamically", () => {
@@ -45,10 +45,10 @@ describe("navStore customization", () => {
 
   it("toggles items in sidebar and header", () => {
     const { toggleSidebarItem, toggleHeaderTab } = useNavStore.getState();
-    toggleSidebarItem("validation");
-    expect(useNavStore.getState().sidebarItemIds).toContain("validation");
-    toggleSidebarItem("validation");
-    expect(useNavStore.getState().sidebarItemIds).not.toContain("validation");
+    toggleSidebarItem("analytics");
+    expect(useNavStore.getState().sidebarItemIds).toContain("analytics");
+    toggleSidebarItem("analytics");
+    expect(useNavStore.getState().sidebarItemIds).not.toContain("analytics");
 
     toggleHeaderTab("settings");
     expect(useNavStore.getState().headerTabIds).toContain("settings");
@@ -64,13 +64,14 @@ describe("navStore customization", () => {
     expect(useNavStore.getState().isMatrixOpen).toBe(false);
   });
 
-  it("registry contains all 25+ modules", () => {
+  it("registry contains consolidated real modules and drops retired duplicates", () => {
     expect(ALL_MODULES.length).toBeGreaterThanOrEqual(25);
     expect(MODULE_MAP.has("inbox")).toBe(true);
     expect(MODULE_MAP.has("issues")).toBe(true);
-    expect(MODULE_MAP.has("scm")).toBe(true);
-    expect(MODULE_MAP.has("permission")).toBe(true);
-    expect(MODULE_MAP.has("tenant")).toBe(true);
+    expect(MODULE_MAP.has("workflow")).toBe(true);
+    expect(MODULE_MAP.has("scm")).toBe(false);
+    expect(MODULE_MAP.has("permission")).toBe(false);
+    expect(MODULE_MAP.has("tenant")).toBe(false);
   });
 });
 
@@ -134,7 +135,7 @@ describe("navStore sidebar fold/scope/selectedProjectId (v2)", () => {
     setSidebarScope("project");
     setSelectedProjectId("proj-keep-me");
     // reset sidebar/pinned/header 走旧逻辑
-    useNavStore.getState().toggleHeaderTab("scm"); // 改 header 后再 reset
+    useNavStore.getState().toggleHeaderTab("analytics"); // 改 header 后再 reset
     resetToDefault();
     const s = useNavStore.getState();
     // header tab 已 reset
@@ -186,9 +187,9 @@ describe("navStore sidebar fold/scope/selectedProjectId (v2)", () => {
       "star-nav-store:v2",
       JSON.stringify({
         state: {
-          sidebarItemIds: ["projects", "inbox", "unknown-legacy-module", "projects"],
+          sidebarItemIds: ["projects", "inbox", "scm", "unknown-legacy-module", "projects"],
           pinnedViewIds: ["kanban", "worktree"],
-          headerTabIds: ["projects", "scm", "kanban"],
+          headerTabIds: ["projects", "workflow", "kanban"],
           sidebarFold: "collapsed",
           sidebarScope: "project",
           selectedProjectId: "proj-migration-test",
@@ -203,7 +204,7 @@ describe("navStore sidebar fold/scope/selectedProjectId (v2)", () => {
     const s = useNavStore.getState();
     expect(s.sidebarItemIds).toEqual(["projects", "inbox"]);
     expect(s.pinnedViewIds).toEqual(["kanban", "worktree"]);
-    expect(s.headerTabIds).toEqual(["projects", "scm", "kanban"]);
+    expect(s.headerTabIds).toEqual(["projects", "workflow", "kanban"]);
     expect(s.shortcutButtons).toEqual([shortcut]);
     expect(s.sidebarFold).toBe("collapsed");
     expect(s.sidebarScope).toBe("project");
@@ -216,7 +217,7 @@ describe("navStore sidebar fold/scope/selectedProjectId (v2)", () => {
       JSON.stringify({
         state: {
           sidebarItemIds: ["inbox", "projects", "worktree"],
-          pinnedViewIds: ["worktree", "webhooks"],
+          pinnedViewIds: ["worktree", "developer-console"],
           headerTabIds: ["projects", "inbox"],
           sidebarFold: "expanded",
           sidebarScope: "main",
@@ -230,16 +231,16 @@ describe("navStore sidebar fold/scope/selectedProjectId (v2)", () => {
 
     const s = useNavStore.getState();
     expect(s.sidebarItemIds).toEqual(["inbox", "projects", "worktree"]);
-    expect(s.pinnedViewIds).toEqual(["worktree", "webhooks"]);
+    expect(s.pinnedViewIds).toEqual(["worktree", "developer-console"]);
     expect(s.headerTabIds).toEqual(["projects", "inbox"]);
   });
 
   it("preserves customizations across v9 upgrade and repeat current-version reload", async () => {
     const shortcut = {
       id: "sc-reload",
-      label: "Scm Shortcut",
-      icon: "GitBranch",
-      href: "/scm",
+      label: "Workflow Shortcut",
+      icon: "Workflow",
+      href: "/workflow",
       category: "custom" as const,
       createdAt: "2026-11-28T00:00:00Z",
     };
@@ -247,9 +248,9 @@ describe("navStore sidebar fold/scope/selectedProjectId (v2)", () => {
       "star-nav-store:v2",
       JSON.stringify({
         state: {
-          sidebarItemIds: ["team", "scm"],
+          sidebarItemIds: ["team", "workflow"],
           pinnedViewIds: ["canvas", "analytics"],
-          headerTabIds: ["scm", "projects"],
+          headerTabIds: ["workflow", "projects"],
           shortcutButtons: [shortcut],
         },
         version: 9,
@@ -258,9 +259,9 @@ describe("navStore sidebar fold/scope/selectedProjectId (v2)", () => {
 
     await useNavStore.persist.rehydrate();
 
-    expect(useNavStore.getState().sidebarItemIds).toEqual(["team", "scm"]);
+    expect(useNavStore.getState().sidebarItemIds).toEqual(["team", "workflow"]);
     expect(useNavStore.getState().pinnedViewIds).toEqual(["canvas", "analytics"]);
-    expect(useNavStore.getState().headerTabIds).toEqual(["scm", "projects"]);
+    expect(useNavStore.getState().headerTabIds).toEqual(["workflow", "projects"]);
     expect(useNavStore.getState().shortcutButtons).toEqual([shortcut]);
 
     // Repeat reload at the current persisted version must also retain customizations
@@ -268,9 +269,9 @@ describe("navStore sidebar fold/scope/selectedProjectId (v2)", () => {
     expect(persisted.version).toBe(10);
     await useNavStore.persist.rehydrate();
 
-    expect(useNavStore.getState().sidebarItemIds).toEqual(["team", "scm"]);
+    expect(useNavStore.getState().sidebarItemIds).toEqual(["team", "workflow"]);
     expect(useNavStore.getState().pinnedViewIds).toEqual(["canvas", "analytics"]);
-    expect(useNavStore.getState().headerTabIds).toEqual(["scm", "projects"]);
+    expect(useNavStore.getState().headerTabIds).toEqual(["workflow", "projects"]);
     expect(useNavStore.getState().shortcutButtons).toEqual([shortcut]);
   });
 
@@ -301,7 +302,7 @@ describe("navStore sidebar fold/scope/selectedProjectId (v2)", () => {
     useNavStore.getState().addPinnedView("worktree");
     expect(useNavStore.getState().pinnedViewIds).toContain("worktree");
     // 正常模块不受影响
-    useNavStore.getState().addSidebarItem("scm");
-    expect(useNavStore.getState().sidebarItemIds).toContain("scm");
+    useNavStore.getState().addSidebarItem("workflow");
+    expect(useNavStore.getState().sidebarItemIds).toContain("workflow");
   });
 });

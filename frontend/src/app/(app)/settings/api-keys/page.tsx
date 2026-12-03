@@ -10,6 +10,7 @@ MERGE (self:File {path:"frontend/src/app/(app)/settings/api-keys/page.tsx"})
 // 入口: TopBar 用户菜单 → API Keys
 
 import { useState } from "react";
+import Link from "next/link";
 import { Key, Plus, Trash2, Eye, EyeOff, Lock, Globe, AlertCircle, ShieldCheck } from "lucide-react";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { useTranslation } from "@/lib/i18n";
@@ -82,13 +83,21 @@ export default function ApiKeysPage() {
         title={t.pageTitles['/api-keys'].title}
         description="双模式存储: 后端 AES-256-GCM 加密 (Encrypted) 或 环境变量 (Env Var)"
         actions={
-          <button
-            onClick={() => setAdding(true)}
-            className="btn-primary-ghost flex items-center gap-1"
-          >
-            <Plus size={12} />
-            新 API Key
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/settings/credentials"
+              className="text-xs px-2.5 py-1.5 rounded border border-line text-ink-dim hover:text-ink hover:bg-bg-soft"
+            >
+              KMS 凭证管理
+            </Link>
+            <button
+              onClick={() => setAdding(true)}
+              className="btn-primary-ghost flex items-center gap-1"
+            >
+              <Plus size={12} />
+              新 API Key
+            </button>
+          </div>
         }
       />
 

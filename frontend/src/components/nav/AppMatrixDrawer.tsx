@@ -29,7 +29,7 @@ MERGE (matrix)-[:DEFINES]->(keyboard)
 */
 
 import { useEffect, useRef, useState, useMemo, type KeyboardEvent } from "react";
-import { MATRIX_MODULES, MATRIX_SEARCH_ALIASES, MODULE_MAP, CATEGORY_STYLES, MODULE_GROUPS, getCategoryStyles, type ModuleCategory, type ModuleDefinition } from "@/lib/nav/registry";
+import { MATRIX_MODULES, MATRIX_SEARCH_ALIASES, MATRIX_SEARCH_KEYWORDS, MODULE_MAP, CATEGORY_STYLES, MODULE_GROUPS, getCategoryStyles, type ModuleCategory, type ModuleDefinition } from "@/lib/nav/registry";
 import { useNavStore, WORKTREE_INDEX_OWNED_MODULES } from "@/lib/nav/navStore";
 import {
   Search,
@@ -102,16 +102,20 @@ export function AppMatrixDrawer() {
     return MATRIX_MODULES.filter((m) => {
       const matchCat = selectedCat === "all" || m.category === selectedCat;
       const q = query.trim().toLowerCase();
-      const haystack = [m.id, ...(MATRIX_SEARCH_ALIASES[m.id] ?? [])]
-        .flatMap((id) => {
-          const definition = MODULE_MAP.get(id);
-          if (!definition) return [];
-          const mod = (t.modules as Dictionary["modules"])[id];
-          const matrixCopy = t.appMatrix.modules[id];
-          return [id, matrixCopy?.label ?? "", matrixCopy?.description ?? "",
-            mod?.label ?? definition.label, definition.code,
-            mod?.description ?? definition.description, mod?.categoryLabel ?? definition.categoryLabel];
-        })
+      const keywordTokens = MATRIX_SEARCH_KEYWORDS[m.id] ?? [];
+      const haystack = [
+        ...[m.id, ...(MATRIX_SEARCH_ALIASES[m.id] ?? [])]
+          .flatMap((id) => {
+            const definition = MODULE_MAP.get(id);
+            if (!definition) return [];
+            const mod = (t.modules as Dictionary["modules"])[id];
+            const matrixCopy = t.appMatrix.modules[id];
+            return [id, matrixCopy?.label ?? "", matrixCopy?.description ?? "",
+              mod?.label ?? definition.label, definition.code,
+              mod?.description ?? definition.description, mod?.categoryLabel ?? definition.categoryLabel];
+          }),
+        ...keywordTokens,
+      ]
         .join(" ")
         .toLowerCase();
       const matchQuery = !q || haystack.includes(q);

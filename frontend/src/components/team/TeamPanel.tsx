@@ -368,7 +368,7 @@ export function TeamPanel() {
         <Link href="/local-runtime" className="inline-flex items-center gap-1 text-[9px] text-accent">
           管理 Runtime <ArrowUpRight size={10} />
         </Link>
-        <Link href="/agent-relationships" className="inline-flex items-center gap-1 text-[9px] text-accent">
+        <Link href="/canvas" className="inline-flex items-center gap-1 text-[9px] text-accent">
           管理小队关系 <ArrowUpRight size={10} />
         </Link>
         <Link href="/agents" className="inline-flex items-center gap-1 text-[9px] text-accent">

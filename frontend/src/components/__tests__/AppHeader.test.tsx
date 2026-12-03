@@ -59,14 +59,13 @@ describe("AppHeader", () => {
     resetCommandBarStore();
   });
 
-  it("renders 5 Branch 功能 tabs + Settings 齿轮 (per 2026-11-14 artifact 顶栏设计)", () => {
+  it("renders consolidated default header tabs + Settings 齿轮", () => {
     renderWithI18n(<AppHeader />);
-    // per artifact: 顶栏 = 任务(kanban)/画布(canvas)/协同(nema)/沙盒(sandbox)/原型(prototype)
     expect(screen.getByTestId("tab-kanban")).toBeInTheDocument();
     expect(screen.getByTestId("tab-canvas")).toBeInTheDocument();
-    expect(screen.getByTestId("tab-nema")).toBeInTheDocument();
+    expect(screen.getByTestId("tab-workflow")).toBeInTheDocument();
     expect(screen.getByTestId("tab-sandbox")).toBeInTheDocument();
-    expect(screen.getByTestId("tab-prototype")).toBeInTheDocument();
+    expect(screen.queryByTestId("tab-prototype")).toBeNull();
     expect(screen.getByTestId("settings-gear")).toBeInTheDocument();
   });
 
@@ -83,11 +82,11 @@ describe("AppHeader", () => {
   });
 
   it("applies different category colors per tab (per 2026-09-02 18:16 JST 推)", () => {
-    // kanban=work (blue), canvas=agent (emerald), nema=agent (emerald), sandbox=system (amber), prototype=agent (violet)
-    mockUsePathname.mockReturnValue("/nema");
+    // kanban=work (blue), canvas=agent (emerald), workflow=work (blue), sandbox=agent (emerald)
+    mockUsePathname.mockReturnValue("/sandbox");
     renderWithI18n(<AppHeader />);
-    // nema active = agent 域 = emerald
-    expect(screen.getByTestId("tab-nema").className).toMatch(/text-emerald-900/);
+    // sandbox active = agent 域 = emerald
+    expect(screen.getByTestId("tab-sandbox").className).toMatch(/text-emerald-900/);
     // 其他 tab inactive 用 ink-dim
     expect(screen.getByTestId("tab-canvas").className).toMatch(/text-ink-dim/);
   });

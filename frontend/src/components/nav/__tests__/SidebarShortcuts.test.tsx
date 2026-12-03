@@ -20,7 +20,7 @@ describe("SidebarShortcuts behavior and localization", () => {
     window.localStorage.clear();
     useNavStore.getState().resetToDefault();
     useNavStore.setState({
-      sidebarItemIds: ["team", "nema", "canvas", "review", "notification", "collaboration"],
+      sidebarItemIds: ["team", "nema", "canvas", "review", "analytics", "workflow"],
       shortcutButtons: [],
     });
   });
@@ -85,8 +85,8 @@ describe("SidebarShortcuts behavior and localization", () => {
     expect(screen.getByTestId("sidebar-item-nema")).toHaveTextContent("NEMA 任务");
     expect(screen.getByTestId("sidebar-item-canvas")).toHaveTextContent("无限画布");
     expect(screen.getByTestId("sidebar-item-review")).toHaveTextContent("审核中心");
-    expect(screen.getByTestId("sidebar-item-notification")).toHaveTextContent("站内通知");
-    expect(screen.getByTestId("sidebar-item-collaboration")).toHaveTextContent("协同工作区");
+    expect(screen.getByTestId("sidebar-item-analytics")).toHaveTextContent("分析");
+    expect(screen.getByTestId("sidebar-item-workflow")).toHaveTextContent("工作流引擎");
 
     expect(warnSpy).not.toHaveBeenCalled();
   });
