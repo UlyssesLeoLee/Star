@@ -5,22 +5,24 @@
 > 历史远端比较基线（2026-10-18 JST）：当日通过 rtk git fetch origin main dev 刷新 refs 后核对；origin/dev=6f8d5b8f2d00b1515928c9a25e0762a45cf30e4e，origin/main=8dcb65f7cc5602d4f7c6b681c368d5097bc12a22。git rev-list --left-right --count origin/dev...origin/main 为 121 0。该结果仅代表当日远端快照。
 > 对照基线更新于 2026-10-23：需求 v6.92、基本设计 v6.95、DD-WORKTREE-GROUP-001 v5.17；远端 refs 沿用历史快照，不代表本轮 fetch。
 > 文档集成前快照（2026-10-24）：dev checkout C:\Users\leo19\orca\workspaces\Star\dev-converge-20261007 @ 28a000959abc74702a7ecd92545b0ec9debe9403；D:\Star main @ 94fdc837d19bbeb2d91b85042c06074b174fcb97。dev 跟踪文件干净并保留三份用户 reviewer briefs；main 含用户所有的 dirty/untracked 内容，未触碰。rtk git rev-list --left-right --count refs/heads/dev...refs/heads/main = 79 2。main-only 的 62605314 与 94fdc837 只含 Vercel SRS v0.2，已被 dev 的 v0.4 取代，不 cherry-pick。dev 比本地 origin/dev ahead 19；本轮未 fetch，远端新鲜度未知。执行快照与限制见 §10。
-> 状态：🟡 计划稿 v0.86。§13 保留 Project owner、0..N Repository association 与 Neon/Multipass 决策；§14–§22 和 §23.1–§23.20 保留各自历史快照；§23.21 是基于 local dev@90290066 的最新 9F4J 状态；§23.22 是 W8/W16/WLD-7/VCD-0 候选审查结论；§23.23 是 W8 PostgreSQL 验收与 P1 授权修复（2026-11-09）。W0 owner-sweep 审计已集成。**W8 由 OPEN / FAILED-TEST 转为 OPEN / PARTIAL**：v3 source-origin 与共享 source-position 仲裁已进入 dev，disposable PostgreSQL 18.6 上 8 个 W8 套件/断言首次实跑全绿，§23.22 登记的 P1 授权问题（`pull_one` 直接 runtime grant）已撤销并经双向变异验证；同时修复了 PL/pgSQL 二义性导致的 quarantine exact replay 整路径失效与 v3 契约变更导致的 `star-api-rest` 生产二进制不编译。mTLS、真实网络 commit-before-ACK、取消/撤权恢复、durable quarantine 留存、目标库部署与性能证据仍未跑。W11/PR-2、W14、VCD-0、WLD-7 与 W16 均未关闭。9F4J 仍 OPEN/PARTIAL；局部源码/隔离测试证据不等于目标 DB、真实网络或产品闭环。
+> 状态：🟡 计划稿 v0.87。§13 保留 Project owner、0..N Repository association 与 Neon/Multipass 决策；§14–§22 和 §23.1–§23.20 保留各自历史快照；§23.21 是基于 local dev@90290066 的最新 9F4J 状态；§23.22 是 W8/W16/WLD-7/VCD-0 候选审查结论；§23.23 是 W8 PostgreSQL 验收与 P1 授权修复（2026-11-09）。W0 owner-sweep 审计已集成。**W8 由 OPEN / FAILED-TEST 转为 OPEN / PARTIAL**：v3 source-origin 与共享 source-position 仲裁已进入 dev，disposable PostgreSQL 18.6 上 8 个 W8 套件/断言首次实跑全绿，§23.22 登记的 P1 授权问题（`pull_one` 直接 runtime grant）已撤销并经双向变异验证；同时修复了 PL/pgSQL 二义性导致的 quarantine exact replay 整路径失效与 v3 契约变更导致的 `star-api-rest` 生产二进制不编译。mTLS、真实网络 commit-before-ACK、取消/撤权恢复、durable quarantine 留存、目标库部署与性能证据仍未跑。W11/PR-2、W14、VCD-0、WLD-7 与 W16 均未关闭。9F4J 仍 OPEN/PARTIAL；局部源码/隔离测试证据不等于目标 DB、真实网络或产品闭环。
 
 ## 0. 目的与计划边界
 
-本 WBS 将现有设计与已验证切片接到可交付的多 Agent Worktree 管理闭环。优先解决 Project 下 Run/Worktree 归属、并行 Agent 生命周期、任务卡内 CLI、安全合并与可控清理；任务管理、Canvas、Workflow/LangGraph、BI/Benchmark、Hooks 和插件均围绕同一 Run 授权与数据所有权协作。
+> 当前源码对账（2026-12-03）：本地 `dev@d3fba242`，需求入口按 `AGENTS.md §0`、统合需求 v7.09、`docs/requirements/README.md` 与 `docs/basic-design/README.md` 对照；本轮只核对 Lane/UI 相关当前源码并更新关联 WBS，其他 WBS 状态沿用其各自有日期的证据，不作全仓验收结论。当前对账见 §23.38。
+
+本 WBS 将现有设计与已验证切片接到可交付的多 Agent Worktree 管理闭环。优先解决 Project 下 Lane/Worktree 归属、并行 Agent 生命周期、任务卡内 CLI、安全合并与可控清理；任务管理、Canvas、Workflow/LangGraph、BI/Benchmark、Hooks 和插件均围绕同一 Lane 授权与数据所有权协作。内部 Run ID/API/持久化契约在兼容迁移前继续遵守。
 
 固定产品树：
 
 ```text
 Project
-└─ Engineering Run
+└─ Lane
    └─ Worktree
       └─ Branch（该 Worktree 的本地 checkout 分支状态叶）
 ```
 
-远端 SCM/宿主连接是可选 metadata，不改变树层级。点击 Worktree 后才打开该 Run 的 App tabs；Task Card 内打开 CLI；Canvas 与 Task Card 同级并通过 owner API / canonical EntityRef 交互。底栏 Chat 支持 WORKTREE / GLOBAL scope。Hooks 位于“高级设置 → Hooks”，作为可视化强约束设置，不是树节点。
+Lane 可在无远端 Branch 身份时创建、授权、列出和管理；远端 repository/branch/provider 仅是可选 metadata，不作 Lane 父层或授权前提。选择 Lane 内 Worktree 后才打开该 Lane 的 App tabs；Task Card 内打开 CLI；Canvas 与 Task Card 同级并通过 owner API / canonical EntityRef 交互。底栏 Chat 支持 WORKTREE / GLOBAL scope。Hooks 位于“高级设置 → Hooks”，作为可视化强约束设置，不是树节点。内部 API 如仍使用 `engineering_run`，只作为兼容 adapter，不改变产品层级。
 
 本计划保持 fail-closed：源码、隔离数据库夹具、UI 或测试 fixture 单独存在，都不等于真实身份、目标数据库、provider、执行 runtime 或商业产品闭环已验收。
 
@@ -295,6 +297,8 @@ flowchart TD
 | v0.83 | 2026-11-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 刷新到 local dev@36eb0230；记录 WLD-7 spec v1.5/data v0.7、全量测试设计 v2.8、其中特定 WLD-7 引用仍指 v2.6，以及 W16 v0.9 设计审查与未运行验收；见 §23.19。 | WLD-7 交叉引用更新和 W16 设计决策已进入 dev，需要重排下一阶段门 |
 | v0.84 | 2026-11-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 记录 WBS v0.83 lane commit 6c8e9480 从 dev@36eb0230 fast-forward 集成至 local dev，并将 §23.19 保留为当时的基线快照；未改 main、remote 或 W16 的活动 worktree。 | 文档 lane 独立审查通过并完成本地 dev 集成 |
 | v0.85 | 2026-11-08 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 以 local dev@90290066 为文档 lane 基线；同步 9F4J 原生事件授权错误分类到 requirements §50.8AX/AC-RUN-OUTBOX-13、basic §16.79 和专属 DD；更新 D-07、9F4J.3/.4/.6 当前证据、修正 basic §16.77 旧引用并增加 §23.21。W0 owner sweep 已完成审计；W8 source claim 保持 HOLD/NOT READY；未触碰 main、远端、受保护候选或 D:\Star 用户内容。 | 9F4J auth lane MAGOS manifest 获准重规划；设计与来源报告对账 |
+
+| v0.87 | 2026-12-03 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 按当前 `dev@d3fba242` 与 2026-11-24 现行要件入口同步产品层级为 Project → Lane → Worktree → Branch；记录 P-L-W-B 管理弹窗/Lane 授权端点的源码状态与 server-mode 不支持项；新增 Worktree IDE 文件桥接工作包并将 path authorization、owner 事实及目标环境验收保持 OPEN/NOT_RUN。细节见 §23.38；本轮未运行测试、数据库、部署或性能验收。 | 用户要求根据最新代码和要件更新 WBS |
 
 ## 8. Execution state snapshot (2026-10-23)
 
@@ -983,3 +987,17 @@ UI-1 仅表示静态交互原型完成，W14 继续 OPEN。UI-2 的协议建议�
 - **实现 (2026-11-13)**: `registry.ts` 加 NAV_GROUPS/NAV_GROUP_ORDER (home-core/home-personal/project/view/admin-org/admin-integration/admin-ops/admin-dev/other); Sidebar 重排为: 项目上下文 (RunTree/SubNav/WorktreeIndexLink) → Home 核心区 (agents/feedback/validation 常驻 + core 徽标, worktree 由 WorktreeIndexLink 承担 per 去重) → 个人折叠 (inbox) → 视图 (kanban/timeline/backlog) → 管理 4 子组 → 其他入口兜底 (未映射模块 + 钉选自定义); 新增 NavGroupSection/NavModuleRow 渲染组件。
 - **缺标 (per 守门 #11)**: Review 核心项无独立路由 / 个人区提及我-已关注-草稿无页面 / 视图组列表-日历-概览无页面 / 管理-集成 notification 无模块 — 全部不落 UI, 设计映射表未覆盖模块 (issues/analytics/settings/agent-windows/agent-view) 兜底进其他入口不消失。
 - **门禁**: tsc 0 + nav/Sidebar 测试 50/50 + 全量 vitest + Cypher PASS + author=Ulysses。
+
+### 23.38 2026-12-03 Lane hierarchy、授权目录与 IDE 文件工作区源码同步
+
+- **要件基线**：以仓库 `AGENTS.md §0`、统合需求 v7.09、`docs/requirements/README.md`（2026-11-24）和 `docs/basic-design/README.md`（2026-11-24）为当前导航/授权边界。产品树为 Project → Lane → Worktree → Branch；既有 `engineering_run` API/ID 在迁移前保留为内部兼容契约。
+- **代码基线**：本地 `dev@d3fba242`；本轮 Git 工作区开始时干净，现有 `origin/dev` tracking ref 显示 ahead 34；未 fetch，因此远端新鲜度未核实。代码图索引 `codebase-memory-mcp` generation 为 2026-11-15，本段只采用 CodeGraph 返回的当前磁盘源码与文件级引用，不把旧索引结果当作当前代码证明。
+
+| 工作项 | 当前源码事实 | WBS 状态与未关闭门 |
+|---|---|---|
+| P-L-W-B 管理入口 | `ProjectRunTree` 提供 Project/Lane/Worktree/Branch 管理弹窗；服务端 Lane create 走 `RunDirectoryApiClient.createLane`。REST `create_lane` 校验当前 actor、`project:write`、有效 Project 成员绑定和管理员角色；Lane 记录不要求远端 Repository/Branch。弹窗在服务端模式不直接创建 Project/Worktree，Lane 修改跳转 Lane Detail；分支操作经 Worktree API。 | UI/owner 源码存在，仍为 **PARTIAL / ACCEPTANCE NOT_RUN**。需验证真实目录来源与所选 Project 一致、Lane list/update/delete/authorization、Worktree attach/lifecycle、目标 DB/RLS 和撤权；本轮未运行测试或数据库。 |
+| IDE 1.0 文件工作区 | `/remote/files/[id]` 切换远程目录浏览与 `IdeFileWorkspace`，输入来自 NEMA task file references；编辑器只在 IDE kernel connected 后出现，`probeKernel` 默认 false。 | **UI/预览源存在，Worktree 授权文件 bridge OPEN。** 未证明该 runtime route 持有当前 Worktree 授权，也未证明显式限路径/可审计 bridge、CAS/fencing、文件大小上限、撤权、取消/恢复与持久回执。新增需求分解见 Lane WBS v1.8 与 UI WBS v2.1 UI-8；无 owner/provider 证据前保持编辑不可用。 |
+| Team 工作区 | TeamPanel 中 Worker/Router 使用本地预览常量；动作按钮禁用并标记未接入。Runtime 列表 API 不可达时回退到带预览标识的本地数据。 | **符合未接入显式展示；真实小队投影、Runtime 控制与授权验收仍 OPEN。** 预览内容不计为服务端事实或可用管理闭环。 |
+
+- **文档同步**：`docs/architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md` v1.8 记录 P-L-W-B、Team 与 IDE 状态；`docs/implementation-plans/WBS-UI-PLAN-NEXT-20261022.md` v2.1 对齐 Lane 术语/Rust 1.99.1，并新增 UI-8 文件工作区授权桥接与验收门。SRS/基本设计/详细设计/测试设计尚未逐需求同步，继续列为 OPEN。
+- **验证边界**：本轮只做静态源码与要件入口核对，没有运行测试、Cargo/TypeScript、目标数据库、部署、真实宿主或性能验收。历史日期测试结果仍是历史证据，不能升级为本轮通过。
