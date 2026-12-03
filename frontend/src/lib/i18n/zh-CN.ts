@@ -212,6 +212,7 @@ export const zhCN: Dictionary = {
       kanban: { label: "任务看板", description: "管理任务看板、Sprint 与任务卡。" },
       canvas: { label: "画布", description: "查看画布与对象关系；协作能力以连接状态为准。" },
       nema: { label: "文件协作", description: "登记文件与 .nema 记录；实时协作待接入。" },
+      prototype: { label: "原型", description: "设计原型、1D-5D 交互预览与 GemArc 原型生成流水线。" },
       workflow: { label: "工作流", description: "查看流程定义与状态转换；正式编排待接入。" },
       analytics: { label: "分析", description: "查看工程指标与报告；部分指标为演示数据。" },
       team: { label: "团队", description: "查看成员与 Agent 小队；部分数据仅在本地。" },

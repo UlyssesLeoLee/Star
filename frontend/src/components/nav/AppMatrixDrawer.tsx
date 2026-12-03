@@ -97,9 +97,20 @@ export function AppMatrixDrawer() {
     { id: "system", label: t.appMatrix.categories.system.label, tag: t.appMatrix.categories.system.tag, cat: "system" },
   ];
 
-  // Search the curated entries and the names of existing merged subviews.
+  const addedModuleIds = useMemo(
+    () => new Set([...sidebarItemIds, ...headerTabIds]),
+    [sidebarItemIds, headerTabIds],
+  );
+
+  // 未添加的模块池: 已添加到快捷导航或顶栏的模块不再重复显示，从导航移除后自动回归
+  const availableModules = useMemo(
+    () => MATRIX_MODULES.filter((m) => !addedModuleIds.has(m.id)),
+    [addedModuleIds],
+  );
+
+  // Search the curated unadded entries and the names of existing merged subviews.
   const filteredModules = useMemo(() => {
-    return MATRIX_MODULES.filter((m) => {
+    return availableModules.filter((m) => {
       const matchCat = selectedCat === "all" || m.category === selectedCat;
       const q = query.trim().toLowerCase();
       const keywordTokens = MATRIX_SEARCH_KEYWORDS[m.id] ?? [];
@@ -121,7 +132,7 @@ export function AppMatrixDrawer() {
       const matchQuery = !q || haystack.includes(q);
       return matchCat && matchQuery;
     });
-  }, [query, selectedCat, t.appMatrix.modules, t.modules]);
+  }, [availableModules, query, selectedCat, t.appMatrix.modules, t.modules]);
 
   const searchInput = useRef<HTMLInputElement>(null);
 
@@ -169,7 +180,7 @@ export function AppMatrixDrawer() {
         aria-modal="true"
         aria-label={t.appMatrix.title}
         onKeyDown={handleDialogKey}
-        className="w-full max-w-5xl max-h-[86vh] border border-line bg-bg-card text-[var(--cel-text-primary, var(--color-text))] shadow-soft flex flex-col overflow-hidden backdrop-blur-2xl animate-in zoom-in-95 duration-200 relative"
+        className="w-[min(94vw,1240px)] h-[min(88vh,880px)] border border-line bg-bg-card text-[var(--cel-text-primary, var(--color-text))] shadow-soft flex flex-col overflow-hidden backdrop-blur-2xl animate-in zoom-in-95 duration-200 relative"
       >
         {/* === Header (3渲2 战术指令台顶部) === */}
         <div className="px-6 py-4 border-b border-line flex items-center justify-between bg-bg-card">
@@ -186,7 +197,7 @@ export function AppMatrixDrawer() {
                   </span>
                 </h2>
                 <span className="font-mono text-[9px] font-bold px-1.5 py-0.5 border border-line bg-[var(--cel-surface-sub, var(--color-surface))] text-[var(--cel-cyan, var(--accent-DEFAULT))]">
-                  {MATRIX_MODULES.length} {t.appMatrix.capabilities}
+                  {availableModules.length} {t.appMatrix.capabilities}
                 </span>
               </div>
               <p className="text-xs text-ink-mute font-mono">
@@ -278,21 +289,23 @@ export function AppMatrixDrawer() {
                 data-testid="matrix-view-all"
                 className="text-[11px] font-mono px-2.5 py-1 border border-line bg-[var(--cel-surface-sub, var(--color-surface))] text-[var(--cel-cyan, var(--accent-DEFAULT))] hover:text-ink shadow-soft flex items-center gap-1"
               >
-                {t.appMatrix.viewAll} ({MATRIX_MODULES.length}) <ArrowRight size={11} />
+                {t.appMatrix.viewAll} ({availableModules.length}) <ArrowRight size={11} />
               </button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {MODULE_GROUPS.map((g) => {
                 const Icon = GROUP_ICONS[g.id] ?? Layers;
-                const added = headerTabIds.includes(g.defaultTab);
+                const added = addedModuleIds.has(g.defaultTab);
                 const groupCopy = t.appMatrix.groups[g.id];
                 const tabs = g.tabs.flatMap((id) => {
+                  if (addedModuleIds.has(id)) return [];
                   const definition = MODULE_MAP.get(id);
                   if (!definition) return [];
                   const mod = (t.modules as Dictionary["modules"])[id];
                   return [{ id, href: definition.href, label: t.appMatrix.modules[id]?.label ?? mod?.label ?? definition.label }];
                 });
+                if (tabs.length === 0) return null;
                 return (
                   <div
                     key={g.id}

@@ -73,7 +73,7 @@ describe("导航 registry 完整性 (per 2026-11-12 用户发令)", () => {
   it("matrix catalog is curated and excludes retired shadowed/duplicate entries", () => {
     const ids = MATRIX_MODULES.map((module) => module.id);
     expect(ids.slice().sort()).toEqual([
-      "agents", "analytics", "canvas", "inbox", "kanban", "nema", "projects", "settings", "team", "workflow",
+      "agents", "analytics", "canvas", "inbox", "kanban", "nema", "projects", "prototype", "settings", "team", "workflow",
     ].sort());
     expect(new Set(MATRIX_MODULES.map((module) => module.href)).size).toBe(ids.length);
 

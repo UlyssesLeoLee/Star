@@ -286,7 +286,7 @@ export function ProjectHierarchyManagerModal({
       onClick={onClose}
     >
       <div
-        className="divinity-3d-frame w-full max-w-xl bg-bg-card border-2 border-[var(--cel-ink)] rounded-xl shadow-soft overflow-hidden"
+        className="divinity-3d-frame w-[min(94vw,1200px)] h-[min(88vh,860px)] flex flex-col bg-bg-card border-2 border-[var(--cel-ink)] rounded-xl shadow-soft overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-line bg-bg-soft/60 px-4 py-3">
@@ -332,7 +332,7 @@ export function ProjectHierarchyManagerModal({
           })}
         </div>
 
-        <div className="p-4 space-y-4 max-h-[75vh] overflow-y-auto">
+        <div className="p-6 space-y-4 flex-1 overflow-y-auto">
           {realMode && !client ? (
             <div data-testid="hierarchy-manager-unavailable" role="status" className="rounded border border-warn/40 bg-warn/10 p-3 text-xs text-warn">
               当前处于真实模式且宿主目录会话未连接，无法新建或修改本地演示目录。请先完成宿主授权连接。
