@@ -304,6 +304,30 @@ export async function createUnifiedWorkItem(
   return normalizeRunTaskCards([card], worktreeId)[0];
 }
 
+const DRAWER_PRIORITY_TO_RUN: Record<"p0" | "p1" | "p2" | "p3", RunTaskCardPriority> = {
+  p0: "urgent",
+  p1: "high",
+  p2: "medium",
+  p3: "low",
+};
+
+/** 看板与 Sprint Backlog 共用的任务卡抽屉服务端写入辅助函数 */
+export async function createUnifiedWorkItemFromDrawer(
+  runClient: RunDirectoryApiClient,
+  focus: RunContextEnvelope | null | undefined,
+  worktreeId: string,
+  cmd: { title: string; description: string; priority: "p0" | "p1" | "p2" | "p3" },
+  idempotencyKey: string,
+): Promise<UnifiedWorkItem> {
+  const runContext = focus ?? (await runClient.getWorktreeRunContext(worktreeId));
+  return createUnifiedWorkItem(runClient, runContext, worktreeId, {
+    title: cmd.title,
+    description: cmd.description,
+    priority: DRAWER_PRIORITY_TO_RUN[cmd.priority] ?? "medium",
+    idempotencyKey,
+  });
+}
+
 /** 移动任务卡到统一列 (kanban/sprint 两入口共用; 同列移动为视图重排, 不产生服务端写). */
 export async function moveUnifiedWorkItem(
   client: WorktreeGroupApiClient,

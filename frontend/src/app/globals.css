@@ -2439,6 +2439,13 @@ html.physis [data-physis-mode="universe"] [data-testid="app-main"] {
   transform: scale(0.95) translateY(10px);
 }
 
+html.physis [data-physis-mode="universe"] [data-testid="right-chat-rail"] {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(16px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
 /* physis 主题: 卡片/面板 3D 深度感 */
 html.physis .card,
 html.physis [class*="bg-bg-card"] {

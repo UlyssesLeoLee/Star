@@ -197,6 +197,10 @@ interface StoreState {
   transitionWorktree: (id: string, to: WorktreeStatus) => void;
   // per 2026-11-22: 在沙箱/左侧导航栏中创建 Worktree
   createWorktree: (input: { project_id: string; name: string; branch: string; base_branch?: string; lane_id?: string; tenant_id?: string; host_path?: string }) => string;
+  updateWorktreeBranch: (worktreeId: string, branch: string, baseBranch?: string) => void;
+  addLane: (input: { project_id: string; name: string; default_branch?: string; git_remote_url?: string }) => Lane;
+  updateLane: (id: string, patch: { name?: string; default_branch?: string; git_remote_url?: string }) => void;
+  updateProject: (id: string, patch: { name?: string; key?: string; visibility?: Project["visibility"] }) => void;
   transitionAgent:    (id: string, to: AgentStatus) => void;
   transitionFeedback: (id: string, to: FeedbackStatus) => void;
   transitionPR:       (id: string, to: PullRequestStatus) => void;
@@ -515,6 +519,62 @@ const initialState = (set: any, get?: any): StoreState => ({
     }));
     return newId;
   },
+  updateWorktreeBranch: (worktreeId, branch, baseBranch) =>
+    set((s: StoreState) => ({
+      worktrees: s.worktrees.map((w) =>
+        w.id === worktreeId
+          ? {
+              ...w,
+              branch: branch.trim(),
+              ...(baseBranch !== undefined ? { base_branch: baseBranch.trim() } : {}),
+              last_event_at: new Date().toISOString(),
+            }
+          : w,
+      ),
+    })),
+  addLane: (input) => {
+    const s = useStore.getState();
+    const proj = s.projects.find((p) => p.id === input.project_id);
+    const lane: Lane = {
+      id: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? `lane-${crypto.randomUUID()}`
+        : `lane-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      tenant_id: proj?.tenant_id ?? s.tenantId ?? "tenant-physis-corp",
+      project_id: input.project_id,
+      name: input.name.trim(),
+      default_branch: input.default_branch?.trim() || undefined,
+      git_remote_url: input.git_remote_url?.trim() || undefined,
+      created_at: new Date().toISOString(),
+    };
+    set((cur: StoreState) => ({ lanes: [...cur.lanes, lane] }));
+    return lane;
+  },
+  updateLane: (id, patch) =>
+    set((s: StoreState) => ({
+      lanes: s.lanes.map((l) =>
+        l.id === id
+          ? {
+              ...l,
+              ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+              ...(patch.default_branch !== undefined ? { default_branch: patch.default_branch.trim() || undefined } : {}),
+              ...(patch.git_remote_url !== undefined ? { git_remote_url: patch.git_remote_url.trim() || undefined } : {}),
+            }
+          : l,
+      ),
+    })),
+  updateProject: (id, patch) =>
+    set((s: StoreState) => ({
+      projects: s.projects.map((p) =>
+        p.id === id
+          ? {
+              ...p,
+              ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+              ...(patch.key !== undefined ? { key: patch.key.trim().toUpperCase() } : {}),
+              ...(patch.visibility !== undefined ? { visibility: patch.visibility } : {}),
+            }
+          : p,
+      ),
+    })),
   transitionAgent: (id, to) =>
     set((s: StoreState) => ({
       agentSessions: s.agentSessions.map((a) => a.id === id ? { ...a, status: to, ended_at: ["completed","failed","cancelled"].includes(to) ? new Date().toISOString() : a.ended_at } : a),

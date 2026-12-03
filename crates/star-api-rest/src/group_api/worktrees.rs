@@ -84,7 +84,7 @@ use super::{
     WorktreeArchiveReadinessQuery, WorktreeGitLockObservation, WorktreeGitLockObserver,
     WorktreeGitLockObserverError, WorktreeGitLockQuery, WorktreeIndexRow,
 };
-use star_git_core::list_branches;
+use star_git_core::{checkout_branch, create_branch, list_branches, validate_branch_name};
 use std::path::Path as StdPath;
 
 #[derive(Debug, Deserialize)]
@@ -252,7 +252,7 @@ pub(super) fn router() -> Router<GroupApiState> {
         )
         .route(
             "/api/v1/worktrees/{worktree_id}/branches",
-            get(list_worktree_branches),
+            get(list_worktree_branches).post(create_worktree_branch),
         )
 }
 
@@ -2014,6 +2014,101 @@ async fn list_worktree_branches(
         "worktree_id": worktree_id,
         "branches": branches,
     })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateWorktreeBranchBody {
+    branch: String,
+    #[serde(default)]
+    base_branch: Option<String>,
+    #[serde(default)]
+    checkout: Option<bool>,
+}
+
+async fn create_worktree_branch(
+    State(state): State<GroupApiState>,
+    AuthenticatedUser(actor): AuthenticatedUser,
+    Path(worktree_id): Path<String>,
+    Json(body): Json<CreateWorktreeBranchBody>,
+) -> Result<(StatusCode, Json<Value>), GroupApiError> {
+    validate_actor(&actor)?;
+    require_scope(&actor, "project:write")?;
+    let worktree_id = Uuid::parse_str(&worktree_id).map_err(|_| GroupApiError::bad_request())?;
+    let branch_name = validate_branch_name(&body.branch)
+        .map_err(|_| GroupApiError::bad_request())?
+        .to_string();
+    let base_branch = match body.base_branch.as_deref() {
+        Some(b) if !b.trim().is_empty() => Some(
+            validate_branch_name(b)
+                .map_err(|_| GroupApiError::bad_request())?
+                .to_string(),
+        ),
+        _ => None,
+    };
+
+    let mut tx = state
+        .resolver
+        .pool
+        .begin()
+        .await
+        .map_err(|_| GroupApiError::internal())?;
+    let _scope = authorize_worktree(&mut tx, &actor, worktree_id).await?;
+    tx.commit().await.map_err(|_| GroupApiError::internal())?;
+
+    let worktree_path = sqlx::query_scalar::<_, String>(
+        "SELECT path FROM worktree_canvas_worktree WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(worktree_id)
+    .bind(actor.tenant_id)
+    .fetch_optional(&state.resolver.pool)
+    .await
+    .map_err(|_| GroupApiError::internal())?
+    .ok_or_else(GroupApiError::not_found)?;
+
+    let path_buf = std::path::PathBuf::from(&worktree_path);
+    let branch_for_create = branch_name.clone();
+    let base_for_create = base_branch.clone();
+    let should_checkout = body.checkout.unwrap_or(false);
+
+    let created = tokio::task::spawn_blocking(move || -> Result<String, GroupApiError> {
+        let created = create_branch(&path_buf, &branch_for_create, base_for_create.as_deref())
+            .map_err(|e| {
+                tracing::error!("create_branch failed for worktree {}: {}", worktree_id, e);
+                GroupApiError::feature_unavailable("branch_creation_unavailable")
+            })?;
+        if should_checkout {
+            checkout_branch(&path_buf, &created, false).map_err(|e| {
+                tracing::error!("checkout_branch failed for worktree {}: {}", worktree_id, e);
+                GroupApiError::feature_unavailable("branch_checkout_unavailable")
+            })?;
+        }
+        Ok(created)
+    })
+    .await
+    .map_err(|_| GroupApiError::internal())??;
+
+    if should_checkout {
+        sqlx::query(
+            "UPDATE worktree_canvas_worktree SET branch = $1 WHERE id = $2 AND tenant_id = $3",
+        )
+        .bind(&created)
+        .bind(worktree_id)
+        .bind(actor.tenant_id)
+        .execute(&state.resolver.pool)
+        .await
+        .map_err(|_| GroupApiError::internal())?;
+    }
+
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "worktree_id": worktree_id,
+            "branch": created,
+            "base_branch": base_branch,
+            "checked_out": should_checkout,
+        })),
+    ))
 }
 
 async fn authorize_worktree(

@@ -18,7 +18,7 @@ MERGE (self:File {path:"frontend/src/components/sprint/SprintBoardView.tsx"})
  * 7 动作: 走 store (createSprint/startSprint/completeSprint/deleteSprint/renameSprint/addToSprint/removeFromSprint)
  */
 
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -50,7 +50,8 @@ import {
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useRunDirectory } from "@/lib/run/runDirectorySession";
-import { createUnifiedWorkItem } from "@/app/(app)/kanban/unifiedWorkItems";
+import { createUnifiedWorkItemFromDrawer } from "@/app/(app)/kanban/unifiedWorkItems";
+import { WorkItemDetailDrawer, type WorkItemCreateCommand, type WorkItemDrawerMode } from "@/components/board/WorkItemDetailDrawer";
 import { getSession } from "@/lib/auth";
 import type { WorkItem, Sprint, Identity } from "@/types/ids";
 
@@ -164,10 +165,8 @@ function DroppableSprintColumn({
 // =====================================================================
 // Backlog (整个左列是 1 个 drop zone, 拖到 backlog = removeFromSprint)
 // =====================================================================
-function BacklogDropZone({ children, count, onQuickAdd }: { children: React.ReactNode; count: number; onQuickAdd?: (title: string) => void }) {
+function BacklogDropZone({ children, count, onRequestAdd }: { children: React.ReactNode; count: number; onRequestAdd?: () => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: "backlog", data: { type: "backlog" } });
-  // per 2026-11-21 用户发令: backlog 栏直接增加 issue, 不需要单独的 new issue 按钮
-  const [quickTitle, setQuickTitle] = useState("");
   return (
     <div
       ref={setNodeRef}
@@ -184,34 +183,17 @@ function BacklogDropZone({ children, count, onQuickAdd }: { children: React.Reac
         <h3 className="text-sm font-bold text-ink-DEFAULT">Backlog</h3>
         <span className="anime-hud-tag ml-auto">{count}</span>
       </div>
-      {onQuickAdd && (
-        <form
-          data-testid="sprint-backlog-quick-add"
-          className="mb-3 flex gap-1.5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const t = quickTitle.trim();
-            if (!t) return;
-            onQuickAdd(t);
-            setQuickTitle("");
-          }}
+      {onRequestAdd && (
+        <button
+          type="button"
+          data-testid="sprint-backlog-add-card"
+          onClick={onRequestAdd}
+          className="btn-primary cel-btn-3d mb-3 w-full inline-flex items-center justify-center gap-1.5 !min-h-[34px] !px-2.5 !py-1.5 text-[11px] font-extrabold group"
+          title="添加任务卡到 Backlog"
         >
-          <input
-            data-testid="sprint-backlog-quick-input"
-            value={quickTitle}
-            onChange={(e) => setQuickTitle(e.target.value)}
-            placeholder="直接新增 issue, 回车创建…"
-            className="min-w-0 flex-1 rounded border border-line bg-bg-soft px-2 py-1 text-xs text-ink placeholder:text-ink-mute focus:border-accent focus:outline-none"
-          />
-          <button
-            type="submit"
-            data-testid="sprint-backlog-quick-submit"
-            disabled={!quickTitle.trim()}
-            className="shrink-0 rounded bg-accent px-2 py-1 text-xs font-semibold text-white disabled:opacity-50"
-          >
-            <Plus className="h-3 w-3" />
-          </button>
-        </form>
+          <Plus size={12} className="group-hover:rotate-90 transition-transform duration-200" />
+          <span>添加 Backlog</span>
+        </button>
       )}
       <p className="text-[10px] text-ink-mute font-mono mb-3">
         拖动卡片到右侧 Sprint 加入计划
@@ -522,8 +504,10 @@ function CompleteSprintDialog({ open, sprint, onClose, onComplete }: { open: boo
 // =====================================================================
 // 主组件
 // =====================================================================
-export function SprintBoardView({ onSelect, worktreeId, projectId, branch }: {
+export function SprintBoardView({ onSelect, onRequestNewBacklog, worktreeId, projectId, branch }: {
   onSelect?: (id: string) => void;
+  /** 与看板 + Add task 共用同一 WorkItemDetailDrawer 新建流程; 未传时组件内自托管 Drawer */
+  onRequestNewBacklog?: () => void;
   /** per 2026-11-15: Worktree 隔离 — 传入则只显示该 worktree 的任务/冲刺 */
   worktreeId?: string;
   projectId?: string;
@@ -563,15 +547,28 @@ export function SprintBoardView({ onSelect, worktreeId, projectId, branch }: {
   const renameSprint = useStore((s) => s.renameSprint);
   const addToSprint = useStore((s) => s.addToSprint);
   const removeFromSprint = useStore((s) => s.removeFromSprint);
-  // per 2026-11-21: backlog 内联新增 issue (同一 store 写入路径, branch 绑定当前选择)
-  const addWorkItem = useStore((s) => s.addWorkItem);
   const projects = useStore((s) => s.projects);
 
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
+  const [backlogDrawerMode, setBacklogDrawerMode] = useState<WorkItemDrawerMode | null>(null);
   const [completeSprintId, setCompleteSprintId] = useState<string | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
+
+  const activeProj = projects.find((p) => p.id === projectId) ?? projects[0];
+  const handleBacklogServerCreate = useCallback(async (cmd: WorkItemCreateCommand): Promise<string | null> => {
+    const client = runDirectory.client;
+    if (!client || !worktreeId) return null;
+    const created = await createUnifiedWorkItemFromDrawer(
+      client,
+      runDirectory.focus,
+      worktreeId,
+      cmd,
+      newIdempotencyKey(),
+    );
+    return created.id;
+  }, [runDirectory.client, runDirectory.focus, worktreeId]);
 
   // 过滤
   const filtered = useMemo(() => {
@@ -653,65 +650,10 @@ export function SprintBoardView({ onSelect, worktreeId, projectId, branch }: {
           <div className="col-span-12 lg:col-span-4">
             <BacklogDropZone
               count={backlogItems.length}
-              onQuickAdd={(title) => {
-                              // per 2026-11-21: backlog 直接新增 issue (无独立 New issue 按钮);
-                              // branch 绑定当前选择 — 每个 branch 独立一套数据
-                              const proj = projects.find((p) => p.id === projectId) ?? projects[0];
-                              const tenantId = session?.payload.tenant_id ?? proj?.tenant_id;
-                              const projectIdVal = proj?.id;
-                              const reporterId = session?.payload.user_id ?? proj?.owner_id;
-                              if (!tenantId || !projectIdVal || !reporterId) {
-                                alert("缺少必要上下文: 请先选择有效的 Project 与 Worktree,并确保会话已授权。");
-                                return;
-                              }
-                              // --- G-9 单一写入路径 ---
-                              // 有 run context 时走 owner 创建命令（服务端真源），
-                              // 与看板 / 缺陷页同一写入路径；无 owner 上下文时
-                              // 才回退本地 store，并显式标记 localOnly。
-                              const client = runDirectory.client;
-                              if (client && worktreeId) {
-                                void (async () => {
-                                  try {
-                                    const runContext =
-                                      runDirectory.focus ??
-                                      (await client.getWorktreeRunContext(worktreeId));
-                                    await createUnifiedWorkItem(
-                                      client,
-                                      runContext,
-                                      worktreeId,
-                                      {
-                                        title,
-                                        description: "",
-                                        priority: "medium",
-                                        idempotencyKey: newIdempotencyKey(),
-                                      },
-                                    );
-                                  } catch (err) {
-                                    // owner 写入失败 → 显式报错，不静默落到本地 seed
-                                    // (per AGENTS.md §4 "本地 seed 不冒充正式任务")
-                                    alert(
-                                      `创建失败（服务端未接受）: ${
-                                        err instanceof Error ? err.message : String(err)
-                                      }\n未写入本地，避免冒充正式任务。`,
-                                    );
-                                  }
-                                })();
-                                return;
-                              }
-                              addWorkItem({
-                                                              tenant_id: tenantId,
-                                                              project_id: projectIdVal,
-                                                              title,
-                                                              kind: "task",
-                                                              status: "todo",
-                                                              priority: "p2",
-                                                              reporter_id: reporterId,
-                                                              worktree_id: worktreeId,
-                                                              branch_id: branch ?? null,
-                                                              // P0: 标记本地任务, 用于可见集合分离
-                                                              localOnly: true,
-                                                            });
-                            }}
+              onRequestAdd={
+                onRequestNewBacklog ??
+                (() => setBacklogDrawerMode({ kind: "new", defaultStatus: "todo", targetLabel: "Backlog" }))
+              }
             >
               {backlogItems.length === 0 ? (
                 <div className="text-center text-ink-mute italic py-6 text-xs">无 Backlog 卡片</div>
@@ -811,6 +753,16 @@ export function SprintBoardView({ onSelect, worktreeId, projectId, branch }: {
             if (completeSprintId) completeSprint(completeSprintId, move, newSprint);
           }}
         />
+        {!onRequestNewBacklog && (
+          <WorkItemDetailDrawer
+            open={backlogDrawerMode}
+            onClose={() => setBacklogDrawerMode(null)}
+            projectId={projectId || activeProj?.id || ""}
+            tenantId={session?.payload.tenant_id ?? activeProj?.tenant_id ?? ""}
+            reporterId={session?.payload.user_id ?? activeProj?.owner_id}
+            onCreate={runDirectory.client && worktreeId ? handleBacklogServerCreate : undefined}
+          />
+        )}
 
         {/* Drag overlay */}
         <DragOverlay>

@@ -24,4 +24,6 @@ pub use repo::conflict::{
     ConflictSet, Disposition, LineRange, ParsedMerge, ParsedRegion, Region, RegionChoice,
     RegionConfidence, Scope, ScopeConfidence, ScopeKind, ScopeMap, ScopeRef, Segment,
 };
-pub use repo::refs::list_branches;
+pub use repo::refs::{
+    checkout_branch, create_branch, delete_branch, list_branches, validate_branch_name,
+};

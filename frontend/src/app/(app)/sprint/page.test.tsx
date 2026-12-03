@@ -179,10 +179,8 @@ describe("IssuesPage (U2)", () => {
     mockSearchParams.toString = () => "view=sprint";
     renderWithI18n(<IssuesPage />);
     expect(screen.queryByTestId("issues-new-button")).toBeNull();
-    // Backlog 内联新增入口存在
-    expect(screen.getByTestId("sprint-backlog-quick-add")).toBeTruthy();
-    expect(screen.getByTestId("sprint-backlog-quick-input")).toBeTruthy();
-    expect(screen.getByTestId("sprint-backlog-quick-submit")).toBeTruthy();
+    // Backlog 统一新增任务卡按钮存在
+    expect(screen.getByTestId("sprint-backlog-add-card")).toBeTruthy();
   });
 
   // ---- Test 6: "🔍" 搜索 button ----
@@ -241,8 +239,8 @@ describe("IssuesPage (U2)", () => {
     // 旧独立表单缺席
     expect(screen.queryByTestId("issues-new-banner")).toBeNull();
     expect(screen.queryByTestId("issues-new-title-input")).toBeNull();
-    // 内联新增入口在 Backlog 中可用
-    expect(screen.getByTestId("sprint-backlog-quick-add")).toBeTruthy();
+    // 统一任务卡新增入口在 Backlog 中可用
+    expect(screen.getByTestId("sprint-backlog-add-card")).toBeTruthy();
   });
 });
 

@@ -114,6 +114,79 @@ fn list_branches_nested(base: &Path, heads_root: &Path) -> Result<Vec<String>> {
     Ok(branches)
 }
 
+/// Validate a git branch name against unsafe characters, flag injection, and ref rules.
+pub fn validate_branch_name(name: &str) -> Result<&str> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.len() > 200 {
+        return Err(StarGitError::Http("branch name must be 1..=200 chars".to_string()));
+    }
+    if trimmed.starts_with('-')
+        || trimmed.starts_with('/')
+        || trimmed.ends_with('/')
+        || trimmed.ends_with('.')
+        || trimmed.ends_with(".lock")
+        || trimmed.contains("..")
+        || trimmed.contains("//")
+        || trimmed.contains("@{")
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\'))
+    {
+        return Err(StarGitError::Http(format!("invalid branch name: {trimmed}")));
+    }
+    Ok(trimmed)
+}
+
+fn run_git_checked(repo_or_workdir: &Path, args: &[&str], err_prefix: &str) -> Result<()> {
+    let output = crate::subprocess::run_capture("git", args, Some(repo_or_workdir))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(StarGitError::Http(if stderr.is_empty() {
+            format!("{err_prefix} failed with status {}", output.status)
+        } else {
+            stderr
+        }));
+    }
+    Ok(())
+}
+
+/// Create a local branch in `repo_or_workdir` via `git branch` (uses `subprocess::run_capture`
+/// adapted from `D:\GitGit\src\server\subprocess.rs`).
+pub fn create_branch(
+    repo_or_workdir: &Path,
+    branch_name: &str,
+    start_point: Option<&str>,
+) -> Result<String> {
+    let valid_branch = validate_branch_name(branch_name)?;
+    let valid_start = match start_point {
+        Some(sp) if !sp.trim().is_empty() => Some(validate_branch_name(sp)?),
+        _ => None,
+    };
+    let mut args = vec!["branch", "--", valid_branch];
+    if let Some(sp) = valid_start {
+        args.push(sp);
+    }
+    run_git_checked(repo_or_workdir, &args, "git branch")?;
+    Ok(valid_branch.to_string())
+}
+
+/// Checkout an existing branch or create-and-checkout (`git checkout [-b]`) in `workdir`.
+pub fn checkout_branch(workdir: &Path, branch_name: &str, create: bool) -> Result<String> {
+    let valid_branch = validate_branch_name(branch_name)?;
+    let args: Vec<&str> = if create {
+        vec!["checkout", "-b", valid_branch]
+    } else {
+        vec!["checkout", valid_branch]
+    };
+    run_git_checked(workdir, &args, "git checkout")?;
+    Ok(valid_branch.to_string())
+}
+
+/// Delete a local branch in `repo_or_workdir` via `git branch -d/-D`.
+pub fn delete_branch(repo_or_workdir: &Path, branch_name: &str, force: bool) -> Result<()> {
+    let valid_branch = validate_branch_name(branch_name)?;
+    let flag = if force { "-D" } else { "-d" };
+    run_git_checked(repo_or_workdir, &["branch", flag, "--", valid_branch], &format!("git branch {flag}"))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -256,5 +329,39 @@ mod tests {
     
 
 }
+
+    #[test]
+    fn validate_branch_name_rejects_flags_and_traversal() {
+        assert!(validate_branch_name("-D").is_err());
+        assert!(validate_branch_name("feat..main").is_err());
+        assert!(validate_branch_name("feat@{1}").is_err());
+        assert!(validate_branch_name("feat/new.lock").is_err());
+        assert!(validate_branch_name("feat with space").is_err());
+        assert_eq!(validate_branch_name("feature/star-123").unwrap(), "feature/star-123");
+    }
+
+    #[test]
+    fn create_checkout_and_delete_branch_in_git_repo() {
+        let dir = unique_temp("git-branch-lifecycle");
+        let init = crate::subprocess::run_capture("git", &["init"], Some(&dir)).unwrap();
+        assert!(init.status.success());
+        crate::subprocess::run_capture("git", &["config", "user.email", "test@star.local"], Some(&dir)).unwrap();
+        crate::subprocess::run_capture("git", &["config", "user.name", "Star Test"], Some(&dir)).unwrap();
+        std::fs::write(dir.join("README.md"), "hello\n").unwrap();
+        crate::subprocess::run_capture("git", &["add", "README.md"], Some(&dir)).unwrap();
+        let commit = crate::subprocess::run_capture("git", &["commit", "-m", "init"], Some(&dir)).unwrap();
+        assert!(commit.status.success());
+
+        let created = create_branch(&dir, "feature/test-branch", None).unwrap();
+        assert_eq!(created, "feature/test-branch");
+        let checked = checkout_branch(&dir, "feature/test-branch", false).unwrap();
+        assert_eq!(checked, "feature/test-branch");
+
+        // Switch back to initial branch before deleting
+        let initial = crate::subprocess::run_capture("git", &["rev-parse", "--abbrev-ref", "HEAD@{1}"], Some(&dir)).unwrap();
+        let prev = String::from_utf8_lossy(&initial.stdout).trim().to_string();
+        checkout_branch(&dir, &prev, false).unwrap();
+        delete_branch(&dir, "feature/test-branch", false).unwrap();
+    }
 
 }

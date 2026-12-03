@@ -102,6 +102,7 @@ import { useRunDirectory } from "@/lib/run/runDirectorySession";
 import type { Board, WorkItem } from "@/types/ids";
 import {
   createUnifiedWorkItem,
+  createUnifiedWorkItemFromDrawer,
   listUnifiedWorkItems,
   moveUnifiedWorkItem,
   toStorePriority,
@@ -937,6 +938,9 @@ export default function KanbanPage() {
                 branch 隔离随四级树选择联动 */}
             <SprintBoardView
               onSelect={(id) => setDrawerMode({ kind: "view", workItemId: id })}
+              onRequestNewBacklog={() =>
+                setDrawerMode({ kind: "new", defaultStatus: "todo", targetLabel: "Backlog" })
+              }
               projectId={selectedProjectId || undefined}
               worktreeId={selectedWorktreeId || undefined}
               branch={selectedBranch || undefined}
@@ -980,10 +984,10 @@ export default function KanbanPage() {
               // 服务端模式: 列编辑与列内新建是本地 board 语义 (服务端无列配置),
               // 不渲染以免产生与真源分裂的本地写 (诚实隐藏); 创建走顶部统一创建栏
               onRequestNewWorkItem={
-                serverMode
-                  ? undefined
-                  : (status) =>
-                      setDrawerMode({ kind: "new", defaultStatus: status })
+                !serverMode || selectedWorktreeId
+                  ? (status) =>
+                      setDrawerMode({ kind: "new", defaultStatus: status, targetLabel: status.replace(/_/g, " ") })
+                  : undefined
               }
               onAddColumn={serverMode ? undefined : addBoardColumn}
               onRemoveColumn={serverMode ? undefined : removeBoardColumn}
@@ -1187,6 +1191,25 @@ export default function KanbanPage() {
         projectId={projectId}
         tenantId={project?.tenant_id ?? session?.payload.tenant_id ?? ""}
         reporterId={project?.owner_id ?? session?.payload.user_id}
+        onCreate={
+          serverMode
+            ? async (cmd) => {
+                if (!runDirectory.client || !selectedWorktreeId) {
+                  throw new Error("服务端模式下请先接入宿主会话并选择 Worktree 上下文。");
+                }
+                const created = await createUnifiedWorkItemFromDrawer(
+                  runDirectory.client,
+                  runDirectory.focus,
+                  selectedWorktreeId,
+                  cmd,
+                  newIdempotencyKey(),
+                );
+                setServerRefreshKey((k) => k + 1);
+                toast.success("任务卡已创建 (服务端真源)");
+                return created.id;
+              }
+            : undefined
+        }
         onOpenChildTask={(childId) =>
           setDrawerMode({ kind: "view", workItemId: childId })
         }
