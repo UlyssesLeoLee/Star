@@ -19,7 +19,7 @@ MERGE (matrix)-[:TESTS]->(registry)
 import { describe, it, expect } from "vitest";
 import { readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { ALL_MODULES, MATRIX_MODULES, MATRIX_SEARCH_ALIASES, MODULE_GROUPS, MODULE_MAP } from "./registry";
+import { ALL_MODULES, MATRIX_MODULES, MATRIX_SEARCH_ALIASES, MATRIX_SEARCH_KEYWORDS, MODULE_GROUPS, MODULE_MAP } from "./registry";
 
 function collectRoutes(dir: string, prefix = ""): string[] {
   const routes: string[] = [];
@@ -70,10 +70,10 @@ describe("导航 registry 完整性 (per 2026-11-12 用户发令)", () => {
     expect(tactical.map((m) => m.id).sort()).toEqual(["backlog", "timeline"]);
   });
 
-  it("matrix catalog is curated and preserves legacy entries for existing navigation", () => {
+  it("matrix catalog is curated and excludes retired shadowed/duplicate entries", () => {
     const ids = MATRIX_MODULES.map((module) => module.id);
     expect(ids.slice().sort()).toEqual([
-      "agents", "analytics", "canvas", "inbox", "kanban", "nema", "projects", "scm", "settings", "team", "workflow",
+      "agents", "analytics", "canvas", "inbox", "kanban", "nema", "projects", "settings", "team", "workflow",
     ].sort());
     expect(new Set(MATRIX_MODULES.map((module) => module.href)).size).toBe(ids.length);
 
@@ -82,9 +82,16 @@ describe("导航 registry 完整性 (per 2026-11-12 用户发令)", () => {
     expect(grouped.slice().sort()).toEqual(ids.slice().sort());
     MODULE_GROUPS.forEach((group) => expect(group.tabs).toContain(group.defaultTab));
 
-    ["timeline", "backlog", "validation", "development", "notification"].forEach((id) => {
+    ["timeline", "backlog", "issues"].forEach((id) => {
       expect(MODULE_MAP.has(id)).toBe(true);
       expect(ids).not.toContain(id);
+    });
+    [
+      "scm", "notification", "feedback", "audit", "search", "context", "collaboration", "relation",
+      "permission", "identity", "tenant", "integration", "validation", "development", "agent-relationships",
+      "webhooks", "planning",
+    ].forEach((retiredId) => {
+      expect(MODULE_MAP.has(retiredId)).toBe(false);
     });
     for (const [id, aliases] of Object.entries(MATRIX_SEARCH_ALIASES)) {
       expect(ids).toContain(id);
@@ -92,6 +99,10 @@ describe("导航 registry 完整性 (per 2026-11-12 用户发令)", () => {
         expect(MODULE_MAP.has(alias)).toBe(true);
         expect(ids).not.toContain(alias);
       });
+    }
+    for (const [id, keywords] of Object.entries(MATRIX_SEARCH_KEYWORDS)) {
+      expect(ids).toContain(id);
+      expect(keywords.length).toBeGreaterThan(0);
     }
   });
 });

@@ -33,8 +33,6 @@ const WORKSPACE_FULL_HEIGHT_PREFIXES = [
   "/prototype",
   "/inbox",
   "/analytics",
-  "/search",
-  "/agent-relationships",
 ];
 // 宽屏页面 — 保留 padding 但去掉 max-w-[1440px] mx-auto 居中, 避免宽屏下
 // 左侧出现过大留白 (per 2026-09-07 反馈: 项目页面左边距过大, 应接近 agent-view 贴边观感)

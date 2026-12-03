@@ -639,4 +639,19 @@ describe("inbox 真实通知 API", () => {
     expect(markRead).toHaveBeenCalledTimes(1);
     expect(markUnread).toHaveBeenCalledTimes(1);
   });
+
+  it("按 URL ?type= 参数初始化对应收件箱分类", async () => {
+    enableRealMode();
+    window.history.replaceState({}, "", "/inbox?type=comment");
+    server.use(
+      http.get("/api/v1/notifications", () =>
+        ok({ notifications: REAL_NOTIFS, total: REAL_NOTIFS.length, limit: 200, offset: 0 }),
+      ),
+    );
+    renderWithI18n(<InboxPage />);
+    await screen.findByTestId("inbox-item-notif-2");
+    expect(screen.getByTestId("inbox-category-comment")).toHaveAttribute("data-active", "true");
+    expect(screen.queryByTestId("inbox-item-notif-1")).toBeNull();
+    window.history.replaceState({}, "", "/");
+  });
 });

@@ -395,13 +395,12 @@ export function buildStarSpatialGraph(input: StarGraphSourceInput): SpatialGraph
       ["kanban", "review", "signal"],
       ["worktree", "canvas", "use"],
       ["worktree", "sandbox", "signal"],
-      ["worktree", "scm", "depend"],
+      ["worktree", "projects", "depend"],
       ["agents", "workflow", "signal"],
       ["agents", "team", "link"],
-      ["inbox", "notification", "signal"],
+      ["inbox", "review", "signal"],
       ["analytics", "projects", "use"],
       ["settings", "advanced-settings", "mount"],
-      ["advanced-settings", "integration", "mount"],
       ["advanced-settings", "sandbox", "depend"],
     ];
     for (const [fromMod, toMod, kind] of modCouplings) {

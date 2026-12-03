@@ -103,6 +103,24 @@ import { useTranslation } from "@/lib/i18n";
 type Category = "all" | "review" | "comment" | "notice";
 const CATEGORY_IDS = ["all", "review", "comment", "notice"] as const;
 
+const TYPE_TO_CATEGORY: Record<string, Category> = {
+  all: "all",
+  review: "review",
+  comment: "comment",
+  notice: "notice",
+  feedback: "notice",
+  audit: "notice",
+  context: "notice",
+  search: "all",
+  chat: "all",
+};
+
+function resolveInitialCategory(): Category {
+  if (typeof window === "undefined") return "all";
+  const typeParam = new URLSearchParams(window.location.search).get("type")?.toLowerCase() ?? "";
+  return TYPE_TO_CATEGORY[typeParam] ?? "all";
+}
+
 // 分类映射: 优先按 kind 特征词, 兜底按 subject/body 文本 (沿用旧 mockup 归类规则)
 function categoryOf(n: Notification): Exclude<Category, "all"> {
   const text = `${n.kind} ${n.subject} ${n.body}`;
@@ -140,7 +158,10 @@ export default function InboxPage() {
   const [notifs, setNotifs] = useState<ReadonlyArray<Notification>>([]);
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [loadError, setLoadError] = useState<unknown>(null);
-  const [activeCategory, setActiveCategory] = useState<Category>("all");
+  const [activeCategory, setActiveCategory] = useState<Category>(resolveInitialCategory);
+  useEffect(() => {
+    setActiveCategory(resolveInitialCategory());
+  }, []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [writeUnconfirmed, setWriteUnconfirmed] = useState(false);
   const [snapshotRead, setSnapshotRead] = useState(false);

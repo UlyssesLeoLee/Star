@@ -125,7 +125,7 @@ export const DEFAULT_SIDEBAR_ITEMS: string[] = [];
 // per 2026-11-14: 视图组已承载 kanban/timeline/backlog/canvas/refactor/search, 默认不预填
 export const DEFAULT_PINNED_VIEWS: string[] = [];
 // per 2026-11-14 artifact 设计: 顶栏 = Branch 功能 tabs (任务/画布/协同/沙盒/原型)
-export const DEFAULT_HEADER_TABS = ["kanban", "canvas", "nema", "sandbox", "prototype"];
+export const DEFAULT_HEADER_TABS = ["kanban", "canvas", "workflow", "sandbox"];
 
 /** 由 Project Worktree Index 承载的模块 id — 不允许出现在 sidebar/pinned/其他入口 */
 export const WORKTREE_INDEX_OWNED_MODULES = ["worktree"] as const;

@@ -55,7 +55,7 @@ export function SidebarShortcuts({ inDrawer = false, onCustomize }: {
   });
 
   const utilityLinks = [
-    { id: "notifications", icon: Bell, label: t.sidebar.quickEntries.notifications, href: "/notification" },
+    { id: "notifications", icon: Bell, label: t.sidebar.quickEntries.notifications, href: "/inbox" },
     { id: "chat", icon: MessageSquare, label: t.sidebar.quickEntries.chat, href: "/inbox?type=chat" },
   ];
 

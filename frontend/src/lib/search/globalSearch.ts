@@ -255,7 +255,7 @@ function buildIndex(): IndexEntry[] {
       type: "agent",
       label: a.name,
       subLabel: `${agentKindDisplayLabel(a.agent_kind)} · ${a.status}`,
-      href: `/agent-view?session=${encodeURIComponent(a.id)}`,
+      href: `/agents?session=${encodeURIComponent(a.id)}`,
       tone: toneFor(a.status),
       score: 0,
     };
@@ -339,7 +339,7 @@ function buildIndex(): IndexEntry[] {
       type: "pullRequest",
       label: `${pr.title} (#${pr.number})`,
       subLabel: `${pr.source_branch} → ${pr.target_branch} · ${pr.status}`,
-      href: `/scm?pr=${encodeURIComponent(pr.id)}`,
+      href: `/projects?tab=worktrees&pr=${encodeURIComponent(pr.id)}`,
       tone: toneFor(pr.status),
       score: 0,
     };

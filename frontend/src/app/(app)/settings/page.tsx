@@ -128,9 +128,16 @@ function StubPanel({ id, label, realHref }: { id: string; label: string; realHre
       {realHref ? (
         <>
           <p className="text-xs text-ink-dim mt-1">该面板的完整实现在子路由 {realHref}</p>
-          <a href={realHref} data-testid={`settings-panel-${id}-go`} className="inline-flex items-center gap-1.5 mt-3 text-xs px-3 py-2 rounded-lg bg-accent text-white hover:bg-accent-soft">
-            前往 {realHref}
-          </a>
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <a href={realHref} data-testid={`settings-panel-${id}-go`} className="inline-flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg bg-accent text-white hover:bg-accent-soft">
+              前往 {realHref}
+            </a>
+            {id === "apikeys" && (
+              <a href="/settings/credentials" data-testid="settings-panel-apikeys-credentials" className="inline-flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg border border-line text-ink-dim hover:text-ink hover:bg-bg-soft">
+                KMS 凭证库 (/settings/credentials)
+              </a>
+            )}
+          </div>
         </>
       ) : (
         <p className="text-xs text-ink-dim mt-1">该面板待接入（P2 功能缺口，per 缺标比错标）</p>
@@ -220,6 +227,21 @@ function SettingsInner() {
               <Search size={12} /> 搜索设置
             </button>
           </div>
+
+          {(activeId === "hooks" || activeId === "mcp" || activeId === "skills" || activeId === "plugins") && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/30 bg-accent/5 px-3.5 py-2.5 text-xs">
+              <span className="text-ink-dim">
+                统一扩展策略与 typed 无代码 Hook 编辑器已收口至「高级设置」：
+              </span>
+              <a
+                href={`/settings/advanced/${activeId}`}
+                data-testid={`settings-open-advanced-${activeId}`}
+                className="font-semibold text-accent hover:underline"
+              >
+                前往 /settings/advanced/{activeId} →
+              </a>
+            </div>
+          )}
 
           {activeId === "mcp" ? (
             <McpSettingsPanel />

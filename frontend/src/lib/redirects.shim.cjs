@@ -31,12 +31,16 @@ const LEGACY_REDIRECTS = [
   { source: "/project", destination: "/projects", permanent: false },
   // per 2026-11-17 去重: /projects?tab=kanban 合并进 /kanban 顶层路由
   { source: "/board", destination: "/kanban", permanent: false },
-  // /planning 无 redirect (per 2026-11-17 去重): Planning Hub 恢复独立页
-  //   src/app/planning/page.tsx 直接可达 (与 /workflow 同先例)。
+  { source: "/planning", destination: "/kanban?view=sprint", permanent: false },
   { source: "/scm", destination: "/projects?tab=worktrees", permanent: false },
   { source: "/collaboration", destination: "/projects?tab=worktrees", permanent: false },
   // /workflow: no redirect — 独立页 src/app/workflow/page.tsx 直接可达 (2026-11-15 canvas 自审)
   { source: "/relation", destination: "/projects?tab=worktrees", permanent: false },
+  { source: "/agent", destination: "/agents", permanent: false },
+  { source: "/agent-relationships", destination: "/canvas", permanent: false },
+  { source: "/validation", destination: "/kanban", permanent: false },
+  { source: "/development", destination: "/worktree", permanent: false },
+  { source: "/chrono-vibe", destination: "/inbox", permanent: false },
   // /canvas/:id 不在 legacy redirect 列表 (per 2026-09-04 canvas e2e 守门 prerequisite):
   //   app/canvas/[id]/page.tsx (CanvasView 详情页) 是设计文档意图主入口.
   //   跟 src/lib/redirects.ts 注释一致, 同步删除.

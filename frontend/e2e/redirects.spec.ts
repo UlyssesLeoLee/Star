@@ -61,13 +61,11 @@ const findRedirect = (source: string) => {
 };
 
 describe("redirects: legacy 20 routes → 4 panels", () => {
-  it("contains 19 entries (per 2026-11-17 去重: /planning 恢复独立页, /board 改指 /kanban)", () => {
-    // /worktree is not redirected because it is the Project Worktree Index route.
-    // per 2026-11-16 10 条第 4 条: agent-sink 7 routes removed (不再固定指向 canvas-001).
-    // per 2026-11-17 去重: /planning redirect 删除 (独立页可达, 同 /workflow 先例),
-    //   /board 目的地改 /kanban (任务看板合并进 /kanban)。
-    // Total: 19 = 8 project routes + 2 sprint routes + 5 inbox + 4 settings.
-    expect(LEGACY_REDIRECTS.length).toBe(19);
+  it("contains 25 entries including retired duplicate/placeholder routes", () => {
+    expect(LEGACY_REDIRECTS.length).toBe(25);
+    for (const r of LEGACY_REDIRECTS) {
+      expect(r.destination).not.toContain("canvas-001");
+    }
   });
 
   it("/workspace → /projects (case 1)", () => {
@@ -97,9 +95,9 @@ describe("redirects: legacy 20 routes → 4 panels", () => {
     expect(r?.destination).toBe("/inbox?type=audit");
   });
 
-  it("/planning 无 redirect — 独立页 src/app/planning/page.tsx 直接可达 (2026-11-17 去重, 同 /workflow 先例)", () => {
+  it("/planning redirects to /kanban?view=sprint", () => {
     const r = findRedirect("/planning");
-    expect(r).toBeUndefined();
+    expect(r?.destination).toBe("/kanban?view=sprint");
   });
 
   it("/workflow 无 redirect — 独立页 src/app/workflow/page.tsx 直接可达 (2026-11-15 canvas 自审)", () => {
@@ -107,18 +105,20 @@ describe("redirects: legacy 20 routes → 4 panels", () => {
     expect(r).toBeUndefined();
   });
 
-  it("/agent /agents /agent-view /validation /automation /development /local-runtime 不再指向 canvas-001 (per 2026-11-16 10 条第 4 条: /canvas 入口按 Worktree/Lane 上下文解析)", () => {
+  it("/agents /agent-view /automation /local-runtime 不再指向 canvas-001", () => {
     for (const src of [
-      "/agent",
       "/agents",
       "/agent-view",
-      "/validation",
       "/automation",
-      "/development",
       "/local-runtime",
     ]) {
       expect(findRedirect(src), `${src} should not be redirected`).toBeUndefined();
     }
+    expect(findRedirect("/agent")?.destination).toBe("/agents");
+    expect(findRedirect("/agent-relationships")?.destination).toBe("/canvas");
+    expect(findRedirect("/validation")?.destination).toBe("/kanban");
+    expect(findRedirect("/development")?.destination).toBe("/worktree");
+    expect(findRedirect("/chrono-vibe")?.destination).toBe("/inbox");
   });
 
   it("/workspace/:id → /projects/:id (case 7, path-param variant)", () => {
@@ -155,13 +155,16 @@ describe("redirects: legacy 20 routes → 4 panels", () => {
     });
   });
 
-  it("every destination targets one of the 4 new panel routes", () => {
+  it("every destination targets a retained consolidated panel route", () => {
     const PANEL_PREFIXES = [
       "/inbox",
       "/sprint",
       "/projects",
       "/settings",
       "/kanban",
+      "/agents",
+      "/canvas",
+      "/worktree",
     ];
     for (const r of LEGACY_REDIRECTS) {
       const ok = PANEL_PREFIXES.some(
