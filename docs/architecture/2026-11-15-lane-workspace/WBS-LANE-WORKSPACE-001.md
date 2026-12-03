@@ -5,6 +5,8 @@ MERGE (self:File {path:"docs/architecture/2026-11-15-lane-workspace/WBS-LANE-WOR
 */
 # WBS-LANE-WORKSPACE-001 — Lane 工作空间收敛与授权上下文统一
 
+> 当前版本：v1.10（2026-12-03）。Phase 10 为 OPEN/NOT_RUN 的记忆范围设计与后续实现准备，不构成实现授权。
+
 日期: 2026-11-15 · 触发: 用户 8 大部分需求 (产品导航/Lane 上下文、工作空间布局、看板收敛、
 Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施验收)
 
@@ -106,6 +108,18 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
 - [ ] 9.3 **提案候选范围，未批准：** 若后续批准写入，再定义 owner revision/CAS、fencing、撤权、Worktree 切换、取消、断线恢复与持久回执；在 owner/provider 与授权链未证实前，不开放编辑写入。
 - [ ] 9.4 **批准与追踪门：** 先取得/建立可追溯的批准 FR/AC、基本设计、详细设计和测试设计，再决定实现与验收范围；当前未找到此 bridge 的专属追踪，不在本 WBS 虚构 ID。未来验证需由批准后的追踪定义，单测、UI 预览或内核健康探测本身不构成 owner/环境验收。
 
+### Phase 10 — 记忆范围设计与后续实施准备（OPEN / NOT_RUN）
+
+> 追踪：[SRS-MEMORY-MANAGEMENT-001](../../requirements/SRS-MEMORY-MANAGEMENT-001.md) FR-MM-001～010 / AC-MM-01～08；[BD-MEMORY-MANAGEMENT-001](../../basic-design/BD-MEMORY-MANAGEMENT-001.md)。全部事项保持 OPEN/NOT_RUN。先完成设计评审与各 scope source owner、Memory Owner、profile、持久化/索引契约确认；在这些门禁通过前不授权实现。
+
+- [ ] 10.1 Scope 与 owner contract — 明确 Task Card、Canvas、Worktree、Lane、Project、user-global 的 canonical identity 和 owner，Run/Agent 仅为本次执行 snapshot；确认 Task Card 是 Branch 子项、Canvas 是 Lane 资源且 Worktree binding 可选。映射 FR-MM-001/006、AC-MM-01/06，设计 BD §1/§2。状态：OPEN / NOT_RUN。
+- [ ] 10.2 授权过滤、继承与隔离 — 定义默认只读当前 scope、显式上层 scope allowlist、source owner 当前 ACL 核验、auth-first retrieval、Task Card/Canvas sibling 隔离及 GLOBAL chat 与 user-global 的分界。映射 FR-MM-002/007、AC-MM-01/02，设计 BD §1/§2/§5。状态：OPEN / NOT_RUN。
+- [ ] 10.3 Candidate、审批、晋升与 forget — 定义短 TTL Agent 候选、用户/目标 owner 显式确认、跨 scope 目标选择/敏感检查/provenance，以及查看、修订、拒绝、禁止使用和 forget 的授权回执。映射 FR-MM-004/005/009、AC-MM-04/05/07，设计 BD §3/§8。状态：OPEN / NOT_RUN。
+- [ ] 10.4 Lineage、保留与 invalidation — 定义 source identity/revision/digest、创建/审核者、version/status/expiry、审批及 deletion/invalidation lineage；对 recall/edit/revoke/archive/delete 设计 owner 事务、receipt、重建、partial/unknown 和阻断条件。映射 FR-MM-003/006/008/009、AC-MM-03/06/07，设计 BD §4/§6/§7。状态：OPEN / NOT_RUN。
+- [ ] 10.5 Run snapshot、预算与取消 — 定义显式 scope allowlist、固定 profile/version/digest、消费 snapshot、context budget、有界 retrieval、撤权/失效 cancel/drain 与工具提交点 live re-authorization。映射 FR-MM-010、AC-MM-08，设计 BD §5/§6/§9。状态：OPEN / NOT_RUN。
+- [ ] 10.6 UI 入口与范围提示 — 在 Backlog Task Card 子窗口、当前 Canvas 和已有获授权 Project/Lane/Worktree 上下文中设计候选审查、来源、晋升、修订/forget 与影响状态；不新增 Lane 顶层 App tab，不把 GLOBAL chat 暗示为 global memory 授权。映射 FR-MM-001/002/004/005/009、AC-MM-01/02/04/05/07，设计 BD §8。状态：OPEN / NOT_RUN。
+- [ ] 10.7 验收和实施门 — 将每个 FR-MM 对应 AC-MM、owner 接口、详细设计及测试证据；完成内容/链接/ID 核对后，另行定义目标环境和故障注入验收。八项 AC 当前均 NOT_RUN；未取得 scope/owner/profile/storage 合同前保持实现关闭。映射 FR-MM-001～010、AC-MM-01～08，设计 BD §10/§11。状态：OPEN / NOT_RUN。
+
 ## 2. 关键决策 (实施中记录)
 
 - Lane 本地实体先行: `Lane { id, tenant_id, project_id, name, git_remote_url?, git_provider?, default_branch? }` —
@@ -129,3 +143,4 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
 | 2026-12-02 | v1.7 | 完成 7.6 深链映射修复与测试验证，标记 7.6 为 ◐；同步记录 `navStore` 升级、快捷入口文案、共享宿主代际失效与 `/workflow` 只读 Schedule 规则接线进展 | 工作区 |
 | 2026-12-03 | v1.8 | 按当前源码与 2026-11-24 要件索引同步 P-L-W-B 管理弹窗、Lane owner API、Team 预览边界和 IDE 1.0 文件工作区；将 IDE 授权 bridge、目标环境与端到端验收明确列为 OPEN/NOT_RUN。仅做源码核对，本轮未运行测试/DB/部署 | `dev@d3fba242` 文档同步 |
 | 2026-12-03 | v1.9 | 按 `be369d4` 源码及 `git log -p --follow` 修正 server-mode Lane 编辑为仅显示提示并返回、不导航；将 Phase 9 明确为未批准 OPEN proposal，澄清 `SRS-NEMA-001 FR-NM-001` 只覆盖 `.nema` sidecar → task card，并注明本功能缺少批准 FR/AC、基本/详细设计和测试追踪，不新增虚构 ID。本轮仅做内容核对与 `git diff --check`，未运行测试/DB/部署 | 本提交 |
+| 2026-12-03 | v1.10 | 新增记忆 scope 设计与后续实施准备 Phase 10，链接 FR-MM-001～010 / AC-MM-01～08；全部 OPEN/NOT_RUN，owner/profile/storage 契约确认前不授权实现 | 本提交 |
