@@ -65,40 +65,26 @@ export function AppHeader() {
         style={{ paddingRight: "var(--chat-rail-w, 56px)" }}
       >
         <div className="h-full px-6 flex items-center gap-4">
-          {/* === Left: Workspace Switcher + Worktree ID sub-label === */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="flex flex-col items-start gap-1 shrink-0 [perspective:800px]">
-              <button
-                type="button"
-                data-testid="workspace-switcher"
-                style={{ transformStyle: "preserve-3d" }}
-                className="cel-btn-3d flex items-center gap-2 px-3 h-9 text-xs font-mono text-[var(--cel-text-primary,var(--color-text))] hover:text-[var(--cel-gold,var(--color-accent))] border-2 border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-sub,var(--color-surface))] hover:bg-[var(--cel-surface-card,var(--color-surface-2))] transition-all duration-150"
-                aria-label={t.appHeader.workspaceSwitcher}
+          {/* === Left: Worktree ID sub-label (when active) === */}
+          {WORKTREE_ID && (
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div
+                data-testid="worktree-id-badge"
+                className="flex items-center gap-1.5 pl-1 pr-2 h-6 text-[10px] font-mono font-bold border border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-stage,var(--color-surface))] text-[var(--cel-gold,var(--color-accent))] whitespace-nowrap"
+                title={`Worktree: ${WORKTREE_ID}${WORKTREE_BRANCH ? ` @ ${WORKTREE_BRANCH}` : ""}`}
               >
-                <span className="size-2 bg-[var(--cel-gold,var(--color-accent))] rotate-45 border border-[var(--cel-ink,var(--color-border))]" />
-                <span className="truncate max-w-[140px] font-black tracking-tight">ACME Studio</span>
-                <span className="text-[10px] text-black font-mono font-black px-1.5 py-0.5 bg-[var(--cel-gold,var(--color-warning))] border border-[var(--cel-ink,var(--color-border))]">CORE</span>
-                <ChevronDown size={12} className="text-[var(--cel-text-secondary,var(--color-text-dim))] ml-0.5" />
-              </button>
-              {WORKTREE_ID && (
-                <div
-                  data-testid="worktree-id-badge"
-                  className="flex items-center gap-1.5 pl-1 pr-2 h-5 text-[10px] font-mono font-bold border border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-stage,var(--color-surface))] text-[var(--cel-gold,var(--color-accent))] whitespace-nowrap"
-                  title={`Worktree: ${WORKTREE_ID}${WORKTREE_BRANCH ? ` @ ${WORKTREE_BRANCH}` : ""}`}
-                >
-                  <span className="size-1.5 bg-[var(--cel-gold,var(--color-accent))] animate-pulse" aria-hidden="true" />
-                  <span className="text-[var(--cel-text-secondary,var(--color-text-dim))] font-black tracking-wider">WT</span>
-                  <span className="text-[var(--cel-text-primary,var(--color-text))] font-black">{WORKTREE_ID}</span>
-                  {WORKTREE_BRANCH && (
-                    <>
-                      <span className="text-[var(--cel-text-secondary,var(--color-text-dim))]">·</span>
-                      <span className="text-[var(--cel-gold,var(--color-warning))] font-black tracking-tight">{WORKTREE_BRANCH}</span>
-                    </>
-                  )}
-                </div>
-              )}
+                <span className="size-1.5 bg-[var(--cel-gold,var(--color-accent))] animate-pulse" aria-hidden="true" />
+                <span className="text-[var(--cel-text-secondary,var(--color-text-dim))] font-black tracking-wider">WT</span>
+                <span className="text-[var(--cel-text-primary,var(--color-text))] font-black">{WORKTREE_ID}</span>
+                {WORKTREE_BRANCH && (
+                  <>
+                    <span className="text-[var(--cel-text-secondary,var(--color-text-dim))]">·</span>
+                    <span className="text-[var(--cel-gold,var(--color-warning))] font-black tracking-tight">{WORKTREE_BRANCH}</span>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* === Middle: Primary Navigation Tabs (用户自由增删, per 2026-11-27 flex-wrap 适配窄视口) === */}
                     <nav

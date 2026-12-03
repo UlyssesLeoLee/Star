@@ -575,7 +575,7 @@ export const MODULE_GROUPS: ModuleGroupDef[] = [
   },
   {
     id: "canvas",
-    tabs: ["canvas", "nema"],
+    tabs: ["canvas", "nema", "prototype"],
     defaultTab: "canvas",
   },
   {

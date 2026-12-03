@@ -202,6 +202,7 @@ export const ja: Dictionary = {
       kanban: { label: "タスク看板", description: "タスク看板、スプリント、タスクカードを管理します。" },
       canvas: { label: "キャンバス", description: "キャンバスとオブジェクトの関係を表示します。共同作業は接続状態に依存します。" },
       nema: { label: "ファイル共同作業", description: "ファイルと .nema 記録を登録します。リアルタイム共同作業は接続待ちです。" },
+      prototype: { label: "プロトタイプ", description: "デザインプロトタイプ、1D-5D プレビュー、GemArc 生成パイプライン。" },
       workflow: { label: "ワークフロー", description: "フロー定義と状態遷移を表示します。本番オーケストレーションは接続待ちです。" },
       analytics: { label: "分析", description: "開発指標とレポートを表示します。一部の指標はデモデータです。" },
       team: { label: "チーム", description: "メンバーと Agent チームを表示します。一部はローカルデータです。" },

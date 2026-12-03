@@ -113,24 +113,32 @@ describe("Sidebar Project navigation", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("pins a module from the shared picker and removes it from the shortcut list", () => {
+  it("pins a module from the shared picker, hides it from matrix, and restores it when removed", () => {
     renderSidebar();
 
     const trigger = screen.getByTestId("sidebar-shortcuts-trigger");
     fireEvent.click(trigger);
     fireEvent.click(screen.getByTestId("sidebar-add-shortcut"));
     const dialog = screen.getByRole("dialog");
-    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Workflow" } });
-    fireEvent.click(within(dialog).getByTestId("pin-sidebar-workflow"));
-    expect(useNavStore.getState().sidebarItemIds).toContain("workflow");
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Prototype" } });
+    fireEvent.click(within(dialog).getByTestId("pin-sidebar-prototype"));
+    expect(useNavStore.getState().sidebarItemIds).toContain("prototype");
+    // 已添加的模块不再显示在 Matrix 中
+    expect(within(dialog).queryByTestId("pin-sidebar-prototype")).toBeNull();
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
 
     fireEvent.click(trigger);
-    expect(screen.getByTestId("sidebar-item-workflow")).toBeVisible();
-    fireEvent.click(screen.getByTestId("sidebar-remove-workflow"));
-    expect(screen.queryByTestId("sidebar-item-workflow")).toBeNull();
-    expect(useNavStore.getState().sidebarItemIds).not.toContain("workflow");
+    expect(screen.getByTestId("sidebar-item-prototype")).toBeVisible();
+    fireEvent.click(screen.getByTestId("sidebar-remove-prototype"));
+    expect(screen.queryByTestId("sidebar-item-prototype")).toBeNull();
+    expect(useNavStore.getState().sidebarItemIds).not.toContain("prototype");
+
+    // 从导航移除后重新回到 Matrix
+    fireEvent.click(screen.getByTestId("sidebar-add-shortcut"));
+    const reopened = screen.getByRole("dialog");
+    fireEvent.change(within(reopened).getByRole("textbox"), { target: { value: "Prototype" } });
+    expect(within(reopened).getByTestId("pin-sidebar-prototype")).toBeVisible();
   });
 
   it("curates the matrix while preserving existing pins", () => {
@@ -141,7 +149,8 @@ describe("Sidebar Project navigation", () => {
     const dialog = screen.getByRole("dialog");
     fireEvent.click(within(dialog).getByTestId("matrix-view-all"));
 
-    expect(within(dialog).getAllByTestId(/^matrix-card-(?!icon-tile-)/)).toHaveLength(10);
+    expect(within(dialog).getAllByTestId(/^matrix-card-(?!icon-tile-)/)).toHaveLength(11);
+    expect(within(dialog).getByTestId("matrix-card-prototype")).toBeVisible();
     expect(within(dialog).queryByTestId("matrix-card-validation")).toBeNull();
     expect(within(dialog).queryByTestId("matrix-card-development")).toBeNull();
     expect(within(dialog).queryByTestId("matrix-card-scm")).toBeNull();
@@ -171,6 +180,7 @@ describe("Sidebar Project navigation", () => {
     ["en", "Projects & Tasks", "Manage the task board, sprints, and task cards."],
     ["ja", "プロジェクトとタスク", "タスク看板、スプリント、タスクカードを管理します。"],
   ] as const)("localizes curated matrix content in %s", (language, groupLabel, kanbanDescription) => {
+    useNavStore.setState({ headerTabIds: [] });
     renderSidebar(language);
     fireEvent.click(screen.getByTestId("sidebar-shortcuts-trigger"));
     fireEvent.click(screen.getByTestId("sidebar-add-shortcut"));

@@ -43,6 +43,7 @@ import type { AgentSettings } from "@/lib/agent/settings";
 import { agentKindDisplayLabel } from "@/lib/agent/types";
 import { MODEL_OPTIONS } from "@/lib/agent/settings";
 import { CelCard3D } from "@/components/effects/CelCard3D";
+import { AppShell } from "@/components/AppShell";
 
 // =====================================================================
 // 子组件: TeamMemberRow — 人类/agent 身份行 (统一列表, type 徽标区分)
@@ -361,7 +362,8 @@ export default function TeamPage() {
   }, [squads.length]);
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6">
+    <AppShell wide>
+    <div className="max-w-7xl mx-auto space-y-6" data-testid="team-page-root">
       <PageHeader
         title="团队"
         subtitle="人类与 Agent 身份统一管理 · 给 Agent 选供应商 · 创建人机小队"
@@ -595,6 +597,7 @@ export default function TeamPage() {
         </div>
       </section>
     </div>
+    </AppShell>
   );
 }
 

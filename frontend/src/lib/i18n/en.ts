@@ -201,6 +201,7 @@ export const en: Dictionary = {
       kanban: { label: "Task Board", description: "Manage the task board, sprints, and task cards." },
       canvas: { label: "Canvas", description: "View canvases and object relationships; collaboration depends on the connection." },
       nema: { label: "File Collaboration", description: "Register files and .nema records; live collaboration is not connected yet." },
+      prototype: { label: "Prototype", description: "Design prototypes, 1D-5D interactive previews, and GemArc synthesis." },
       workflow: { label: "Workflow", description: "View flow definitions and transitions; production orchestration is not connected yet." },
       analytics: { label: "Analytics", description: "View engineering metrics and reports; some metrics use demo data." },
       team: { label: "Team", description: "View members and Agent teams; some data is local only." },
