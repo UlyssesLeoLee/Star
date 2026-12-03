@@ -20,6 +20,7 @@ MERGE (self:File {path:"frontend/src/components/AppShell.tsx"})
 
 import { ReactNode, Suspense } from "react";
 import { useTheme } from "next-themes";
+import { X } from "lucide-react";
 import { AppHeader } from "./AppHeader";
 import { RightChatRail } from "./chat/RightChatRail";
 import { PhysisBackdrop } from "./effects/PhysisBackdrop";
@@ -35,11 +36,13 @@ export interface AppShellProps {
 export function AppShell({ children, fullBleed = false, wide = false }: AppShellProps) {
   const { resolvedTheme } = useTheme();
   const physisViewMode = usePhysisSpatialStore((s) => s.viewMode);
+  const closeFeatureWindow = usePhysisSpatialStore((s) => s.closeFeatureWindow);
+  const isPhysis = resolvedTheme === "physis";
 
   return (
     <div
       data-testid="app-shell"
-      data-physis-mode={resolvedTheme === "physis" ? physisViewMode : undefined}
+      data-physis-mode={isPhysis ? physisViewMode : undefined}
       className="min-h-screen bg-bg bg-[var(--cel-bg)] text-ink text-[var(--cel-text-primary)] transition-colors duration-200 relative"
     >
       {/* Physis 3D 图论构造交互场景 + GOSKernel HUD (仅 physis 主题挂载) */}
@@ -53,9 +56,23 @@ export function AppShell({ children, fullBleed = false, wide = false }: AppShell
       </div>
       {/* per 2026-11-12: AppHeader 用 useSearchParams 判定 query-href 高亮,
           必须包 Suspense (Next 16 静态 prerender bailout 规则, 与 Sidebar 同) */}
-      <Suspense fallback={null}>
-        <AppHeader />
-      </Suspense>
+      <div
+        data-testid="app-header-nav-wrapper"
+        onClick={(e) => {
+          if (!isPhysis || physisViewMode === "universe") return;
+          const target = e.target as HTMLElement | null;
+          if (!target) return;
+          // 仅点击导航栏空白位置或非功能路由按钮时关闭子窗口，避免拦截路由跳转或菜单弹出
+          if (target.closest("a[href], [role='menu'], [role='dialog'], [data-testid='theme-switcher'], input, select, textarea")) {
+            return;
+          }
+          closeFeatureWindow();
+        }}
+      >
+        <Suspense fallback={null}>
+          <AppHeader />
+        </Suspense>
+      </div>
       {/*
         SubNav slot — U2 接管, 会在路由为 /projects /agents /analytics 时
         自动渲染 180px sticky 左侧导航 (per §4). 当前 U1 不实现, 留 comment 占位.
@@ -63,6 +80,12 @@ export function AppShell({ children, fullBleed = false, wide = false }: AppShell
       {/* 主区 + 全局右侧可折叠聊天栏 (per 2026-11-14: 所有界面通用;
           header 76px → 高度按 76px 对齐, 聊天栏顶端不被截断) */}
       <div
+        data-testid="physis-workspace-frame"
+        onClick={(e) => {
+          if (isPhysis && physisViewMode !== "universe" && e.target === e.currentTarget) {
+            closeFeatureWindow();
+          }
+        }}
         className="physis-workspace-frame relative z-10 flex"
         style={{ height: "calc(100vh - 76px)", paddingRight: "var(--chat-rail-w, 56px)" }}
       >
@@ -71,12 +94,25 @@ export function AppShell({ children, fullBleed = false, wide = false }: AppShell
           style={fullBleed ? { minHeight: "calc(100vh - 76px)" } : { minHeight: "calc(100vh - 76px)" }}
           className={
             fullBleed
-              ? "overflow-x-auto overflow-y-hidden w-full"
+              ? "overflow-x-auto overflow-y-hidden w-full relative"
               : wide
-                ? "px-4 sm:px-6 lg:px-8 py-6 sm:py-8 overflow-y-auto w-full"
-                : "px-4 sm:px-6 lg:px-8 py-6 sm:py-8 overflow-y-auto max-w-[1440px] mx-auto w-full"
+                ? "px-4 sm:px-6 lg:px-8 py-6 sm:py-8 overflow-y-auto w-full relative"
+                : "px-4 sm:px-6 lg:px-8 py-6 sm:py-8 overflow-y-auto max-w-[1440px] mx-auto w-full relative"
           }
         >
+          {isPhysis && physisViewMode !== "universe" && (
+            <div className="mb-3 flex items-center justify-end">
+              <button
+                type="button"
+                data-testid="physis-window-close"
+                onClick={closeFeatureWindow}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#4ad0ff]/45 bg-[#0b1024]/80 px-2.5 py-1 font-mono text-[10px] font-bold text-[#4ad0ff] hover:bg-[#4ad0ff]/20"
+              >
+                <X size={11} />
+                <span>关闭窗口 · 返回图谱</span>
+              </button>
+            </div>
+          )}
           {children}
         </main>
       </div>

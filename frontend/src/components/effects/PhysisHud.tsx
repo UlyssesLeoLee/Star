@@ -44,6 +44,7 @@ import {
   buildStarSpatialGraph,
   findMatchingSpatialNode,
   parseSpatialGraphCommand,
+  type SpatialEdge,
   type SpatialGraph,
   type SpatialNode,
   type SpatialViewMode,
@@ -283,6 +284,31 @@ function SelectedNodeInspector({
         </div>
       )}
 
+      {/* 群组直达模块 (Domain Hub) */}
+      {node.kind === "category" && node.category && (
+        <div className="mt-2">
+          <div className="mb-1 font-mono text-[9px] uppercase tracking-wider text-[#6878a0]">
+            GROUP MODULES ({graph.nodes.filter((n) => n.kind === "module" && n.category === node.category).length})
+          </div>
+          <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto">
+            {graph.nodes
+              .filter((n) => n.kind === "module" && n.category === node.category)
+              .map((mod) => (
+                <button
+                  key={mod.id}
+                  type="button"
+                  data-testid={`physis-group-module-${mod.shortCode}`}
+                  onClick={() => onOpenNodeRoute(mod)}
+                  className="inline-flex items-center gap-1 rounded border border-[#4ad0ff]/35 bg-[#121a3a]/85 px-1.5 py-0.5 font-mono text-[9px] text-[#eef2f8] hover:border-[#4ad0ff] hover:text-[#4ad0ff]"
+                >
+                  <span className="font-bold">{mod.shortCode}</span>
+                  <span className="opacity-75 truncate max-w-[90px]">{mod.label}</span>
+                </button>
+              ))}
+          </div>
+        </div>
+      )}
+
       {/* 兼顾 Star 功能操作 */}
       <div className="mt-2.5 flex items-center gap-2">
         {node.href && (
@@ -296,6 +322,96 @@ function SelectedNodeInspector({
             <span>Open {node.href}</span>
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** 选中 Edge 关系子窗口: 展示两端节点语义 + 一键打开端点窗口 */
+function SelectedEdgeInspector({
+  edge,
+  graph,
+  onSelectNode,
+  onOpenNodeRoute,
+  onClose,
+}: {
+  edge: SpatialEdge;
+  graph: SpatialGraph;
+  onSelectNode: (node: SpatialNode) => void;
+  onOpenNodeRoute: (node: SpatialNode) => void;
+  onClose: () => void;
+}) {
+  const sourceNode = graph.nodes[edge.source];
+  const targetNode = graph.nodes[edge.target];
+  if (!sourceNode || !targetNode) return null;
+
+  return (
+    <div
+      data-testid="physis-selected-edge-inspector"
+      className="pointer-events-auto fixed bottom-[64px] z-40 w-[320px] rounded-xl border border-[#ffa14a]/45 bg-[#0b1024]/90 p-3 text-[#eef2f8] backdrop-blur-xl shadow-[0_18px_48px_rgba(3,6,18,0.84),inset_3px_0_0_#ffa14a]"
+      style={{ right: "calc(var(--chat-rail-w, 56px) + 18px)" }}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-widest text-[#6878a0]">
+            <span>SELECTED EDGE</span>
+            <span className="rounded bg-[#ffa14a]/15 px-1.5 py-0.5 font-bold text-[#ffa14a]">
+              {edge.kind.toUpperCase()}
+            </span>
+            {edge.isBridge && (
+              <span className="rounded bg-[#ff3d8b]/20 px-1.5 py-0.5 font-bold text-[#ff3d8b]">
+                BRIDGE
+              </span>
+            )}
+          </div>
+          <div className="mt-1 font-mono text-xs font-bold text-[#eef2f8]">
+            {sourceNode.shortCode} <span className="text-[#4ad0ff]">→</span> {targetNode.shortCode}
+          </div>
+          <div className="mt-0.5 font-mono text-[10px] text-[#a4b0c0]">
+            vec {edge.vectorAddress} · strain {(edge.strain * 100).toFixed(0)}%
+          </div>
+        </div>
+        <button
+          type="button"
+          data-testid="physis-edge-inspector-close"
+          onClick={onClose}
+          aria-label="Close edge inspector"
+          className="grid size-6 shrink-0 place-items-center rounded border border-white/10 text-[#a4b0c0] hover:border-[#ffa14a]/50 hover:text-white"
+        >
+          <X size={12} />
+        </button>
+      </div>
+
+      <div className="mt-2.5 space-y-1.5">
+        {[
+          { role: "SOURCE", n: sourceNode },
+          { role: "TARGET", n: targetNode },
+        ].map(({ role, n }) => (
+          <div
+            key={`${role}-${n.id}`}
+            className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#060916]/75 px-2.5 py-1.5"
+          >
+            <div className="min-w-0">
+              <div className="font-mono text-[8px] text-[#6878a0]">{role} · {n.kind.toUpperCase()}</div>
+              <button
+                type="button"
+                onClick={() => onSelectNode(n)}
+                className="truncate text-left text-xs font-semibold text-[#eef2f8] hover:text-[#4ad0ff]"
+              >
+                {n.label}
+              </button>
+            </div>
+            {n.href && (
+              <button
+                type="button"
+                onClick={() => onOpenNodeRoute(n)}
+                className="shrink-0 rounded border border-[#4ad0ff]/45 bg-[#4ad0ff]/15 px-2 py-1 font-mono text-[9px] font-bold text-[#4ad0ff] hover:bg-[#4ad0ff]/25"
+              >
+                Open
+              </button>
+            )}
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -319,6 +435,7 @@ export function PhysisHud() {
   const viewMode = usePhysisSpatialStore((s) => s.viewMode);
   const topologyMode = usePhysisSpatialStore((s) => s.topologyMode);
   const selectedNodeId = usePhysisSpatialStore((s) => s.selectedNodeId);
+  const selectedEdgeId = usePhysisSpatialStore((s) => s.selectedEdgeId);
   const lastClickedVector = usePhysisSpatialStore((s) => s.lastClickedVector);
   const autoOrbit = usePhysisSpatialStore((s) => s.autoOrbit);
   const showModulesInGraph = usePhysisSpatialStore((s) => s.showModulesInGraph);
@@ -327,8 +444,11 @@ export function PhysisHud() {
   const commandFeedback = usePhysisSpatialStore((s) => s.commandFeedback);
 
   const setViewMode = usePhysisSpatialStore((s) => s.setViewMode);
+  const openFeatureWindow = usePhysisSpatialStore((s) => s.openFeatureWindow);
+  const closeFeatureWindow = usePhysisSpatialStore((s) => s.closeFeatureWindow);
   const setTopologyMode = usePhysisSpatialStore((s) => s.setTopologyMode);
   const setSelectedNodeId = usePhysisSpatialStore((s) => s.setSelectedNodeId);
+  const setSelectedEdgeId = usePhysisSpatialStore((s) => s.setSelectedEdgeId);
   const toggleAutoOrbit = usePhysisSpatialStore((s) => s.toggleAutoOrbit);
   const setShowModulesInGraph = usePhysisSpatialStore((s) => s.setShowModulesInGraph);
   const snapCamera = usePhysisSpatialStore((s) => s.snapCamera);
@@ -357,6 +477,11 @@ export function PhysisHud() {
     [graph.nodes, selectedNodeId],
   );
 
+  const selectedEdge = useMemo(
+    () => (selectedEdgeId ? graph.edges.find((e) => e.id === selectedEdgeId) ?? null : null),
+    [graph.edges, selectedEdgeId],
+  );
+
   useEffect(() => {
     if (resolvedTheme !== "physis") return;
     const timer = window.setInterval(() => setTickDot((v) => !v), 900);
@@ -376,13 +501,17 @@ export function PhysisHud() {
         setViewMode(next);
         return;
       }
+      if (e.key === "Escape") {
+        closeFeatureWindow();
+        return;
+      }
       if (!inInput && e.key.toLowerCase() === "f" && !e.metaKey && !e.ctrlKey) {
         snapCamera("reset");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [resolvedTheme, viewMode, setViewMode, snapCamera]);
+  }, [resolvedTheme, viewMode, setViewMode, snapCamera, closeFeatureWindow]);
 
   if (resolvedTheme !== "physis") return null;
 
@@ -403,9 +532,7 @@ export function PhysisHud() {
       }
     }
     if (node.href) {
-      if (viewMode === "universe") {
-        setViewMode("stage");
-      }
+      openFeatureWindow("stage");
       router.push(node.href);
     }
   };
@@ -560,7 +687,7 @@ export function PhysisHud() {
         </div>
       </div>
 
-      {/* ── 2. 选中节点检视器 (GOS N.12 雾面玻璃) ── */}
+      {/* ── 2. 选中节点 / 边检视器 (GOS N.12 雾面玻璃) ── */}
       {selectedNode && (
         <SelectedNodeInspector
           node={selectedNode}
@@ -568,6 +695,15 @@ export function PhysisHud() {
           onSelectNeighbor={(target) => setSelectedNodeId(target.id, target.vectorAddress)}
           onOpenNodeRoute={openNodeFeature}
           onClose={() => setSelectedNodeId(null)}
+        />
+      )}
+      {!selectedNode && selectedEdge && (
+        <SelectedEdgeInspector
+          edge={selectedEdge}
+          graph={graph}
+          onSelectNode={(target) => setSelectedNodeId(target.id, target.vectorAddress)}
+          onOpenNodeRoute={openNodeFeature}
+          onClose={() => setSelectedEdgeId(null)}
         />
       )}
 

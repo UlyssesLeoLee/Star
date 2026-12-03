@@ -95,7 +95,7 @@ export type WorkItemCreateCommand = {
 
 // ---- Mode discriminator ----
 export type WorkItemDrawerMode =
-  | { kind: "new"; defaultStatus: WorkItemStatus; defaultKind?: WorkItemKind; lockKind?: boolean }
+  | { kind: "new"; defaultStatus: WorkItemStatus; defaultKind?: WorkItemKind; lockKind?: boolean; targetLabel?: string }
   | { kind: "view"; workItemId: string };
 
 export interface WorkItemDetailDrawerProps {
@@ -533,7 +533,7 @@ export function WorkItemDetailDrawer({
                 </span>
                 <span className="text-[10px] text-ink-dim">·</span>
                 <span className="text-[10px] text-accent font-semibold">
-                  {isNew ? "NEW" : (currentWi?.key ?? "—")}
+                  {isNew ? (open?.kind === "new" && open.targetLabel ? `NEW · ${open.targetLabel}` : "NEW") : (currentWi?.key ?? "—")}
                 </span>
                 {!isNew && currentWi && (
                   <>

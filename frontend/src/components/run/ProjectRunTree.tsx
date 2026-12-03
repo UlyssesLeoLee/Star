@@ -100,6 +100,7 @@ import { useTranslation, type Dictionary, type Language } from "@/lib/i18n";
 import { useStore } from "@/lib/store";
 import { isRealMode } from "@/mocks/real-mode";
 import type { Worktree } from "@/types/ids";
+import { ProjectHierarchyManagerModal } from "./ProjectHierarchyManagerModal";
 
 const ROW_HEIGHT = 36;
 const VIEWPORT_HEIGHT = 288;
@@ -172,15 +173,39 @@ type LaneCopy = (typeof LANE_DIRECTORY_COPY)[Language];
 export function ProjectRunTree({ collapsed }: { collapsed: boolean }) {
   const session = useRunDirectory();
   const { t } = useTranslation();
+  const [managerOpen, setManagerOpen] = useState(false);
   if (collapsed) return <div className="flex justify-center py-2" title={t.sidebar.openProjectDirectory}><FolderKanban size={20} aria-label={t.sidebar.projectNavigation} /></div>;
   return <section aria-label={t.sidebar.projectDirectory} data-testid="project-run-directory" className="flex min-h-0 flex-1 flex-col">
     <div className="divinity-3d-frame mx-1.5 mt-0.5 mb-2 p-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-black tracking-wide text-ink">{t.sidebar.projectNavigation}</span>
-        <span aria-hidden="true" className="ui-3d-tree-tag text-[var(--cel-gold,#ffc400)]">P▸L▸W▸B</span>
+        <button
+          type="button"
+          data-testid="project-nav-header-btn"
+          onClick={() => setManagerOpen(true)}
+          title="新建 / 设置 Project · Lane · Worktree · Branch"
+          className="text-left text-xs font-black tracking-wide text-ink hover:text-[var(--cel-gold,#ffc400)] focus:outline focus:outline-1 focus:outline-accent"
+        >
+          {t.sidebar.projectNavigation}
+        </button>
+        <button
+          type="button"
+          data-testid="project-nav-manage-btn"
+          onClick={() => setManagerOpen(true)}
+          title="新建 / 设置 Project · Lane · Worktree · Branch"
+          aria-label="新建 / 设置 Project · Lane · Worktree · Branch"
+          className="ui-3d-tree-tag cursor-pointer text-[var(--cel-gold,#ffc400)] hover:brightness-110 focus:outline focus:outline-1 focus:outline-accent"
+        >
+          P▸L▸W▸B
+        </button>
       </div>
       <p className="mt-1 text-[10px] text-ink-mute">{t.runDirectory.hierarchyHint}</p>
     </div>
+    <ProjectHierarchyManagerModal
+      open={managerOpen}
+      onClose={() => setManagerOpen(false)}
+      client={session.status === "ready" ? session.client : null}
+      realMode={isRealMode()}
+    />
     {session.status === "ready" && session.client ? <AuthenticatedProjectRunTree client={session.client} /> :
       session.status === "blocked" || isRealMode() ? (
         <DirectoryUnavailable

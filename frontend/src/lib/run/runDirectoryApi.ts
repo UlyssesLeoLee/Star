@@ -1091,6 +1091,43 @@ export class RunDirectoryApiClient {
       }
       return result.branches;
     }
+
+    async createWorktreeBranch(
+      worktreeId: string,
+      branch: string,
+      baseBranch?: string,
+      checkout = true,
+      signal?: AbortSignal,
+    ): Promise<{ worktree_id: string; branch: string; checked_out: boolean }> {
+      const id = uuid(worktreeId);
+      const normalizedBranch = boundedText(branch.trim(), 200);
+      if (!normalizedBranch) {
+        throw new RunDirectoryError(0, "invalid_request", "Branch 名称不能为空。");
+      }
+      const normalizedBase = baseBranch?.trim() ? boundedText(baseBranch.trim(), 200) : undefined;
+      const result = record(await this.request(
+        `/api/v1/worktrees/${id}/branches`,
+        signal,
+        MAX_RESPONSE_BYTES,
+        {
+          method: "POST",
+          idempotencyKey: `branch-${id}-${normalizedBranch}-${Date.now()}`,
+          body: JSON.stringify({
+            branch: normalizedBranch,
+            ...(normalizedBase ? { base_branch: normalizedBase } : {}),
+            checkout,
+          }),
+        },
+      )) as { worktree_id: string; branch: string; checked_out?: boolean };
+      if (uuid(result.worktree_id) !== id || result.branch !== normalizedBranch) {
+        throw new RunDirectoryError(0, "invalid_projection", "新建 Branch 响应与请求 Worktree 不一致。");
+      }
+      return {
+        worktree_id: id,
+        branch: result.branch,
+        checked_out: Boolean(result.checked_out),
+      };
+    }
   }
 
 export function canonicalRunHref(projectId: string, runId: string): string {

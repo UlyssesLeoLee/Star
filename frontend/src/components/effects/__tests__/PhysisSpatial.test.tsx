@@ -104,17 +104,23 @@ describe("Physis 3D graph-theory theme", () => {
     expect(screen.getByTestId("physis-backdrop")).toBeInTheDocument();
     expect(screen.getByTestId("physis-axis-gizmo")).toBeInTheDocument();
     expect(screen.getByTestId("physis-empty-live-badge")).toHaveTextContent("0 LIVE");
-    expect(screen.getByTestId("app-shell")).toHaveAttribute("data-physis-mode", "stage");
+    // 默认纯 node-edge 全景: 不显示其他功能窗口
+    expect(screen.getByTestId("app-shell")).toHaveAttribute("data-physis-mode", "universe");
 
     // Switch graph topology lens to k-core
     fireEvent.click(screen.getByTestId("physis-topo-kcore"));
     expect(usePhysisSpatialStore.getState().topologyMode).toBe("kcore");
 
-    // Switch view mode to split, then universe
+    // Switch view mode to split, then close via clicking navigation area or blank area
     fireEvent.click(screen.getByTestId("physis-view-split"));
     expect(screen.getByTestId("app-shell")).toHaveAttribute("data-physis-mode", "split");
 
-    fireEvent.click(screen.getByTestId("physis-view-universe"));
+    fireEvent.click(screen.getByTestId("app-header-nav-wrapper"));
+    expect(screen.getByTestId("app-shell")).toHaveAttribute("data-physis-mode", "universe");
+
+    fireEvent.click(screen.getByTestId("physis-view-stage"));
+    expect(screen.getByTestId("app-shell")).toHaveAttribute("data-physis-mode", "stage");
+    fireEvent.click(screen.getByTestId("physis-workspace-frame"));
     expect(screen.getByTestId("app-shell")).toHaveAttribute("data-physis-mode", "universe");
 
     // Axis gizmo snap +X
@@ -164,6 +170,27 @@ describe("Physis 3D graph-theory theme", () => {
     fireEvent.click(screen.getByTestId("physis-open-node-route"));
     expect(mockPush).toHaveBeenCalledWith("/worktree");
     expect(usePhysisSpatialStore.getState().viewMode).toBe("stage");
+
+    // Closing via window close button returns to universe
+    fireEvent.click(screen.getByTestId("physis-window-close"));
+    expect(usePhysisSpatialStore.getState().viewMode).toBe("universe");
+
+    // Selecting an edge opens SelectedEdgeInspector
+    const { buildStarSpatialGraph } = await import("@/lib/graph3d/graphTheory");
+    const g = buildStarSpatialGraph({
+      projects: useStore.getState().projects,
+      lanes: useStore.getState().lanes,
+      worktrees: useStore.getState().worktrees,
+      workItems: [],
+      agentSessions: [],
+      relations: [],
+      includeModules: true,
+    });
+    const firstEdge = g.edges[0];
+    usePhysisSpatialStore.getState().setSelectedEdgeId(firstEdge.id);
+    await waitFor(() => expect(screen.getByTestId("physis-selected-edge-inspector")).toBeInTheDocument());
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("physis-selected-edge-inspector")).not.toBeInTheDocument();
   });
 
   it("allows UserMenu dark/light toggle to clean up custom theme classes safely", async () => {

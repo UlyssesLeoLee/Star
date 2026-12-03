@@ -30,6 +30,7 @@ import {
   compute3DLayout,
   computeBfsDistances,
   type NodeSubDomain,
+  type SpatialEdge,
   type SpatialEdgeKind,
   type SpatialNode,
 } from "@/lib/graph3d/graphTheory";
@@ -143,11 +144,17 @@ export function PhysisBackdrop() {
   const viewMode = usePhysisSpatialStore((s) => s.viewMode);
   const selectedNodeId = usePhysisSpatialStore((s) => s.selectedNodeId);
   const hoveredNodeId = usePhysisSpatialStore((s) => s.hoveredNodeId);
+  const selectedEdgeId = usePhysisSpatialStore((s) => s.selectedEdgeId);
+  const hoveredEdgeId = usePhysisSpatialStore((s) => s.hoveredEdgeId);
   const autoOrbit = usePhysisSpatialStore((s) => s.autoOrbit);
   const showModulesInGraph = usePhysisSpatialStore((s) => s.showModulesInGraph);
   const cameraSnapRequest = usePhysisSpatialStore((s) => s.cameraSnapRequest);
   const setSelectedNodeId = usePhysisSpatialStore((s) => s.setSelectedNodeId);
   const setHoveredNodeId = usePhysisSpatialStore((s) => s.setHoveredNodeId);
+  const setSelectedEdgeId = usePhysisSpatialStore((s) => s.setSelectedEdgeId);
+  const setHoveredEdgeId = usePhysisSpatialStore((s) => s.setHoveredEdgeId);
+  const openFeatureWindow = usePhysisSpatialStore((s) => s.openFeatureWindow);
+  const closeFeatureWindow = usePhysisSpatialStore((s) => s.closeFeatureWindow);
   const setViewMode = usePhysisSpatialStore((s) => s.setViewMode);
   const syncCameraAngles = usePhysisSpatialStore((s) => s.syncCameraAngles);
 
@@ -179,6 +186,10 @@ export function PhysisBackdrop() {
   selectedNodeIdRef.current = selectedNodeId;
   const hoveredNodeIdRef = useRef(hoveredNodeId);
   hoveredNodeIdRef.current = hoveredNodeId;
+  const selectedEdgeIdRef = useRef(selectedEdgeId);
+  selectedEdgeIdRef.current = selectedEdgeId;
+  const hoveredEdgeIdRef = useRef(hoveredEdgeId);
+  hoveredEdgeIdRef.current = hoveredEdgeId;
   const autoOrbitRef = useRef(autoOrbit);
   autoOrbitRef.current = autoOrbit;
   const viewModeRef = useRef(viewMode);
@@ -222,12 +233,22 @@ export function PhysisBackdrop() {
     }
   }, [cameraSnapRequest]);
 
-  // Cursor hint state
+  // Cursor hint state (node or edge)
   const [hoverScreenPos, setHoverScreenPos] = useState<{
     x: number;
     y: number;
     node: SpatialNode;
   } | null>(null);
+  const [hoverEdgeScreenPos, setHoverEdgeScreenPos] = useState<{
+    x: number;
+    y: number;
+    edge: SpatialEdge;
+    source: SpatialNode;
+    target: SpatialNode;
+  } | null>(null);
+  const [groupLabels, setGroupLabels] = useState<
+    { id: string; shortCode: string; label: string; category?: string; x: number; y: number }[]
+  >([]);
 
   useEffect(() => {
     if (resolvedTheme !== "physis") return;
@@ -442,6 +463,7 @@ export function PhysisBackdrop() {
         opacity: edge.kind === "mount" ? 0.72 : 0.45,
       });
       const line = new THREE.Line(geo, mat);
+      line.userData = { edgeIndex: ei };
       scene.add(line);
 
       // 脉冲能量粒子沿悬链线流动
@@ -472,6 +494,7 @@ export function PhysisBackdrop() {
 
     // ── 4. 射线投射 + 轨道拖拽 + 滚轮缩放 + 点击选择/双击跳转 ──
     const raycaster = new THREE.Raycaster();
+    raycaster.params.Line = { threshold: 0.45 };
     const pointerNdc = new THREE.Vector2();
     let isDragging = false;
     let pointerDownPos = { x: 0, y: 0 };
@@ -480,17 +503,30 @@ export function PhysisBackdrop() {
     let lastSelectedForBfs: string | null = null;
     let bfsDists: number[] = [];
 
-    const pickNodeUnderPointer = (clientX: number, clientY: number): number => {
+    const edgeLines = edgeVisuals.map((ev) => ev.line);
+
+    const pickObjectIndex = (
+      clientX: number,
+      clientY: number,
+      objects: THREE.Object3D[],
+      key: "nodeIndex" | "edgeIndex",
+    ): number => {
       const rect = renderer.domElement.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return -1;
       pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(hitMeshes, false);
+      const hits = raycaster.intersectObjects(objects, false);
       if (hits.length === 0) return -1;
-      const idx = hits[0].object.userData?.nodeIndex;
+      const idx = hits[0].object.userData?.[key];
       return typeof idx === "number" ? idx : -1;
     };
+
+    const pickNodeUnderPointer = (clientX: number, clientY: number): number =>
+      pickObjectIndex(clientX, clientY, hitMeshes, "nodeIndex");
+
+    const pickEdgeUnderPointer = (clientX: number, clientY: number): number =>
+      pickObjectIndex(clientX, clientY, edgeLines, "edgeIndex");
 
     const onPointerDown = (e: PointerEvent) => {
       isDragging = true;
@@ -519,21 +555,45 @@ export function PhysisBackdrop() {
         if (hoveredNodeIdRef.current !== node.id) {
           setHoveredNodeId(node.id);
         }
+        if (hoveredEdgeIdRef.current !== null) {
+          setHoveredEdgeId(null);
+        }
         renderer.domElement.style.cursor = "pointer";
+        setHoverEdgeScreenPos(null);
         setHoverScreenPos({ x: e.clientX, y: e.clientY, node });
       } else {
         if (hoveredNodeIdRef.current !== null) {
           setHoveredNodeId(null);
         }
-        renderer.domElement.style.cursor = "grab";
         setHoverScreenPos(null);
+        const edgeIdx = pickEdgeUnderPointer(e.clientX, e.clientY);
+        if (edgeIdx >= 0 && graph.edges[edgeIdx]) {
+          const edge = graph.edges[edgeIdx];
+          if (hoveredEdgeIdRef.current !== edge.id) {
+            setHoveredEdgeId(edge.id);
+          }
+          renderer.domElement.style.cursor = "pointer";
+          setHoverEdgeScreenPos({
+            x: e.clientX,
+            y: e.clientY,
+            edge,
+            source: graph.nodes[edge.source],
+            target: graph.nodes[edge.target],
+          });
+        } else {
+          if (hoveredEdgeIdRef.current !== null) {
+            setHoveredEdgeId(null);
+          }
+          renderer.domElement.style.cursor = "grab";
+          setHoverEdgeScreenPos(null);
+        }
       }
     };
 
     const onPointerUp = (e: PointerEvent) => {
       const wasClick = isDragging && movedDist < 5 && Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) < 5;
       isDragging = false;
-      if (!wasClick) return;
+      if (!wasClick || e.target !== domEl) return;
 
       const hitIdx = pickNodeUnderPointer(e.clientX, e.clientY);
       if (hitIdx >= 0 && graph.nodes[hitIdx]) {
@@ -541,9 +601,18 @@ export function PhysisBackdrop() {
         flashDecay[hitIdx] = 1.0;
         setSelectedNodeId(node.id, node.vectorAddress);
         window.dispatchEvent(new CustomEvent("physis-burst", { detail: { nodeId: node.id } }));
-      } else {
-        setSelectedNodeId(null);
+        return;
       }
+
+      const edgeIdx = pickEdgeUnderPointer(e.clientX, e.clientY);
+      if (edgeIdx >= 0 && graph.edges[edgeIdx]) {
+        const edge = graph.edges[edgeIdx];
+        setSelectedEdgeId(edge.id);
+        return;
+      }
+
+      // 点击空白区域: 关闭当前子窗口与选中态, 回到纯 node-edge 全景
+      closeFeatureWindow();
     };
 
     const onDoubleClick = (e: MouseEvent) => {
@@ -551,9 +620,7 @@ export function PhysisBackdrop() {
       if (hitIdx >= 0 && graph.nodes[hitIdx]) {
         const node = graph.nodes[hitIdx];
         if (node.href) {
-          if (viewModeRef.current === "universe") {
-            setViewMode("stage");
-          }
+          openFeatureWindow("stage");
           routerRef.current.push(node.href);
         }
       }
@@ -613,6 +680,30 @@ export function PhysisBackdrop() {
       syncCounter = (syncCounter + 1) % 6;
       if (syncCounter === 0) {
         syncCameraAngles(cam.yaw, cam.pitch);
+        // 投影 5 大功能群组 Domain Hub 的 2D 屏幕坐标, 让群组识别标签常驻可见
+        const rect = renderer.domElement.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const projected: { id: string; shortCode: string; label: string; category?: string; x: number; y: number }[] = [];
+          const vec = new THREE.Vector3();
+          for (let i = 0; i < graph.nodes.length; i++) {
+            const node = graph.nodes[i];
+            if (node.kind !== "category") continue;
+            vec.copy(nodeGroups[i].position);
+            vec.y += 0.85;
+            vec.project(camera);
+            if (vec.z >= -1 && vec.z <= 1) {
+              projected.push({
+                id: node.id,
+                shortCode: node.shortCode,
+                label: node.label,
+                category: node.category,
+                x: rect.left + ((vec.x + 1) * 0.5) * rect.width,
+                y: rect.top + ((-vec.y + 1) * 0.5) * rect.height,
+              });
+            }
+          }
+          setGroupLabels(projected);
+        }
       }
 
       // 若选中节点改变, 重算 BFS 跳距高亮表
@@ -722,8 +813,12 @@ export function PhysisBackdrop() {
         posAttr.needsUpdate = true;
         colAttr.needsUpdate = true;
 
+        const isSelEdge = edge.id === selectedEdgeIdRef.current;
+        const isHovEdge = edge.id === hoveredEdgeIdRef.current;
         let edgeAlpha = edge.kind === "mount" ? 0.65 : 0.38;
-        if (edge.isBridge && (tMode === "tarjan" || isAdjacentToSelection)) {
+        if (isSelEdge || isHovEdge) {
+          edgeAlpha = 1.0;
+        } else if (edge.isBridge && (tMode === "tarjan" || isAdjacentToSelection)) {
           edgeAlpha = 0.95;
         } else if (curSelected) {
           edgeAlpha = isAdjacentToSelection ? 0.92 : 0.10;
@@ -731,7 +826,9 @@ export function PhysisBackdrop() {
         vis.material.opacity = edgeAlpha;
 
         // 流动粒子沿抛物悬链线运动
-        vis.pulsePoints.visible = !reducedMotion && (isAdjacentToSelection || edge.kind === "signal" || (tMode === "tarjan" && edge.isBridge));
+        vis.pulsePoints.visible =
+          !reducedMotion &&
+          (isSelEdge || isHovEdge || isAdjacentToSelection || edge.kind === "signal" || (tMode === "tarjan" && edge.isBridge));
         if (vis.pulsePoints.visible) {
           vis.progress = (vis.progress + dt * (edge.kind === "signal" ? 0.55 : 0.32)) % 1;
           const pu = vis.progress;
@@ -792,7 +889,7 @@ export function PhysisBackdrop() {
         mount.removeChild(domEl);
       }
     };
-  }, [resolvedTheme, graph, setHoveredNodeId, setSelectedNodeId, setViewMode, syncCameraAngles]);
+  }, [resolvedTheme, graph, setHoveredNodeId, setSelectedNodeId, setHoveredEdgeId, setSelectedEdgeId, openFeatureWindow, closeFeatureWindow, setViewMode, syncCameraAngles]);
 
   if (resolvedTheme !== "physis") return null;
 
@@ -810,7 +907,21 @@ export function PhysisBackdrop() {
         />
       )}
 
-      {/* GOS N.10.2 Hover 瞄准名牌 */}
+      {/* 功能群组常驻立体标签 (点击直接聚焦该功能群组) */}
+      {groupLabels.map((gl) => (
+        <button
+          key={gl.id}
+          type="button"
+          onClick={() => setSelectedNodeId(gl.id)}
+          data-testid={`physis-group-tag-${gl.category ?? gl.id}`}
+          className="pointer-events-auto fixed z-20 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#4ad0ff]/45 bg-[#0a0f24]/80 px-2 py-0.5 font-mono text-[9px] font-bold tracking-wider text-[#eef2f8] backdrop-blur-md hover:border-[#ffa14a] hover:text-[#ffa14a] transition-colors shadow-[0_4px_14px_rgba(0,0,0,0.55)]"
+          style={{ left: gl.x, top: gl.y }}
+        >
+          {gl.shortCode}
+        </button>
+      ))}
+
+      {/* GOS N.10.2 Hover 瞄准名牌 (Node 或 Edge) */}
       {hoverScreenPos && (
         <div
           data-testid="physis-hover-tooltip"
@@ -824,6 +935,22 @@ export function PhysisBackdrop() {
           <span className="mx-1.5 text-[#6878a0]">·</span>
           <span>{hoverScreenPos.node.label}</span>
           <span className="ml-2 text-[10px] text-[#ffa14a]">{hoverScreenPos.node.vectorAddress}</span>
+        </div>
+      )}
+      {!hoverScreenPos && hoverEdgeScreenPos && (
+        <div
+          data-testid="physis-edge-hover-tooltip"
+          className="pointer-events-none fixed z-50 rounded-md border border-[#ffa14a]/60 bg-[#0a0f24]/90 px-2.5 py-1 font-mono text-[11px] text-[#eef2f8] shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-md"
+          style={{
+            left: Math.min(typeof window !== "undefined" ? window.innerWidth - 280 : 600, hoverEdgeScreenPos.x + 14),
+            top: Math.max(12, hoverEdgeScreenPos.y - 36),
+          }}
+        >
+          <span className="font-bold text-[#ffa14a]">{hoverEdgeScreenPos.edge.kind.toUpperCase()}</span>
+          <span className="mx-1.5 text-[#6878a0]">·</span>
+          <span>{hoverEdgeScreenPos.source.shortCode}</span>
+          <span className="mx-1 text-[#4ad0ff]">→</span>
+          <span>{hoverEdgeScreenPos.target.shortCode}</span>
         </div>
       )}
     </div>

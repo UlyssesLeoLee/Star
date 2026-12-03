@@ -643,34 +643,73 @@ export function compute3DLayout(
   const positions: [number, number, number][] = new Array(n);
 
   if (mode === "strata") {
-    // 按 stratum (0..4) 分层放置同心圆环
-    const buckets = new Map<number, number[]>();
+    // ── 功能群组立体星座聚类 (方便一眼识别 5 大功能群组 + 业务实体内环) ──
+    const SECTOR_ORDER: ModuleCategory[] = ["core", "work", "agent", "integration", "system"];
+    const sectorCenters = new Map<ModuleCategory, [number, number, number]>();
+    const sectorRadius = 9.2;
+    SECTOR_ORDER.forEach((cat, sIdx) => {
+      const theta = (sIdx / SECTOR_ORDER.length) * Math.PI * 2 - Math.PI / 2;
+      const yOffset = sIdx % 2 === 0 ? 1.8 : -1.4;
+      sectorCenters.set(cat, [
+        Math.cos(theta) * sectorRadius,
+        yOffset,
+        Math.sin(theta) * sectorRadius,
+      ]);
+    });
+
+    // 收集每个功能群组的 category hub 与 module 节点
+    const modulesByCat = new Map<ModuleCategory, number[]>();
+    const liveBuckets = new Map<number, number[]>();
     for (const node of nodes) {
-      const list = buckets.get(node.stratum) ?? [];
-      list.push(node.index);
-      buckets.set(node.stratum, list);
+      if (node.kind === "category" && node.category) {
+        const center = sectorCenters.get(node.category) ?? [0, 0, 0];
+        positions[node.index] = [center[0], center[1] + 1.2, center[2]];
+      } else if (node.kind === "module" && node.category) {
+        const list = modulesByCat.get(node.category) ?? [];
+        list.push(node.index);
+        modulesByCat.set(node.category, list);
+      } else {
+        const list = liveBuckets.get(node.stratum) ?? [];
+        list.push(node.index);
+        liveBuckets.set(node.stratum, list);
+      }
     }
 
-    const yForStratum: Record<number, number> = {
-      4: 6.2,
-      3: 3.4,
-      2: 0.4,
-      1: -2.8,
-      0: -5.4,
-    };
+    // 每个功能群组的模块围绕其 Domain Hub 成紧凑三维轨道环
+    for (const [cat, modIdxs] of modulesByCat.entries()) {
+      const center = sectorCenters.get(cat) ?? [0, 0, 0];
+      const count = modIdxs.length;
+      const orbitR = Math.min(3.6, 1.9 + Math.sqrt(count) * 0.55);
+      modIdxs.forEach((nodeIdx, posInCat) => {
+        const a = (posInCat / Math.max(1, count)) * Math.PI * 2 + 0.3;
+        const ringLayer = count > 7 && posInCat % 2 === 1 ? 1.32 : 0.92;
+        const r = orbitR * ringLayer;
+        positions[nodeIdx] = [
+          center[0] + Math.cos(a) * r,
+          center[1] - 0.6 + Math.sin(a * 2) * 0.55,
+          center[2] + Math.sin(a) * r,
+        ];
+      });
+    }
 
-    for (const [stratum, idxs] of buckets.entries()) {
+    // 业务实体 (Project / Lane / Worktree / Agent / Task) 位于中央内环流形
+    const yForStratum: Record<number, number> = {
+      4: 4.8,
+      3: 2.8,
+      2: 0.6,
+      1: -1.8,
+      0: -3.8,
+    };
+    for (const [stratum, idxs] of liveBuckets.entries()) {
       const yBase = yForStratum[stratum] ?? 0;
       const count = idxs.length;
-      const baseR = count <= 1 ? 0 : Math.min(11.5, 2.8 + Math.sqrt(count) * 1.9);
+      const baseR = count <= 1 ? 0 : Math.min(4.8, 1.8 + Math.sqrt(count) * 1.1);
       idxs.forEach((nodeIdx, posInBucket) => {
         const angle = (posInBucket / Math.max(1, count)) * Math.PI * 2 + stratum * 0.42;
-        const radialMod = count > 8 && posInBucket % 2 === 1 ? 1.24 : 1.0;
-        const r = baseR * radialMod;
-        const yWave = Math.sin(angle * 2 + posInBucket) * 0.45;
+        const r = baseR * (count > 6 && posInBucket % 2 === 1 ? 1.25 : 1.0);
         positions[nodeIdx] = [
           Math.cos(angle) * r,
-          yBase + yWave,
+          yBase + Math.sin(angle * 2) * 0.35,
           Math.sin(angle) * r,
         ];
       });
