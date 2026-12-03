@@ -53,20 +53,103 @@ describe("IpaSkillWorkflowBoard — 项目界面 IPA 技能工作流拆分", () 
     expect(total).toBe(IPA_SKILL_CATALOG.length);
   });
 
-  it("技能可作为任务卡使用: 创建 WorkItem 并绑定技能 (同一套内容模型)", () => {
+  it("技能可作为任务卡使用: 自动填充标准提示词, 创建 WorkItem 并绑定技能 (同一套内容模型)", async () => {
     const first = IPA_SKILL_CATALOG[0];
     let openedId = "";
     renderWithI18n(
-      <IpaSkillWorkflowBoard {...PROPS} onOpenTaskCard={(id) => (openedId = id)} />,
+      <IpaSkillWorkflowBoard
+        {...PROPS}
+        selectedDirectoryPath="D:/Star/wt-demo"
+        selectedBranch="feat/waterfall"
+        onOpenTaskCard={(id) => (openedId = id)}
+      />,
     );
     fireEvent.click(screen.getByTestId(`ipa-skill-slot-toggle-${first.id}`));
     fireEvent.click(screen.getByTestId(`ipa-skill-create-task-${first.id}`));
 
-    expect(openedId).toBeTruthy();
+    expect(screen.getByTestId("waterfall-create-task-modal")).toBeInTheDocument();
+    const promptInput = screen.getByTestId("waterfall-standard-prompt-input") as HTMLTextAreaElement;
+    expect(promptInput.value).toContain(first.id);
+    expect(promptInput.value).toContain(first.titleJa);
+    expect(promptInput.value).toContain("D:/Star/wt-demo");
+
+    fireEvent.click(screen.getByTestId("waterfall-create-task-submit"));
+
+    await vi.waitFor(() => {
+      expect(openedId).toBeTruthy();
+    });
     const created = useStore.getState().workItems.find((w) => w.id === openedId);
     expect(created?.ipa_skill_ids).toContain(first.id);
     expect(created?.title).toBe(first.titleJa);
+    expect(created?.description).toContain(first.id);
     expect(screen.getByTestId(`ipa-skill-subtask-count-${first.id}`)).toBeInTheDocument();
+  });
+
+  it("未选择目录时显示设置提示, 并阻止在无目录时直接发起 AI 执行", () => {
+    const first = IPA_SKILL_CATALOG[0];
+    renderWithI18n(<IpaSkillWorkflowBoard {...PROPS} selectedWorktreeId="" />);
+
+    const boardWarning = screen.getByTestId("waterfall-directory-warning");
+    expect(boardWarning).toHaveTextContent("未选择工作目录，请先设置");
+    expect(screen.getByTestId("waterfall-set-directory-link")).toHaveAttribute("href", "/worktree");
+
+    fireEvent.click(screen.getByTestId(`ipa-skill-slot-toggle-${first.id}`));
+    fireEvent.click(screen.getByTestId(`ipa-skill-create-task-${first.id}`));
+
+    expect(screen.getByTestId("waterfall-modal-directory-warning")).toBeInTheDocument();
+    expect(screen.getByTestId("waterfall-modal-set-directory-link")).toHaveAttribute("href", "/worktree");
+
+    // 勾选交由 AI 处理但未填目录时应阻止提交并给出提示
+    const toggle = screen.getByTestId("waterfall-process-with-ai-toggle") as HTMLInputElement;
+    if (!toggle.checked) fireEvent.click(toggle);
+    expect(screen.getByTestId("waterfall-ai-blocked-notice")).toBeInTheDocument();
+    expect(screen.getByTestId("waterfall-create-task-submit")).toBeDisabled();
+
+    // 填写目录路径后恢复可执行状态
+    fireEvent.change(screen.getByTestId("waterfall-modal-directory-input"), {
+      target: { value: "D:/Star/local-checkout" },
+    });
+    expect(screen.getByTestId("waterfall-create-task-submit")).not.toBeDisabled();
+  });
+
+  it("允许用户填写自定义 AI 信息并关联至任务卡与标准提示词", async () => {
+    const skill = IPA_SKILL_CATALOG[1];
+    let openedId = "";
+    renderWithI18n(
+      <IpaSkillWorkflowBoard
+        {...PROPS}
+        selectedDirectoryPath="D:/Star/worktrees/req"
+        selectedBranch="feat/custom-ai"
+        onOpenTaskCard={(id) => (openedId = id)}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId(`ipa-skill-slot-toggle-${skill.id}`));
+    fireEvent.click(screen.getByTestId(`ipa-skill-create-task-${skill.id}`));
+
+    fireEvent.click(screen.getByTestId("waterfall-ai-mode-custom"));
+    fireEvent.change(screen.getByTestId("waterfall-custom-ai-name"), {
+      target: { value: "需求结构化助手" },
+    });
+    fireEvent.change(screen.getByTestId("waterfall-custom-ai-provider"), {
+      target: { value: "anthropic" },
+    });
+    fireEvent.change(screen.getByTestId("waterfall-custom-ai-model"), {
+      target: { value: "claude-sonnet-4-20250514" },
+    });
+    fireEvent.change(screen.getByTestId("waterfall-custom-ai-envvar"), {
+      target: { value: "ANTHROPIC_API_KEY" },
+    });
+
+    fireEvent.click(screen.getByTestId("waterfall-create-task-submit"));
+
+    await vi.waitFor(() => {
+      expect(openedId).toBeTruthy();
+    });
+    const created = useStore.getState().workItems.find((w) => w.id === openedId);
+    expect(created?.description).toContain("需求结构化助手 (anthropic / claude-sonnet-4-20250514)");
+    expect(created?.description).toContain("D:/Star/worktrees/req");
+    expect(created?.labels).toContain("waterfall");
   });
 
   it("关联技能的任务卡出现在该技能的子任务列表", () => {
@@ -87,13 +170,28 @@ describe("IpaSkillWorkflowBoard — 项目界面 IPA 技能工作流拆分", () 
     expect(subtasks.textContent).toContain("LinkedTask");
   });
 
-  // per WBS §23.32-D: 三语切换下 IPA 板块文案走字典
-  it("switches IPA board labels with the language dictionary (zh/en/ja)", () => {
+  // per WBS §23.32-D: 三语切换下瀑布式流程板块文案走字典
+  it("switches Waterfall Flow board labels with the language dictionary (zh/en/ja)", () => {
     const { unmount } = renderWithI18n(<IpaSkillWorkflowBoard {...PROPS} />);
-    expect(screen.getByText(/总技能/)).toBeInTheDocument();
+    expect(screen.getByTestId("waterfall-board-title")).toHaveTextContent("瀑布式流程");
+    expect(screen.getByText(`流程步骤 ${IPA_SKILL_CATALOG.length}`)).toBeInTheDocument();
     unmount();
 
-    render(<I18nProvider initialLanguage="en"><IpaSkillWorkflowBoard {...PROPS} /></I18nProvider>);
-    expect(screen.getByText(/skills total/)).toBeInTheDocument();
+    const { unmount: unmountEn } = render(
+      <I18nProvider initialLanguage="en">
+        <IpaSkillWorkflowBoard {...PROPS} />
+      </I18nProvider>,
+    );
+    expect(screen.getByTestId("waterfall-board-title")).toHaveTextContent("Waterfall Flow");
+    expect(screen.getByText(/steps total/)).toBeInTheDocument();
+    unmountEn();
+
+    render(
+      <I18nProvider initialLanguage="ja">
+        <IpaSkillWorkflowBoard {...PROPS} />
+      </I18nProvider>,
+    );
+    expect(screen.getByTestId("waterfall-board-title")).toHaveTextContent("ウォーターフォールフロー");
+    expect(screen.getByText(/全工程/)).toBeInTheDocument();
   });
 });

@@ -216,7 +216,7 @@ export default function ProjectsClient({ initialTab }: { initialTab: ProjectsTab
     if (initialTab === "kanban") {
       router.replace("/kanban");
     } else if (initialTab === "ipa") {
-      const params = new URLSearchParams({ view: "IPA 流程图" });
+      const params = new URLSearchParams({ view: "waterfall" });
       router.replace(`/kanban?${params}`);
     }
   }, [initialTab, router]);

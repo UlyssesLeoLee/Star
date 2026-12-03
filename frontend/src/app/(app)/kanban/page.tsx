@@ -89,7 +89,9 @@ import { GanttView } from "@/components/gantt/GanttView";
 import { ChartFrame } from "@/components/charts/shared/ChartFrame";
 import { Chart01Burndown } from "@/components/charts/Chart01Burndown";
 import { buildAnalyticsData } from "../analytics/chartData";
+import { useTranslation } from "@/lib/i18n";
 import { IpaSkillWorkflowBoard } from "@/components/ipa-skills/IpaSkillWorkflowBoard";
+import { VIEW_TABS, parseViewTab, type ViewTab } from "./kanbanViews";
 import { useNemaStore } from "@/lib/nema/nemaStore";
 import { GuardedLink as Link } from "@/components/navigation/GuardedLink";
 import {
@@ -114,17 +116,6 @@ import { KANBAN_COLUMNS } from "@/mocks/data";
 
 // per 2026-11-22 用户发令: 任务看板是第一个标签页; 甘特图(时间线)/燃尽图从分析界面迁入,
 // 所有任务管理内容集中在看板。
-const VIEW_TABS = [
-  "任务看板",
-  "Sprint",
-  "IPA 流程图",
-  "按文件开卡",
-  "时间线",
-  "日历",
-  "燃尽图",
-] as const;
-type ViewTab = (typeof VIEW_TABS)[number];
-
 // mockup 生命周期条 6 阶段 ← 真实 KANBAN_COLUMNS (todo/in_progress/review/blocked/done/wontfix)
 const LIFECYCLE_LABEL: Record<string, string> = {
   todo: "Backlog",
@@ -134,9 +125,6 @@ const LIFECYCLE_LABEL: Record<string, string> = {
   done: "完成",
   wontfix: "归档",
 };
-
-const isViewTab = (v: string | null): v is ViewTab =>
-  VIEW_TABS.includes(v as ViewTab);
 
 export default function KanbanPage() {
   const router = useRouter();
@@ -160,6 +148,7 @@ export default function KanbanPage() {
     [],
   );
   // per 2026-11-21: 真实会话身份 (reporter/tenant), 不再伪造 usr-002 / 全零 tenant
+  const { t, tx } = useTranslation();
   const session = getSession();
   const workflows = useStore((s) => s.workflows);
   const addWorkItem = useStore((s) => s.addWorkItem);
@@ -408,7 +397,7 @@ export default function KanbanPage() {
 
   // per 2026-11-17 去重: Sprint 视图收敛到 /sprint (同一 SprintBoardView 不渲染两处),
   // 本页默认视图改为"任务看板"; Sprint tab 变为直达入口卡 (沿用"时间线→/analytics"入口卡模式)。
-  const [activeView, setActiveView] = useState<ViewTab>("任务看板");
+  const [activeView, setActiveView] = useState<ViewTab>("kanban");
 
   // 任务看板筛选 (per 2026-11-17 功能补齐: 复用 KanbanFilters 孤儿组件, kind/assignee/priority)
   const [boardFilter, setBoardFilter] = useState<KanbanFiltersValue>({
@@ -425,7 +414,8 @@ export default function KanbanPage() {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const v = params.get("view");
-    if (isViewTab(v)) setActiveView(v as ViewTab);
+    const parsedView = parseViewTab(v);
+    if (parsedView) setActiveView(parsedView);
     // per 2026-11-21: 目录树 branch 点选深链 ?lane_id=&worktree_id=&branch=
     // → 恢复四级树选择 (navStore 统一授权上下文), 横向导航随之过滤
     const laneParam = params.get("lane_id");
@@ -718,7 +708,7 @@ export default function KanbanPage() {
                   : "border-transparent text-ink-dim hover:text-ink",
               )}
             >
-              {tab}
+              {t.kanban.views[tab]}
             </button>
           ))}
         </div>
@@ -829,15 +819,15 @@ export default function KanbanPage() {
           <select
             value={draftIpaFlow}
             onChange={(e) => setDraftIpaFlow(e.target.value)}
-            aria-label="IPA 流程"
+            aria-label={t.kanban.waterfallAriaLabel}
             data-testid="kanban-create-ipa"
             disabled={createDisabled}
             className="h-8 rounded-lg border border-line bg-bg-soft px-2 text-xs disabled:opacity-50"
           >
-            <option value="">IPA：不关联 IPA</option>
+            <option value="">{t.kanban.waterfallNoLinkOption}</option>
             {ipaFlows.map((f) => (
               <option key={f} value={f}>
-                IPA：{f}
+                {tx(t.kanban.waterfallOptionPrefix, { phase: f })}
               </option>
             ))}
           </select>
@@ -937,7 +927,7 @@ export default function KanbanPage() {
         </div>
 
         {/* ============ 视图内容 = 原有真实功能 ============ */}
-        {activeView === "Sprint" && (
+        {activeView === "sprint" && (
           <section
             data-testid="kanban-sprint-view"
             className="flex min-h-[480px] flex-col bg-bg-card rounded-xl border border-line shadow-soft p-4"
@@ -954,7 +944,7 @@ export default function KanbanPage() {
           </section>
         )}
 
-        {activeView === "任务看板" && (
+        {activeView === "kanban" && (
           <section
             data-testid="kanban-board-view"
             className="bg-bg-card rounded-xl border border-line shadow-soft p-4"
@@ -1014,7 +1004,7 @@ export default function KanbanPage() {
           </section>
         )}
 
-        {activeView === "IPA 流程图" && (
+        {activeView === "waterfall" && (
           <section
             data-testid="kanban-ipa-view"
             className="bg-bg-card rounded-xl border border-line shadow-soft p-4"
@@ -1023,6 +1013,35 @@ export default function KanbanPage() {
               projectId={projectId}
               tenantId={project?.tenant_id ?? session?.payload.tenant_id ?? ""}
               reporterId={project?.owner_id}
+              selectedWorktreeId={selectedWorktreeId}
+              selectedBranch={selectedBranch}
+              projectName={project?.name}
+              onCreateUnifiedTask={
+                serverMode && groupApi && runDirectory.client
+                  ? async (payload) => {
+                      const runContext =
+                        runDirectory.focus ??
+                        (await runDirectory.client!.getWorktreeRunContext(
+                          selectedWorktreeId,
+                        ));
+                      const created = await createUnifiedWorkItem(
+                        runDirectory.client!,
+                        runContext,
+                        selectedWorktreeId,
+                        {
+                          title: payload.title,
+                          description: payload.description,
+                          priority: "medium",
+                          idempotencyKey: `wf-${payload.skill.id}-${Date.now()}`,
+                        },
+                      );
+                      setServerItems((prev) =>
+                        prev ? [created, ...prev] : [created],
+                      );
+                      return created.id;
+                    }
+                  : undefined
+              }
               onOpenTaskCard={(workItemId) =>
                 setDrawerMode({ kind: "view", workItemId })
               }
@@ -1030,7 +1049,7 @@ export default function KanbanPage() {
           </section>
         )}
 
-        {activeView === "按文件开卡" && (
+        {activeView === "files" && (
           <section
             data-testid="kanban-file-cards"
             className="bg-bg-card rounded-xl border border-line shadow-soft p-4"
@@ -1102,7 +1121,7 @@ export default function KanbanPage() {
           </section>
         )}
 
-        {activeView === "时间线" && (
+        {activeView === "timeline" && (
           <section
             data-testid="kanban-gantt-view"
             className="bg-bg-card rounded-xl border border-line shadow-soft p-4 h-full"
@@ -1115,7 +1134,7 @@ export default function KanbanPage() {
             />
           </section>
         )}
-        {activeView === "日历" && (
+        {activeView === "calendar" && (
           <section
             data-testid="kanban-calendar-view"
             className="bg-bg-card rounded-xl border border-line shadow-soft p-4 h-full overflow-auto"
@@ -1139,7 +1158,7 @@ export default function KanbanPage() {
             />
           </section>
         )}
-        {activeView === "燃尽图" && (
+        {activeView === "burndown" && (
           <section
             data-testid="kanban-burndown-view"
             className="bg-bg-card rounded-xl border border-line shadow-soft p-4 h-full"

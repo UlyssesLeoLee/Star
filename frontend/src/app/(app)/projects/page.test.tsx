@@ -132,7 +132,7 @@ describe("ProjectsPage", () => {
     expect(mockReplace).toHaveBeenCalled();
     const href = new URL(mockReplace.mock.calls[0][0], window.location.origin);
     expect(href.pathname).toBe("/kanban");
-    expect(href.searchParams.get("view")).toBe("IPA 流程图");
+    expect(href.searchParams.get("view")).toBe("waterfall");
   });
 
   it("Timeline tab renders Gantt and Calendar", () => {

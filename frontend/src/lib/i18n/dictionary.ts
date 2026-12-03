@@ -565,8 +565,46 @@ export interface Dictionary {
     humanGated: string;             // "人工审批门 {count}"
     linkedTaskCards: string;        // "已关联任务卡 {count}"
     everySkillIsTaskCard: string;   // "每个技能都是任务卡 · 点击展开契约与子任务"
-    hierarchyNote: string;          // "层级: 日本 IPA 开发流程 · 技能 → 任务卡 (同一套 WorkItem 模型, 与 kanban 互通)"
+    hierarchyNote: string;          // "层级: 瀑布式流程 · 流程步骤 → 任务卡 (同一套 WorkItem 模型, 与看板互通)"
     contractSource: string;         // "契约来自 ../IPA-Atomic-Skills workflow-contract.json"
+    boardTitle: string;
+    skillsCount: string;
+    inputsCount: string;
+    outputsCount: string;
+    directoryMissingTitle: string;
+    directoryMissingDesc: string;
+    directoryWorktreeNoPathDesc: string;
+    directorySetAction: string;
+    directoryActiveBadge: string;
+    directoryManualLabel: string;
+    directoryManualPlaceholder: string;
+    createDialogTitle: string;
+    createDialogSubtitle: string;
+    taskTitleLabel: string;
+    standardPromptLabel: string;
+    regeneratePrompt: string;
+    aiProcessorLabel: string;
+    aiModeSaved: string;
+    aiModeCustom: string;
+    aiModeNone: string;
+    aiSelectPlaceholder: string;
+    aiEmptyConfigured: string;
+    aiManageTeamLink: string;
+    aiManageKeysLink: string;
+    customAiNameLabel: string;
+    customAiNamePlaceholder: string;
+    customAiProviderLabel: string;
+    customAiModelLabel: string;
+    customAiBaseUrlLabel: string;
+    customAiEnvVarLabel: string;
+    processWithAiToggle: string;
+    aiBlockedByDirectory: string;
+    aiLocalPreparedNotice: string;
+    createSubmitBtn: string;
+    createAndAssignAiBtn: string;
+    cancelBtn: string;
+    closeBtn: string;
+    lastCreatedBanner: string;
   }
   nema: {
     pageTitle: string;              // "NEMA · 文件即任务"
@@ -624,8 +662,22 @@ export interface Dictionary {
     subtitle: string;               // "设计原型与实验区画廊"
   };
   kanban: {
-    title: string;                  // "任务 IPA 看板"
+    title: string;                  // "任务看板"
     subtitle: string;               // "4 态泳道即时拖拽任务看板"
+    views: {
+      kanban: string;
+      sprint: string;
+      waterfall: string;
+      files: string;
+      timeline: string;
+      calendar: string;
+      burndown: string;
+    };
+    waterfallAriaLabel: string;
+    waterfallNoLinkOption: string;
+    waterfallOptionPrefix: string;
+    waterfallAiPreparedStatus: string;
+    waterfallAiSavedOnlyStatus: string;
     filter: string;                 // "筛选"
     newTask: string;                // "新建任务"
     emptyColumn: string;            // "暂无任务卡片"
