@@ -1,8 +1,8 @@
 # Brief: wbs-ui-contract-20261203
 
 **Agent**: worker
-**Phase**: WBS-REVIEW-REMEDIATION-20261203
-**Created**: 2026-12-03 13:14:45
+**Phase**: WBS-MEMORY-SCOPE-20261203
+**Created**: 2026-12-03 13:54:13
 
 ---
 
@@ -10,9 +10,12 @@
 - docs/implementation-plans/WBS-UI-PLAN-NEXT-20261022.md
 - docs/implementation-plans/UI-PLAN-RUN-WORKTREE-NEXT-20261021.md
 
-任务：只在本 lane 修订上述文件。对照 D:/Star/AGENTS.md、当前需求索引和当前代码证据，纠正活动 UI 计划中的产品层级与验收边界：Project → Lane → Worktree → Branch；Lane app 中有 Canvas；任务卡是 Branch 子项，在 Backlog 中以可关闭子窗口打开，不能作为 Lane app tab；仅在必要 adapter/存储兼容处保留内部 Run 术语。WBS 中 UI-8/IDE 文件桥接若尚无批准 FR/AC 与设计/测试追踪，明确标成提案/阻塞，不能创建虚构需求 ID 或写成可实施授权。修复 WBS 当前日期/修订版本标头一致性。关联 UI 设计仅纠正当前有效契约，保留并标清历史记录，勿批量重写历史叙述。核对相关历史时用 git log -p --follow，不可编造历史。
+基础修订：按 AGENTS.md、需求索引和当前源码修正产品合同为 Project → Lane → Worktree → Branch；Canvas 是 Lane app，任务卡是 Branch 子项并在 Backlog 以可关闭子窗口打开；内部 Run 仅在兼容契约处保留。UI-8/IDE 文件桥如缺少批准 FR/AC 和设计/测试追踪则保持提案/阻塞，不虚构 ID。WBS 的版本和日期头部一致。只改当前有效设计条款，保留明确历史。
 
-验证：只做内容核对和 git diff --check；不要运行测试。仅提交以上两个归属文件，commit author 使用 Ulysses <ulysses@mavis.local>。commit message 必须引用 docs/briefs/wbs-ui-contract-20261203.md 和 scripts/automation/dispatcher.py。你与其他 lane 共用仓库，别覆盖或撤销他人改动；只在分配给你的隔离 worktree 操作。
+新增用户范围：增加“分级记忆”的 UI WBS 任务（可新增 UI-9），引用独立并行 lane 将定义的 SRS-MEMORY-MANAGEMENT-001（FR-MM-001～010、AC-MM-01～08）与 BD-MEMORY-MANAGEMENT-001。覆盖 Task Card memory、Canvas memory，以及适当的 Worktree/Lane/Project scope 和 user-global memory 的上下文入口/查看/筛选/显式保存或晋升/撤回；不同 scope 不得默认串读，跨 scope 晋升需要显式授权，memory 不是权限来源。只规定 UI/交互与验收门，不写成现有能力或新增 app tab，不抢 memory lane 的规范/设计文件。必要时在关联 UI 设计增加同一职责边界的当前条款。
+
+核对历史用 git log -p --follow，不编造历史；如需求文件尚未在分支视野中，按 brief 中约定 ID 和本范围定义引用，标记依赖和未验收。
+验证仅做内容/链接/ID核对与 git diff --check，不运行测试。只提交归属文件，author Ulysses <ulysses@mavis.local>；commit message 必须引用 docs/briefs/wbs-ui-contract-20261203.md 和 scripts/automation/dispatcher.py。仅在分配 worktree 操作，不撤销他人改动。
 
 ## 6. Read COMMENTS (任务卡留言, 必读, per 守门 v33)
 
