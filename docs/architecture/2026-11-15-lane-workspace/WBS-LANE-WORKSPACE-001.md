@@ -27,12 +27,12 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
 
 ## 0.1 当前代码与要件对账 (2026-12-03)
 
-核对基线：`dev@d3fba242`；对照 `AGENTS.md §0`、[要件总索引](../../requirements/README.md)（2026-11-24）、统合需求 v7.09 与[基本设计总索引](../../basic-design/README.md)。以下是当前源码核对，不是本轮测试或目标环境验收；本轮未运行测试、数据库、部署或性能检查。
+核对基线：当前工作区 `codex/wbs-lane-gates-20261203@be369d4`；此前 v1.8 的 `dev@d3fba242` 同步记录见修订历史。对照 `AGENTS.md §0`、[要件总索引](../../requirements/README.md)（整理日期 2026-11-24）、统合需求 v7.09 与[基本设计总索引](../../basic-design/README.md)。以下是源码与文档对账，不是本轮测试或目标环境验收；本轮未运行测试、数据库、部署或性能检查。
 
 | 要件/工作包 | 当前源码证据 | 状态与下一步 |
 |---|---|---|
-| Project → Lane → Worktree → Branch 管理 | `ProjectRunTree` 提供 P▸L▸W▸B 管理入口。服务端模式的 Lane 创建调用认证目录客户端；`create_lane` 按当前 Project 成员绑定、`project:write` scope 和管理员角色校验，Lane 行本身不要求远端 Repository/Branch。 | **源码已接线，验收 OPEN/NOT_RUN。** 服务端弹窗仍不创建 Project/Worktree；Lane 编辑转到 Lane Detail；需验证当前 Project 选择、Lane 列表/修改/授权撤销、Worktree attach 与真实 owner/目标 DB。内部 `engineering_run` 契约仍作兼容层，不据 UI 改名推定已迁移。 |
-| IDE 1.0 文件工作区 | `/remote/files/[id]` 可切换目录浏览与 `IdeFileWorkspace`；页面传入 NEMA task 文件引用。`probeKernel` 默认关闭，编辑面板只在内核连接后显示。 | **UI/预览源存在，Worktree 文件桥接 OPEN。** 尚无证据证明此入口固定获授权 Worktree、执行显式限路径的可审计 bridge，或完成 CAS/fencing、撤权、取消与恢复验收。先完成 owner/context/path contract，再开放写入。 |
+| Project → Lane → Worktree → Branch 管理 | `ProjectRunTree` 提供 P▸L▸W▸B 管理入口。服务端模式的 Lane 创建调用认证目录客户端；`create_lane` 按当前 Project 成员绑定、`project:write` scope 和管理员角色校验，Lane 行本身不要求远端 Repository/Branch。 | **源码已接线，验收 OPEN/NOT_RUN。** 服务端弹窗不创建 Project/Worktree。Lane 编辑提交当前只在弹窗显示“服务端模式请使用 Lane 详情页编辑服务端元数据。”提示并返回；该回调不导航、不调用服务端更新。Lane Detail 路径及实际更新能力需单独核验，不能记为已完成跳转/编辑。仍需验证当前 Project 选择、Lane 列表/修改/授权撤销、Worktree attach 与真实 owner/目标 DB。内部 `engineering_run` 契约仍作兼容层，不据 UI 改名推定已迁移。 |
+| IDE 1.0 文件工作区 | `/remote/files/[id]` 可切换目录浏览与 `IdeFileWorkspace`；页面把 NEMA task 文件引用传给工作区。`probeKernel` 默认关闭，编辑面板仅在内核连接后显示。 | **仅有 UI/预览源；Worktree 文件桥接仍是未批准提案（OPEN/NOT_RUN）。** 当前代码未证明此入口固定获授权 Worktree或执行文件桥接。`SRS-NEMA-001` 的 `FR-NM-001` 仅描述 `.nema` sidecar → task card，不是授权 Worktree file bridge 的需求或验收。Phase 9 的候选边界不得视为批准或实施授权。 |
 | Team 工作区 | `TeamPanel` 已接入 Worktree Group 页面；Worker/Router 当前显示为预览常量，调度动作禁用，Runtime 未接入时标注预览。 | **入口与诚实未接入状态存在；Team 投影和控制通道 OPEN。** 不把预览行计为 Runtime/小队管理验收。 |
 
 代码定位：`frontend/src/components/run/ProjectRunTree.tsx`、`ProjectHierarchyManagerModal.tsx`、`frontend/src/lib/run/runDirectoryApi.ts`、`crates/star-api-rest/src/group_api/worktrees.rs`、`frontend/src/app/remote/files/[id]/page.tsx`、`frontend/src/components/ide/IdeFileWorkspace.tsx`、`frontend/src/components/team/TeamPanel.tsx`。
@@ -45,7 +45,7 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
 - [x] 1.3 navStore 加 selectedLaneId/selectedWorktreeId/selectedBranch + 深链同步
 - [x] 1.4 ProjectRunTree 四层渲染 Lane 真实数据 (fallback 目录可点选)
 - [x] 1.5 选择 Worktree 后统一授权上下文: 面包屑/中央应用/任务详情/CLI checkout 焦点同一上下文; 绑定信息缺失显式显示"未绑定"状态
-- [◐] 1.6 P-L-W-B 管理弹窗已接入 Project/Lane/Worktree/Branch 四页签；Lane 服务端创建使用授权目录 API，Lane 不依赖远端 Branch。弹窗在服务端模式下不创建 Project/Worktree，Lane 修改转到 Lane Detail；当前 Project 选择与授权目录、真实 owner/目标 DB 验收未复跑。
+- [◐] 1.6 P-L-W-B 管理弹窗已接入 Project/Lane/Worktree/Branch 四页签；Lane 服务端创建使用授权目录 API，Lane 不依赖远端 Branch。弹窗在服务端模式下不创建 Project/Worktree；提交 Lane 编辑时只显示“服务端模式请使用 Lane 详情页编辑服务端元数据。”提示后返回，不导航或更新。Lane Detail 的服务端编辑链路及当前 Project 选择、授权目录、真实 owner/目标 DB 验收仍 OPEN/未复跑。
 
 ### Phase 2 — 工作空间布局整合 (P0/P1)
 - [x] 2.1 BranchWorkspace tabs → Lane 级中央应用: Backlog/Sprint、Canvas、Workflow/LangGraph、BI/Benchmark、Plugins
@@ -97,11 +97,14 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
 - [◐] 8.2 已同步本 WBS 的当前源码状态；SRS/基本设计/详细设计/测试设计的逐需求下游对账仍 OPEN。
 - [x] 8.3 自审报告 + 移交清单已给出 (2026-11-15)
 
-### Phase 9 — Worktree IDE 文件工作区与授权桥接 (P1)
-- [◐] 9.1 IDE 1.0 文件树/编辑 UI 与内核连接状态入口存在；当前远程文件页传入 NEMA task 引用且不默认探测内核，属于 UI/预览状态。
-- [ ] 9.2 固定当前 Project/Lane/Worktree/Branch 授权上下文；通过显式、限路径、可审计的文件 bridge 提供内容；拒绝路径穿越/链接逃逸，设置有界文件与请求资源预算。
-- [ ] 9.3 写入使用 owner revision/CAS 与 fencing；撤权、Worktree 切换、取消、断线和恢复清理旧代际，保存结果有持久回执；没有真实 owner/bridge 时保持编辑禁用。
-- [ ] 9.4 在真实授权 provider 上验证跨 Worktree 隔离、只读/写入授权、路径边界、失败保草稿、撤权和恢复；单测、UI 预览或内核健康探测不替代 owner/环境验收。
+### Phase 9 — Worktree IDE 文件工作区与授权桥接（未批准提案，OPEN）
+
+> **范围状态：proposal only。** 当前代码与要件索引没有建立该 IDE bridge 专属的已批准 FR/AC → 基本/详细设计 → 测试追踪。相关 WBS 的 `UI-8`、本节 `9.x` 是计划项，不是需求 ID；Group WBS v0.87 §23.38 也记录 SRS/设计/测试尚未逐需求同步。`AGENTS.md §0` 是必须遵守的安全边界，不等于本功能已获批准或已有可执行验收契约。不得据此节授权实现或验收，也不得补造需求/验收 ID。
+
+- [◐] 9.1 仅记录已存在的 UI：远程文件页把 `.nema` task 引用传给 `IdeFileWorkspace`，且 `probeKernel` 默认关闭；这不证明文件来源、当前 Worktree 授权或文件桥已接通。`SRS-NEMA-001` `FR-NM-001` 的范围仅为 `.nema` sidecar → task card，不得用于证明或验收 IDE Worktree bridge。
+- [ ] 9.2 **提案候选范围，未批准：** 若后续批准该能力，再定义当前 Project/Lane/Worktree/Branch 身份、逐次授权、路径/链接约束及有界资源预算；本条不是现行已批准 FR/AC。
+- [ ] 9.3 **提案候选范围，未批准：** 若后续批准写入，再定义 owner revision/CAS、fencing、撤权、Worktree 切换、取消、断线恢复与持久回执；在 owner/provider 与授权链未证实前，不开放编辑写入。
+- [ ] 9.4 **批准与追踪门：** 先取得/建立可追溯的批准 FR/AC、基本设计、详细设计和测试设计，再决定实现与验收范围；当前未找到此 bridge 的专属追踪，不在本 WBS 虚构 ID。未来验证需由批准后的追踪定义，单测、UI 预览或内核健康探测本身不构成 owner/环境验收。
 
 ## 2. 关键决策 (实施中记录)
 
@@ -125,3 +128,4 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
 | 2026-11-23 | v1.6 | 登记缺陷抽屉接线、剩余 P0 闭环和设置深链；区分 ddb0b6a6 验收与后续 dev/main 代码状态 | 工作区 |
 | 2026-12-02 | v1.7 | 完成 7.6 深链映射修复与测试验证，标记 7.6 为 ◐；同步记录 `navStore` 升级、快捷入口文案、共享宿主代际失效与 `/workflow` 只读 Schedule 规则接线进展 | 工作区 |
 | 2026-12-03 | v1.8 | 按当前源码与 2026-11-24 要件索引同步 P-L-W-B 管理弹窗、Lane owner API、Team 预览边界和 IDE 1.0 文件工作区；将 IDE 授权 bridge、目标环境与端到端验收明确列为 OPEN/NOT_RUN。仅做源码核对，本轮未运行测试/DB/部署 | `dev@d3fba242` 文档同步 |
+| 2026-12-03 | v1.9 | 按 `be369d4` 源码及 `git log -p --follow` 修正 server-mode Lane 编辑为仅显示提示并返回、不导航；将 Phase 9 明确为未批准 OPEN proposal，澄清 `SRS-NEMA-001 FR-NM-001` 只覆盖 `.nema` sidecar → task card，并注明本功能缺少批准 FR/AC、基本/详细设计和测试追踪，不新增虚构 ID。本轮仅做内容核对与 `git diff --check`，未运行测试/DB/部署 | 本提交 |
