@@ -1,10 +1,10 @@
 # UI 规划：Project / Lane / Worktree 驱动的高性能桌面端
 
-**版本：** v2.4（活动产品合同改为 Project → Lane → Worktree → Branch；任务卡为 Branch 子项并在 Backlog 内以可关闭子窗口打开，Canvas 是 Lane app；分级记忆 UI 仅列为 Draft/OPEN，未实现）
+**版本：** v2.5（活动产品合同改为 Project → Lane → Worktree → Branch；任务卡为 Branch 子项并在 Backlog 内以可关闭子窗口打开，Canvas 是 Lane app；分级记忆 UI 仅列为 Draft/OPEN，未实现）
 **日期：** 2026-12-03
 **设计基线：** 本地 dev 起始提交 a5b4404a；requirements v6.91、Schedule API SRS v0.65、basic design v6.94、Schedule BD v0.63、Schedule DD v0.77、DD-WORKTREE-GROUP-001.md v5.16、实施计划 v7.14、WBS v3.7、UI 规划 v0.6。分级记忆新增依赖 [SRS-MEMORY-MANAGEMENT-001](../requirements/SRS-MEMORY-MANAGEMENT-001.md) 与 [BD-MEMORY-MANAGEMENT-001](../basic-design/BD-MEMORY-MANAGEMENT-001.md) v0.1；均为 Draft，FR-MM-001～010 未批准，AC-MM-01～08 为 NOT_RUN。
 **v2.3 历史实现基线：** 原候选基于本地 `dev` `df1c22f66d8d0c3b48baac7e348494ba3466569b`；shared-Web evidence 源提交 `f286b6ac04dddee67ac75ffada4cc73afba4c9e8` 已在候选分支 cherry-pick 为 `45028bf3`，尚未集成到 dev。WLD-1 内部 Run-scoped API 当时仍无默认可信 provider、Run↔Worktree binding writer、目标 DB/RLS 验收，UI 在缺少 owner/client 时 fail closed。该版记录的测试、AX 与浏览器样本是 2026-10 历史证据，不是本轮重跑结果。
-**当前文档快照：** local `dev@4e163039`（2026-12-03）；代码基线 `d3fba242`，两者之间只有文档改动。本轮仅审阅/更新文档；未运行测试、目标数据库、部署或性能验收。当前记忆需求/基本设计均为 Draft，不能将 UI 计划写成已接入能力。
+**当前文档快照：** local `dev@f3538b10`（2026-12-03）；代码基线 `d3fba242`，两者之间只有文档改动。本轮仅审阅/更新文档；未运行测试、目标数据库、部署或性能验收。当前记忆需求/基本设计均为 Draft，不能将 UI 计划写成已接入能力。
 **状态：** 目标交互与分期规划；不是桌面端或所有 Lane app 已完成的声明。
 
 **2026-10-22 UI-1 历史增量：** 当时已取消 Main/Project 范围切换、移除静态“All Green”，记录 Project-first 导航、三语标签、35/35 focused suites、typecheck、AX 与窄屏浏览器检查；这些都是历史证据。当前产品名称与层级以本版本 §0–§7、§9 为准。阶段记录见 [WBS-UI1-PROJECT-FIRST-NAV-20261022](../reports/WBS-UI1-PROJECT-FIRST-NAV-20261022.md)。
@@ -550,6 +550,7 @@ Rust 桌面目标以有界内存与可取消并行为硬条件：首屏只取 Pr
 
 | 版本 | 日期 | 修订人 | 内容 | 触发 |
 |---|---|---|---|---|
+| v2.5 | 2026-12-03 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 在 Group WBS lane fast-forward 到 `dev@f3538b10` 后刷新当前文档快照；复核源码基线 `d3fba242` 至该文档 tip 之间只有文档变化，保留 UI-9 与 memory Draft/NOT_RUN 状态。本轮未运行测试/数据库/部署/性能验收。 | `docs/briefs/wbs-ui-contract-20261203.md`; `scripts/automation/dispatcher.py` |
 | v2.4 | 2026-12-03 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 按当前产品合同将活动 UI 设计更新为 Project → Lane → Worktree → Branch；确定 Task Card 是 Branch 子项且在 Backlog 中作为可关闭子窗口打开，Canvas 为 Lane app。补入分级记忆 UI 入口、隔离与审批边界并链接 Draft SRS/BD；保留 §8.2–§8.5 为历史快照；本轮未运行测试/数据库/部署/性能验收。 | `docs/briefs/wbs-ui-contract-20261203.md`; `scripts/automation/dispatcher.py` |
 | v2.3 | 2026-10-22 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 记录基于当前 dev `df1c22f6` 的隔离候选及三次既有 shared-Web run 审计；标明 driver provenance、R1 warm FCP 与 inventory 缺口，并保留 native/Rust 性能、renderer、阈值和 UI-0 全部发布门。 | UI0 evidence integration candidate |
 | v2.2 | 2026-10-22 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 记录 UI-1/UI-2 commit rebased onto UI-0 并 fast-forward 到本地 dev 的 HEAD `4dcf567d`；WBS 和阶段报告均同步 35/35 八套件结果及仍开放的授权/读屏/真实性能门。 | 完成 UI WBS 当前批次集成 |
