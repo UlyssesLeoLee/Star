@@ -1,33 +1,36 @@
-# UI 规划：Project / Run / Worktree 驱动的高性能桌面端
+# UI 规划：Project / Lane / Worktree 驱动的高性能桌面端
 
-**版本：** v2.3（Project-first 桌面/移动导航；移动端中英日文案；UI-1/UI-2 八个 focused suites 35/35、typecheck 通过；三次既有 shared-Web run 已审计但没有重新采集；renderer/native 性能、读屏与授权导航仍开放）
-**日期：** 2026-10-22
-**设计基线：** 本地 dev 起始提交 a5b4404a；requirements v6.91、Schedule API SRS v0.65、basic design v6.94、Schedule BD v0.63、Schedule DD v0.77、DD-WORKTREE-GROUP-001.md v5.16、实施计划 v7.14、WBS v3.7、UI 规划 v0.6。
-**实现基线：** 当前候选基于本地 `dev` `df1c22f66d8d0c3b48baac7e348494ba3466569b`；shared-Web evidence 源提交 `f286b6ac04dddee67ac75ffada4cc73afba4c9e8` 已在候选分支 cherry-pick 为 `45028bf3`，尚未集成到 dev。WLD-1 Run-scoped API 仍无默认可信 provider、Run↔Worktree binding writer、目标 DB/RLS 验收，UI 在缺少 owner/client 时 fail closed。UI-1 现将 Project/Run 选择与展开分开，移动端底栏改为 Project → Engineering Run → Worktree → Branch 目录入口，导航文案覆盖英语、简体中文和日语；Project Worktree Index 在没有授权客户端时不再显示本地预览 Worktree，并移除旧生命周期状态机大图。八个 UI-1/UI-2 focused suites 共 35/35 通过，包含 Project 选择、独立展开控件和 ArrowRight 展开回归；TypeScript typecheck 通过。浏览器 AX 显示 Project-first 层级和无授权目录状态；390×844 无横向溢出及 Escape 焦点恢复来自此前本轮浏览器验收。真实读屏、完整授权焦点转换及 owner-backed 闭环仍未验收。UI-0 的三个既有 shared-Web run（52/60/60 条样本）已逐项审计，但没有为本次集成重新采集；driver invocation 和实际 base URL provenance 未记录，R1 缺 8 条 warm FCP，R1/R2 无 host inventory。此证据不包含 Tauri/Rust-native 可比 run、native RSS/CPU、queue/cache、terminal/Canvas 或 cancel/drain 结果；renderer、阈值及 UI-0 整体验收保持开放。Production build 此前以 Node OOM/exit 134 失败，本轮未重跑。
-**状态：** 目标交互与分期规划；不是桌面端或所有 Run App 已完成的声明。
+**版本：** v2.4（活动产品合同改为 Project → Lane → Worktree → Branch；任务卡为 Branch 子项并在 Backlog 内以可关闭子窗口打开，Canvas 是 Lane app；分级记忆 UI 仅列为 Draft/OPEN，未实现）
+**日期：** 2026-12-03
+**设计基线：** 本地 dev 起始提交 a5b4404a；requirements v6.91、Schedule API SRS v0.65、basic design v6.94、Schedule BD v0.63、Schedule DD v0.77、DD-WORKTREE-GROUP-001.md v5.16、实施计划 v7.14、WBS v3.7、UI 规划 v0.6。分级记忆新增依赖 [SRS-MEMORY-MANAGEMENT-001](../requirements/SRS-MEMORY-MANAGEMENT-001.md) 与 [BD-MEMORY-MANAGEMENT-001](../basic-design/BD-MEMORY-MANAGEMENT-001.md) v0.1；均为 Draft，FR-MM-001～010 未批准，AC-MM-01～08 为 NOT_RUN。
+**v2.3 历史实现基线：** 原候选基于本地 `dev` `df1c22f66d8d0c3b48baac7e348494ba3466569b`；shared-Web evidence 源提交 `f286b6ac04dddee67ac75ffada4cc73afba4c9e8` 已在候选分支 cherry-pick 为 `45028bf3`，尚未集成到 dev。WLD-1 内部 Run-scoped API 当时仍无默认可信 provider、Run↔Worktree binding writer、目标 DB/RLS 验收，UI 在缺少 owner/client 时 fail closed。该版记录的测试、AX 与浏览器样本是 2026-10 历史证据，不是本轮重跑结果。
+**当前文档快照：** local `dev@4e163039`（2026-12-03）；代码基线 `d3fba242`，两者之间只有文档改动。本轮仅审阅/更新文档；未运行测试、目标数据库、部署或性能验收。当前记忆需求/基本设计均为 Draft，不能将 UI 计划写成已接入能力。
+**状态：** 目标交互与分期规划；不是桌面端或所有 Lane app 已完成的声明。
 
-**本轮 UI-1 增量：** 桌面侧栏不再有 Main/Project 范围切换，Project → Engineering Run → Worktree → Branch 始终是唯一主导航；未迁移到 Run 的现有页面仍可从“其他入口”折叠区访问。移除了没有运行时数据来源的静态“All Green”状态。移动目录导航使用三语文案；浏览器 AX 可见 Project-first 导航和 unavailable 状态。当前验证覆盖八个相关测试套件（35/35）、TypeScript typecheck 和 CypherGraph Guardian；ProjectRunTree 直接回归 Project 选择、Project/Run 展开分离及 ArrowRight 展开；390×844 无横向溢出及抽屉 Escape 焦点恢复由此前浏览器检查记录。真实读屏和完整授权目录交互仍待验收，阶段记录见 [WBS-UI1-PROJECT-FIRST-NAV-20261022](../reports/WBS-UI1-PROJECT-FIRST-NAV-20261022.md)。
+**2026-10-22 UI-1 历史增量：** 当时已取消 Main/Project 范围切换、移除静态“All Green”，记录 Project-first 导航、三语标签、35/35 focused suites、typecheck、AX 与窄屏浏览器检查；这些都是历史证据。当前产品名称与层级以本版本 §0–§7、§9 为准。阶段记录见 [WBS-UI1-PROJECT-FIRST-NAV-20261022](../reports/WBS-UI1-PROJECT-FIRST-NAV-20261022.md)。
 
 ## 0. 目的与本轮结论
 
-把当前 Worktree-first 目标整理成可分期实施的产品 UI 方案。产品主线是 Project 内多 Run、多 Agent checkout 的可见归属、冲突与生命周期管理；Run 是协作、任务和分析的工作区；Worktree 是明确可操作的本地 checkout；Branch 是 Worktree 下可信本地观察到的末级状态。导航只有在用户选择具体 Worktree 后才展示该 Run 的 App tabs；只选中 Project 或 Run 时，主区仅展示上下文摘要和可选 Worktree，不提前挂载 Run App。
+把当前 Worktree-first 目标整理成可分期实施的产品 UI 方案。产品主线是 Project → Lane → Worktree → Branch 的归属、协作和生命周期管理；Lane 是管理与授权层，Worktree 是该 Lane 管理的本地 checkout，Branch 是 Worktree 下可信本地观察到的末级状态。只有用户选择并验证具体 Worktree 后，才显示该 Lane 的 App tabs；只选中 Project 或 Lane 时，主区仅展示摘要和可选 Worktree，不提前挂载 Lane App。内部 `engineering_run` API、ID、context 与持久化契约在兼容迁移前继续遵守，但不改变产品层级。
 
 本轮不把当前 Web/React 页面或 Tauri 原型当作最终桌面体验。Web 端已有导航、授权 RunContext、Task Card 与受控终端的局部实现；Tauri 壳的独立界面仍由 React/Vite 渲染，Rust IPC provider 尚不完整。目标桌面 UI 按 Rust 原生前端规划，先用代表性页面测量渲染器和资源成本，再冻结技术选型。
 
 v0.8 以 v0.7 的屏幕规格为底稿，加入 WLD-1 Run-scoped lifecycle API 的当前实现边界，细化 Worktree 生命周期检查器、操作预览、Run API 接入门和分期 WBS。当前仍缺 Run↔Worktree 持久绑定 owner、真实 provider、目标 PostgreSQL/RLS 验收及前端 Run API 迁移；本文将这些写为接口/实现前置条件，不把现有 API seam、预览或不完整投影描述成已可用产品能力。
 
-v0.4 的导航决策落到清晰的双态：左侧 Project → Engineering Run → Worktree → Branch 树始终承担目录管理；只选 Project/Run 时，右侧工作区显示授权摘要和 Worktree 选择，不挂载 Run App；选中并重新验证 Worktree 后，右侧工作区才显示该 Run 的同级 App tabs 与内容。UI-2 的 no-focus 门已在 dev 集成；右侧 picker 已支持最多 4 页/200 条、已加载项搜索、重复游标与重复 Worktree ID 保护，并拒绝超过 50 条单页或 200 条总量的响应；服务端全目录搜索仍需 owner/API 合同。GLOBAL 聊天范围已显示，但聊天 Runtime 和发送仍禁用。
+当前交互遵循双态：左侧 Project → Lane → Worktree → Branch 树承担目录管理；只选 Project/Lane 时，右侧显示授权摘要和 Worktree 选择，不挂载 Lane App；选中并重新验证 Worktree 后，才显示该 Lane 的 app tabs。已记录的 no-focus gate、分页上限和聊天禁用状态来自旧实现证据；完整 owner-backed 焦点和授权闭环仍开放。任务卡是 Branch 子项，在 Backlog 中作为可关闭子窗口打开；Canvas 是 Lane app，不是与任务卡并列的 App tab。GLOBAL chat 不授权任何记忆 scope。
 
 ## 1. 现状基线与差距
 
+本节保留旧 UI/Run 命名的代码路径作为技术基线记录。对外产品层级统一称 Project、Lane、Worktree、Branch；Run 命名仅用于仍在使用的内部兼容契约。当前相关源码代码基线为 `d3fba242`，本地文档 HEAD 为 `4e163039`。
+
 | 区域 | 当前证据 | UI 规划中的处理 |
 |---|---|---|
-| 左侧 Project 目录 | `ProjectRunTree` 按 Project → Engineering Run → Worktree → Branch 展示，并使用固定视口、行高、overscan 和键盘树导航；UI-1 切片分别呈现人工状态、机器状态、Agent 分配、Session/Runtime 绑定、归档状态和 binding 版本。锁、变更详情、观测时间、Branch 来源/新鲜度尚无可信观测，显示 unknown。移动端底栏打开同一层级树，路由变化后收起；无目录会话时明确显示 unavailable。桌面端不再切换 Main/Project scope；Project 树始终是主导航，未迁移页面收进“其他入口”次级 disclosure。抽屉支持 Escape 关闭与焦点恢复，导航标签有英语、简体中文和日语版本；390×844 viewport 未发现横向溢出。八个 focused suites 35/35、typecheck 和 CypherGraph Guardian 通过，且树组件具备 selection/expansion/keyboard 直接回归测试。 | 延续树形导航；补齐有 owner 证据的冲突、锁、freshness 和生命周期状态；通过真实屏幕阅读器验收。Project Worktree Index 只作跨 Run 汇总，不取代主导航。 |
-| Project Worktree Index | 选择 Project 后呈现授权 Worktree 摘要；无授权目录客户端时显示明确 unavailable/retry，不回退到 store seed 或本地预览。旧生命周期状态机大图已从此页面移除。跨 Run Index 仍缺可靠 owner 的 observed-at、锁/Lease 和 Branch freshness。 | 继续从 Run-owned 绑定源填充目录；缺失事实维持 unknown；连接跨 Run 汇总与左侧 Run 层级并保持其为深链入口。 |
-| Run Shell | UI-2 已改为无 focus 时只读取该 Run 授权 Worktree 目录、显示摘要/选择器和 GLOBAL 范围；不挂载 Task Cards、BI、App tabs 或 App 数据请求。八个相关 UI-1/UI-2 suites 合计 35/35；TypeScript typecheck 通过。浏览器 AX 确认 no-provider 的 `/worktree` 明确不可用。真实读屏和授权焦点转换仍开放。选择 Worktree 后，目标规范路由再次获取并验证 RunContext 才挂载现有 App 面板；当前只有 Task Cards 与 BI 面板，其他 tabs 明确待迁移。 | 保持 Worktree-first 焦点门；补齐分页/搜索和右侧工作区布局；按 owner capability 呈现可用、只读、不可用或等待状态。GLOBAL 聊天仍无 Runtime/send。 |
-| Worktree 生命周期 | WLD-1 已增加 Run-scoped repository discovery、import candidate、create/import API 与显式 provider 注入边界；缺少 provider 或 Run 当前 Repository binding 时 fail closed。Ready receipt 需 Run↔Worktree binding 身份/版本，但此切片不创建该绑定。前端仍调用旧 Project-scoped paths，API/DB/Rust/provider 验收未完成。 | 迁移 UI 到 Run-scoped API 合同；provider、binding owner、目标 DB/RLS 与持久 receipt 未验收前，操作显示不可用原因，不回退到 Project API、不做乐观成功。 |
+| 左侧 Project 目录 | `ProjectRunTree` 是当前代码组件名；旧源码/UI 记录使用 Project → Engineering Run → Worktree → Branch，UI 中的产品合同已更新为 Project → Lane → Worktree → Branch。此前记录的 viewport、键盘、35/35 与浏览器结果属于 2026-10 历史证据。锁、变更详情、观测时间、Branch 来源/新鲜度仍需 owner 证据。 | 延续 Project → Lane → Worktree → Branch；Run 命名只作为内部兼容；补齐有 owner 证据的冲突、锁、freshness 和生命周期状态。Project Worktree Index 只作跨 Lane 汇总，不取代主导航。 |
+| Project Worktree Index | 选择 Project 后呈现授权 Worktree 摘要；无授权目录客户端时显示明确 unavailable/retry，不回退到 store seed 或本地预览。旧生命周期状态机大图已从此页面移除。跨 Lane 汇总仍缺可靠 owner 的 observed-at、锁/Lease 和 Branch freshness。 | 从 canonical owner 绑定源填充目录；缺失事实维持 unknown；连接跨 Lane 汇总与左侧 Lane 层级并保持其为深链入口。 |
+| Lane workspace（代码沿用 Run Shell 名称） | 已记录的 no-focus 路径只读取受授权 Worktree 目录、显示摘要/选择器和 GLOBAL 范围；不挂载业务 app 或发起 app 数据请求。此前的 35/35、typecheck 与 AX 是 2026-10 历史证据。选择 Worktree 后由目标路由校验内部兼容 context 才挂载对应 UI。完整 owner-backed 焦点与授权转换仍开放。 | 保持 Lane 的 Worktree-focus 门；补齐分页/搜索和右侧工作区布局；按 owner capability 呈现可用、只读、不可用或等待状态。GLOBAL 聊天仍无 Runtime/send。 |
+| Worktree 生命周期 | 历史源码记录中有内部 Run-scoped repository discovery/import/create API seam；缺少 provider、持久 Lane↔Worktree binding、目标 DB/RLS 与前端迁移的部分保持未验收。 | UI 仅调用经授权的当前 owner API；provider、binding owner、目标 DB/RLS 与持久 receipt 未验收前，操作显示不可用原因，不回退到旧路径、不做乐观成功。 |
 | Task Card / CLI | Task Card 有分页创建与读取切片；终端必须对应当前 Task、Worktree 和经服务端授权的 Session。无 provisioner、授权或状态不确定时 fail closed。 | 将 CLI 收入卡内执行面板；补全 Agent 分配、运行状态、取消/重接、验证证据与结果回写的界面闭环。不得显示假终端或把 Session 结束当作任务完成。 |
-| Canvas | 有独立 Canvas 页面和 Group Canvas/Worktree 图相关实现，但 Run 内统一入口和完整 owner 生产闭环尚未完成。 | Infinite Canvas 与 Task Card 在 Run 层同级；Canvas 保存几何、布局和 typed 引用，Task/Worktree/关系事实仍由其 owner API 管理。 |
+| Canvas | 有独立 Canvas 页面和 Group Canvas/Worktree 图相关实现，但 Lane 内统一入口和完整 owner 生产闭环尚未完成。 | Canvas 是 Lane app，保存几何、布局和 typed 引用；Task/Worktree/关系事实仍由其 owner API 管理。Canvas memory 是独立 scope，受 Draft memory SRS/BD 约束，当前不可用。 |
 | 聊天 | scope 选择与授权目标目录存在局部实现；当前 Run Shell 的输入和发送仍禁用。 | 固定底栏，明确 `WORKTREE` / `GLOBAL`；发送前展示有效目标、权限和上下文摘要。GLOBAL 不扩大授权。 |
 | Hooks | 高级设置内已有可视化 Hook 编辑页。本轮 WLD-5 扩展普通同源内容链接守卫，并通过公开 App Router API 在批准后执行 SPA 导航；Stay 阻止路由和链接回调。定向 4 个测试文件 33 项与 TypeScript typecheck 通过。浏览器 Back/Forward 仍不受保护；真实宿主身份与执行期原生 Hook 链路仍开放。 | 保留“高级设置 → Hooks”；各可控导航出口统一 Leave/Stay；历史前进/后退限制明确显示并作为后续门禁；补足继承/版本差异、模拟评估、发布回滚和决策深链。 |
 | Schedule / hostless Run | WLD-3 已增加没有远端 Branch 的 Run 规则读写/配置路径；目标仍须绑定当前本地 Worktree、Task、repository、Profile 和 HookSet，Branch 仅由授权 Run 范围提供。Rust 与 PostgreSQL 门禁未运行，且没有 Schedule worker/trigger/executor。 | 将“规则配置已保存”“规则启用配置态”和“Occurrence/Run 实际执行”显示为不同状态；无远端 Branch 只允许配置，不显示为可触发或可运行。触发仍受 Domain/materializer 与 Run-owner Branch 必需门保护。 |
@@ -37,11 +40,11 @@ v0.4 的导航决策落到清晰的双态：左侧 Project → Engineering Run �
 
 ## 2. 产品交互原则
 
-1. **从 Project 管起。** 用户先选 Project，再查看该 Project 的 Engineering Run、Worktree 与 Branch 状态；远端 SCM/宿主是否连接不改变层级或可见的本地管理路径。
-2. **Run 是工作区边界。** Inbox、Work Item/计划、Task Card、Infinite Canvas、Workflow、BI/Benchmark 与可授权 Plugin Apps 属于 Run。它们共用一个 RunContext 和 owner API，不另造同义列表或事实表。
-3. **Worktree 表示具体 checkout。** 选中 Worktree 设置 RunContext focus，并切到它所属 Run 的 App tabs；focus 用于本地文件、Git、CLI 和会话目标，不扩大 Run 授权。
+1. **从 Project 管起。** 用户先选 Project，再查看该 Project 下的 Lane、Worktree 与 Branch；远端 SCM/宿主连接不改变层级，也不是创建、授权或管理 Lane 的前提。
+2. **Lane 是管理与协作层。** Lane 内 App tabs 包含 Backlog/Sprint、Canvas、Workflow/LangGraph、BI/Benchmark 与 Plugins。Task Card 是 Branch 子项，在 Backlog 中作为可关闭子窗口打开；Canvas 是独立 Lane app。内部 RunContext/API 仅作兼容适配。
+3. **Worktree 表示具体 checkout。** 选中 Worktree 设置 Lane 工作区 focus；内部 RunContext 可作为兼容实现，但不得改变 Lane 授权边界。focus 用于本地文件、Git、CLI 和会话目标，不扩大授权。
 4. **Branch 是状态叶。** 只显示可信本地 checkout observation、来源、时间和 freshness。远端 Branch 是可选的独立身份；缺失/陈旧/未授权显示“未知”，不推断、不创建假状态。
-5. **未选 Worktree 时不进入 Run App。** 选择 Project 或展开/选中 Run，只显示身份、成员/策略摘要和该 Run 的 Worktree 清单；不展示 App tabs、Task Cards、Canvas、Inbox 或其他业务 App。只有点击并成功校验具体 Worktree 后，才挂载其所属 Run 的 App tabs。此时 Chat Bar 可选 `GLOBAL`；选择 Worktree 后再启用 `WORKTREE`。
+5. **未选 Worktree 时不进入 Lane App。** 选择 Project 或展开/选中 Lane，只显示身份、成员/策略摘要和该 Lane 的 Worktree 清单；不展示 Lane app tabs、Task Cards、Canvas 或业务 App 数据。只有点击并成功校验具体 Worktree 后，才挂载所属 Lane 的 App tabs。Task Card 仅从 Backlog 打开；Chat Bar 的 `GLOBAL` 与 user-global memory 是不同 scope，选择 Worktree 后才能启用 `WORKTREE`。
 6. **明确区分事实、投影和执行状态。** Session、Task、Schedule、Hook 决策、Infrastructure admission、集群 readiness、BI coverage 各显示自身 owner 的状态；请求已排队、IPC 已返回或插件已加载都不等于业务成功。
 7. **故障时保留可理解的状态。** Loading、空结果、权限拒绝、授权过期、provider 不可用、状态未知、版本冲突、离线、取消中、重接中、部分覆盖均使用不同文案和操作入口。
 8. **产品文案保持能力中性。** 可显示已配置的真实连接器名称，不使用竞品对照、模仿暗示或仿制文案。
@@ -52,72 +55,74 @@ v0.4 的导航决策落到清晰的双态：左侧 Project → Engineering Run �
 ```text
 左侧主导航（管理目录）
 Project（首层选择器与根）
-├─ Engineering Run
-│  ├─ Worktree（Run 绑定的本地 checkout；点击后成为 focus）
-│  │  └─ Branch（该 checkout 的本地分支/ref 观察叶）
-└─ Project Worktree Index（跨 Run 汇总入口，不改变主层级）
+├─ Lane
+│  └─ Worktree（Lane 管理的本地 checkout；点击后成为 focus）
+│     └─ Branch（该 checkout 的本地分支/ref 观察叶）
+│        └─ Task Card（Branch 子项；在 Backlog 内作为可关闭子窗口打开）
+└─ Project Worktree Index（跨 Lane 汇总入口，不改变主层级）
 
 右侧工作区（随左树焦点变化，不是导航树的新层级）
-├─ 未选 Worktree：Project/Run 摘要 + Worktree 清单（无 App tabs/content）
-└─ 已选 Worktree：当前 Run 工作区（此时才挂载 App tabs）
-   ├─ Inbox / Work Items / Planning
-   ├─ Task Cards（卡内 Agent 与 CLI）
-   ├─ Infinite Canvas（与 Task Cards 同级）
+├─ 未选 Worktree：Project/Lane 摘要 + Worktree 清单（无 App tabs/content）
+└─ 已选 Worktree：当前 Lane 工作区（此时才挂载 app tabs）
+   ├─ Backlog / Sprint（Task Card 在此打开子窗口；CLI 继承当前 Worktree）
+   ├─ Canvas
    ├─ Workflow / Schedule（LangGraph 是编排 adapter）
    ├─ BI / Benchmark
    └─ Plugin Apps（已授权的可插拔 App）
 
-固定底栏：Chat Bar(scope = WORKTREE | GLOBAL)
+固定底栏：Chat Bar(scope = WORKTREE | GLOBAL)；GLOBAL chat 不等于 user-global memory
+记忆入口：Task Card、Canvas 及获授权的 Worktree/Lane/Project 上下文；user-global 记忆仅属当前 actor。入口不构成 Lane app tab，功能须等 Memory Owner/API 与验收批准后启用。
 全局设置：高级设置 → Hooks；插件能力与基础设施策略由有权限的设置入口管理
 ```
 
-主屏布局采用三块区域：左侧 Project/Run/Worktree/Branch 树；中间 Project/Run 摘要或当前 Run App；按需打开的右侧检查器/详情面板；底部固定 Chat Bar。小屏/窄窗将检查器改为可收起抽屉，主对象与聊天范围不得丢失。Project Worktree Index 提供跨 Run 排序、筛选、状态分组和深链；它不替代主导航，也不维护另一份 Task/Agent 真相。
+主屏布局采用三块区域：左侧 Project/Lane/Worktree/Branch 树；中间 Project/Lane 摘要或当前 Lane app；按需打开的右侧检查器/详情面板；底部固定 Chat Bar。小屏/窄窗将检查器改为可收起抽屉，主对象与聊天范围不得丢失。Project Worktree Index 提供跨 Lane 排序、筛选、状态分组和深链；它不替代主导航，也不维护另一份 Task/Agent 真相。
 
 ```text
 未选 Worktree
 ┌──────── Project 树 ────────┬────────── 主区 ──────────┬── 检查器 ──┐
-│ Project                    │ Project / Run 摘要       │ 可收起     │
-│  Run                       │ Worktree 清单与选择入口 │           │
-│   Worktree                 │ （没有 Run App tabs）    │           │
+│ Project                    │ Project / Lane 摘要      │ 可收起     │
+│  Lane                      │ Worktree 清单与选择入口 │           │
+│   Worktree                 │ （没有 Lane app tabs）  │           │
 │    Branch                  │                          │           │
 └───────────────────────────┴──────────────────────────┴───────────┘
 ┌──────────────────────── Chat Bar：GLOBAL ─────────────────────────┐
 
 已选 Worktree
 ┌──────── Project 树 ────────┬────────── 主区 ──────────┬── 检查器 ──┐
-│ Project                    │ Run 标题 + Worktree 路径 │ 卡片详情   │
-│  Run                       │ Inbox | Tasks | Canvas   │ Hook/Agent │
+│ Project                    │ Lane + Worktree 路径     │ 卡片详情   │
+│  Lane                      │ Backlog | Canvas        │ Hook/Agent │
 │   Worktree  ← focus        │ Workflow | BI | Plugins  │ 状态/证据  │
 │    Branch                  │ 当前 App                 │           │
 └───────────────────────────┴──────────────────────────┴───────────┘
 ┌──────────── Chat Bar：WORKTREE | GLOBAL ───────────────────────────┘
 ```
 
-Worktree 选择是从管理目录进入工作区的唯一焦点切换点。用户离开 Worktree 或更换 Project/Run 时，先取消旧请求、停止旧流并复验授权；不能把上一个 Worktree 的 tab、CLI 或聊天上下文带入新的 focus。
+Worktree 选择是从管理目录进入工作区的唯一焦点切换点。用户离开 Worktree 或更换 Project/Lane 时，先取消旧请求、停止旧流并复验授权；不能把上一个 Worktree 的 tab、CLI 或聊天上下文带入新的 focus。
 
 ### 3.1 导航与焦点行为
 
 | 操作 | 结果 | 必须清理或复验 |
 |---|---|---|
 | 切换 Project | 加载该 Project 授权目录，保持 Project Worktree Index 入口。 | 取消旧 Project 请求；丢弃旧 Run/Worktree/App 的内存投影和未发送操作；重新解析授权。 |
-| 展开 Engineering Run | 懒加载本 Run 下 Worktree；展开本身不设置 focus。 | 处理加载、分页、重试和空列表；不能因缺 Branch/宿主连接隐藏 Run。 |
-| 选择 Project 或 Run（无 Worktree focus） | v0.4 实现已显示 Run 摘要、授权 Worktree 首页面和 GLOBAL 范围；不会挂载 Run App 面板或读取其数据。 | 选择器有下一页时明确提示左侧目录加载更多；后续补右侧搜索/分页，错误可重试、空列表说明受控创建路径。 |
-| 选择 Worktree | UI-2 提供不预取的规范 Worktree 链接；导航后由目标路由重新校验同 Project/Run binding，服务端 focus 与路由 Worktree 一致后才显示所属 Run App tabs。 | 不在列表点击时乐观设置 focus；复验当前授权、binding/version 和 freshness；路由切换取消旧请求；状态不确定时不显示可写控件。 |
-| 展开/选中 Branch | 展示本地分支/ref 观察和 freshness；选中只细化代码上下文。 | 不改变 Project/Run/Worktree 层级；远端操作另行检查远端授权。 |
-| 切换 Run App | 保持当前授权 RunContext 和 focus，更新 `app_id`。 | 每个 App 独立重新检查 capability；撤权/版本冲突只清理受影响范围。 |
-| 切换聊天 scope | `WORKTREE` 指向当前 focus；`GLOBAL` 先显示可授权目标选择/摘要。 | 每个目标分别授权；切 scope 时停止旧流、取消旧命令并防止旧回复混入新会话。 |
+| 展开 Lane | 懒加载该 Lane 下 Worktree；展开本身不设置 focus。 | 处理加载、分页、重试和空列表；不能因缺 Branch/宿主连接隐藏 Lane。 |
+| 选择 Project 或 Lane（无 Worktree focus） | 仅显示 Project/Lane 摘要、授权 Worktree 首页面和 GLOBAL 范围；不会挂载 Lane app 面板或读取其数据。 | 选择器有下一页时明确提示左侧目录加载更多；错误可重试，空列表说明受控创建路径。 |
+| 选择 Worktree | 导航后重新校验同 Project/Lane 的 binding；服务端 focus 与路由 Worktree 一致后才显示所属 Lane app tabs。 | 不乐观设置 focus；复验当前授权、binding/version 和 freshness；切换时取消旧请求；状态不确定时不显示可写控件。 |
+| 展开/选中 Branch | 展示本地分支/ref 观察和 freshness；选中只细化代码上下文。 | 不改变 Project/Lane/Worktree 层级；远端操作另行检查远端授权。 |
+| 在 Backlog 打开 Task Card | 以 Branch 子项的身份在 Backlog 内打开可关闭子窗口；CLI 继承当前 Worktree。 | 关闭子窗口后保留受 owner 允许的草稿；Task Card 不能变为 Lane app tab，不能自动读取兄弟卡或 Canvas memory。 |
+| 切换 Lane app | 保持已授权 Lane context 与 Worktree focus；旧 RunContext 只作内部兼容。 | 每个 App 独立重新检查 capability；撤权/版本冲突只清理受影响范围。 |
+| 切换聊天 scope | `WORKTREE` 指向当前 focus；`GLOBAL` 先显示可授权目标选择/摘要。 | 每个目标分别授权；切 scope 时停止旧流、取消旧命令并防止旧回复混入新会话；GLOBAL 不授予 user-global memory 以外的任何 scope。 |
 
 ### 3.2 下一轮状态矩阵
 
 | UI 状态 | 左侧 Project 树 | 中间工作区 | Chat Bar | 进入下一状态的条件 |
 |---|---|---|---|---|
-| Project 已选、Run 未聚焦 | Project → Run → Worktree → Branch 常驻；展开仅加载目录。 | Project 摘要和 Run/Worktree 管理入口；不展示 Run Apps。 | `GLOBAL` 可见；消息发送仍受 Runtime 能力门控。 | 选择一个 Run 或展开其目录。 |
-| Run 已选、无 Worktree | 树继续承担跨 Run 管理；选中行可见但不设置 checkout focus。 | Run 摘要与已授权 Worktree 搜索/分页清单；没有 App tabs、App 内容或 App 数据查询。 | `GLOBAL`；无 Runtime 时显示不可用原因。 | 从清单或左树打开 Worktree 规范路由。 |
-| Worktree 正在验证/切换 | 标识目标 Worktree，旧 focus 的敏感动作立即禁用。 | 只显示验证进度；不保留旧 Worktree 的 App 或 CLI 输入。 | 暂停 `WORKTREE` 发送并停止旧流；`GLOBAL` 保持独立授权。 | 当前 Run binding、Worktree binding/version、身份和 freshness 全部复验成功。 |
-| Worktree 已验证 | Worktree 行成为明确 focus；Branch 仍是 checkout 下的观察叶。 | 展示所属 Run 的同级 App tabs；每个 App 再检查自己的 capability。 | `WORKTREE` 仅绑定已验证 checkout；可切到 `GLOBAL`。 | 导航到另一 Worktree/Run，或授权过期。 |
-| 授权拒绝、版本过期、provider 不可用 | 保留目录身份并标记失败/未知，不推断可写状态。 | 隐藏或卸载 Run Apps；提供重试、重新授权或回到目录入口。 | 关闭失效的 `WORKTREE` scope；旧流/命令不得继续。 | 明确恢复条件达成后重新走验证态。 |
+| Project 已选、Lane 未聚焦 | Project → Lane → Worktree → Branch 常驻；展开仅加载目录。 | Project 摘要和 Lane/Worktree 管理入口；不展示 Lane apps。 | `GLOBAL` 可见；消息发送仍受 Runtime 能力门控。 | 选择一个 Lane 或展开其目录。 |
+| Lane 已选、无 Worktree | 树继续承担跨 Lane 管理；选中行可见但不设置 checkout focus。 | Lane 摘要与已授权 Worktree 搜索/分页清单；没有 app tabs、内容或数据查询。 | `GLOBAL`；无 Runtime 时显示不可用原因。 | 从清单或左树打开 Worktree 规范路由。 |
+| Worktree 正在验证/切换 | 标识目标 Worktree，旧 focus 的敏感动作立即禁用。 | 只显示验证进度；不保留旧 Worktree 的 app 或 CLI 输入。 | 暂停 `WORKTREE` 发送并停止旧流；`GLOBAL` 保持独立授权。 | 当前 Lane binding、Worktree binding/version、身份和 freshness 全部复验成功。 |
+| Worktree 已验证 | Worktree 行成为明确 focus；Branch 仍是 checkout 下的观察叶。 | 展示所属 Lane 的 app tabs；每个 app 再检查自己的 capability。 | `WORKTREE` 仅绑定已验证 checkout；可切到 `GLOBAL`。 | 导航到另一 Worktree/Lane，或授权过期。 |
+| 授权拒绝、版本过期、provider 不可用 | 保留目录身份并标记失败/未知，不推断可写状态。 | 隐藏或卸载 Lane apps；提供重试、重新授权或回到目录入口。 | 关闭失效的 `WORKTREE` scope；旧流/命令不得继续。 | 明确恢复条件达成后重新走验证态。 |
 
-状态矩阵的关键验收是切换失败时没有短暂显示旧 App、旧 CLI 输出或旧 Worktree 聊天；取消中的查询、事件订阅和终端输出都应释放。后续视觉稿至少覆盖 Run 无焦点、有效 Worktree、切换/验证失败三种宽屏与窄屏布局，并包含键盘焦点顺序和可读状态文案。
+状态矩阵的关键验收是切换失败时没有短暂显示旧 App、旧 CLI 输出或旧 Worktree 聊天；取消中的查询、事件订阅和终端输出都应释放。后续视觉稿至少覆盖 Lane 无焦点、有效 Worktree、切换/验证失败三种宽屏与窄屏布局，并包含键盘焦点顺序和可读状态文案。
 
 ## 4. 页面与组件规划
 
@@ -125,12 +130,12 @@ Worktree 选择是从管理目录进入工作区的唯一焦点切换点。用�
 |---|---|---|
 | Project 选择器 | 最近/收藏 Project、授权角色、名称搜索与 Project 切换。 | 无授权 Project、目录加载失败、授权已撤回。 |
 | Project / Worktree Index | 跨 Run Worktree 表格/列表；按 Runtime、Agent、Branch freshness、冲突、Hook 决策、执行占用、基础设施 readiness 筛选；进入 Worktree 或 Run。 | 以 `unknown` 表达缺 provider/陈旧观察；批量动作逐项展示权限和阻塞原因。 |
-| Project Run Tree | 懒加载 Project → Run → Worktree → Branch；状态徽标显示 Agent owner、活跃 Session、checkout 锁、未提交变化摘要、最新观测时间。 | 虚拟列表；部分行失败可重试；节点被删除/移动后保持焦点可恢复。 |
-| Project/Run 摘要（无 focus） | 身份、授权/成员摘要、Worktree 绑定清单、选择 Worktree 的入口；不展示 Run Apps 或任务列表。 | 仅显示摘要级 capability；明确提示需选择 Worktree 才进入该 Run 工作区；不显示业务 App 空状态来冒充已经进入工作区。 |
-| Run Workspace（Worktree focus 已通过校验） | 产品目标是右侧工作区展示标题与 breadcrumb、当前 Worktree/Branch 观察、Inbox、Work Items/Planning、Task Cards、Canvas、Workflow/Schedule、BI/Benchmark、Plugin tabs 和统一详情面板。当前 Run Shell 只挂载 Task Cards/BI 面板，其余 tabs 禁用并标待迁移。 | 每个 tab 独立 loading/error/empty/permission/disabled 状态；不可用时显示未关闭依赖，不渲染假数据。 |
-| Task Card 详情 | 目标、优先级、关系、计划、Agent 分配、执行/Session 历史、验证条件、审计和产出证据。 | Task lifecycle 与 Session lifecycle 分开；重复请求、冲突和撤权均可恢复且不丢草稿。 |
-| 卡内 CLI 面板 | 绑定 Task + Run + 可选 Worktree；授权状态、启动配置、输出、取消/重接、运行预算、验证/提交结果。 | 无 Session receipt、无 sandbox、binding 不符、Hook 失败、预算未知或状态不确定时不可输入；输出有界、支持暂停/重连。 |
-| Infinite Canvas | 无限画布、Task Card/Worktree/Branch/BI fact 的 typed node、布局与连接器；节点侧栏可跳到 owner 页面。 | 视口裁剪和局部加载；断开的引用显示失效原因；拖拽布局不修改业务关系。 |
+| Project Lane Tree | 懒加载 Project → Lane → Worktree → Branch；状态徽标显示 Agent owner、活跃 Session、checkout 锁、未提交变化摘要、最新观测时间。 | 虚拟列表；部分行失败可重试；节点被删除/移动后保持焦点可恢复。 |
+| Project/Lane 摘要（无 focus） | 身份、授权/成员摘要、Worktree 清单、选择 Worktree 的入口；不展示 Lane apps 或任务列表。 | 仅显示摘要级 capability；明确提示需选择 Worktree 才进入该 Lane 工作区；不显示业务 App 空状态来冒充已经进入工作区。 |
+| Lane Workspace（Worktree focus 已通过校验） | 标题与 breadcrumb、当前 Worktree/Branch 观察、Backlog/Sprint、Canvas、Workflow/LangGraph、BI/Benchmark、Plugin apps 和统一详情面板。Task Card 在 Backlog 内作为可关闭子窗口打开。 | 每个 app 独立 loading/error/empty/permission/disabled 状态；不可用时显示未关闭依赖，不渲染假数据。 |
+| Task Card 详情 | 目标、优先级、关系、计划、Agent 分配、执行/Session 历史、验证条件、审计、产出证据与当前卡片 memory scope 入口。 | Task lifecycle 与 Session lifecycle 分开；重复请求、冲突和撤权均可恢复且不丢草稿；不自动读取兄弟卡 memory。 |
+| 卡内 CLI 面板 | 绑定 Task + 当前 Worktree + 内部 Run compatibility identity/Session；授权状态、启动配置、输出、取消/重接、运行预算、验证/提交结果。 | 无 Session receipt、无 sandbox、binding 不符、Hook 失败、预算未知或状态不确定时不可输入；输出有界、支持暂停/重连。 |
+| Canvas | Lane app，包含 Task Card/Worktree/Branch/BI fact 的 typed node、布局与连接器；节点侧栏可跳到 owner 页面，并提供当前 Canvas scope 的 memory 入口。 | 视口裁剪和局部加载；断开的引用显示失效原因；拖拽布局不修改业务关系；Canvas memory 与 Task Card memory 分离。 |
 | Workflow / Schedule | Run 内工作流模板、步骤状态、Schedule Rule 配置与审计。目标 Worktree/Task/Profile/HookSet 必须有效；没有远端 Branch 时仍可保存规则配置。新 Occurrence 的 `target_snapshot.rule_snapshot.target.branch_id` 由 SQL `NOT VALID` CHECK 限制为非 nil UUID，旧行不回填。 | 明确区分“规则配置态”与“运行态”；当前无 Schedule worker/trigger。resume 前重新授权并检查版本、幂等键和当前策略；PostgreSQL migration/API 与 Rust gates 通过前不显示为可用执行。 |
 | BI / Benchmark | Run 级指标、趋势、队列/成功率/成本/延迟、Hook/验证结果和版本化基准 cohort。 | 显示 freshness、coverage、缺口、样本量和公式版本；不完整覆盖保持 partial/unknown。 |
 | Plugin Apps | 可插拔 App 列表、版本兼容、Run scope、capabilities、启停/卸载和权限审查。 | Manifest 不可信或 capability 被撤销时隔离/卸载；展示受影响操作与保存状态。 |
@@ -139,7 +144,7 @@ Worktree 选择是从管理目录进入工作区的唯一焦点切换点。用�
 
 ## 5. RunContext、跨 App 合同与状态管理
 
-每个视图只持有 canonical identity 与少量界面状态。授权主体由可信 session/服务端提供，客户端传入的 context 只作为目标引用并由 owner 复验。
+每个视图只持有 canonical identity 与少量界面状态。授权主体由可信 session/服务端提供，客户端传入的 context 只作为目标引用并由 owner 复验。界面产品语义使用 Lane context；现有 `RunUiContext`/`engineering_run_id` 仅为待迁移的内部兼容契约，不建立新的产品层级。
 
 ```text
 RunUiContext = {
@@ -155,22 +160,31 @@ RunUiContext = {
 }
 ```
 
-- Task Card、Canvas、Workflow、Plugin 与 BI 使用相同 `engineering_run_id`；引用通过含类型、owner scope 和版本的 `EntityRef` 跳转，不复制数据事实。
-- Agent/Task CLI 绑定 `(Project, Run, Work Item, TaskExecutionRun, optional Worktree)`；Worktree 存在时由服务端验证同 Run 绑定。CLI 目标不可由 Branch 名称或前端路径推断。
+- Task Card、Canvas、Workflow、Plugin 与 BI 的现有实现可能使用相同 `engineering_run_id`；这只是内部兼容映射，不能推断它们是同级 tab 或默认共享记忆。引用通过含类型、owner scope 和版本的 `EntityRef` 跳转，不复制数据事实。
+- Agent/Task CLI 绑定 `(Project, Lane, Work Item, TaskExecutionRun, Worktree)`；若内部 API 仍需 Run ID，则由服务端校验其与当前 Lane/Worktree 的关系。CLI 目标不可由 Branch 名称或前端路径推断。
 - Canvas 创建 Task Card 使用 WorkItem owner 的原子复合命令；连接线是 Canvas 表达，不等价于 WorkItem 关系。
 - HookSet digest、Infrastructure Profile/Run binding、Plugin manifest/capabilities、BI formula/cohort version 均在详情中显示摘要和来源；变更后关闭旧的敏感会话并重新授权。
 - LangGraph checkpoint/thread 不拥有 Task、Git、Canvas、Schedule 或审批事实。恢复执行前重验授权、策略与资源预算，副作用使用稳定幂等身份。
 - 业务事实经 owner API 与 transactional Outbox/Inbox 流转；UI 使用可重建 projection/SSE/分页查询。前端缓存、状态机和插件内存不可充当事实源。
 
+### 分级记忆入口（设计依赖，未实现）
+
+- UI 目标范围包括 Task Card、Canvas、Worktree、Lane、Project 和 actor-private user-global 六种 scope。Task Card 与 Canvas 是不同 scope；兄弟任务卡之间不自动共享。记忆 kind 与 scope 分离，记忆不是授权凭据或权威业务事实。
+- Task Card memory 入口位于 Backlog 中已打开的 Task Card 子窗口；Canvas memory 入口位于 Canvas 当前上下文；Worktree/Lane/Project memory 入口只能从相应且已授权的资源上下文进入；user-global memory 只在当前 actor 的个人管理入口出现。不得新增 Lane app tab，也不得把 GLOBAL chat 当作记忆授权开关。
+- 检索先按当前 owner 授权及明确 allowlist 过滤，再显示或送入上下文。候选需用户或目标 owner 显式批准；跨 scope 晋升须显式选择目标并保留来源血缘。界面显示 scope、来源/revision、kind、状态、审核/owner receipt、expiry；stale/conflict/partial/unknown 必须可区分。
+- Source invalidation、撤权与 forget 展示目标和 owner receipt；不承诺第三方模型遗忘。Memory Owner/API、持久 receipt 和验收未完成时，所有 memory 入口标记 unavailable 或保持隐藏，不用 seed/mock 表示功能可用。
+- Run/Agent 不是持久记忆 scope；每次执行只能从当前授权 allowlist 取得固定的 scope/revision/profile snapshot，撤权或失效时按 owner receipt cancel/drain。
+- 当前追踪文档为 [SRS-MEMORY-MANAGEMENT-001](../requirements/SRS-MEMORY-MANAGEMENT-001.md) 与 [BD-MEMORY-MANAGEMENT-001](../basic-design/BD-MEMORY-MANAGEMENT-001.md)；FR-MM-001～010 仍为 Draft，AC-MM-01～08 均 NOT_RUN。上述 UI 约束是待评审的设计映射，不代表需求批准或实现验收。
+
 ## 6. Rust 桌面端目标结构
 
 ```text
 Rust Desktop Shell
-├─ Navigation/Context Store（Project、Run、Worktree focus、App、Chat scope）
-├─ Feature Views（Index、Run Apps、Task Card、Canvas、BI、Settings）
+├─ Navigation/Context Store（Project、Lane、Worktree focus、App、Chat scope；旧 Run context 仅作内部兼容）
+├─ Feature Views（Index、Lane Apps、Backlog/Task Card subwindow、Canvas、BI、Settings）
 ├─ UI Query/Command Ports（分页、取消、幂等、版本、授权提示）
 ├─ Session/Auth Adapter（短期凭据句柄；不持久化秘密）
-├─ Run Event Projection（有界游标、去重、重连与 drain）
+├─ Owner Event Projection（有界游标、去重、重连与 drain；旧 Run event 仅作内部兼容）
 └─ Plugin UI Host（版本化 manifest + 隔离 capability bridge；无任意 native code）
        ↓ 同一版本化 API / owner events
 Rust 服务 owner → DB/RLS + transactional Outbox/Inbox → 其他 owner/BI/Runtime
@@ -184,7 +198,7 @@ Rust 服务 owner → DB/RLS + transactional Outbox/Inbox → 其他 owner/BI/Ru
 
 | 热路径 | 设计约束 | 验收证据 |
 |---|---|---|
-| Project/Run/Worktree 树 | 只加载已展开节点；列表虚拟化、固定/测量行高、少量 overscan；筛选服务端分页或增量索引；禁止一次性构造完整 Project×Run×Worktree×Branch 树。 | 记录不同节点规模下首屏/滚动/展开延迟、峰值 RSS 和取消后残留；性能预算由 UI-0 实测定版。 |
+| Project/Lane/Worktree 树 | 只加载已展开节点；列表虚拟化、固定/测量行高、少量 overscan；筛选服务端分页或增量索引；禁止一次性构造完整 Project×Lane×Worktree×Branch 树。 | 记录不同节点规模下首屏/滚动/展开延迟、峰值 RSS 和取消后残留；性能预算由 UI-0 实测定版。 |
 | Task/Inbox/Run 列表 | 保持 Group DD 已定的每页 12 条、单响应 2 MiB、最多 100 页；按需请求，当前页与恢复所需状态有界缓存，不把所有历史页保存在 UI 内存。 | 验证页切换、快速筛选、并发取消、响应过大拒绝及恢复存储额度。 |
 | 事件与多 Agent 状态 | 用版本化 cursor/sequence 增量更新；按 Run 公平限流；UI 只留当前 projection 和有界去重窗口；断线使用 resume hint 并从 owner 重取。 | 长时间运行、断线恢复、重复/缺口事件、慢消费者、取消/drain 下的 RSS 与一致性记录。 |
 | CLI/终端输出 | 每个 Session 输出采用字节和行双重上限的环形缓冲；不可见面板暂停渲染并按策略限流；消费者慢时施加背压；不保留无限滚屏或把完整日志复制到多个组件。上限由 Runtime/Profile 固定并展示。 | 压力下 bounded RSS、可取消、重接后的游标正确；清理 Session 后释放 PTY、任务、输出 buffer 和订阅。 |
@@ -199,14 +213,16 @@ Rust 服务 owner → DB/RLS + transactional Outbox/Inbox → 其他 owner/BI/Ru
 
 | Phase | 交付 | 依赖 | 完成门 |
 |---|---|---|---|
-| UI-0 Rust UI 架构与基准 | 角色任务流、低保真页面图、Rust 渲染器技术原型、目标机器/数据集、内存/延迟预算草案、UI Architecture ADR。 | 当前文档与桌面壳审计。 | 同一原型完成树/卡片/画布剖析；预算、技术选型、插件隔离和测试方式经过评审；没有把 WebView 原型误标为 Rust 前端完成。 |
-| UI-1 Project 与 Worktree 管理导航 | Project 选择/授权、Run 树、Worktree focus、Branch freshness 叶、Project Worktree Index、键盘与虚拟列表。 | UI-0；Run/Worktree 目录合同；WLD-0/1 的 API 按能力逐步开放。 | 有/无宿主、有/无 Worktree、陈旧 Branch、多人并行/锁/冲突、权限变化及空/错误态均清晰；导航不会将 Worktree 操作错绑到其他 Run。 |
-| UI-2 Run Shell 与跨 App 上下文 | 未选 Worktree 的 Project/Run 摘要态；选中 Worktree 后的完整同级 App tabs；右侧检查器；WORKTREE/GLOBAL 底栏聊天；统一 context 切换与取消。 | UI-1；RunContext/EntityRef/owner API。 | 无 focus 时绝不挂载 Run App tabs/content；有效 Worktree focus 后才开放 tabs；每个写动作重新授权；Global 目标逐项校验；旧响应不会覆盖新 scope。 |
-| UI-3 Task Card 与卡内 CLI | Inbox/Task Card 详情、Agent 分配、计划/依赖、Session 生命周期、受控终端、取消/恢复、验证与结果证据。 | UI-2；WLD-0/2，Hook/Runtime/sandbox gates。 | 当前 Task/Run/Worktree/Session 匹配才可输入；缺执行准入/provisioner/sandbox/Hook/预算时禁用并说明；独立验证和结果回写未接通前不标“可用”。 |
-| UI-4 Infinite Canvas 与协作对象 | Run Canvas、WorkItem/Worktree/Branch/BI typed refs、关系检查器、从 Canvas 建 Task 的复合命令、跳转与回链。 | UI-2；Canvas 与 WorkItem owner contracts；WLD-2 中涉及 Task 的复合命令。 | Canvas 与 Task Card 同级；布局与业务关系分离；引用逐次授权；跨 owner 失败不留孤儿对象；大画布遵守视口/内存界限。 |
-| UI-5 Workflow、Schedule、Hooks 与 Plugin Apps | Workflow/Loop 状态；Schedule Rule 配置与执行分态；高级设置 Hooks 和全局未保存草稿守卫；Plugin Registry/热插拔/capability 可视化、授权撤销。 | UI-2；WLD-3/5；Plugin manifest/runtime contract。 | hostless Run 可配置规则只在 Rust/PostgreSQL acceptance 完成后展示为可用配置；明确它没有触发/Occurrence/执行能力。确认守卫覆盖全部离开路径；checkpoint 不作业务事实；resume/retry 复验权限、策略和幂等；核心 Hook 不可被插件削弱；卸载取消并 drain 在途插件调用。 |
-| UI-6 BI/Benchmark 与 Infrastructure 可视化 | Coverage-aware BI/Benchmark；Run/Host/Cluster/Instance/Reservation/readiness 分层详情和故障深链。 | UI-2；WLD-4/6；版本化指标和 Infrastructure Profile。 | Unknown/partial 不显示成功；host 与 cluster 容量分开；Run 固定 cluster generation；测试 Multipass inventory 仍最多 2 条记录，无自动清理。 |
-| UI-7 发布质量与 Rust 桌面替换 | 主要路径端到端验收、键盘/读屏/缩放、恢复与性能复测、打包/升级/迁移说明、Web/Rust 客户端一致性矩阵。 | UI-0..6；WLD-7 对应产品事实/owner 门关闭。 | Rust 1.99.1 工具链门、授权/目标 DB/runtime、性能与内存预算、恢复/取消、插件隔离和真实数据验收均有证据；未通过的功能在界面中保持禁用。 |
+| UI-0 Rust UI 架构与基准 | 角色任务流、低保真页面图、Rust 渲染器技术原型、目标机器/数据集、内存/延迟预算草案、UI Architecture ADR。 | 当前文档与桌面壳审计。 | 同一原型完成 Project/Lane 树、卡片/画布剖析；预算、技术选型、插件隔离和测试方式经过评审；没有把 WebView 原型误标为 Rust 前端完成。 |
+| UI-1 Project/Lane 与 Worktree 导航 | Project 选择/授权、Lane 树、Worktree focus、Branch freshness 叶、Project Worktree Index、键盘与虚拟列表。 | UI-0；Lane/Worktree 目录合同；owner API 按能力逐步开放。 | 有/无宿主、有/无 Worktree、陈旧 Branch、多人并行/锁/冲突、权限变化及空/错误态均清晰；导航不会将 Worktree 操作错绑到其他 Lane。 |
+| UI-2 Lane workspace 与跨 app 上下文 | 未选 Worktree 的 Project/Lane 摘要态；选中 Worktree 后的 Lane app tabs；右侧检查器；WORKTREE/GLOBAL 底栏聊天；统一 context 切换与取消。 | UI-1；Lane identity/EntityRef/owner API；旧 RunContext 兼容映射。 | 无 focus 时绝不挂载 Lane app tabs/content；有效 Worktree focus 后才开放 tabs；每个写动作重新授权；GLOBAL 目标逐项校验；旧响应不会覆盖新 scope。 |
+| UI-3 Worktree 生命周期控制 | create/import/rebind/archive/restore/cleanup 面板、操作预览、阻断项、确认、幂等 identity、receipt 和 reconciliation。 | UI-2；可信 provider、Lane↔Worktree binding owner、目标 DB/RLS 与 durable receipt。 | 缺 owner、provider、授权、目标 DB/RLS 或 receipt 时保持 disabled；unknown/stale 不执行破坏操作；恢复与清理均基于 owner 事实。 |
+| UI-4 Task Card 与卡内 CLI | Backlog/Sprint 中的 Task Card 子窗口、Agent 分配、计划/依赖、Session 生命周期、受控终端、取消/恢复、验证与结果证据。 | UI-2；Task/Session owner、Hook/Runtime/sandbox gates。 | Task Card 是 Branch 子项且不是 Lane app tab；当前 Task/Worktree/Session 匹配才可输入；缺执行准入/provisioner/sandbox/Hook/预算时禁用；独立验证和结果回写未接通前不标“可用”。 |
+| UI-5 Canvas | Lane Canvas、WorkItem/Worktree/Branch/BI typed refs、关系检查器、从 Canvas 建 Task 的复合命令、跳转与回链。 | UI-2；Canvas 与 WorkItem owner contracts。 | Canvas 是 Lane app；Task Card 是 Backlog 子窗口；两类 memory scope 分离；布局与业务关系分离；引用逐次授权；跨 owner 失败不留孤儿对象；大画布遵守视口/内存界限。 |
+| UI-6 Workflow/Hooks/BI/Plugins/Infrastructure | Workflow/Loop、Schedule、可视化 Hooks、BI/Benchmark、插件 capability/lifecycle、Host/Cluster 分层状态。 | UI-2；WLD owner 和基础设施 owner。 | Schedule 配置态与执行态分开；Hooks native fail-closed；BI coverage/freshness 明示；插件撤销先停新调用并 drain；Host/cluster 容量分开，guest readiness 不解锁执行。 |
+| UI-7 发布质量与 Rust 桌面替换 | 主要路径端到端验收、键盘/读屏/缩放、恢复与性能复测、打包/升级/迁移说明、Web/Rust 客户端一致性矩阵。 | UI-0..6、UI-8、UI-9；各自 owner gate 关闭。 | Rust 1.99.1 工具链门、授权/目标 DB/runtime、性能与内存预算、恢复/取消、插件隔离和真实数据验收均有证据；未通过的功能在界面中保持禁用。 |
+| UI-8 Worktree IDE file workspace | Worktree-authorized file list/edit, semantic outline and Patch view. | UI-2; authorized file bridge, current ACL and bounded edit-session contract. | Every open/read/write is path-limited and owner-authorized with symlink containment, revision fence, audit receipt, cancellation and recovery. |
+| UI-9 分级记忆 UI | Task Card/Canvas/authorized parent-scope/user-global entry points, review and forget flow. | UI-2/UI-4/UI-5; memory SRS/BD, Memory Owner, ACL/revision API and durable receipts. | Separate scopes; no sibling-card or Canvas/Task auto-read; explicit approval/promotion; auth before retrieval; Run receives a fixed snapshot only. FR-MM remains Draft/AC NOT_RUN, so current UI is unavailable. |
 
 ### 8.1 v0.5 UI 规划：先后顺序与可审查产物
 
@@ -225,7 +241,9 @@ Rust 服务 owner → DB/RLS + transactional Outbox/Inbox → 其他 owner/BI/Ru
 
 本轮交付状态：UI-2 的 no-focus 挂载门、授权 Worktree 首页面、禁预取规范链接和 WORKTREE/GLOBAL 焦点门已实现；两项聚焦 Vitest、TypeScript、CypherGraph Guardian 和 diff whitespace checks 通过。UI-2 仍未完成完整右侧工作区、跨 App inspector、目录分页/搜索、聊天发送及 Browser Back/Forward。WLD-3 本轮仅加 Occurrence 快照持久化 CHECK；静态契约测试通过 3/3，数据库与 Rust 验收未运行。以上均不替代 UI-0 的 Rust 渲染器与资源基准；本文件 v0.5 新增 UI 状态矩阵和下一轮排序，不代表这些工作已实现。
 
-## 8.2 v0.6 新版 UI 规划：多 Agent Worktree 控制台
+> **历史快照边界：** §8.2–§8.5 保存 2026-10 的 v0.6–v0.9 规划和证据，内部保留旧 Run 用语及当时状态，不代表当前产品层级。当前 UI 合同见 §§0–7、§9；历史内容只用于追溯，不覆盖本版本合同。
+
+## 8.2 v0.6 新版 UI 规划：多 Agent Worktree 控制台（历史快照）
 
 ### 规划目标与版本边界
 
@@ -499,20 +517,23 @@ Rust 桌面目标以有界内存与可取消并行为硬条件：首屏只取 Pr
 所有性能敏感后台工作继续遵守按 Project/Run 公平份额、有界队列与字节、优先级、背压、generation、取消/drain；工作流事实由业务 owner 持久化，LangGraph/checkpoint 或本地投影不替代 Run 授权与业务事实。
 ## 9. 总体验收清单
 
-- 导航顺序恒为 Project → Engineering Run → Worktree → Branch；Project 是第一层，Branch 是 Worktree 子层，不以宿主连接状态改序。
-- 选 Run 而无 Worktree focus 时只查看 Project/Run 摘要与 Worktree 清单，不显示任何 Run App tabs/content；点击有效 Worktree 后才显示 Inbox、Work Items、Task Cards、Canvas、Workflow、BI/Benchmark、Plugin 等同级 tabs。
-- Task Card 与 Canvas 在 Run 层同级；CLI 只从 Task Card 内进入，并持有正确 Task/Run/Worktree/Session 身份。
-- Chat Bar 固定并显式选择 WORKTREE/GLOBAL；GLOBAL 只扩大候选范围，不扩大授权。
+- 主导航顺序恒为 Project → Lane → Worktree → Branch；Lane 不依赖远端 Branch 身份创建和授权；Branch 表示本地 checkout ref/state。
+- 未选 Worktree 时仅显示 Project/Lane 摘要与 Worktree 清单，不显示 Lane app 内容；验证 Worktree 后显示 Backlog/Sprint、Canvas、Workflow/LangGraph、BI/Benchmark 与获授权 Plugins。
+- Task Card 是 Branch 子项，在 Backlog 内作为可关闭子窗口打开；Canvas 是 Lane app，不是 Task Card 的同级 tab。CLI 只从 Task Card 内进入，并继承当前 Worktree、Task 和经兼容层映射的内部 Run/Session 身份。
+- 记忆入口按 Task Card、Canvas、Worktree、Lane、Project、actor-private user-global 分 scope；不自动跨 scope/兄弟卡读取，不因 GLOBAL chat 开放授权。Memory SRS/BD 尚为 Draft，故 UI、检索、晋升与 forget 当前全部 OPEN/NOT_RUN。
+- Chat Bar 固定并显式选择 WORKTREE/GLOBAL；GLOBAL 不扩大记忆或资源授权。
 - Schedule 面板把 Rule 配置状态与 trigger、Occurrence、Run admission、executor 状态分开；没有远端 Branch 的 Run 可配置规则，但不能据此显示为可执行。目标 Worktree、Task、Profile、HookSet 和 run-as 授权仍需有效。
 - Hook 草稿的 Leave/Stay 保护不得在用户选择 Stay 时关闭菜单、改写最近访问记录或丢失焦点；普通同源内容链接批准后走 SPA push，Stay 不调用链接回调。浏览器 Back/Forward 仍未保护，必须显式列为限制并在进一步实现后单独验收。
-- Worktree Index、Run、Task、Canvas、Workflow、BI、Plugin、Hook、Infrastructure 状态均指向单一 owner 数据/API；跨 App 变更返回 receipt、version 和可审计结果。
-- Worktree 生命周期按钮仅连接 Run-scoped API；无真实 provider、Run Repository binding、目标 DB/RLS 与有效 receipt owner 时保持 disabled，不回退到已关闭的 Project-scoped API。
+- Worktree Index、Lane、Task、Canvas、Workflow、BI、Plugin、Hook、Infrastructure 状态均指向单一 owner 数据/API；跨 app 变更返回 receipt、version 和可审计结果。
+- Worktree 生命周期按钮只调用已授权的 owner API；无真实 provider、有效绑定、目标 DB/RLS 与 receipt owner 时保持 disabled，不回退到已关闭的旧 API。
 - 多 Agent 工作区能区分运行中、等待、冲突、锁定、授权撤销、资源不足、状态未知和已完成；状态来自可信服务，陈旧数据带时间戳。
 - UI 加载、缓存、列表、事件订阅、终端输出、图表和插件资源均有界；所有长任务可取消并在取消后释放资源。
 - 关键操作具备键盘可达、焦点恢复、可读状态、错误恢复与确认；颜色不是唯一状态信号。
 - 所有尚缺生产 provider、身份、sandbox、目标数据库、Hook、consumer 或 BI coverage 的功能明确标为 unavailable/partial/unknown，不使用演示数据伪装成功。
 
 ## 10. 已知差距与待决项
+
+以下原有测量和源码缺口条目记录于 2026-10，保留为历史 snapshot；在用于当前实现或验收判断前须按最新代码重新核验。当前新增 memory SRS/BD 仍为 Draft，所有 memory 实现与 UI 验收均未运行。
 
 1. Rust 原生桌面渲染器尚未通过原型比较；UI-0 前不固定具体框架。
 2. 当前 Tauri + React/Vite 桌面原型的 Worktree/Canvas 数据与部分 IPC 仍是 fixture/preview 路径；Worktree 可视化没有视口裁剪。旧界面仅作交互参考，不能把样例记录带入生产路径或当作 Rust 桌面性能基线。
@@ -523,11 +544,13 @@ Rust 桌面目标以有界内存与可取消并行为硬条件：首屏只取 Pr
 7. Project 投影当前只有 ID/role；Run Worktree projection 缺 lock、dirty/ahead/behind、observed-at、Branch freshness 与 assignment receipt。Project Worktree Index 缺 Engineering Run ID，创建/导入也没有 Run binding receipt。补齐 owner/API 合同前，不得把这些字段作为生产事实或开放 Run 级生命周期操作。
 8. 旧 Group 路由可回退至本地 store/预览；当前 BI 面板是任务事件视图，Canvas 未装配到 canonical Run Shell。仅凭这些现象不得声称完整 App 集成、BI/Benchmark 或生产数据闭环。
 9. WLD-1 Run-scoped lifecycle API 还没有真实 provider、Run↔Worktree binding writer 和目标数据库验收；现有 UI 未迁移至这些路径。Run API 与旧 Project API 的表面存在不可作为 UI 可用能力证明。
+10. 分级记忆 UI、Memory Owner/API、scope authorization 与持久化/失效 receipt 尚未实现或验收；范围与验收 ID 见 SRS/BD-MEMORY-MANAGEMENT-001，FR 为 Draft、AC 为 NOT_RUN。入口不得表示成已可用功能。
 
 ## 11. 修订历史
 
 | 版本 | 日期 | 修订人 | 内容 | 触发 |
 |---|---|---|---|---|
+| v2.4 | 2026-12-03 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 按当前产品合同将活动 UI 设计更新为 Project → Lane → Worktree → Branch；确定 Task Card 是 Branch 子项且在 Backlog 中作为可关闭子窗口打开，Canvas 为 Lane app。补入分级记忆 UI 入口、隔离与审批边界并链接 Draft SRS/BD；保留 §8.2–§8.5 为历史快照；本轮未运行测试/数据库/部署/性能验收。 | `docs/briefs/wbs-ui-contract-20261203.md`; `scripts/automation/dispatcher.py` |
 | v2.3 | 2026-10-22 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 记录基于当前 dev `df1c22f6` 的隔离候选及三次既有 shared-Web run 审计；标明 driver provenance、R1 warm FCP 与 inventory 缺口，并保留 native/Rust 性能、renderer、阈值和 UI-0 全部发布门。 | UI0 evidence integration candidate |
 | v2.2 | 2026-10-22 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 记录 UI-1/UI-2 commit rebased onto UI-0 并 fast-forward 到本地 dev 的 HEAD `4dcf567d`；WBS 和阶段报告均同步 35/35 八套件结果及仍开放的授权/读屏/真实性能门。 | 完成 UI WBS 当前批次集成 |
 | v2.1 | 2026-10-22 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 提交前自审恢复 ProjectRunTree 对 Project 选择、Project/Run 独立展开和 ArrowRight 键盘展开的直接回归测试；八个 UI-1/UI-2 suites 重新验证为 35/35，typecheck 与 CypherGraph Guardian 通过。 | UI 自审发现局部测试覆盖被替换 |
