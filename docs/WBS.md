@@ -1,6 +1,6 @@
 # Star WBS
 
-> **状态核对基线：** `dev@233734cc11a981835e316c468d5518567026b317`（2026-12-03）。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
+> **状态核对基线：** `dev@67665384d7ddd49c52636771dbbe83d94945b604`（2026-12-04）。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
 
 | 编号 | 任务 | 负责人 | 预定开始 | 预定结束 | 实际结束 | 工数(人日) | 进度% | 状态 |
 |---|---|---|---|---|---|---|---|---|
@@ -87,6 +87,7 @@
 | 6 | Agent 与自动化能力实装 | Ulysses |  |  |  |  |  | 进行中 |
 | 6.1 | LangGraph TMO 7 节点、SA-10 与 /api/tmo 端点 | Ulysses |  |  | 2026-09-05 |  | 100 | 已完成 |
 | 6.2 | STAR Agent Runtime 双模式实装骨架 (Python LangGraph 语义 28 模块 3943 行 + Rust ECS 骨架 3390 行, 136+52 tests) | Ulysses |  |  | 2026-11-14 |  | 90 | 进行中 |
+| 6.2.1 | Rust Scheduler 有界 Ready Queue（提供 RuntimeConfig 构造与 5 种溢出结果；Persist/Delay 明确交接调用方，不冒充已持久化；去重、优先级淘汰；7 unit + 52 integration tests、fmt、clippy 通过） | Ulysses |  |  | 2026-12-04 |  | 100 | 已完成 |
 | 6.3 | Sub-task Binding 实装 (M-26..M-33 8 模块 + 3 DDL + UI modal/API, 71 tests) | Ulysses |  |  | 2026-11-14 |  | 90 | 进行中 |
 | 6.4 | PreToolUse 安全拦截层（guardian） | Ulysses |  |  | 2026-09-10 |  | 100 | 已完成 |
 | 6.5 | 子代理 Sandbox | Ulysses |  |  |  |  |  | 进行中 |
