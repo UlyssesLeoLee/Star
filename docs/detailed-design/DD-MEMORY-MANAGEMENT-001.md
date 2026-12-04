@@ -1,6 +1,6 @@
 # DD-MEMORY-MANAGEMENT-001 — 记忆范围与生命周期详细设计
 
-> 版本：v0.2，2026-12-04；状态：设计基线候选 / 实现仍关闭、尚未授权 / AC-MM-01..08 NOT_RUN。
+> 版本：v0.3，2026-12-04；状态：设计基线候选（独立复核与整改完成） / 实现仍关闭、尚未授权 / AC-MM-01..08 NOT_RUN。
 > 本文定义可实现的逻辑合同，不表示相关 owner API、数据库、索引、Memory Runtime、UI 或 provider 已接入。
 > 上游：[SRS-MEMORY-MANAGEMENT-001](../requirements/SRS-MEMORY-MANAGEMENT-001.md)、[BD-MEMORY-MANAGEMENT-001](../basic-design/BD-MEMORY-MANAGEMENT-001.md)、[TD-MEMORY-MANAGEMENT-001](../test-design/TD-MEMORY-MANAGEMENT-001.md)。
 
@@ -234,3 +234,4 @@ Run snapshot 最小状态为 `assembling → pinned → consuming → cancel_req
 |---|---|---|---|
 | v0.1 | 2026-12-04 | 首次建立逻辑 owner API/receipt、数据分类、状态机、idempotency、auth-first retrieval、forget、Run snapshot、错误恢复与实施门；审批策略采用保守默认，未声称用户既有裁决。 | 架构师 (Mavis 接手 agent per DEC-008) — 待主代理独立复核 |
 | v0.2 | 2026-12-04 | 明确历史源码审计与当前路由证据的时点边界；将 durable Outbox、consumer checkpoint/waterline 与 gap ledger 明确列为 Transaction 并补充 owner-local commit/ACK 语义；实现保持关闭且未授权。 | Phase 10 独立复核修正 |
+| v0.3 | 2026-12-04 | 记录父代理与独立 agent 完成 P1/P2 复核并接受本 DD 作为设计基线候选。canonical owner/API、物理 schema/RLS、profile/KMS、Runtime/UI、目标 DB/部署与 AC-MM-01..08 仍 OPEN/NOT_RUN；不授权产品实现。 | 父代理及独立 agent 复核 |

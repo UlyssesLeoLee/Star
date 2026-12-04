@@ -5,7 +5,7 @@ MERGE (self:File {path:"docs/architecture/2026-11-15-lane-workspace/WBS-LANE-WOR
 */
 # WBS-LANE-WORKSPACE-001 — Lane 工作空间收敛与授权上下文统一
 
-> 当前版本：v1.14（2026-12-04）。Phase 10 的需求、基本/详细设计与测试计划已形成待独立复核的设计基线；实现 OPEN、全部 AC NOT_RUN，不构成实现授权。
+> 当前版本：v1.15（2026-12-04）。Phase 10 的需求、基本/详细设计与独立复核已完成；实现 OPEN、全部 AC NOT_RUN，不表示产品能力完成或授权实现。
 
 日期: 2026-11-15 · 触发: 用户 8 大部分需求 (产品导航/Lane 上下文、工作空间布局、看板收敛、
 Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施验收)
@@ -108,7 +108,7 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
 - [ ] 9.3 **提案候选范围，未批准：** 若后续批准写入，再定义 owner revision/CAS、fencing、撤权、Worktree 切换、取消、断线恢复与持久回执；在 owner/provider 与授权链未证实前，不开放编辑写入。
 - [ ] 9.4 **批准与追踪门：** 先取得/建立可追溯的批准 FR/AC、基本设计、详细设计和测试设计，再决定实现与验收范围；当前未找到此 bridge 的专属追踪，不在本 WBS 虚构 ID。未来验证需由批准后的追踪定义，单测、UI 预览或内核健康探测本身不构成 owner/环境验收。
 
-### Phase 10 — 记忆范围设计与后续实施准备（设计产物完成 / 独立复核待完成 / 实施 OPEN / AC NOT_RUN）
+### Phase 10 — 记忆范围设计与后续实施准备（设计产物与独立复核完成 / 实施 OPEN / AC NOT_RUN）
 
 > 追踪：[SRS-MEMORY-MANAGEMENT-001](../../requirements/SRS-MEMORY-MANAGEMENT-001.md) FR-MM-001～010 / AC-MM-01～08；[BD-MEMORY-MANAGEMENT-001](../../basic-design/BD-MEMORY-MANAGEMENT-001.md)、[DD-MEMORY-MANAGEMENT-001](../../detailed-design/DD-MEMORY-MANAGEMENT-001.md)、[TD-MEMORY-MANAGEMENT-001](../../test-design/TD-MEMORY-MANAGEMENT-001.md)。[记忆管理源码审计](../../reviews/MEMORY-MANAGEMENT-SOURCE-AUDIT-001.md) 是 `dev@e18d9138`（2026-12-03）的历史快照，其中 F-01“Memory route mounted”只适用于该基线。当前核对快照 `dev@e92ed619`（含 `437d700c`）已从 legacy 与 production router assembly 排除 Memory CRUD，`production_router` 源码含 GET/POST 404 回归断言；这只覆盖被测试的路由组装，不证明 scoped durable Memory capability 或部署 ingress/proxy 路由安全。历史审计对 handler 不安全的观察只代表重新挂载时的潜在风险，不表示当前存在可达端点；该回归断言是否实际执行仍未验证。SRS/BD/DD/TD 覆盖逻辑 scope/owner、审批默认、lineage/receipt、W/T/M、Run snapshot、UI 与测试映射；这些是设计产物，不代表产品批准或实现。Memory Owner 是记忆派生数据的逻辑 owner；源资源 owner、Context Owner 与 Run owner 分别保留其权威事实和事务边界。Project canonical owner API、物理 Memory schema/index/RLS、owner currentness receipts、profile/KMS、Runtime snapshot 等目标能力尚未证明；G04 的 legacy 状态文档已完成对账，但仍不满足本 Phase 的 scoped durable memory 目标。实现、目标环境与所有 AC 保持 OPEN/NOT_RUN，不在 owner/profile/storage/Runtime 门禁前授权实现。
 
@@ -118,7 +118,9 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
 - [x] 10.4 Lineage、保留与 invalidation — 设计定义 source identity/revision/digest、authorization/currentness receipt 引用、owner-local event/receipt、幂等/乱序/gap、W/T/M 生命周期和 partial/unknown 阻断。物理 schema/index、完整逐表 RLS、target DB migrations、source Outbox/Inbox 与备份/密钥策略保持 OPEN。映射 FR-MM-003/006/008/009、AC-MM-03/06/07；设计 BD §4/§6/§7、DD §3/§6/§9，测试 TD §2/§3.2。设计产物完成 / 实现 OPEN / AC NOT_RUN。
 - [x] 10.5 Run snapshot、预算与取消 — 设计定义精确 MemoryRef、Run owner 不可变 RunMemorySnapshot、scope allowlist、owner fences、profile/version/digest、预算、消费与 cancel/drain receipt，以及工具副作用提交点复验。Runtime/Run owner 接口、profile 数值与真实运行中撤权验收保持 OPEN。映射 FR-MM-010、AC-MM-08；设计 BD §5/§6/§9、DD §1.3/§6.3/§8，测试 TD §2/§3.1/§3.3。设计产物完成 / 实现 OPEN / AC NOT_RUN。
 - [x] 10.6 UI 入口与范围提示 — 设计定义 Backlog Task Card 子窗口、当前 Canvas、已授权 Project/Lane/Worktree 与 actor-private user-global Preferences 入口；显示 scope、provenance、approval/owner receipt、status、forget impact；未接 owner 时禁用读写。不新增 Lane 顶层 tab，不把 GLOBAL chat 当 user-global 授权。真实 UI 与 owner APIs 接线保持 OPEN。映射 FR-MM-001/002/004/005/006/009、AC-MM-01/02/04/05/06/07；设计 BD §8、DD §7，测试 TD §2/§3.3。设计产物完成 / 实现 OPEN / AC NOT_RUN。
-- [ ] 10.7 验收和实施门 — FR-MM-001～010 已映射 AC-MM-01～08，并形成 SRS/BD/DD/TD 与 W/T/M 逻辑追踪；G04 legacy status trace sync 已完成（见 `docs/features/G04-agent-runtime.md`）。历史源码审计基线为 `dev@e18d9138`；当前 `dev@e92ed619` 已卸载 Memory CRUD，production_router 源码包含 GET/POST 404 回归断言，但该断言未在本轮执行且不证明部署级路由安全或 scoped durable capability。Phase 10 设计产物完成、独立复核待完成；AC-MM-01..08、owner/profile/storage/currentness/RLS/Run/UI/E2E/故障注入/目标环境验收全部 NOT_RUN。只有独立设计审查、实施门关闭及 AC 证据齐全后才可关闭。设计 DD §10/§11，测试 TD §4/§5。设计产物完成 / 独立复核与实现门 OPEN / AC NOT_RUN。
+- [ ] 10.7 验收和实施门 — FR-MM-001～010 已映射 AC-MM-01～08，并形成 SRS/BD/DD/TD 与 W/T/M 逻辑追踪；G04 legacy status trace sync 已完成（见 `docs/features/G04-agent-runtime.md`）。P1/P2 文档复核与整改已完成，见 10.7.1；owner/profile/storage 实施与 AC-MM-01..08 验收仍开放，见 10.7.2。总体 10.7 保持 OPEN；只有 10.7.2 的 owner/API、存储、安全、运行与 AC 证据全部满足后才可关闭。设计 DD §10/§11，测试 TD §4/§5。独立设计复核完成 / 实施门 OPEN / AC NOT_RUN。
+  - [x] 10.7.1 独立设计审查与追踪修复 — 父代理与独立 agent 已复核并接受 SRS/BD/DD/TD 作为设计基线候选。P1：源码审计标为历史基线 `dev@e18d9138`，补记 `dev@e92ed619` 的 Memory CRUD 路由卸载与 GET/POST 404 断言，并限定证据不覆盖 scoped durable capability 或部署级路由安全。P2：TD 10.4/10.6 FR/AC 与 WBS 子项对齐；DD §2/§3/§6 明确 Outbox、consumer checkpoint/waterline、gap ledger 的 Transaction 分类；澄清实现关闭状态及 WBS 设计/复核状态。修订 commit：`916402ecf27f2a8eb5dead19adcc777a14dff27d`。此项只关闭文档审查与追踪整改，不代表 Phase 10 总体或产品能力完成。
+  - [ ] 10.7.2 Owner/profile/storage 实施与 AC-MM-01..08 — OPEN / AC NOT_RUN。canonical owner API 与 currentness receipts、物理 schema/index/RLS、profile/KMS、Run Runtime 与 UI owner 接线、目标 PostgreSQL/部署、安全/故障/性能/AC 验收均未关闭；缺少任何 owner 或持久化事实时继续 fail closed，实施授权保持关闭。
 
 ## 2. 关键决策 (实施中记录)
 
@@ -148,3 +150,4 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
 | 2026-12-03 | v1.12 | 记录 Phase 10 文档级设计审查与 G04 legacy 状态 trace sync 已完成；链接源码审计与 fail-closed 路由修订，但说明路由回归测试 NOT_RUN，owner/schema/profile/目标环境验收仍开放 | 2026-12-03 Phase 10 继续执行 |
 | 2026-12-04 | v1.13 | 补齐 Phase 10 SRS/BD/DD/TD 设计与 FR/AC/WBS 追踪；把设计产物与实现/验收状态分开，记录审批保守默认，更新被前一修订漏改的版本头 | 2026-12-04 Phase 10 继续执行 |
 | 2026-12-04 | v1.14 | 将源码审计标为历史基线并补记当前 Memory CRUD 路由卸载与 404 断言的证据边界；明确 Phase 10 设计产物完成、独立复核待完成；同步 TD 追踪与 Outbox/checkpoint W/T/M 分类 | Phase 10 独立复核修正 |
+| 2026-12-04 | v1.15 | 记录 P1/P2 文档独立复核与整改完成，勾选 10.7.1；拆分并保留 10.7 总项、10.7.2 owner/profile/storage 实施及全部 AC 为 OPEN/NOT_RUN | 父代理及独立 agent 复核 |
