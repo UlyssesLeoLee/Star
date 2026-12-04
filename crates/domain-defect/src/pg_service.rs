@@ -1,9 +1,29 @@
-/* @cypher schema=1 source_sha256=d6a5a1299a2aff758417b0aa3e86ffd950c8b928f1da89ffd41f640179b73ee0
+/* @cypher schema=1 source_sha256=64b9426f5c16a32b0c8f76fcd1349ac64f04c151b380eb4a6edf4b8ed2fdad8f
 MERGE (self:File {path:"crates/domain-defect/src/pg_service.rs"})
 MERGE (svc:Type {id:"crates/domain-defect/src/pg_service.rs::PgDefectService",kind:"struct"})
 MERGE (self)-[:DEFINES]->(svc)
 MERGE (svc)-[:CALLS]->(indep:Symbol {id:"crates/domain-defect/src/lib.rs::check_defect_verify_capability"})
 MERGE (svc)-[:CALLS]->(fixer:Symbol {id:"crates/domain-defect/src/lib.rs::resolve_fixer_identity"})
+MERGE (transition:Symbol {id:"crates/domain-defect/src/pg_service.rs::transition_status_on_connection",kind:"function"})
+MERGE (require_version:Symbol {id:"crates/domain-defect/src/pg_service.rs::require_expected_lifecycle_version",kind:"function"})
+MERGE (validate_version:Symbol {id:"crates/domain-defect/src/pg_service.rs::validate_expected_lifecycle_version",kind:"function"})
+MERGE (missing_test:Symbol {id:"crates/domain-defect/src/pg_service.rs::tests::ut_ca_02_missing_expected_version_conflicts",kind:"test"})
+MERGE (stale_test:Symbol {id:"crates/domain-defect/src/pg_service.rs::tests::ut_ca_02_stale_expected_version_conflicts",kind:"test"})
+MERGE (current_test:Symbol {id:"crates/domain-defect/src/pg_service.rs::tests::ut_ca_02_current_expected_version_matches",kind:"test"})
+MERGE (range_test:Symbol {id:"crates/domain-defect/src/pg_service.rs::tests::ut_ca_02_out_of_range_expected_version_conflicts",kind:"test"})
+MERGE (self)-[:DEFINES]->(transition)
+MERGE (self)-[:DEFINES]->(require_version)
+MERGE (self)-[:DEFINES]->(validate_version)
+MERGE (self)-[:DEFINES]->(missing_test)
+MERGE (self)-[:DEFINES]->(stale_test)
+MERGE (self)-[:DEFINES]->(current_test)
+MERGE (self)-[:DEFINES]->(range_test)
+MERGE (transition)-[:CALLS]->(require_version)
+MERGE (transition)-[:CALLS]->(validate_version)
+MERGE (missing_test)-[:CALLS]->(require_version)
+MERGE (stale_test)-[:CALLS]->(validate_version)
+MERGE (current_test)-[:CALLS]->(validate_version)
+MERGE (range_test)-[:CALLS]->(validate_version)
 @endcypher */
 //! 缺陷管理 PostgreSQL 持久化适配器（Phase A.2）
 //!
@@ -287,6 +307,26 @@ async fn create_defect_on_connection(
     Ok(created)
 }
 
+fn require_expected_lifecycle_version(expected: Option<u32>) -> Result<u32, DefectError> {
+    expected.ok_or_else(|| {
+        DefectError::Conflict("状态变更缺少 expected_version；请刷新缺陷后重试。".to_string())
+    })
+}
+
+fn validate_expected_lifecycle_version(expected: u32, current: i32) -> Result<(), DefectError> {
+    let expected_db = i32::try_from(expected).map_err(|_| {
+        DefectError::Conflict(format!(
+            "版本冲突：期望版本 {expected} 超出可用范围，当前版本 {current}，请刷新后重试。"
+        ))
+    })?;
+    if current != expected_db {
+        return Err(DefectError::Conflict(format!(
+            "版本冲突：期望版本 {expected}，当前版本 {current}，请刷新后重试。"
+        )));
+    }
+    Ok(())
+}
+
 // =========================================================================
 // transition_status（owner 事务，版本乐观锁 + 受控状态机）
 // =========================================================================
@@ -298,6 +338,8 @@ async fn transition_status_on_connection(
     actor: &ActorContext,
 ) -> Result<Defect, DefectError> {
     set_transaction_scope(connection, actor).await?;
+    // 缺少版本必须在幂等查询前拒绝；请求摘要与回执绑定由 WBS-CA-03 处理。
+    let expected_version = require_expected_lifecycle_version(cmd.expected_version)?;
 
     lock_idempotency_key(connection, actor, &cmd.idempotency_key).await?;
     if let Some(existing) = lookup_idempotency(connection, actor, &cmd.idempotency_key).await? {
@@ -326,14 +368,7 @@ async fn transition_status_on_connection(
     }
     crate::check_project_access(actor, project_id)?;
 
-    if let Some(expected) = cmd.expected_version {
-        if version != expected as i32 {
-            return Err(DefectError::Conflict(format!(
-                "版本冲突：期望版本 {}, 当前版本 {}，请刷新后重试。",
-                expected, version
-            )));
-        }
-    }
+    validate_expected_lifecycle_version(expected_version, version)?;
 
     let from_status = DefectStatus::from_pg_str(status_str.as_str())
         .map_err(|_| DefectError::Internal(format!("未知缺陷状态: {status_str}")))?;
@@ -1344,6 +1379,34 @@ mod tests {
     //!   拒绝而读侧误报 unknown。
 
     use super::*;
+
+    #[test]
+    fn ut_ca_02_missing_expected_version_conflicts() {
+        let error = require_expected_lifecycle_version(None).unwrap_err();
+        assert!(matches!(error, DefectError::Conflict(_)));
+        assert!(error.to_string().contains("expected_version"));
+        assert!(error.to_string().contains("刷新"));
+    }
+
+    #[test]
+    fn ut_ca_02_stale_expected_version_conflicts() {
+        let error = validate_expected_lifecycle_version(4, 5).unwrap_err();
+        assert!(matches!(error, DefectError::Conflict(_)));
+        assert!(error.to_string().contains("期望版本 4"));
+        assert!(error.to_string().contains("当前版本 5"));
+    }
+
+    #[test]
+    fn ut_ca_02_current_expected_version_matches() {
+        assert!(validate_expected_lifecycle_version(5, 5).is_ok());
+    }
+
+    #[test]
+    fn ut_ca_02_out_of_range_expected_version_conflicts() {
+        let error = validate_expected_lifecycle_version(u32::MAX, 5).unwrap_err();
+        assert!(matches!(error, DefectError::Conflict(_)));
+        assert!(error.to_string().contains("超出可用范围"));
+    }
 
     #[test]
     fn ut_di_03_status_roundtrip_all_nine_values() {
