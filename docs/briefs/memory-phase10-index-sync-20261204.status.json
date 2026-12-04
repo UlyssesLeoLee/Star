@@ -1,0 +1,13 @@
+{
+  "task_id": "memory-phase10-index-sync-20261204",
+  "status": "planned",
+  "base_branch": "dev",
+  "base_sha": "0ebbf6f276c170926912bedc68e1331f3273e48f",
+  "brief_path": "docs/briefs/memory-phase10-index-sync-20261204.md",
+  "lanes": [
+    "codex/master-wbs-sync-20261204",
+    "codex/defect-ca04-doc-sync-20261204"
+  ],
+  "dispatcher_status": "not_invoked",
+  "dispatcher_reason": "Codex collaboration sub-agent dispatch is used; it is not the Mavis dispatcher."
+}
