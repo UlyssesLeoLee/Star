@@ -1,0 +1,9 @@
+{
+  "task_id": "defect-ca03-idempotency-20261204",
+  "agent": "worker",
+  "brief_path": "D:\\Star\\.worktrees\\defect-idempotency-20261204\\docs\\briefs\\defect-ca03-idempotency-20261204.md",
+  "started_at": 1796374284.079148,
+  "finished_at": 1796374284.0978136,
+  "exit_code": null,
+  "status": "deferred"
+}

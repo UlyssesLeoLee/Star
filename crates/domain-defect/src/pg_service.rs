@@ -1,29 +1,68 @@
-/* @cypher schema=1 source_sha256=64b9426f5c16a32b0c8f76fcd1349ac64f04c151b380eb4a6edf4b8ed2fdad8f
+/* @cypher schema=1 source_sha256=37f2f63511c16a2edc8593f9a7b43f0fda3a1c7d91bfa9f2823c844d946d6d89
 MERGE (self:File {path:"crates/domain-defect/src/pg_service.rs"})
 MERGE (svc:Type {id:"crates/domain-defect/src/pg_service.rs::PgDefectService",kind:"struct"})
 MERGE (self)-[:DEFINES]->(svc)
 MERGE (svc)-[:CALLS]->(indep:Symbol {id:"crates/domain-defect/src/lib.rs::check_defect_verify_capability"})
 MERGE (svc)-[:CALLS]->(fixer:Symbol {id:"crates/domain-defect/src/lib.rs::resolve_fixer_identity"})
 MERGE (transition:Symbol {id:"crates/domain-defect/src/pg_service.rs::transition_status_on_connection",kind:"function"})
+MERGE (create:Symbol {id:"crates/domain-defect/src/pg_service.rs::create_defect_on_connection",kind:"function"})
+MERGE (submit_verification:Symbol {id:"crates/domain-defect/src/pg_service.rs::submit_verification_on_connection",kind:"function"})
 MERGE (require_version:Symbol {id:"crates/domain-defect/src/pg_service.rs::require_expected_lifecycle_version",kind:"function"})
 MERGE (validate_version:Symbol {id:"crates/domain-defect/src/pg_service.rs::validate_expected_lifecycle_version",kind:"function"})
+MERGE (lock_key:Symbol {id:"crates/domain-defect/src/pg_service.rs::lock_idempotency_key",kind:"function"})
+MERGE (lookup_key:Symbol {id:"crates/domain-defect/src/pg_service.rs::lookup_idempotency",kind:"function"})
+MERGE (save_receipt:Symbol {id:"crates/domain-defect/src/pg_service.rs::save_defect_idempotency",kind:"function"})
+MERGE (request_digest:Symbol {id:"crates/domain-defect/src/pg_service.rs::request_digest_for_command",kind:"function"})
+MERGE (decode_receipt:Symbol {id:"crates/domain-defect/src/pg_service.rs::decode_idempotency_replay",kind:"function"})
+MERGE (idempotency_table:Table {id:"defect.command_idempotency"})
 MERGE (missing_test:Symbol {id:"crates/domain-defect/src/pg_service.rs::tests::ut_ca_02_missing_expected_version_conflicts",kind:"test"})
 MERGE (stale_test:Symbol {id:"crates/domain-defect/src/pg_service.rs::tests::ut_ca_02_stale_expected_version_conflicts",kind:"test"})
 MERGE (current_test:Symbol {id:"crates/domain-defect/src/pg_service.rs::tests::ut_ca_02_current_expected_version_matches",kind:"test"})
 MERGE (range_test:Symbol {id:"crates/domain-defect/src/pg_service.rs::tests::ut_ca_02_out_of_range_expected_version_conflicts",kind:"test"})
+MERGE (digest_test:Symbol {id:"crates/domain-defect/src/pg_service.rs::tests::ut_ca_03_command_digest_binds_operation_target_and_request",kind:"test"})
+MERGE (mismatch_test:Symbol {id:"crates/domain-defect/src/pg_service.rs::tests::ut_ca_03_replay_rejects_changed_request",kind:"test"})
+MERGE (tuple_test:Symbol {id:"crates/domain-defect/src/pg_service.rs::tests::ut_ca_03_verification_receipt_roundtrips_exactly",kind:"test"})
 MERGE (self)-[:DEFINES]->(transition)
+MERGE (self)-[:DEFINES]->(create)
+MERGE (self)-[:DEFINES]->(submit_verification)
 MERGE (self)-[:DEFINES]->(require_version)
 MERGE (self)-[:DEFINES]->(validate_version)
+MERGE (self)-[:DEFINES]->(lock_key)
+MERGE (self)-[:DEFINES]->(lookup_key)
+MERGE (self)-[:DEFINES]->(save_receipt)
+MERGE (self)-[:DEFINES]->(request_digest)
+MERGE (self)-[:DEFINES]->(decode_receipt)
 MERGE (self)-[:DEFINES]->(missing_test)
 MERGE (self)-[:DEFINES]->(stale_test)
 MERGE (self)-[:DEFINES]->(current_test)
 MERGE (self)-[:DEFINES]->(range_test)
+MERGE (self)-[:DEFINES]->(digest_test)
+MERGE (self)-[:DEFINES]->(mismatch_test)
+MERGE (self)-[:DEFINES]->(tuple_test)
 MERGE (transition)-[:CALLS]->(require_version)
 MERGE (transition)-[:CALLS]->(validate_version)
+MERGE (create)-[:CALLS]->(lock_key)
+MERGE (create)-[:CALLS]->(request_digest)
+MERGE (create)-[:CALLS]->(lookup_key)
+MERGE (create)-[:CALLS]->(save_receipt)
+MERGE (transition)-[:CALLS]->(lock_key)
+MERGE (transition)-[:CALLS]->(request_digest)
+MERGE (transition)-[:CALLS]->(lookup_key)
+MERGE (transition)-[:CALLS]->(save_receipt)
+MERGE (submit_verification)-[:CALLS]->(lock_key)
+MERGE (submit_verification)-[:CALLS]->(request_digest)
+MERGE (submit_verification)-[:CALLS]->(lookup_key)
+MERGE (submit_verification)-[:CALLS]->(save_receipt)
+MERGE (lookup_key)-[:CALLS]->(decode_receipt)
+MERGE (lookup_key)-[:READS]->(idempotency_table)
+MERGE (save_receipt)-[:WRITES]->(idempotency_table)
 MERGE (missing_test)-[:CALLS]->(require_version)
 MERGE (stale_test)-[:CALLS]->(validate_version)
 MERGE (current_test)-[:CALLS]->(validate_version)
 MERGE (range_test)-[:CALLS]->(validate_version)
+MERGE (digest_test)-[:CALLS]->(request_digest)
+MERGE (mismatch_test)-[:CALLS]->(decode_receipt)
+MERGE (tuple_test)-[:CALLS]->(decode_receipt)
 @endcypher */
 //! 缺陷管理 PostgreSQL 持久化适配器（Phase A.2）
 //!
@@ -37,6 +76,7 @@ use crate::{
     DefectListItem, DefectQueryPort, DefectSeverity, DefectStatus, DefectVerification,
     IdempotencyKey, SubmitVerificationCommand, TransitionDefectCommand, VerificationId,
 };
+use serde::{de::DeserializeOwned, Serialize};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -219,9 +259,13 @@ async fn create_defect_on_connection(
     set_transaction_scope(connection, actor).await?;
     crate::check_project_access(actor, cmd.project_id)?;
 
+    let request_hash = request_digest_for_command("create_defect", None, cmd)?;
+
     // 幂等锁：同一 key 的并发请求串行化
     lock_idempotency_key(connection, actor, &cmd.idempotency_key).await?;
-    if let Some(existing) = lookup_idempotency(connection, actor, &cmd.idempotency_key).await? {
+    if let Some(existing) =
+        lookup_idempotency(connection, actor, &cmd.idempotency_key, &request_hash).await?
+    {
         return Ok(existing);
     }
 
@@ -302,7 +346,14 @@ async fn create_defect_on_connection(
     // 保存幂等回执（失败则命令重试时返回缓存）
     let created = build_defect_from_row(defect_id, cmd, now);
     // G-11 / N-03: 回执存完整缺陷 JSON，幂等命中可原样回放。
-    save_defect_idempotency(connection, actor, &cmd.idempotency_key, &created).await?;
+    save_defect_idempotency(
+        connection,
+        actor,
+        &cmd.idempotency_key,
+        &request_hash,
+        &created,
+    )
+    .await?;
 
     Ok(created)
 }
@@ -340,12 +391,14 @@ async fn transition_status_on_connection(
     set_transaction_scope(connection, actor).await?;
     // 缺少版本必须在幂等查询前拒绝；请求摘要与回执绑定由 WBS-CA-03 处理。
     let expected_version = require_expected_lifecycle_version(cmd.expected_version)?;
+    let request_hash =
+        request_digest_for_command("transition_status", Some(defect_id.as_uuid()), cmd)?;
 
     lock_idempotency_key(connection, actor, &cmd.idempotency_key).await?;
-    if let Some(existing) = lookup_idempotency(connection, actor, &cmd.idempotency_key).await? {
-        if existing.id == defect_id {
-            return Ok(existing);
-        }
+    if let Some(existing) =
+        lookup_idempotency(connection, actor, &cmd.idempotency_key, &request_hash).await?
+    {
+        return Ok(existing);
     }
 
     // 读取当前状态与版本（FOR UPDATE 行锁，防止并发修改）
@@ -527,7 +580,14 @@ async fn transition_status_on_connection(
         .await?
         .ok_or_else(|| DefectError::NotFound(defect_id.as_uuid().to_string()))?;
     // 回执存完整缺陷 JSON。
-    save_defect_idempotency(connection, actor, &cmd.idempotency_key, &transitioned).await?;
+    save_defect_idempotency(
+        connection,
+        actor,
+        &cmd.idempotency_key,
+        &request_hash,
+        &transitioned,
+    )
+    .await?;
 
     Ok(transitioned)
 }
@@ -543,16 +603,14 @@ async fn submit_verification_on_connection(
     actor: &ActorContext,
 ) -> Result<(Defect, DefectVerification), DefectError> {
     set_transaction_scope(connection, actor).await?;
+    let request_hash =
+        request_digest_for_command("submit_verification", Some(defect_id.as_uuid()), cmd)?;
 
     lock_idempotency_key(connection, actor, &cmd.idempotency_key).await?;
-    if let Some(existing) = lookup_idempotency(connection, actor, &cmd.idempotency_key).await? {
-        // 幂等：返回原缺陷，验证记录需重新查询（此处简化为返回缺陷 + 空验证）
-        let verification = list_verifications_on_connection(connection, defect_id, actor)
-            .await?
-            .into_iter()
-            .next()
-            .ok_or_else(|| DefectError::NotFound("验证记录不存在".to_string()))?;
-        return Ok((existing, verification));
+    if let Some(existing) =
+        lookup_idempotency(connection, actor, &cmd.idempotency_key, &request_hash).await?
+    {
+        return Ok(existing);
     }
 
     // 读取当前缺陷（FOR UPDATE）
@@ -693,12 +751,10 @@ async fn submit_verification_on_connection(
     )
     .await?;
 
-    // 幂等回执（存完整权威缺陷 JSON，per G-11 / N-03）
+    // 原样回放必须同时固定本次缺陷快照和新建的验证事实。
     let defect = load_defect_row(connection, defect_id)
         .await?
         .ok_or_else(|| DefectError::NotFound(defect_id.as_uuid().to_string()))?;
-    save_defect_idempotency(connection, actor, &cmd.idempotency_key, &defect).await?;
-
     let verification = DefectVerification {
         id: verification_id,
         defect_id,
@@ -711,7 +767,17 @@ async fn submit_verification_on_connection(
         deleted_at: None,
     };
 
-    Ok((defect, verification))
+    let receipt = (defect, verification);
+    save_defect_idempotency(
+        connection,
+        actor,
+        &cmd.idempotency_key,
+        &request_hash,
+        &receipt,
+    )
+    .await?;
+
+    Ok(receipt)
 }
 
 // =========================================================================
@@ -940,14 +1006,18 @@ async fn lock_idempotency_key(
     Ok(())
 }
 
-async fn lookup_idempotency(
+async fn lookup_idempotency<T>(
     connection: &mut PgConnection,
     actor: &ActorContext,
     key: &Option<IdempotencyKey>,
-) -> Result<Option<Defect>, DefectError> {
+    request_hash: &[u8],
+) -> Result<Option<T>, DefectError>
+where
+    T: DeserializeOwned,
+{
     let Some(key) = key else { return Ok(None) };
-    let row: Option<(Uuid, Vec<u8>, serde_json::Value)> = sqlx::query_as(
-        r#"SELECT defect_id, request_hash, response_body FROM defect.command_idempotency
+    let row: Option<(Vec<u8>, serde_json::Value)> = sqlx::query_as(
+        r#"SELECT request_hash, response_body FROM defect.command_idempotency
            WHERE tenant_id=$1 AND actor_id=$2 AND idempotency_key=$3 AND expires_at>now()"#,
     )
     .bind(actor.tenant_id)
@@ -958,41 +1028,34 @@ async fn lookup_idempotency(
     .map_err(|e| DefectError::Internal(e.to_string()))?;
 
     match row {
-        Some((defect_id, _request_hash, _response_body)) => {
-            // G-11 / N-03: 幂等命中必须返回**完整权威事实**。
-            // 优先从 DB 读当前行（权威）；回退到缓存的 response_body。
-            // 绝不返回 stub（空标题/空现象/nil reporter）。
-            if let Some(defect) = load_defect_row(connection, crate::WorkItemId(defect_id)).await? {
-                return Ok(Some(defect));
-            }
-            match serde_json::from_value::<Defect>(_response_body) {
-                Ok(defect) => Ok(Some(defect)),
-                Err(e) => Err(DefectError::Internal(format!(
-                    "幂等回执反序列化失败（defect_id={defect_id}）：{e}"
-                ))),
-            }
+        Some((stored_hash, response_body)) => {
+            decode_idempotency_replay(&stored_hash, request_hash, response_body).map(Some)
         }
         None => Ok(None),
     }
 }
 
-async fn save_defect_idempotency(
+async fn save_defect_idempotency<T>(
     connection: &mut PgConnection,
     actor: &ActorContext,
     key: &Option<IdempotencyKey>,
-    defect: &Defect,
-) -> Result<(), DefectError> {
+    request_hash: &[u8],
+    response: &T,
+) -> Result<(), DefectError>
+where
+    T: Serialize + ?Sized,
+{
     let Some(key) = key else { return Ok(()) };
-    // G-11 / N-03: 回执存**完整缺陷 JSON**（可原样回放），而非仅 defect_id。
-    let body = serde_json::to_value(defect).map_err(|e| DefectError::Internal(e.to_string()))?;
-    // G-11: request_hash 必须是**请求摘要**（原实现绑的是 key 本身，永不比对）。
-    let request_hash = request_digest_for_defect(defect);
-    sqlx::query(
-        r#"INSERT INTO defect.command_idempotency
+    let body = serde_json::to_value(response).map_err(|e| DefectError::Internal(e.to_string()))?;
+    let result = sqlx::query(
+        r#"INSERT INTO defect.command_idempotency AS stored
              (tenant_id, actor_id, idempotency_key, request_hash, response_body, expires_at)
            VALUES ($1,$2,$3,$4,$5,$6)
            ON CONFLICT (tenant_id, actor_id, idempotency_key) DO UPDATE
-           SET response_body=EXCLUDED.response_body, expires_at=EXCLUDED.expires_at"#,
+           SET request_hash=EXCLUDED.request_hash,
+               response_body=EXCLUDED.response_body,
+               expires_at=EXCLUDED.expires_at
+           WHERE stored.expires_at <= now()"#,
     )
     .bind(actor.tenant_id)
     .bind(actor.user_id)
@@ -1003,24 +1066,52 @@ async fn save_defect_idempotency(
     .execute(&mut *connection)
     .await
     .map_err(|e| DefectError::Internal(e.to_string()))?;
+
+    if result.rows_affected() != 1 {
+        return Err(DefectError::IdempotencyKeyUsed(
+            "request hash does not match".to_string(),
+        ));
+    }
     Ok(())
 }
 
-/// 请求摘要（per G-11 `request_hash` 关闭条件）。
-///
-/// 对"同一缺陷的同一操作"取稳定摘要：缺陷 ID + 目标状态 + 修复版本。
-/// 幂等命中且摘要不同 → 判定为"同键不同请求"，返回 `IdempotencyKeyUsed`。
-fn request_digest_for_defect(defect: &Defect) -> Vec<u8> {
+/// 按操作、目标资源与完整命令计算稳定摘要，幂等键本身不参与摘要。
+fn request_digest_for_command<T: Serialize>(
+    operation: &str,
+    defect_id: Option<Uuid>,
+    command: &T,
+) -> Result<Vec<u8>, DefectError> {
     use sha2::{Digest, Sha256};
+    let mut command = serde_json::to_value(command)
+        .map_err(|e| DefectError::Internal(format!("幂等请求序列化失败：{e}")))?;
+    let command_fields = command
+        .as_object_mut()
+        .ok_or_else(|| DefectError::Internal("幂等命令必须序列化为 JSON 对象".to_string()))?;
+    command_fields.remove("idempotency_key");
+
     let canonical = serde_json::json!({
-        "defect_id": defect.id.as_uuid(),
-        "status": defect.status.as_str(),
-        "fix_version": defect.fix_version,
+        "schema": "defect-command-v1",
+        "operation": operation,
+        "defect_id": defect_id,
+        "command": command,
     });
-    let bytes = serde_json::to_vec(&canonical).unwrap_or_default();
-    let mut hasher = Sha256::new();
-    hasher.update(&bytes);
-    hasher.finalize().to_vec()
+    let bytes = serde_json::to_vec(&canonical)
+        .map_err(|e| DefectError::Internal(format!("幂等请求摘要序列化失败：{e}")))?;
+    Ok(Sha256::digest(bytes).to_vec())
+}
+
+fn decode_idempotency_replay<T: DeserializeOwned>(
+    stored_hash: &[u8],
+    request_hash: &[u8],
+    response_body: serde_json::Value,
+) -> Result<T, DefectError> {
+    if stored_hash != request_hash {
+        return Err(DefectError::IdempotencyKeyUsed(
+            "request hash does not match".to_string(),
+        ));
+    }
+    serde_json::from_value(response_body)
+        .map_err(|e| DefectError::Internal(format!("幂等回执反序列化失败：{e}")))
 }
 
 async fn insert_defect_audit(
@@ -1490,46 +1581,105 @@ mod tests {
     }
 
     #[test]
-    fn ut_di_06_request_digest_is_stable_and_not_the_bare_key() {
-        // G-11: request_hash 必须是**请求摘要**，不是幂等键本身。
-        let defect = crate::Defect {
-            id: crate::WorkItemId(uuid::Uuid::new_v4()),
-            tenant_id: uuid::Uuid::new_v4(),
-            project_id: uuid::Uuid::new_v4(),
-            lane_id: None,
-            worktree_id: None,
-            branch_id: None,
-            branch_name: None,
-            title: "t".into(),
-            phenomenon: "p".into(),
-            expected_result: None,
-            actual_result: None,
-            reproduction_steps: None,
-            impact_scope: None,
-            discovery_stage: None,
-            severity: DefectSeverity::Unknown,
-            priority: crate::DefectPriority::Unscheduled,
-            status: DefectStatus::Triage,
-            reporter_id: uuid::Uuid::new_v4(),
-            assignee_id: None,
+    fn ut_ca_03_command_digest_binds_operation_target_and_request() {
+        fn create_command(key: &str, title: &str) -> CreateDefectCommand {
+            CreateDefectCommand {
+                idempotency_key: Some(IdempotencyKey(key.to_string())),
+                tenant_id: Uuid::from_u128(1),
+                project_id: Uuid::from_u128(2),
+                lane_id: Some(Uuid::from_u128(3)),
+                worktree_id: Some(crate::WorkItemId(Uuid::from_u128(4))),
+                branch_id: Some(Uuid::from_u128(5)),
+                branch_name: Some("feature/test".to_string()),
+                title: title.to_string(),
+                phenomenon: "observed".to_string(),
+                expected_result: Some("expected".to_string()),
+                actual_result: Some("actual".to_string()),
+                reproduction_steps: Some("step 1".to_string()),
+                impact_scope: Some("project".to_string()),
+                discovery_stage: Some("implementation".to_string()),
+                severity: Some("S2".to_string()),
+                priority: Some("P1".to_string()),
+                reporter_id: Uuid::from_u128(6),
+                environment: Some("test".to_string()),
+                labels: vec!["backend".to_string()],
+                discovery_version: Some("1.0".to_string()),
+            }
+        }
+
+        let original = create_command("key-one", "title");
+        let retry = create_command("key-two", "title");
+        let changed = create_command("key-one", "changed title");
+        let original_hash = request_digest_for_command("create_defect", None, &original).unwrap();
+        let retry_hash = request_digest_for_command("create_defect", None, &retry).unwrap();
+        let changed_hash = request_digest_for_command("create_defect", None, &changed).unwrap();
+        let other_operation_hash =
+            request_digest_for_command("other_operation", None, &original).unwrap();
+
+        assert_eq!(original_hash, retry_hash, "幂等键本身不参与请求摘要");
+        assert_ne!(original_hash, changed_hash, "不同命令字段必须产生不同摘要");
+        assert_ne!(original_hash, other_operation_hash, "摘要必须绑定操作类型");
+        assert_eq!(original_hash.len(), 32, "SHA-256 摘要长度应为 32 字节");
+
+        let transition = TransitionDefectCommand {
+            idempotency_key: Some(IdempotencyKey("key".to_string())),
+            target_status: DefectStatus::InProgress,
+            expected_version: Some(1),
+            fix_version: Some("1.0".to_string()),
             fixer_id: None,
-            environment: None,
-            labels: vec![],
-            discovery_version: None,
-            fix_version: None,
-            lifecycle_version: 1,
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
-            deleted_at: None,
         };
-        let d1 = request_digest_for_defect(&defect);
-        let d2 = request_digest_for_defect(&defect);
-        assert_eq!(d1, d2, "摘要必须稳定（可复现）");
-        assert_eq!(d1.len(), 32, "SHA-256 摘要长度 32 字节");
-        assert_ne!(
-            d1,
-            serde_json::to_vec("some-idempotency-key").unwrap(),
-            "摘要不得等于幂等键本身"
+        let target_one =
+            request_digest_for_command("transition_status", Some(Uuid::from_u128(10)), &transition)
+                .unwrap();
+        let target_two =
+            request_digest_for_command("transition_status", Some(Uuid::from_u128(11)), &transition)
+                .unwrap();
+        assert_ne!(target_one, target_two, "摘要必须绑定目标缺陷 ID");
+    }
+
+    #[test]
+    fn ut_ca_03_replay_rejects_changed_request() {
+        let stored_hash = [7; 32];
+        let response = serde_json::json!({"receipt": "original"});
+        let replayed: serde_json::Value =
+            decode_idempotency_replay(&stored_hash, &stored_hash, response.clone()).unwrap();
+        assert_eq!(replayed, response);
+
+        let changed_hash = [8; 32];
+        let error = decode_idempotency_replay::<serde_json::Value>(
+            &stored_hash,
+            &changed_hash,
+            serde_json::json!({"receipt": "must not replay"}),
+        )
+        .unwrap_err();
+        assert!(matches!(error, DefectError::IdempotencyKeyUsed(_)));
+    }
+
+    #[test]
+    fn ut_ca_03_verification_receipt_roundtrips_exactly() {
+        let defect = Defect::new(
+            crate::WorkItemId(Uuid::from_u128(20)),
+            Uuid::from_u128(21),
+            Uuid::from_u128(22),
+            Uuid::from_u128(23),
+            "title".to_string(),
+            "phenomenon".to_string(),
         );
+        let verification = DefectVerification::new(
+            VerificationId::new(),
+            defect.id,
+            Uuid::from_u128(24),
+            "1.0".to_string(),
+            Some("independent check".to_string()),
+            crate::VerificationResult::Passed,
+            Some(Uuid::from_u128(25)),
+        );
+        let receipt = (defect, verification);
+        let body = serde_json::to_value(&receipt).unwrap();
+        let hash = [9; 32];
+        let replayed: (Defect, DefectVerification) =
+            decode_idempotency_replay(&hash, &hash, body.clone()).unwrap();
+
+        assert_eq!(serde_json::to_value(replayed).unwrap(), body);
     }
 }
