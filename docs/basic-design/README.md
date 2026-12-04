@@ -32,6 +32,6 @@
 
 ## 未决和后续对账
 
-1. defect.* migration 文件已有 15 表及 RLS 源码声明，但目标 PostgreSQL/Neon 未执行；Lane/Worktree owner 绑定（CA-01）、Project 授权 currentness（CA-05）仍 OPEN。CA03 候选修正待集成及后续授权修正；旧活跃回执的摘要兼容风险待调查，不预设迁移。
+1. defect.* migration 文件已有 15 表及 RLS 源码声明，但目标 PostgreSQL/Neon 未执行；Lane/Worktree owner 绑定（CA-01）、Project 授权 currentness（CA-05）仍 OPEN。CA-03 的 request digest、typed receipt replay 与重放授权修正已集成到 dev@4f8cc2c8；CA-03 保持 PARTIAL，4 个 PG 用例 ignored。旧活跃回执最长 24 小时可能保留旧摘要，目标数据库是否存在此类记录未知；需调查兼容/滚动策略，不预设迁移。
 2. 本轮整理聚焦上一轮差异及冲突明确的专题。其余专题基本设计、所有详细设计和历史重复段落仍需按需求 ID 分批审计；不能把本索引视为全仓设计去重完成。
-3. 本次未运行产品测试、目标数据库、Vercel 部署、协作性能或生产环境验收；历史基线、候选代码和验收状态分别记录。
+3. 本次未运行产品测试、目标数据库、Vercel 部署、协作性能或生产环境验收；历史基线、当前源码核对结果和验收状态分别记录。
