@@ -215,7 +215,7 @@ REST（`crates/star-api-rest` 与 `crates/api`）:
 | 方法与路径 | 处理位置 | 挂载状态 | 现状 |
 |---|---|---|---|
 | GET `/api/v1/agents` | crates/star-api-rest/src/routes/agents.rs:83 | 已挂载（crates/star-api-rest/src/lib.rs:174） | 🟡 内存样例 |
-| GET、POST `/api/v1/memory`，GET `/agent/{agent_id}`，DELETE `/record/{record_id}` | crates/star-api-rest/src/routes/memory.rs:97-100 | 已挂载 | 🟡 legacy in-process endpoint：MemoryApiState 使用 Mutex/OnceLock，create_record 将 tenant_id 设为 Uuid::nil()；端点本身未证明 owner ACL、持久化或新 scope contract |
+| GET、POST `/api/v1/memory`，GET `/agent/{agent_id}`，DELETE `/record/{record_id}` | crates/star-api-rest/src/routes/memory.rs:97-100；legacy/production router assembly 已移除此挂载（2026-12-03 fail-closed 修订） | 未挂载于 build_router、supplemental、production 与 OAuth router | 🟡 legacy handler 仍在源码并由直接 state router 测试；MemoryApiState 使用 Mutex/OnceLock，create_record 将 tenant_id 设为 Uuid::nil()；没有 owner ACL、持久化或新 scope contract。生产路由回归测试因 group_api/worktrees.rs 未解析 StatusCode 而 NOT_RUN。 |
 | GET `/api/v1/worktrees/{worktree_id}/work-items/{work_item_id}/runs` | crates/star-api-rest/src/group_api/task_runs.rs:201 | 已注册 | ✅ |
 | GET `/api/v1/worktrees/{worktree_id}/work-items/{work_item_id}/runs/{run_id}` | crates/star-api-rest/src/group_api/task_runs.rs:206 | 已注册 | ✅ |
 | POST `/api/v1/worktrees/{worktree_id}/work-items/{work_item_id}/lifecycle` | crates/star-api-rest/src/group_api/work_items.rs:335，处理器 :673 | 已注册 | ✅ |
@@ -535,7 +535,7 @@ ARG 注释与画布派生: 默认选择 active Agent（FR-04-91）；派生布�
 | 差距 | 影响 | 闭合它的下一步 |
 |---|---|---|
 | Rust 运行时与 Python 运行时是两套实现，无共享契约（FR-04-33、FR-04-01） | 派发语义可能分叉，守门要求不一致 | 确定 Rust 为执行内核、Python 为适配层，并以共享测试向量覆盖状态机与模式切换 |
-| star-taskqueue、star-dispatcher、star-quota、star-context-tiering、star-telemetry 未接入 Agent Runtime；star-memory 仅由 legacy REST route 调用（FR-04-22、FR-04-26、FR-04-28 至 FR-04-30） | Agent Runtime 无法消费这些组件；REST 侧 memory 仍是进程内 CRUD，tenant_id 为占位值，不构成可用的 scoped/durable Memory Owner。新目标由 [Memory SRS](../requirements/SRS-MEMORY-MANAGEMENT-001.md) 与 [Memory BD](../basic-design/BD-MEMORY-MANAGEMENT-001.md) 定义，包括六类 owner-backed scope、auth-first 授权、lineage/forget receipt 与不可变 Run snapshot。 | legacy 基础设施接入仍需单独完成；新分级记忆能力保持 Phase 10.1–10.7 OPEN/NOT_RUN，直至 owner/profile/storage API、详细设计及验收证据闭合。 |
+| star-taskqueue、star-dispatcher、star-quota、star-context-tiering、star-telemetry 未接入 Agent Runtime；star-memory 只有 legacy REST handler（FR-04-22、FR-04-26、FR-04-28 至 FR-04-30） | Agent Runtime 无法消费这些组件；REST 侧 memory handler 已从生产 router assembly 移除，仍是进程内 CRUD 且 tenant_id 为占位值，不构成可用的 scoped/durable Memory Owner。新目标由 [Memory SRS](../requirements/SRS-MEMORY-MANAGEMENT-001.md) 与 [Memory BD](../basic-design/BD-MEMORY-MANAGEMENT-001.md) 定义，包括六类 owner-backed scope、auth-first 授权、lineage/forget receipt 与不可变 Run snapshot。 | legacy 基础设施接入仍需单独完成；新分级记忆能力保持 Phase 10.1–10.7 OPEN/NOT_RUN，直至 owner/profile/storage API、详细设计及验收证据闭合。 |
 | 派发与执行无超时、无取消（FR-04-15） | 失控任务占用 HOT 槽位 | 在 Dispatcher::dispatch 增加超时与取消令牌，并接入 Cancelled 状态 |
 | 配额未接入派发（FR-04-26） | 超额派发不会被拒绝 | 在 Dispatcher::dispatch 调用 TenantQuotaTracker::check，并让 QuotaChecker::reserve 写入 used |
 | 任务队列领取无事务（FR-04-23） | 多消费者可能重复领取 | 使用 BEGIN IMMEDIATE 或单条 UPDATE ... RETURNING |
@@ -626,5 +626,6 @@ ARG 注释与画布派生: 默认选择 active Agent（FR-04-91）；派生布�
 7. AgentViewTab 可达性: 以代码为准，不可达（FR-04-99 与 4.7.4）。
 8. `/agent-view` 路由: 已由提交 7ac1465f 删除，状态标 🗑，导航入口指向 `/canvas/canvas-001?tab=agent`（frontend/src/lib/nav/registry.ts:342、:396）。
 9. 普通子任务与绑定子任务分开: 层级关系（addSubTask）与 1:1 独占绑定不计入 FR-04-81 至 FR-04-89。
-10. 当前记忆能力对照（2026-12-03 dev@e18d913）：`star-memory` 的 MemoryRecord 仅含 legacy 字段，short/long store 为进程内结构；`/api/v1/memory` 使用进程内 MemoryApiState，create_record 写入 tenant_id 占位值。上述 legacy 能力不满足 Memory SRS/BD 的 owner-backed scope、授权、provenance、forget receipt 或 Run snapshot 要求；Memory SRS/BD 保持 Draft，AC-MM-01～08 为 NOT_RUN，Lane WBS Phase 10.1–10.7 保持 OPEN/NOT_RUN。
+10. 当前记忆能力对照（源码审计基线 `dev@e18d913`）：`star-memory` 的 MemoryRecord 仅含 legacy 字段，short/long store 为进程内结构；`/api/v1/memory` handler 使用进程内 MemoryApiState，create_record 写入 tenant_id 占位值。上述 legacy 能力不满足 Memory SRS/BD 的 owner-backed scope、授权、provenance、forget receipt 或 Run snapshot 要求；详见[源码审计](../reviews/MEMORY-MANAGEMENT-SOURCE-AUDIT-001.md)。
+11. fail-closed 路由更新（2026-12-03，commit `437d700c`）：从 legacy、supplemental/production 与 OAuth router assembly 移除 Memory CRUD 路由；仅保留直接 state router 供 legacy tests 使用。生产 router 回归测试未执行，原因是未修改的 `crates/star-api-rest/src/group_api/worktrees.rs` 缺 `StatusCode` import 并使本 crate 编译失败；不得把静态路由移除标为运行时验收。Memory SRS/BD 保持 Draft，AC-MM-01～08 为 NOT_RUN，Lane WBS Phase 10.1–10.7 保持 OPEN/NOT_RUN。
 
