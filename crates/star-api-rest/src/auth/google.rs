@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=ea2112b20f2da9898855445bbbca08a9db302c1e94d4982d582abbdbc1cf99a6
+@cypher schema=1 source_sha256=293dc71be37f4224557291415def99a28a8a41d3ff8c7c9c0cfcffc73ceed681
 MERGE (self:File {path:"crates/star-api-rest/src/auth/google.rs"})
 MERGE (state:Type {id:"crates/star-api-rest/src/auth/google.rs::GoogleAuthState",kind:"struct"})
 MERGE (login:Symbol {id:"crates/star-api-rest/src/auth/google.rs::login_handler",kind:"function"})
@@ -22,6 +22,7 @@ MERGE (acceptInvite:Symbol {id:"crates/star-api-rest/src/auth/google.rs::accept_
 MERGE (revokeInvite:Symbol {id:"crates/star-api-rest/src/auth/google.rs::revoke_invitation_handler",kind:"function"})
 MERGE (revokeMembership:Symbol {id:"crates/star-api-rest/src/auth/google.rs::revoke_membership_handler",kind:"function"})
 MERGE (session:Symbol {id:"crates/star-api-rest/src/auth/google.rs::issue_membership_session",kind:"function"})
+MERGE (sessionResult:Type {id:"crates/star-api-rest/src/auth/google.rs::IssuedMembershipSession",kind:"struct"})
 MERGE (self)-[:DEFINES]->(state)
 MERGE (self)-[:DEFINES]->(login)
 MERGE (self)-[:DEFINES]->(me)
@@ -41,9 +42,9 @@ MERGE (self)-[:DEFINES]->(acceptInvite)
 MERGE (self)-[:DEFINES]->(revokeInvite)
 MERGE (self)-[:DEFINES]->(revokeMembership)
 MERGE (self)-[:DEFINES]->(session)
+MERGE (self)-[:DEFINES]->(sessionResult)
 MERGE (login)-[:CALLS]->(fetch)
 MERGE (login)-[:CALLS]->(verify)
-MERGE (login)-[:CALLS]->(:Symbol {id:"crates/star-api-rest/src/auth/mod.rs::issue_google_membership_token",kind:"function"})
 MERGE (login)-[:CALLS]->(session)
 MERGE (me)-[:USES_TYPE]->(extractor)
 MERGE (admin)-[:USES_TYPE]->(extractor)
@@ -51,10 +52,15 @@ MERGE (currentness)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repositor
 MERGE (extractor)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.current_membership",kind:"method"})
 MERGE (listTenants)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.list_memberships",kind:"method"})
 MERGE (createTeam)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.create_team_tenant",kind:"method"})
+MERGE (createTeam)-[:CALLS]->(session)
 MERGE (selectTenant)-[:CALLS]->(session)
+MERGE (session)-[:CALLS]->(:Symbol {id:"crates/star-api-rest/src/auth/mod.rs::issue_google_membership_token",kind:"function"})
+MERGE (session)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.is_platform_operator",kind:"method"})
+MERGE (session)-[:USES_TYPE]->(sessionResult)
 MERGE (createInvite)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.create_invitation",kind:"method"})
 MERGE (previewInvite)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.preview_invitation",kind:"method"})
 MERGE (acceptInvite)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.accept_invitation",kind:"method"})
+MERGE (acceptInvite)-[:CALLS]->(session)
 MERGE (verify)-[:READS]->(:ExternalService {id:"google.openid.jwks",kind:"oidc_jwks"})
 MERGE (login)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.resolve_google_login",kind:"method"})
 MERGE (router)-[:REGISTERS]->(login)
@@ -383,6 +389,12 @@ pub struct GoogleLoginResponse {
     pub user: GoogleUserInfo,
 }
 
+struct IssuedMembershipSession {
+    access_token: String,
+    platform_operator: bool,
+    roles: Vec<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct GoogleUserInfo {
     pub user_id: Uuid,
@@ -426,30 +438,10 @@ pub async fn login_handler(
         .ok_or_else(|| {
             GoogleAuthError::Unavailable("personal membership unavailable".to_string())
         })?;
-    let roles = roles_for_membership(&membership);
-    let is_admin = repository
-        .is_platform_operator(user_id)
-        .await
-        .map_err(|_| GoogleAuthError::Unavailable("operator grant lookup failed".to_string()))?;
-    let scope = "worktree:read worktree:write".to_string();
-    let (access_token, _claims) = issue_google_membership_token(
-        &state.jwt,
-        user_id,
-        membership.tenant_id,
-        membership.membership_id,
-        membership.generation,
-        is_admin,
-        roles.clone(),
-        scope,
-        payload.email.clone(),
-    )
-    .map_err(|error| match error {
-        JwtError::Config(detail) => GoogleAuthError::Signing(detail),
-        other => GoogleAuthError::Signing(other.code().to_string()),
-    })?;
+    let session = issue_membership_session(&state, &membership, &payload.email).await?;
 
     Ok(Json(GoogleLoginResponse {
-        access_token,
+        access_token: session.access_token,
         token_type: "Bearer",
         expires_in: state.jwt.ttl_seconds,
         user: GoogleUserInfo {
@@ -459,8 +451,8 @@ pub async fn login_handler(
             membership_generation: membership.generation,
             email: payload.email,
             name: payload.name,
-            is_admin,
-            roles,
+            is_admin: session.platform_operator,
+            roles: session.roles,
         },
     }))
 }
@@ -495,12 +487,13 @@ async fn issue_membership_session(
     state: &GoogleAuthState,
     membership: &GoogleTenantMembership,
     email: &str,
-) -> Result<String, GoogleAuthError> {
-    let platform_operator = state
-        .identity_repository()?
+) -> Result<IssuedMembershipSession, GoogleAuthError> {
+    let repository = state.identity_repository()?;
+    let platform_operator = repository
         .is_platform_operator(membership.user_id)
         .await
         .map_err(|_| GoogleAuthError::Unavailable("operator grant lookup failed".to_string()))?;
+    let roles = roles_for_membership(membership);
     let (token, _) = issue_google_membership_token(
         &state.jwt,
         membership.user_id,
@@ -508,7 +501,7 @@ async fn issue_membership_session(
         membership.membership_id,
         membership.generation,
         platform_operator,
-        roles_for_membership(membership),
+        roles.clone(),
         "worktree:read worktree:write".to_string(),
         email.to_string(),
     )
@@ -516,7 +509,11 @@ async fn issue_membership_session(
         JwtError::Config(detail) => GoogleAuthError::Signing(detail),
         other => GoogleAuthError::Signing(other.code().to_string()),
     })?;
-    Ok(token)
+    Ok(IssuedMembershipSession {
+        access_token: token,
+        platform_operator,
+        roles,
+    })
 }
 
 pub async fn list_tenants_handler(
@@ -583,9 +580,9 @@ pub async fn create_team_tenant_handler(
         .await
         .map_err(|_| GoogleAuthError::Unavailable("team tenant creation failed".to_string()))?
         .ok_or(GoogleAuthError::Conflict)?;
-    let token = issue_membership_session(&state, &membership, &membership.email).await?;
+    let session = issue_membership_session(&state, &membership, &membership.email).await?;
     Ok(Json(json!({
-        "access_token": token,
+        "access_token": session.access_token,
         "token_type": "Bearer",
         "expires_in": state.jwt.ttl_seconds,
         "tenant": membership_json(&membership),
@@ -611,9 +608,9 @@ pub async fn select_tenant_handler(
         .into_iter()
         .find(|membership| membership.tenant_id == request.tenant_id)
         .ok_or(GoogleAuthError::NotFound)?;
-    let token = issue_membership_session(&state, &membership, &membership.email).await?;
+    let session = issue_membership_session(&state, &membership, &membership.email).await?;
     Ok(Json(json!({
-        "access_token": token,
+        "access_token": session.access_token,
         "token_type": "Bearer",
         "expires_in": state.jwt.ttl_seconds,
         "tenant": membership_json(&membership),
@@ -783,9 +780,9 @@ pub async fn accept_invitation_handler(
         .await
         .map_err(|_| GoogleAuthError::Unavailable("invitation acceptance failed".to_string()))?
         .ok_or(GoogleAuthError::NotFound)?;
-    let token = issue_membership_session(&state, &membership, &identity.email).await?;
+    let session = issue_membership_session(&state, &membership, &identity.email).await?;
     Ok(Json(json!({
-        "access_token": token,
+        "access_token": session.access_token,
         "token_type": "Bearer",
         "expires_in": state.jwt.ttl_seconds,
         "tenant": membership_json(&membership),
