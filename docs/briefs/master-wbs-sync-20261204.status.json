@@ -1,0 +1,9 @@
+{
+  "task_id": "master-wbs-sync-20261204",
+  "agent": "codex-master-wbs-maintainer",
+  "brief_path": "docs\\briefs\\master-wbs-sync-20261204.md",
+  "started_at": 1796376035.0199177,
+  "finished_at": 1796376035.0410395,
+  "exit_code": null,
+  "status": "deferred"
+}

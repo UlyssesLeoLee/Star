@@ -1,6 +1,6 @@
 # Star WBS
 
-> **状态核对基线：** `dev@67665384d7ddd49c52636771dbbe83d94945b604`（2026-12-04）。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
+> **状态核对基线：** `dev@4f8cc2c8e241b06294ac7e068b4e29b1c558053d`（2026-12-04）。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
 
 | 编号 | 任务 | 负责人 | 预定开始 | 预定结束 | 实际结束 | 工数(人日) | 进度% | 状态 |
 |---|---|---|---|---|---|---|---|---|
@@ -227,6 +227,7 @@
 
 | 主表范围 | 详细 WBS / 证据入口 | 关闭核对重点 |
 |---|---|---|
+| 5.1.2 domain-* 真实数据接入与跨域 Saga | [缺陷管理 WBS](architecture/DEFECT-WBS-2026-11-23.md) | CA01–CA05 按 owner/阶段闭合；区分本地代码与测试、disposable PostgreSQL/Neon、当前授权、E2E 和生产证据 |
 | 5.3.2 REST 后端接入 | [后端补全 WBS](architecture/2026-11-14-backend-support/WBS-BACKEND-SUPPORT-001.md) | 当前路由、owner 持久化、授权与真实端到端证据 |
 | 7.1–7.17 Worktree-first 平台 | [Worktree Group WBS](implementation-plans/WORKTREE-GROUP-NEXT-WBS-2026-10-18.md)、[Lane Workspace WBS](architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md)、[运行时平台 WBS](implementation-plans/WBS-PLATFORM-RUNTIME-DELTA-20261018.md)、[Run Lifecycle WBS](implementation-plans/WBS-RUN-LIFECYCLE-DELTA-20261018.md) | 逐 owner/阶段检查当前 dev；目标数据库、真实网络、恢复、授权与性能门禁不能由局部测试替代 |
 | 8.3–8.8 前端与桌面 | [UI 后续 WBS](implementation-plans/WBS-UI-PLAN-NEXT-20261022.md) | 已接入能力与预览/mock 区分；桌面发行、签名与辅助技术验收单独闭合 |
@@ -234,3 +235,5 @@
 | 12.7 RF-001 代码健康度 | [RF-001 WBS](refactor/WBS-001-refactor.md) | 逐子项核对当前分支的代码、设计同步和实际质量门结果 |
 
 2026-12-03 文件盘点仅确认 `db/migrations` 有 111 个 SQL 文件；这不是迁移已执行、所有表均有正确 RLS/角色授权或目标数据库验收通过的证据。
+
+2026-12-04 CA-03 局部证据更新：`dev@4f8cc2c8` 已包含请求摘要绑定与缓存回执授权复核；`cargo test -p domain-defect --all-targets -j 4` 中 19 个单元测试和 18 个生命周期测试通过，4 个现有 PostgreSQL 用例因未配置 `STAR_DEFECT_TEST_DATABASE_URL` 而忽略。该证据不关闭 WBS-CA-03：请求重放/同键不同请求的 PostgreSQL 验收仍未运行，目标 PG/Neon、REST/浏览器 E2E 和生产验收仍为 NOT_RUN。旧版活动回执使用不同摘要算法且最长保留 24 小时；目标数据库中是否存在此类记录未知，发布前须调查，当前未证明迁移或向后兼容。
