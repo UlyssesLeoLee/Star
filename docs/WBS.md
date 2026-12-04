@@ -1,6 +1,6 @@
 # Star WBS
 
-> **状态核对基线：** `dev@4f8cc2c8e241b06294ac7e068b4e29b1c558053d`（2026-12-04）。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
+> **状态核对基线：** `dev@3fd86d663e476ea27f2d155584bf5df2cb57da28`（2026-12-04）。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
 
 | 编号 | 任务 | 负责人 | 预定开始 | 预定结束 | 实际结束 | 工数(人日) | 进度% | 状态 |
 |---|---|---|---|---|---|---|---|---|
@@ -10,13 +10,14 @@
 | 1.1.2 | §48 Architecture Agent Graph Viewer 要件 | Ulysses |  |  | 2026-09-16 |  | 100 | 已完成 |
 | 1.1.3 | §49 Onboarding（首次启动）要件 | Ulysses |  |  | 2026-09-16 |  | 100 | 已完成 |
 | 1.1.4 | §50 Project / Engineering Run / Worktree / Branch 管理与群组体验要件 | Ulysses |  |  | 2026-11-09 |  | 100 | 已完成 |
-| 1.2 | 专项 SRS（docs/requirements，26 份） | Ulysses |  |  | 2026-11-09 |  | 100 | 已完成 |
+| 1.2 | 专项 SRS（26 份现行基线 + 1 份 Memory Draft 候选） | Ulysses |  |  | 2026-12-04 |  | 100 | 文档产物完成；Memory 要件仍为候选 |
 | 1.2.1 | Canvas 系 SRS（7 份） | Ulysses |  |  | 2026-10-31 |  | 100 | 已完成 |
 | 1.2.2 | Multica 系 SRS（6 份） | Ulysses |  |  | 2026-10-18 |  | 100 | 已完成 |
 | 1.2.3 | Agent 系 SRS（4 份） | Ulysses |  |  | 2026-10-02 |  | 100 | 已完成 |
 | 1.2.4 | PreToolUse 守门与 Sandbox SRS（2 份） | Ulysses |  |  | 2026-09-10 |  | 100 | 已完成 |
 | 1.2.5 | CLI / 运维 / Vercel 部署 SRS（3 份） | Ulysses |  |  | 2026-11-05 |  | 100 | 已完成 |
 | 1.2.6 | Schedule API / Workflow 模板 / W16 载荷安全 / WLD-1 仓库边界 SRS（4 份） | Ulysses |  |  | 2026-11-09 |  | 100 | 已完成 |
+| 1.2.7 | Memory Phase 10 SRS（v0.3 Draft 候选；FR/AC 尚未验收） | Ulysses |  |  | 2026-12-04 |  | 100 | 文档产物完成；产品要件批准 OPEN |
 | 1.3 | 需求追溯模型与 Requirement ID 体系 | Ulysses |  |  | 2026-08-25 |  | 100 | 已完成 |
 | 2 | 基本设计 | Ulysses |  |  | 2026-11-08 |  | 100 | 已完成 |
 | 2.1 | 统合基本设计书（docs/basic-design.md） | Ulysses |  |  | 2026-11-08 |  | 100 | 已完成 |
@@ -28,6 +29,7 @@
 | 2.2.2 | Multica / Agent 系 BD | Ulysses |  |  | 2026-10-18 |  | 100 | 已完成 |
 | 2.2.3 | 守门 / CLI / Schedule API / W16 载荷安全 / Workflow 模板 BD | Ulysses |  |  | 2026-11-07 |  | 100 | 已完成 |
 | 2.2.4 | 运维 / Sandbox / WLD-1 仓库边界 BD | Ulysses |  |  | 2026-11-05 |  | 100 | 已完成 |
+| 2.2.5 | Memory Phase 10 基本设计（BD v0.4 Draft；目标设计候选） | Ulysses |  |  | 2026-12-04 |  | 100 | 文档产物完成；不代表产品要件批准或实现验收 |
 | 2.3 | 架构决策与架构视图 | Ulysses |  |  | 2026-10-25 |  | 100 | 已完成 |
 | 2.3.1 | ADR 基线（0021–0054 等） | Ulysses |  |  | 2026-10-13 |  | 100 | 已完成 |
 | 2.3.2 | LangGraph TMO 架构视图（要件 / 基本 / 详细 + ADR-0046） | Ulysses |  |  | 2026-09-29 |  | 100 | 已完成 |
@@ -45,6 +47,7 @@
 | 3.1.3 | Worktree 群组 / 本地基础设施 / Rust 服务复用 / 共享任务 DD | Ulysses |  |  | 2026-11-05 |  | 100 | 已完成 |
 | 3.1.4 | Agent 关系 / Schedule API / W16 载荷安全 / Workflow 模板 DD | Ulysses |  |  | 2026-11-07 |  | 100 | 已完成 |
 | 3.1.5 | 守门 / Sandbox / WLD-1 / 运维 / 9F4J 授权分类 DD | Ulysses |  |  | 2026-11-08 |  | 100 | 已完成 |
+| 3.1.6 | Memory Phase 10 详细设计与独立文档复核（候选基线；10.7.1） | Ulysses |  |  | 2026-12-04 |  | 100 | 复核完成；不代表产品批准或实现验收 |
 | 3.2 | 数据设计 | Ulysses |  |  |  |  |  | 进行中 |
 | 3.2.1 | 数据设计总册（data-design） | Ulysses |  |  | 2026-10-18 |  | 100 | 已完成 |
 | 3.2.2 | 100 表 IPA 表定义与 Work / Transaction / Master 三类分类 | Ulysses |  |  | 2026-10-25 |  | 100 | 已完成 |
@@ -61,6 +64,7 @@
 | 4.3 | UAT 设计与计划 | Ulysses |  |  | 2026-09-08 |  | 100 | 已完成 |
 | 4.4 | 性能测试设计 | Ulysses |  |  | 2026-09-08 |  | 100 | 已完成 |
 | 4.5 | Settings 能力管理测试设计 | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
+| 4.6 | Memory Phase 10 测试设计（FR-MM → AC-MM-01、AC-MM-02、AC-MM-03、AC-MM-04、AC-MM-05、AC-MM-06、AC-MM-07、AC-MM-08 追踪） | Ulysses |  |  | 2026-12-04 |  | 100 | 计划完成；全部 AC NOT_RUN |
 | 5 | 后端与基础服务实装 | Ulysses |  |  |  |  |  | 进行中 |
 | 5.1 | 领域层 | Ulysses |  |  |  |  |  | 进行中 |
 | 5.1.1 | 25 个 domain-* crate 骨架与领域逻辑（P3-A） | Ulysses |  |  | 2026-08-29 |  | 100 | 已完成 |
@@ -94,6 +98,7 @@
 | 6.5.1 | Python 软约束 Sandbox（v37） | Ulysses |  |  | 2026-09-10 |  | 100 | 已完成 |
 | 6.5.2 | sandboxd 独立 daemon 实装 (tonic 4 RPC + 4 维隔离 + 三平台 backend + 91 tests) | Ulysses |  |  | 2026-11-14 |  | 90 | 进行中 |
 | 6.6 | 自动化 Python 脚本体系与调试控制台 | Ulysses |  |  | 2026-09-02 |  | 100 | 已完成 |
+| 6.7 | Memory Phase 10 产品实现（owner API、持久存储、检索、Run snapshot 与 UI 接线） | Ulysses |  |  |  |  | 0 | OPEN / 实施未授权 |
 | 7 | Worktree-first 平台（W0–W16） | Ulysses |  |  |  |  |  | 进行中 |
 | 7.1 | W0 安全收敛基线（main / dev / worktree 收敛） | Ulysses |  |  |  |  |  | 进行中 |
 | 7.2 | W1 设计基线对账（需求 / 基本 / 详细设计逐条追踪矩阵） | Ulysses |  |  |  |  |  | 进行中 |
@@ -176,6 +181,7 @@
 | 9.9 | 性能测试执行 |  |  |  |  |  | 0 | 未开始 |
 | 9.10 | star-api-rest workspace_files 的 2 个 Linux 失败用例修复 (CI 实证已解决: Rust workspace tests + 三平台 smoke 全绿) | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 9.11 | guardian 测试覆盖率达到 85% 并清零 pyflakes 告警 (实达 87%) | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
+| 9.12 | Memory AC-MM-01..08 owner / PostgreSQL-RLS / Runtime / UI / E2E 验收执行 | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN |
 | 10 | CI/CD 与发布 | Ulysses |  |  |  |  |  | 进行中 |
 | 10.1 | CI 流水线 | Ulysses |  |  |  |  |  | 进行中 |
 | 10.1.1 | CI 基线（Rust / e2e / 跨平台 / 前端） | Ulysses |  |  | 2026-08-29 |  | 100 | 已完成 |
@@ -229,6 +235,7 @@
 |---|---|---|
 | 5.1.2（缺陷子域） | [缺陷管理 WBS](architecture/DEFECT-WBS-2026-11-23.md) | 此入口仅覆盖缺陷 CA01–CA05；其他 domain-* 与跨域 Saga 必须分别补充其证据入口。缺陷项按 owner/阶段闭合，并区分本地代码与测试、disposable PostgreSQL/Neon、当前授权、E2E 和生产证据 |
 | 5.3.2 REST 后端接入 | [后端补全 WBS](architecture/2026-11-14-backend-support/WBS-BACKEND-SUPPORT-001.md) | 当前路由、owner 持久化、授权与真实端到端证据 |
+| 1.2.7、2.2.5、3.1.6、4.6、6.7、9.12 Memory Phase 10 | [Lane Workspace WBS](architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md)、[Memory SRS](requirements/SRS-MEMORY-MANAGEMENT-001.md)、[Memory BD](basic-design/BD-MEMORY-MANAGEMENT-001.md)、[Memory DD](detailed-design/DD-MEMORY-MANAGEMENT-001.md)、[Memory TD](test-design/TD-MEMORY-MANAGEMENT-001.md)、[独立设计复核](reviews/MEMORY-DESIGN-REMEDIATION-REVIEW-001.md) | SRS/BD/DD/TD 文档产物与 10.7.1 独立文档复核完成；FR 仍为 Draft 候选，产品实现保持 OPEN、AC-MM-01..08 保持 NOT_RUN。不得以设计或复核完成替代 owner/API、持久化、Runtime、UI、目标环境或生产验收 |
 | 7.1–7.17 Worktree-first 平台 | [Worktree Group WBS](implementation-plans/WORKTREE-GROUP-NEXT-WBS-2026-10-18.md)、[Lane Workspace WBS](architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md)、[运行时平台 WBS](implementation-plans/WBS-PLATFORM-RUNTIME-DELTA-20261018.md)、[Run Lifecycle WBS](implementation-plans/WBS-RUN-LIFECYCLE-DELTA-20261018.md) | 逐 owner/阶段检查当前 dev；目标数据库、真实网络、恢复、授权与性能门禁不能由局部测试替代 |
 | 8.3–8.8 前端与桌面 | [UI 后续 WBS](implementation-plans/WBS-UI-PLAN-NEXT-20261022.md) | 已接入能力与预览/mock 区分；桌面发行、签名与辅助技术验收单独闭合 |
 | 10.4 稳定版发布、11 部署运维 | [稳定版发布 WBS](implementation-plans/WBS-STAR-STABLE-RELEASE-20261031.md)、[交付清理 WBS](implementation-plans/WBS-STAR-DELIVERY-CLEANUP-20261030.md) | 当前 hosted CI、SBOM/attestation、安装/升级/回滚、目标环境与最终 gate |
@@ -237,3 +244,11 @@
 2026-12-03 文件盘点仅确认 `db/migrations` 有 111 个 SQL 文件；这不是迁移已执行、所有表均有正确 RLS/角色授权或目标数据库验收通过的证据。
 
 2026-12-04 CA-03 局部证据更新：`dev@4f8cc2c8` 已包含请求摘要绑定与缓存回执授权复核；`cargo test -p domain-defect --all-targets -j 4` 中 19 个单元测试和 18 个生命周期测试通过，4 个现有 PostgreSQL 用例因未配置 `STAR_DEFECT_TEST_DATABASE_URL` 而忽略。该证据不关闭 WBS-CA-03：请求重放/同键不同请求的 PostgreSQL 验收仍未运行，目标 PG/Neon、REST/浏览器 E2E 和生产验收仍为 NOT_RUN。旧版活动回执使用不同摘要算法且最长保留 24 小时；目标数据库中是否存在此类记录未知，发布前须调查，当前未证明迁移或向后兼容。
+
+2026-12-04 Memory Phase 10 设计状态：SRS v0.3、BD v0.4、DD v0.3、TD v0.2 文档产物与 10.7.1 独立文档复核/整改完成；SRS/BD/DD 仍是候选或 Draft，不表示产品要件已批准。Phase 10 产品实现保持 OPEN（含 owner API/currentness、持久 schema/index/RLS、profile/KMS、Run snapshot 与 UI 接线），AC-MM-01..08 全部 NOT_RUN；PostgreSQL/Neon、运行时、E2E 和生产证据均未取得。
+
+## 本索引修订记录
+
+| 日期 | 核对基线 | 修订 |
+|---|---|---|
+| 2026-12-04 | `dev@3fd86d663e476ea27f2d155584bf5df2cb57da28` | 更新状态基线；纳入 Memory Phase 10 设计/独立复核交付，并将产品实现与 AC 执行明确保留为 OPEN / NOT_RUN。 |
