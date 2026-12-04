@@ -1,11 +1,18 @@
 # 详细设计索引
 
-> 更新：2026-12-04。本索引定位智能缺陷管理详细设计及其当前 WBS 状态；文档设计、源码实现、测试执行和目标环境验收是不同证据层级。
+> 更新：2026-12-04；索引快照基线：`dev@3fd86d663e476ea27f2d155584bf5df2cb57da28`（本 lane rebase 前观察到的 dev HEAD）。各专题的源码/测试证据 SHA 按行记录；设计、源码实现、测试执行和目标环境验收是不同证据层级。
 
-| 专题 | 要件 | 基本设计 | 详细设计 | WBS / 当前状态 |
-|---|---|---|---|---|
-| 智能缺陷管理 | [SRS v1.6](../requirements/SRS-DEFECT-INTELLIGENCE-001.md) | [BD v1.8](../basic-design/BD-DEFECT-INTELLIGENCE-001.md) | [DD v1.7](DD-DEFECT-INTELLIGENCE-001.md) | [WBS v1.7](../architecture/DEFECT-WBS-2026-11-23.md)；dev@4f8cc2c8：CA-01/05 OPEN，CA-02/03 PARTIAL，CA-04 文档工作 COMPLETE；AC-DI-01～08 NOT_RUN |
+| 主题 | 要件定义 | 基本设计 | 详细设计 | 测试设计 | WBS / 当前状态 |
+|---|---|---|---|---|---|
+| 智能缺陷管理 | [SRS v1.6](../requirements/SRS-DEFECT-INTELLIGENCE-001.md) | [BD v1.8](../basic-design/BD-DEFECT-INTELLIGENCE-001.md) | [DD v1.7](DD-DEFECT-INTELLIGENCE-001.md) | 专题测试设计见 DD §6 | [WBS v1.7](../architecture/DEFECT-WBS-2026-11-23.md)；源码/定向测试证据 dev@4f8cc2c8：CA-01/05 OPEN、CA-02/03 PARTIAL、CA-04 文档工作 COMPLETE；19 个单元与 18 个生命周期测试通过，4 个 PostgreSQL 用例 ignored；AC-DI-01～08 NOT_RUN |
+| 记忆范围与生命周期 | [SRS v0.3](../requirements/SRS-MEMORY-MANAGEMENT-001.md) | [BD v0.4](../basic-design/BD-MEMORY-MANAGEMENT-001.md) | [DD v0.3](DD-MEMORY-MANAGEMENT-001.md) | [TD v0.2](../test-design/TD-MEMORY-MANAGEMENT-001.md) | [Lane Workspace WBS v1.16](../architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md) Phase 10：设计产物与 10.7.1 独立复核完成；10.7.2 实施 OPEN，AC-MM-01..08 NOT_RUN |
 
-当前源码与定向测试基线为 dev@4f8cc2c8：19 个单元与 18 个生命周期测试通过，4 个 PostgreSQL 用例 ignored。migration 文件中的 15 表及 RLS 声明未在目标 PostgreSQL/Neon 执行；REST contract、浏览器 E2E、生产和稳定发布仍为 NOT_RUN/NO-GO.
+## 缺陷管理验收边界
 
-CA03 的 schema 兼容、request digest、typed response replay 与授权后续修正已集成；4 个 PG 用例仍 ignored。旧活跃幂等回执最长 24 小时可能保留结果派生摘要；目标数据库是否存在此类记录未知，应先调查兼容/滚动策略，不预设迁移。
+缺陷源码与定向测试证据仍以 dev@4f8cc2c8 为准；CA-03 的 schema 兼容、request digest、typed response replay 与重放授权修正已集成，4 个 PG 用例仍 ignored。旧活跃回执最长 24 小时可能保留结果派生摘要，目标数据库是否存在此类记录未知；需调查兼容/滚动策略，不预设迁移。migration 文件声明的 15 张表及 RLS 尚未在目标 PostgreSQL/Neon 执行；REST contract、浏览器 E2E、生产和稳定发布仍为 NOT_RUN/NO-GO。
+
+## Memory Phase 10 验收边界
+
+Phase 10 的 SRS/BD/DD/TD 设计产物及独立复核已完成；该状态只关闭文档设计与复核门，不表示功能已实现或授权实现。Memory 路由源码证据基线为 dev@e92ed619（含 437d700c）：Memory CRUD 已从 legacy 与 production router assembly 排除，`production_router` 源码含 GET/POST 404 回归断言；断言执行仍 NOT_RUN，且该证据不覆盖 scoped durable Memory capability 或部署 ingress/proxy 安全。
+
+Project/Task Card/Canvas/Lane/Worktree 等 canonical owner API 与 currentness receipts、Memory Owner 持久化 schema/index/RLS、profile/KMS、Runtime snapshot 和 UI 接线仍 OPEN；目标 PostgreSQL/Neon、REST、浏览器 E2E、性能与生产验收均未完成。AC-MM-01..08 保持 NOT_RUN，缺少 owner、授权或持久化证据时继续 fail closed。
