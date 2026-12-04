@@ -1,7 +1,7 @@
 # BD-MEMORY-MANAGEMENT-001 — 记忆范围与生命周期基本设计
 
-> 版本：v0.2，2026-12-03；状态：Draft / 目标设计，全部验收 NOT_RUN。本设计不表示 Memory Owner、数据库、索引或 provider 已实现。
-> 上游：[记忆范围与生命周期要件](../requirements/SRS-MEMORY-MANAGEMENT-001.md)；关联：[聊天撤回与上下文控制要件](../requirements/SRS-CHAT-CONTEXT-CONTROL-001.md)、[聊天上下文控制基本设计](BD-CHAT-CONTEXT-CONTROL-001.md)、[Agent Runtime §13 MemoryRef](../requirements/SRS-STAR-AGENT-RUNTIME-001.md#13-ecs-component-memoryref-req-ecs-005)、[Agent Runtime §41 Memory Store](../requirements/SRS-STAR-AGENT-RUNTIME-001.md#41-memory-store-req-mem-001)、[仓库协作边界](../../AGENTS.md)。
+> 版本：v0.3，2026-12-04；状态：Draft / 目标设计，全部验收 NOT_RUN。本设计不表示 Memory Owner、数据库、索引或 provider 已实现。
+> 上游：[记忆范围与生命周期要件](../requirements/SRS-MEMORY-MANAGEMENT-001.md)；下游：[记忆管理详细设计](../detailed-design/DD-MEMORY-MANAGEMENT-001.md)、[记忆管理测试设计](../test-design/TD-MEMORY-MANAGEMENT-001.md)；关联：[聊天撤回与上下文控制要件](../requirements/SRS-CHAT-CONTEXT-CONTROL-001.md)、[聊天上下文控制基本设计](BD-CHAT-CONTEXT-CONTROL-001.md)、[Agent Runtime §13 MemoryRef](../requirements/SRS-STAR-AGENT-RUNTIME-001.md#13-ecs-component-memoryref-req-ecs-005)、[Agent Runtime §41 Memory Store](../requirements/SRS-STAR-AGENT-RUNTIME-001.md#41-memory-store-req-mem-001)、[仓库协作边界](../../AGENTS.md)。
 
 ## §0 目标、边界与复用
 
@@ -55,7 +55,7 @@ GLOBAL chat 是聊天上下文选项；user-global memory 是 actor 私有偏好
 
 1. **生成候选**：Agent 只能对其本次获授权上下文中的来源提出候选，并携带 scope identity 与来源 revision/digest。候选设短 TTL、字节与数量上限；候选属于 Work，未确认前不可供其他 Run 检索。
 2. **检查候选**：呈现候选原文/摘要、来源范围、可能敏感内容、kind、拟写入 scope、期限和影响。缺少 provenance、来源权限不明或内容疑似包含客户/机密/原消息正文时，禁止静默提升并请求人工处置。
-3. **显式审批**：单独记录提议者与具名审批 actor。审批 actor 必须有来源读取授权和目标 scope 写授权，并明确选择“接受/拒绝”和精确目标。Agent 提议、自动总结、复制/粘贴、kind 转换、仅拥有来源读取权或 owner 服务提交都不等同于持久化确认。人类提议者是否允许自批尚未定义，是启动实现前的策略决策；在该策略未定前，不得据此声称审批闭环完成。
+3. **显式审批**：单独记录提议者与具名审批 actor。审批 actor 必须有来源读取授权和目标 scope 写/review 授权，并明确选择“接受/拒绝”和精确目标。Agent 提议、自动总结、复制/粘贴、kind 转换、仅拥有来源读取权或 owner 服务提交都不等同于持久化确认。保守默认是：Agent 不得批准任何 candidate；共享 Task Card/Canvas/Worktree/Lane/Project scope 禁止提议者自批；user-global actor 可对本人亲自输入或逐项审阅的通用偏好显式确认，Agent 生成内容须由 actor 逐项确认。此默认记录为 2026-12-04 Mavis 的设计选择，不伪称既有 Ulysses 拍板；策略放宽须版本化并经安全评审。
 4. **Owner commit**：Memory Owner 在自身事务内核对请求幂等键、源 owner 的当前版本/授权 receipt、目标 scope 的当前授权 receipt、具名审批 actor 与版本化 policy；然后提交一个新 memory revision、provenance、approval/owner receipts 与 durable Outbox。Memory Owner 只执行授权后的提交，不能代替审批者或源/目标 owner。任何核验失败都不生成 active memory。
 5. **跨 scope 晋升**：来源和目标分别取得其 owner 当前授权 receipt。允许的目标 scope 为 Task Card、Canvas、Worktree、Lane、Project 与 user-global；Branch 不是独立 memory scope。晋升到 user-global 必须由该 actor 明确确认，且只允许通用个人偏好；不得将项目、客户、Task Card、Canvas、Worktree 或消息内容自动沉淀为个人全局记忆。跨工作资源写入还要经过目标 owner 的授权和敏感检查。
 6. **修订与冲突**：批准后的修改形成新 revision，基于当前 owner revision/CAS。若源 revision 改变、双人并发或旧版本依赖不同，标 conflict/stale，保留双方提案并要求核对；不执行 last-write-wins。
@@ -105,7 +105,7 @@ Lineage 不完整的记录不能标为 clean/active 并正常送入新模型请�
 
 资源 ACL 撤销首先在源 owner 生效；Memory Owner 收到事实后立即禁止该 actor 从受影响 scope 检索，并处理与既有 Run snapshot 的 fence。若资源仍获授权给其他成员，不擅自删除其他人可用的共享记忆；由 owner policy 决定需要全局失效还是仅移除该 actor 的读权。
 
-Forget 是 Memory Owner 范围的“停止后续使用及处理衍生物”的请求，必须显示目标、依赖与回执。是否物理删除 payload、保留有限审计 tombstone、清理备份及能否向外部 provider 传播，由已批准 retention policy 和目标 owner/provider 契约决定。未获得证明时结果标 partial/unknown，不承诺“彻底删除”或“模型已遗忘”。
+Forget 是 Memory Owner 范围的“立即停止后续 retrieval 并处理受控衍生物”的请求，必须先写 tombstone/invalidation receipt、屏蔽当前 index generation，并显示目标、依赖与各 owner 回执。Transaction/Master 事实不物理删除；若获批 policy 要求从加密 payload/embedding 失去内容访问，必须由可核验的 key/erase 与备份收敛证据证明。目标 KMS 和 erase 方案未确认时只能返回 partial/unknown，不承诺“彻底删除”或“模型已遗忘”。外部 provider 的保留由其合同与 receipt 独立证明。
 
 ## §7 逻辑数据分类（W/T/M）
 
@@ -156,9 +156,10 @@ Run 创建时由 Run owner 固定 actor、task/context identity、当前 policy 
 
 ## §11 开放项与实施门
 
-开始实现前须审查并确认：Memory Owner 与 Context-control 派生数据 owner 的映射及与 Context Owner 是否分离；各 scope 的 canonical resource/ACL/revision receipt API；来源 Outbox/Inbox 和恢复 receipt；MemoryRef/RunMemorySnapshot 协议及存储/索引 owner；scope inheritance policy；retention/删除策略；profile/version/digest 与预算；用户候选审批、同一人自批策略和敏感检查入口；目标运行中失效传播与 provider 限制。2026-12-03 源码审计发现当前 Task Card/Canvas owner 与本基本设计所遵循的产品身份模型不一致，Project canonical owner API 也未证实；迁移或兼容方案及各 owner 的事务回执须先闭合，详见[源码审计](../reviews/MEMORY-MANAGEMENT-SOURCE-AUDIT-001.md)。G04 的旧/部分内存态功能及其 WBS/索引状态不能代替本 WBS。其一缺失时维持关闭或未接入，不以 mock、seed、preview 或内存数据补足证明。
+开始实现前须审查并确认：Memory Owner 与 Context-control 派生数据 owner 的映射及与 Context Owner 是否分离；各 scope 的 canonical resource/ACL/revision receipt API；来源 Outbox/Inbox 和恢复 receipt；MemoryRef/RunMemorySnapshot 协议及存储/索引 owner；scope inheritance policy；retention/删除策略；profile/version/digest 与预算；owner capability/审批角色映射和敏感检查入口；目标运行中失效传播与 provider 限制。2026-12-03 源码审计发现当前 Task Card/Canvas owner 与本基本设计所遵循的产品身份模型不一致，Project canonical owner API 也未证实；迁移或兼容方案及各 owner 的事务回执须先闭合，详见[源码审计](../reviews/MEMORY-MANAGEMENT-SOURCE-AUDIT-001.md)。G04 的旧/部分内存态功能及其 WBS/索引状态不能代替本 WBS。其一缺失时维持关闭或未接入，不以 mock、seed、preview 或内存数据补足证明。详细接口、逻辑 W/T/M、状态机、幂等/Outbox、错误和验证门见 [DD-MEMORY-MANAGEMENT-001](../detailed-design/DD-MEMORY-MANAGEMENT-001.md) 与 [TD-MEMORY-MANAGEMENT-001](../test-design/TD-MEMORY-MANAGEMENT-001.md)。
 
 | 版本 | 日期 | 修订 | 触发 |
 |---|---|---|---|
 | v0.1 | 2026-12-03 | 定义 scope/kind、owner 与 auth-first retrieval、候选审批、lineage/失效、Run snapshot、W/T/M 和验收映射。 | memory-scope-20261203 brief |
 | v0.2 | 2026-12-03 | 将 Memory Owner 明确为记忆派生数据 owner 边界；加入授权/currentness owner receipt、提议/审批/commit actor 区分、固定 MemoryRef 与 RunMemorySnapshot、user-global/provenance UI 以及 Worktree 晋升；列出 G04 状态对账依赖。 | 2026-12-03 独立设计审查与跨文档一致性修订 |
+| v0.3 | 2026-12-04 | 明确共享 scope 禁止自批与 user-global 人工确认默认；为忘记定义先 tombstone/index suppression、W/T/M 与密钥擦除边界；链接详细设计和测试设计。FR/AC、真实 owners 与目标环境验收保持未完成。 | 2026-12-04 Phase 10 详细设计与测试设计 |
