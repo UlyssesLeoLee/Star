@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# @cypher schema=1 source_sha256=863770028a375d2b6e98618b0f015a8f5fc7d2930f0feac58b21fe9737877749
+# @cypher schema=1 source_sha256=a87973e757dc53466e8139fc816670638a9f876c669afaec6bbf56b6b12b3da7
 # MERGE (self:File {path:"scripts/automation/memory_phase10_contract.py"})
 # MERGE (apply:Symbol {id:"scripts/automation/memory_phase10_contract.py::apply_contract",kind:"function"})
 # MERGE (main:Symbol {id:"scripts/automation/memory_phase10_contract.py::main",kind:"function"})
@@ -254,6 +254,7 @@ pub struct MemorySourceRefV1 {
     pub owner_id: Uuid,
     pub resource_id: Uuid,
     pub source_revision: u64,
+    pub source_generation: u64,
     pub source_digest: [u8; 32],
     pub owner_receipt_id: Uuid,
 }
@@ -289,6 +290,7 @@ pub struct MemoryCandidateV1 {
     pub target_scope: PersistentMemoryScope,
     pub kind: MemoryKind,
     pub source_refs: Vec<MemorySourceRefV1>,
+    /// Opaque encrypted payload reference managed by the Memory Owner.
     pub payload_reference: String,
     pub payload_bytes: u32,
     pub content_digest: [u8; 32],
@@ -315,9 +317,12 @@ pub struct MemoryRevisionV1 {
     pub scope: PersistentMemoryScope,
     pub kind: MemoryKind,
     pub state: MemoryRecordState,
+    /// Opaque encrypted payload reference managed by the Memory Owner.
     pub payload_reference: String,
     pub content_digest: [u8; 32],
     pub source_refs: Vec<MemorySourceRefV1>,
+    pub policy_version: String,
+    pub expires_at_ms: Option<i64>,
     pub proposer_id: Uuid,
     pub approver_id: Uuid,
     pub owner_receipt_ids: Vec<Uuid>,
