@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=e038ced3aa617e5ed628898857bc625a568fc31cbafec2fe301e56b2c25b95dc
+@cypher schema=1 source_sha256=3130a3d20ac8b249f9f73697dc5a069a05f1bf770491ef89e6734e4c88519ac4
 MERGE (self:File {path:"frontend/src/lib/auth.ts"})
 MERGE (decodeJwt:Symbol {id:"frontend/src/lib/auth.ts::decodeJwtPayload",kind:"function"})
 MERGE (getSession:Symbol {id:"frontend/src/lib/auth.ts::getSession",kind:"function"})
@@ -29,6 +29,10 @@ export interface StarJwtPayload {
   roles: string[];
   scope: string;
   email?: string;
+  auth_provider?: string;
+  tenant_membership_id?: string;
+  tenant_membership_generation?: number;
+  platform_operator?: boolean;
 }
 
 export interface StarSession {
@@ -67,7 +71,7 @@ export function getSession(): StarSession | null {
   return {
     token,
     payload,
-    isAdmin: payload.roles.includes("admin"),
+    isAdmin: payload.platform_operator === true,
   };
 }
 
@@ -75,7 +79,7 @@ export function setSessionToken(token: string): StarSession | null {
   const payload = decodeJwtPayload(token);
   if (!payload) return null;
   window.localStorage.setItem(TOKEN_KEY, token);
-  return { token, payload, isAdmin: payload.roles.includes("admin") };
+  return { token, payload, isAdmin: payload.platform_operator === true };
 }
 
 export function clearSession(): void {
@@ -90,6 +94,7 @@ async function apiGet<T>(path: string): Promise<{ status: number; body: T | null
   try {
     const res = await fetch(path, { headers });
     if (!res.ok) {
+      if (res.status === 401) clearSession();
       const text = await res.text();
       let code = `HTTP_${res.status}`;
       try {
@@ -109,13 +114,56 @@ export interface GoogleLoginResult {
   access_token: string;
   token_type: string;
   expires_in: number;
-  user: { email: string; name?: string | null; is_admin: boolean; roles: string[] };
+  user: {
+    user_id: string;
+    tenant_id: string;
+    membership_id: string;
+    membership_generation: number;
+    email: string;
+    name?: string | null;
+    is_admin: boolean;
+    roles: string[];
+  };
+}
+
+export interface GoogleTenantMembership {
+  membership_id: string;
+  tenant_id: string;
+  tenant_kind: "personal" | "team";
+  tenant_name: string;
+  user_id: string;
+  role: "owner" | "admin" | "member";
+  generation: number;
+  email: string;
+  display_name?: string | null;
+}
+
+export interface GoogleTenantInvitation {
+  invitation_id: string;
+  tenant_id: string;
+  email: string;
+  role: "admin" | "member";
+  expires_at: string;
+}
+
+export interface GoogleTenantInvitationPreview {
+  email: string;
+  tenant_name: string;
+  role: "admin" | "member";
+  expires_at: string;
+}
+
+interface TokenResponse {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  tenant: GoogleTenantMembership;
 }
 
 export interface AdminStatusBody {
   server_time: string;
   version: string;
-  admin: { email: string; google_client_configured: boolean };
+  admin: { is_platform_operator: boolean; google_client_configured: boolean };
   auth: { provider: string; issuer: string; audience: string; token_ttl_seconds: number };
 }
 
@@ -125,6 +173,53 @@ export interface MeBody {
   email?: string | null;
   roles: string[];
   is_admin: boolean;
+  membership_id?: string;
+  membership_generation?: number;
+}
+
+async function apiPost<T>(path: string, body: unknown): Promise<{ status: number; body: T | null; error?: string }> {
+  const session = getSession();
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+  };
+  if (session) headers.Authorization = `Bearer ${session.token}`;
+  try {
+    const response = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+    if (!response.ok) {
+      if (response.status === 401) clearSession();
+      let code = `HTTP_${response.status}`;
+      try {
+        code = (JSON.parse(await response.text()) as { error?: string }).error ?? code;
+      } catch {
+        /* response body is not JSON */
+      }
+      return { status: response.status, body: null, error: code };
+    }
+    return { status: response.status, body: (await response.json()) as T };
+  } catch {
+    return { status: 0, body: null, error: "NETWORK_UNREACHABLE" };
+  }
+}
+
+async function apiDelete(path: string): Promise<{ status: number; error?: string }> {
+  const session = getSession();
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (session) headers.Authorization = `Bearer ${session.token}`;
+  try {
+    const response = await fetch(path, { method: "DELETE", headers });
+    if (response.ok) return { status: response.status };
+    if (response.status === 401) clearSession();
+    let code = `HTTP_${response.status}`;
+    try {
+      code = (JSON.parse(await response.text()) as { error?: string }).error ?? code;
+    } catch {
+      /* response body is not JSON */
+    }
+    return { status: response.status, error: code };
+  } catch {
+    return { status: 0, error: "NETWORK_UNREACHABLE" };
+  }
 }
 
 export const authApi = {
@@ -151,4 +246,18 @@ export const authApi = {
   },
   me: () => apiGet<MeBody>("/api/v1/auth/me"),
   adminStatus: () => apiGet<AdminStatusBody>("/api/v1/admin/status"),
+  tenants: () => apiGet<{ items: GoogleTenantMembership[]; team_creation_enabled: boolean }>("/api/v1/auth/tenants"),
+  tenantMembers: () => apiGet<{ items: GoogleTenantMembership[] }>("/api/v1/auth/memberships"),
+  createTeamTenant: (name: string, idempotencyKey: string) =>
+    apiPost<TokenResponse>("/api/v1/auth/tenants", { name, idempotency_key: idempotencyKey }),
+  selectTenant: (tenant_id: string) => apiPost<TokenResponse>("/api/v1/auth/tenant", { tenant_id }),
+  invitations: () => apiGet<{ items: GoogleTenantInvitation[] }>("/api/v1/auth/invitations"),
+  createInvitation: (email: string, role: "member" | "admin") =>
+    apiPost<{ invitation: GoogleTenantInvitation; token: string }>("/api/v1/auth/invitations", { email, role }),
+  previewInvitation: (token: string) =>
+    apiPost<GoogleTenantInvitationPreview>("/api/v1/auth/invitations/preview", { token }),
+  acceptInvitation: (token: string, idToken: string) =>
+    apiPost<TokenResponse>("/api/v1/auth/invitations/accept", { token, id_token: idToken }),
+  revokeInvitation: (id: string) => apiDelete(`/api/v1/auth/invitations/${encodeURIComponent(id)}`),
+  revokeMembership: (id: string) => apiDelete(`/api/v1/auth/memberships/${encodeURIComponent(id)}`),
 };

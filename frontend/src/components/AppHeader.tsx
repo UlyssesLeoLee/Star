@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=0a323eda4eda34dc215fe691de5c95e63de76ab8367f5a050f27668d11ce6498
+@cypher schema=1 source_sha256=5a367ded007958085396ceb7312293280ecd5050e09fe5417948868b5e503dfd
 MERGE (self:File {path:"frontend/src/components/AppHeader.tsx"})
 MERGE (guardedLink:Symbol {id:"frontend/src/components/navigation/GuardedLink.tsx::GuardedLink",kind:"component"})
 MERGE (self)-[:IMPORTS]->(guardedLink)
@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useCommandBarStore } from "@/lib/commandBarStore";
 import { UserMenu } from "@/components/UserMenu";
+import { GoogleTenantSwitcher } from "@/components/auth/GoogleTenantSwitcher";
 import { ThemeSwitcher } from "@/components/theme/ThemeSwitcher";
 import { useNavStore } from "@/lib/nav/navStore";
 import { MODULE_MAP, getCategoryStyles, type ModuleDefinition } from "@/lib/nav/registry";
@@ -127,6 +128,7 @@ export function AppHeader() {
 
           {/* === Right: App Matrix, Theme Toggle, ⌘K, bell, status, avatar === */}
           <div className="ml-auto flex items-center gap-2 [perspective:800px]">
+            <GoogleTenantSwitcher />
             <ThemeSwitcher />
 
             <button

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=6b81049021b75f83329e22bbaf00a8ba9bd5d16f95a22885dd526a2be9a626d5
+@cypher schema=1 source_sha256=dd99cb64518baee13891c41cdecab2a7213669f4be340e8c3cda0b04433d161c
 MERGE (self:File {path:"crates/star-api-rest/src/main.rs"})
 MERGE (main:Symbol {id:"crates/star-api-rest/src/main.rs::main",kind:"function"})
 MERGE (store:Type {id:"bi_owner_runtime::PgTaskEventQueryStore",kind:"struct"})
@@ -76,7 +76,7 @@ use star_api_rest::{
     auth::JwtConfig,
     group_api::{CanvasEventWakeHub, GroupApiState, PgGroupAppRegistryProvider},
 };
-use star_pg_adapter::{connect_pool, PgConfig};
+use star_pg_adapter::{PgConfig, connect_pool};
 use tracing::info;
 
 mod bi_task_event_ingestion;
@@ -97,12 +97,15 @@ async fn main() -> anyhow::Result<()> {
             anyhow::anyhow!("JWT verifier configuration invalid ({})", error.code())
         })?,
     });
-    let google_auth = star_api_rest::auth::google::GoogleAuthState::from_env(jwt.clone());
     let pg_config = PgConfig::from_env()
         .map_err(|error| anyhow::anyhow!("PostgreSQL configuration invalid ({})", error.code()))?;
     let pool = connect_pool(&pg_config)
         .await
         .map_err(|error| anyhow::anyhow!("PostgreSQL connection failed ({})", error.code()))?;
+    let google_auth = star_api_rest::auth::google::GoogleAuthState::from_env(jwt.clone())
+        .with_repository(Arc::new(
+            star_pg_adapter::repository::PgGoogleTenantAuthRepository::new(pool.clone()),
+        ));
     let canvas_event_wake_hub = CanvasEventWakeHub::start(pool.clone())
         .await
         .map_err(|_| anyhow::anyhow!("Canvas event wake listener setup failed"))?;
@@ -166,14 +169,12 @@ async fn main() -> anyhow::Result<()> {
     // 无 PG 时不启动（显式降级，不静默假装在跑）。
     let defect_relay_handle = match star_api_rest::routes::defects::defect_pg_pool() {
         Some(defect_pool) => {
-            let relay = std::sync::Arc::new(
-                star_api_rest::defect_outbox::OutboxRelay::new(
-                    defect_pool.clone(),
-                    std::sync::Arc::new(
-                        star_api_rest::defect_outbox::PgDefectInboxStore::new(defect_pool),
-                    ),
-                ),
-            );
+            let relay = std::sync::Arc::new(star_api_rest::defect_outbox::OutboxRelay::new(
+                defect_pool.clone(),
+                std::sync::Arc::new(star_api_rest::defect_outbox::PgDefectInboxStore::new(
+                    defect_pool,
+                )),
+            ));
             let (tx, rx) = tokio::sync::watch::channel(false);
             let handle = tokio::spawn(async move {
                 star_api_rest::defect_outbox::run_relay_worker(relay, rx).await;

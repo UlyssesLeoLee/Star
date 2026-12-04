@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=f300a02ef15e7768fd403e0a9ee5abd021c517d29f511dc6b51de2b401b30dc3
+@cypher schema=1 source_sha256=73901cbf655b04d2387efb35f2e61fa6f2f49fc3a61fa12bed762e02c2e9d80d
 MERGE (self:File {path:"frontend/src/components/settings/IdentityPanels.tsx"})
 MERGE (identityPanel:Symbol {id:"frontend/src/components/settings/IdentityPanels.tsx::IdentityPanel",kind:"component"})
 MERGE (profilePanel:Symbol {id:"frontend/src/components/settings/IdentityPanels.tsx::ProfilePanel",kind:"component"})
@@ -44,7 +44,8 @@ MERGE (self)-[:USES_TYPE]->(permissionRuleType)
 "use client";
 
 import { useState } from "react";
-import { Building2, Shield, User, Users } from "lucide-react";
+import { Shield, User, Users } from "lucide-react";
+import { GoogleTenantManagement } from "@/components/auth/GoogleTenantManagement";
 import { useStore } from "@/lib/store";
 import type { AuditEvent, Identity, PermissionRule } from "@/types/ids";
 
@@ -414,100 +415,12 @@ export function PermissionPanel() {
 }
 
 // =====================================================================
-// TenantPanel — 租户 (统计卡 + 邀请成员)
+// TenantPanel — owner-backed team membership and invitation management
 // =====================================================================
 export function TenantPanel() {
-  const tenants = useStore((s) => s.tenants);
-  const projects = useStore((s) => s.projects);
-  const identities = useStore((s) => s.identities);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const tenant = tenants[0];
-
-  if (!tenant) {
-    return (
-      <div
-        data-testid="settings-tenant-panel"
-        className="rounded-xl border border-line bg-bg-card px-3 py-6 text-center text-[11px] text-ink-mute"
-      >
-        无本地租户数据 (store.tenants 为空)
-      </div>
-    );
-  }
-
   return (
     <div data-testid="settings-tenant-panel" className="space-y-3">
-      <div>
-        <h2 className="text-base font-bold text-ink flex items-center gap-1.5">
-          <Building2 size={15} className="text-ink-mute" /> 租户
-        </h2>
-        <p className="text-xs text-ink-dim mt-1">
-          统计卡 (store.tenants/projects/identities) · 邀请成员未接入后端
-        </p>
-      </div>
-
-      {/* 统计卡 */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-        <div className="rounded-xl border border-line bg-bg-card px-3.5 py-3">
-          <div className="text-[10px] text-ink-mute">租户名</div>
-          <div className="text-sm font-bold text-ink mt-0.5" data-testid="settings-tenant-name">
-            {tenant.name}
-          </div>
-          <div className="text-[10px] text-ink-mute font-mono mt-0.5">
-            {tenant.plan} · {tenant.status}
-          </div>
-        </div>
-        <div className="rounded-xl border border-line bg-bg-card px-3.5 py-3">
-          <div className="text-[10px] text-ink-mute">项目数</div>
-          <div className="text-sm font-bold text-ink mt-0.5" data-testid="settings-tenant-projects-num">
-            {projects.length}
-          </div>
-        </div>
-        <div className="rounded-xl border border-line bg-bg-card px-3.5 py-3">
-          <div className="text-[10px] text-ink-mute">成员数</div>
-          <div className="text-sm font-bold text-ink mt-0.5" data-testid="settings-tenant-members-num">
-            {identities.length}
-          </div>
-        </div>
-        <div className="rounded-xl border border-line bg-bg-card px-3.5 py-3">
-          <div className="text-[10px] text-ink-mute">席位</div>
-          <div className="text-sm font-bold text-ink mt-0.5" data-testid="settings-tenant-seats-num">
-            {identities.length} / {tenant.seat_limit}
-          </div>
-        </div>
-      </div>
-
-      {/* 邀请成员 (API 未接入 → 按钮禁用 + 原因; 输入仅本地暂存) */}
-      <div className="rounded-xl border border-line bg-bg-card px-3.5 py-3">
-        <div className="text-xs font-semibold text-ink">邀请成员</div>
-        <div className="mt-2 flex items-center gap-2">
-          <input
-            type="email"
-            data-testid="settings-tenant-invite-input"
-            value={inviteEmail}
-            onChange={(e) => setInviteEmail(e.target.value)}
-            placeholder="name@company.com"
-            className="flex-1 rounded-lg border border-line bg-bg px-3 py-1.5 text-xs text-ink placeholder:text-ink-mute outline-none focus:border-accent"
-          />
-          <button
-            type="button"
-            disabled
-            data-testid="settings-tenant-invite-submit"
-            className="rounded-lg border border-line bg-bg-soft/60 px-3 py-1.5 text-[11px] text-ink-mute cursor-not-allowed"
-          >
-            发送邀请
-          </button>
-        </div>
-        <p className="mt-1.5 text-[10px] text-warn" data-testid="settings-tenant-invite-reason">
-          邀请成员 API 未接入 — 输入仅本地暂存, 不会发送 (接入后端后启用发送邀请)
-        </p>
-      </div>
-
-      <div
-        className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-[10px] leading-relaxed text-warn"
-        data-testid="settings-tenant-local-note"
-      >
-        租户数据为本地 seed (store.tenants) · 租户更名 / 席位变更 / 邀请成员均未接入后端 API。
-      </div>
+      <GoogleTenantManagement />
     </div>
   );
 }

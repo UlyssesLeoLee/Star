@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=03931a93299dbd7e6882b855f8e1b48668dccd216ed6c72ea571ffb22bad608a
+@cypher schema=1 source_sha256=1193eddb17a565f468535f3a5f2e6151e1f715de7bc84d0d02d99d5bf975ade0
 MERGE (self:File {path:"frontend/src/lib/nav/registry.ts"})
 MERGE (allModules:Symbol {id:"frontend/src/lib/nav/registry.ts::ALL_MODULES",kind:"constant"})
 MERGE (matrixGroups:Symbol {id:"frontend/src/lib/nav/registry.ts::MODULE_GROUPS",kind:"constant"})
@@ -406,7 +406,7 @@ export const ALL_MODULES: ModuleDefinition[] = [
     href: "/admin",
     category: "system",
     categoryLabel: "System & Meta",
-    description: "管理员后台 (Google 登录 · lidian727@gmail.com 唯一管理员)",
+    description: "仅限拥有独立平台运营授权的成员访问",
     icon: ShieldAlert,
   },
   // ── Refactor Sweep (per 2026-09-02 10:41 JST 拍板) ──

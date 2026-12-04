@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=c63c39c1eecb55d2967156d629cac7c085890c07980ec5bfe2fecd5eff0b69c5
+@cypher schema=1 source_sha256=7443dfe05d13baa3cbd5d733bdfb477721beb6c5d83c8f0f59aa0982ea86bf49
 MERGE (self:File {path:"crates/star-api-rest/src/auth/mod.rs"})
 MERGE (claims:Type {id:"crates/star-api-rest/src/auth/mod.rs::Claims",kind:"struct"})
 MERGE (device:Type {id:"crates/star-api-rest/src/auth/mod.rs::DeviceTokenContext",kind:"struct"})
@@ -31,7 +31,7 @@ MERGE (issueProjects)-[:USES_TYPE]->(claims)
 //! 估 3-4M tokens, 1-2 session 续
 
 use chrono::{DateTime, Duration, Utc};
-use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
+use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
@@ -105,6 +105,18 @@ pub struct Claims {
     /// absent for legacy tokens issued before provider-email was carried.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
+    /// Authentication provider whose account and active tenant membership were verified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_provider: Option<String>,
+    /// Tenant membership pinned when an interactive Google session was issued.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_membership_id: Option<Uuid>,
+    /// Revocation generation pinned with the membership identifier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_membership_generation: Option<i64>,
+    /// Informational platform operator snapshot; privileged handlers re-check the grant live.
+    #[serde(default)]
+    pub platform_operator: bool,
     /// Project memberships verified by the issuer (2026-11-19 SCM 真实化批次 B).
     /// Absent for legacy tokens; domain 层按空集拒绝越权, 不做兜底放大。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -233,6 +245,10 @@ pub fn issue_token_with_project_memberships(
         device_id: device_context.map(|context| context.device_id),
         device_generation: device_context.map(|context| context.generation),
         email: None,
+        auth_provider: None,
+        tenant_membership_id: None,
+        tenant_membership_generation: None,
+        platform_operator: false,
         projects,
     };
     let header = Header::new(jsonwebtoken::Algorithm::RS256);
@@ -267,10 +283,41 @@ pub fn issue_provider_token(
     scope: String,
     email: String,
 ) -> Result<(String, Claims), JwtError> {
-    let (token, mut claims) =
+    let (_, mut claims) =
         issue_token_with_device_context(config, sub, tenant_id, roles, scope, None)?;
     claims.email = Some(email);
+    let token = sign_claims(config, &claims)?;
     Ok((token, claims))
+}
+
+/// Issue a Google session pinned to the selected active tenant membership.
+pub fn issue_google_membership_token(
+    config: &JwtConfig,
+    user_id: Uuid,
+    tenant_id: Uuid,
+    membership_id: Uuid,
+    membership_generation: i64,
+    platform_operator: bool,
+    roles: Vec<String>,
+    scope: String,
+    verified_email: String,
+) -> Result<(String, Claims), JwtError> {
+    let (_, mut claims) =
+        issue_token_with_device_context(config, user_id, tenant_id, roles, scope, None)?;
+    claims.email = Some(verified_email);
+    claims.auth_provider = Some("google".to_string());
+    claims.tenant_membership_id = Some(membership_id);
+    claims.tenant_membership_generation = Some(membership_generation);
+    claims.platform_operator = platform_operator;
+    let token = sign_claims(config, &claims)?;
+    Ok((token, claims))
+}
+
+fn sign_claims(config: &JwtConfig, claims: &Claims) -> Result<String, JwtError> {
+    let header = Header::new(jsonwebtoken::Algorithm::RS256);
+    let encoding_key = EncodingKey::from_rsa_pem(config.private_key_pem.as_bytes())
+        .map_err(|e| JwtError::Config(format!("private key parse: {}", e)))?;
+    encode(&header, claims, &encoding_key).map_err(|e| JwtError::Invalid(format!("encode: {}", e)))
 }
 
 /// Authenticated user (从 JWT claims 提取, 注入 axum request)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=a1bb05c704e83865f4e07d969894a8a9c3c6dc19ef45007bb256f8abf69a0da6
+@cypher schema=1 source_sha256=c4e06ca4e083d1357bb129256042c0a1dcec39540f99d3ed196bbefd0b59cd0c
 MERGE (self:File {path:"crates/star-pg-adapter/src/repository/mod.rs"})
 MERGE (schedule_module:File {path:"crates/star-pg-adapter/src/repository/automation_schedule.rs"})
 MERGE (terminal:Type {id:"crates/star-pg-adapter/src/repository/automation_schedule.rs::OccurrenceTerminalOutcome"})
@@ -41,6 +41,7 @@ MERGE (self)-[:EXPOSES]->(device_repository_impl)
 mod admission_receive;
 pub mod automation_schedule;
 pub mod device_bindings;
+pub mod google_tenant_auth;
 pub mod ops_cluster_action_log;
 pub mod ops_helm_release_state;
 pub mod ops_log_analysis;
@@ -55,7 +56,11 @@ pub use automation_schedule::{
 };
 pub use device_bindings::{
     DeviceBinding, DeviceBindingRepository, DeviceChallengeCreateResult, DeviceEnrollmentChallenge,
-    PgDeviceBindingRepository, MAX_ACTIVE_DEVICE_ENROLLMENT_CHALLENGES,
+    MAX_ACTIVE_DEVICE_ENROLLMENT_CHALLENGES, PgDeviceBindingRepository,
+};
+pub use google_tenant_auth::{
+    GoogleTenantAuthRepository, GoogleTenantInvitation, GoogleTenantInvitationPreview,
+    GoogleTenantMembership, PgGoogleTenantAuthRepository,
 };
 pub use ops_cluster_action_log::{
     OpsClusterActionLog, OpsClusterActionLogRepository, PgOpsClusterActionLogRepository,

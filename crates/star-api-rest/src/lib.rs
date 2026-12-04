@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=84064a8e0c6a4f5ebf9824ce3d12bcfbb2d2927b5caaf48753fefb979226565b
+@cypher schema=1 source_sha256=8bd695feeed033b74bc18a000f411585448af1e3d3c2c53523d10f9a979b5a4c
 MERGE (self:File {path:"crates/star-api-rest/src/lib.rs"})
 MERGE (router:Symbol {id:"crates/star-api-rest/src/lib.rs::build_router",kind:"function"})
 MERGE (oauthRouter:Symbol {id:"crates/star-api-rest/src/lib.rs::build_oauth_router",kind:"function"})
@@ -81,12 +81,12 @@ pub mod rbac;
 pub mod response;
 pub mod routes;
 // Local Runtime HTTP 端点 (domain-local-runtime 接线) — 已注册于 routes/mod.rs (routes::runtime)
-pub mod workspace_files;
 pub mod defect_outbox;
+pub mod workspace_files;
 
 use axum::{
-    routing::{delete, get, patch, post},
     Router,
+    routing::{delete, get, patch, post},
 };
 
 /// REST API 版本前缀 (per spec §2.1)
@@ -232,6 +232,7 @@ pub fn build_production_app(deps: ProductionAppDeps) -> Router {
         bi_readiness,
     } = deps;
 
+    let membership_guard_state = google_auth.clone();
     let app = group_api::build_group_router(group_api_state)
         // F15 G-01 (2026-11-17): 其余 7 模块路由进生产二进制
         .merge(build_supplemental_routers())
@@ -244,10 +245,14 @@ pub fn build_production_app(deps: ProductionAppDeps) -> Router {
         // 2026-11-11: Google 登录
         .merge(auth::google::router(google_auth));
 
-    match bi_readiness {
+    let app = match bi_readiness {
         Some(readiness) => app.merge(readiness),
         None => app,
-    }
+    };
+    app.layer(axum::middleware::from_fn_with_state(
+        membership_guard_state,
+        auth::google::google_membership_currentness_middleware,
+    ))
 }
 
 /// legacy `build_router` 的 41 条 MCP 镜像 / 内核门面 / webhooks / exclusion
@@ -783,7 +788,7 @@ mod tests {
     /// 真实 DB 不可达, 用 `sqlx::PgPool::connect_lazy` 构造 lazy pool
     /// (handler 调用时才会 connect, 跨 session 续真实 DB).
     async fn mock_oauth2_state() -> auth::oauth::OAuth2State {
-        use auth::oauth::{keypair::OAuthKeyManager, OAuth2State};
+        use auth::oauth::{OAuth2State, keypair::OAuthKeyManager};
         use star_pg_adapter::repository::{
             OAuthAccessTokenRepository, OAuthAuthorizationCodeRepository, OAuthClientRepository,
             OAuthRefreshTokenRepository, PgOAuthAccessTokenRepository,

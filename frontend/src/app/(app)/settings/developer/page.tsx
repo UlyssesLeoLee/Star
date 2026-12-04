@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=0bbe4b39279775a20f2465d5029646f6bf31d2b23145d31983ffce1185f9dfd8
+@cypher schema=1 source_sha256=8f643017d4e5c656bc1eed4b0d6cdf068dd02e9143a094f17070c1682ced148d
 MERGE (self:File {path:"frontend/src/app/(app)/settings/developer/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/settings/developer/page.tsx::DeveloperSettingsPage",kind:"component"})
 MERGE (webhooks:Symbol {id:"frontend/src/app/(app)/settings/developer/page.tsx::WebhooksTab",kind:"component"})
@@ -122,7 +122,7 @@ function ApiTab() {
       { method: "GET", path: "/api/v1/workspace-files", note: "本地文件夹桥接 (白名单只读)" },
       { method: "GET", path: "/api/v1/projects", note: "项目列表" },
       { method: "POST", path: "/api/v1/auth/google", note: "Google OIDC 登录" },
-      { method: "GET", path: "/api/v1/admin/status", note: "管理员状态 (lidian727@gmail.com)" },
+      { method: "GET", path: "/api/v1/admin/status", note: "实时复核平台运营授权" },
     ],
     []
   );

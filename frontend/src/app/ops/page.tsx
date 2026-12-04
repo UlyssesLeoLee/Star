@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=c077c58e86720270352e15eba25fc03f07558e6d6817aefc0bb542f1a6f1654b
+@cypher schema=1 source_sha256=c813d6b5997299043273a9e9b1e470ee3a1ce0a1753ad68ccd76d2cdcac8cf7b
 MERGE (self:File {path:"frontend/src/app/ops/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/ops/page.tsx::OpsPage",kind:"component"})
 MERGE (self)-[:DEFINES]->(page)
@@ -199,7 +199,7 @@ export default function OpsPage() {
           环境 <span className="font-mono font-semibold">staging</span> <ChevronDown size={12} />
         </button>
         <span className="size-7 rounded-full bg-bg-soft text-ink-dim font-bold grid place-items-center text-[10px]">L</span>
-        <span className="text-xs text-ink-dim">lidian727@gmail.com</span>
+        <span className="text-xs text-ink-dim">平台运营身份</span>
       </header>
 
       {/* 内容 */}

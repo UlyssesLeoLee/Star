@@ -12,7 +12,7 @@
 //   6. 安全退出
 // =====================================================================
 /*
-@cypher schema=1 source_sha256=f41932dd57bc77442d059677f58575f66bdb3cc3e9b46fe8537590b5a1a0f9a1
+@cypher schema=1 source_sha256=a20054c316f98be1408f1ebfe22ab9aa2a36a82c8fe7a8f8863808022431538c
 MERGE (self:File {path:"frontend/src/components/UserMenu.tsx"})
 MERGE (menu:Symbol {id:"frontend/src/components/UserMenu.tsx::UserMenu",kind:"component"})
 MERGE (guardedLink:Symbol {id:"frontend/src/components/navigation/GuardedLink.tsx::GuardedLink",kind:"component"})
@@ -41,6 +41,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { GuardedLink as Link } from "@/components/navigation/GuardedLink";
+import { authApi, clearSession, getSession } from "@/lib/auth";
 import {
   useTranslation,
   LANGUAGE_META,
@@ -56,12 +57,29 @@ export function UserMenu() {
   const [open, setOpen] = useState(false);
   const [isDark, setIsDark] = useState(true);
   const [mounted, setMounted] = useState(false);
+  const [identityName, setIdentityName] = useState("未登录");
+  const [identityRole, setIdentityRole] = useState("GUEST");
+  const [authenticated, setAuthenticated] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const langMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMounted(true);
+    const session = getSession();
+    if (session) {
+      const identity = session.payload.email?.trim() || session.payload.user_id;
+      setIdentityName(identity);
+      setIdentityRole((session.payload.roles[0] ?? "MEMBER").toUpperCase());
+      setAuthenticated(true);
+      void authApi.adminStatus().then((response) => {
+        if (response.body?.admin.is_platform_operator) setIdentityRole("PLATFORM OPERATOR");
+      });
+    } else {
+      setIdentityName("未登录");
+      setIdentityRole("GUEST");
+      setAuthenticated(false);
+    }
     if (typeof window !== "undefined") {
       const saved = resolvedTheme ?? localStorage.getItem("star-theme");
       if (saved === "light" || saved === "shanghai" || saved === "cel") {
@@ -128,21 +146,21 @@ export function UserMenu() {
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-2 pl-2 pr-1 h-8 rounded-md border-l border-line hover:bg-bg-soft/50 transition-all duration-150 active:scale-[0.98]"
         aria-label={tx(t.userMenu.menuLabel, {
-          name: "Ulysses",
-          role: "tenant_admin",
+          name: identityName,
+          role: identityRole,
         })}
         aria-expanded={open}
         aria-haspopup="menu"
       >
         <div className="size-6 rounded-full bg-accent/15 border border-accent/40 grid place-items-center text-accent text-xs font-bold shadow-[0_0_8px_rgba(0,240,255,0.25)]">
-          U
+          {authenticated ? identityName.slice(0, 1).toUpperCase() : "?"}
         </div>
         <div className="text-left hidden md:block leading-tight">
           <div className="text-xs font-medium text-ink flex items-center gap-1">
-            <span>Ulysses</span>
+            <span>{identityName}</span>
             <ChevronDown size={11} className="text-ink-mute" />
           </div>
-          <div className="text-[9px] text-ink-mute font-mono">SYS // ADMIN</div>
+          <div className="text-[9px] text-ink-mute font-mono">{identityRole}</div>
         </div>
       </button>
 
@@ -373,6 +391,8 @@ export function UserMenu() {
               role="menuitem"
               onClick={() => {
                 setOpen(false);
+                clearSession();
+                window.location.assign("/login");
               }}
               className="w-full flex items-center gap-2.5 px-3.5 py-1.5 text-xs text-err hover:bg-err/10 transition-colors"
             >

@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=cd0873c0545756ea6071f76ebbbad5a3f5444deef9abaff0bdb071979ec82fcc
+@cypher schema=1 source_sha256=83fe740089e11255409128158ccd04822fb62ed66aa04c49228b7833d85754a5
 MERGE (self:File {path:"frontend/src/app/admin/page.tsx"})
 MERGE (adminPage:Function {name:"AdminPage", language:"typescript", visibility:"public"})
 MERGE (statusCard:Function {name:"AdminStatusCard", language:"typescript", visibility:"private"})
@@ -11,7 +11,7 @@ MERGE (self)-[:DEFINES]->(statusCard)
 
 // =====================================================================
 // /admin — 管理员后台 (per 2026-11-11 用户发令)
-// 门禁: 后端 GET /api/v1/admin/status 仅 role=admin (lidian727@gmail.com)。
+// 门禁: 后端每次读取都复核独立的平台运营授权。
 // =====================================================================
 
 import { useCallback, useEffect, useState } from "react";
@@ -46,7 +46,7 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => {
-    if (session?.isAdmin) void load();
+    if (session) void load();
     else setLoading(false);
   }, [session, load]);
 
@@ -63,9 +63,9 @@ export default function AdminPage() {
           <ShieldAlert size={32} className="text-warn mx-auto mb-3" />
           <div className="text-base font-semibold mb-2">未登录</div>
           <div className="text-xs text-ink-dim mb-4">
-            后台管理仅限 Google 登录的管理员 (lidian727@gmail.com) 访问。
+            后台管理仅对平台运营员开放；普通租户管理员不具备平台权限。
           </div>
-          <Link href="/identity" className="btn text-xs" data-testid="admin-login-link">
+          <Link href="/login" className="btn text-xs" data-testid="admin-login-link">
             <ArrowLeft size={12} /> 前往登录
           </Link>
         </div>
@@ -73,7 +73,11 @@ export default function AdminPage() {
     );
   }
 
-  if (!session.isAdmin) {
+  if (loading && session) {
+    return <div className="card mx-auto max-w-3xl p-8 text-center text-sm text-ink-dim">正在向服务端核验平台运营授权…</div>;
+  }
+
+  if (!status) {
     return (
       <div className="max-w-3xl mx-auto">
         <PageHeader
@@ -89,10 +93,10 @@ export default function AdminPage() {
             {session.payload.email ?? session.payload.sub}
           </div>
           <div className="text-xs text-ink-dim mb-4">
-            当前账号不是管理员。唯一管理员: lidian727@gmail.com。
+            {error === "TENANT_ACTION_FORBIDDEN" ? "当前账号没有平台运营授权。" : `无法复核授权：${error ?? "未知错误"}`}
           </div>
-          <Link href="/identity" className="btn-secondary text-xs">
-            返回身份页
+          <Link href="/login" className="btn-secondary text-xs">
+            重新登录
           </Link>
         </div>
       </div>
@@ -103,14 +107,14 @@ export default function AdminPage() {
     <div className="max-w-5xl mx-auto" data-testid="admin-console">
       <PageHeader
         title="Admin Console 后台管理"
-        subtitle="系统状态 · 认证配置 · 唯一管理员"
+        subtitle="系统状态 · 认证配置 · 平台运营授权"
         icon={<ShieldCheck className="text-warn" size={20} />}
         track="D"
         count={session.payload.email ?? session.payload.sub}
       />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
-        <Stat label="管理员" value={session.payload.email ?? "-"} tone="ok" hint="STAR_ADMIN_EMAIL 唯一判定" />
+        <Stat label="平台运营员" value={status.admin.is_platform_operator ? "已授权" : "未授权"} tone={status.admin.is_platform_operator ? "ok" : "warn"} hint="服务端实时授权事实" />
         <Stat label="后端状态" value={status ? "在线" : loading ? "…" : "不可达"} tone={status ? "ok" : "warn"} />
         <Stat label="服务版本" value={status?.version ?? "-"} tone="default" />
         <Stat label="Google Client" value={status?.admin.google_client_configured ? "已配置" : "未配置"} tone={status?.admin.google_client_configured ? "ok" : "warn"} />
@@ -140,8 +144,8 @@ export default function AdminPage() {
             </div>
             <div className="flex items-center gap-2 p-2 rounded border border-line bg-bg-soft/40">
               <ShieldCheck size={12} className="text-warn" />
-              <span className="text-ink-dim">admin.email</span>
-              <span className="ml-auto text-ink">{status.admin.email}</span>
+              <span className="text-ink-dim">admin.platform_operator</span>
+              <span className="ml-auto text-ink">{String(status.admin.is_platform_operator)}</span>
             </div>
             <div className="flex items-center gap-2 p-2 rounded border border-line bg-bg-soft/40">
               <span className="text-ink-dim">auth.provider</span>

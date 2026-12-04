@@ -1,4 +1,4 @@
-//! @cypher schema=1 source_sha256=214970d9f0da5fd664e424e9744571da6fd43d1d5ea35a697f8caec13eee6a2c
+//! @cypher schema=1 source_sha256=588b1721c9263967c35cf7b44007910c139839fba115c4aae5e17cdc5ec15d23
 //! Cypher structural manifest.
 //! MERGE (self:File {path:"crates/star-api-rest/src/group_api/worktrees.rs"});
 //! CREATE
@@ -54,22 +54,22 @@
 //! @endcypher
 
 use axum::{
+    Json, Router,
     extract::{Path, Query, State},
     http::{
+        HeaderMap, StatusCode,
         header::{CACHE_CONTROL, VARY},
-        HeaderMap,
     },
     routing::{get, post},
-    Json, Router,
 };
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
 use domain_hook::{
-    evaluate as evaluate_hook, HookDecision, HookEventEnvelope, HookPhase, HookScope,
-    RetentionLockState, EVENT_SCHEMA_VERSION,
+    EVENT_SCHEMA_VERSION, HookDecision, HookEventEnvelope, HookPhase, HookScope,
+    RetentionLockState, evaluate as evaluate_hook,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, Transaction};
 use std::{
@@ -79,10 +79,10 @@ use std::{
 use uuid::Uuid;
 
 use super::{
-    active_binding, require_scope, set_tenant, validate_actor, worktree_projection,
     AuthenticatedUser, GroupApiError, GroupApiState, WorktreeArchiveReadiness,
     WorktreeArchiveReadinessQuery, WorktreeGitLockObservation, WorktreeGitLockObserver,
-    WorktreeGitLockObserverError, WorktreeGitLockQuery, WorktreeIndexRow,
+    WorktreeGitLockObserverError, WorktreeGitLockQuery, WorktreeIndexRow, active_binding,
+    require_scope, set_tenant, validate_actor, worktree_projection,
 };
 use star_git_core::{checkout_branch, create_branch, list_branches, validate_branch_name};
 use std::path::Path as StdPath;
@@ -2534,15 +2534,17 @@ mod archive_gate_tests {
         ] {
             assert!(fact.payload.get(forbidden).is_none());
         }
-        assert!(worktree_management_outbox_fact(
-            "set_archived",
-            Some(true),
-            worktree_id,
-            plan_id,
-            &before,
-            &before,
-        )
-        .is_none());
+        assert!(
+            worktree_management_outbox_fact(
+                "set_archived",
+                Some(true),
+                worktree_id,
+                plan_id,
+                &before,
+                &before,
+            )
+            .is_none()
+        );
 
         let restored = worktree_management_outbox_fact(
             "set_archived",
@@ -2562,9 +2564,11 @@ mod archive_gate_tests {
         .expect("restore transition emits an owner-local fact");
         assert_eq!(restored.event_type, "worktree.restored");
         assert_eq!(restored.payload["transition"], "restore");
-        assert!(!restored.payload["after"]["archived"]
-            .as_bool()
-            .unwrap_or(true));
+        assert!(
+            !restored.payload["after"]["archived"]
+                .as_bool()
+                .unwrap_or(true)
+        );
     }
 
     #[test]
@@ -2617,15 +2621,17 @@ mod archive_gate_tests {
             archived: false,
             version: 1,
         };
-        assert!(worktree_management_outbox_fact(
-            "assign_owner",
-            None,
-            Uuid::from_u128(4),
-            Uuid::from_u128(5),
-            &current,
-            &current,
-        )
-        .is_none());
+        assert!(
+            worktree_management_outbox_fact(
+                "assign_owner",
+                None,
+                Uuid::from_u128(4),
+                Uuid::from_u128(5),
+                &current,
+                &current,
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -2649,14 +2655,16 @@ mod archive_gate_tests {
             Some(true),
             &current,
         ));
-        assert!(worktree_management_outbox_fact(
-            "set_archived",
-            Some(true),
-            Uuid::from_u128(4),
-            Uuid::from_u128(5),
-            &current,
-            &current,
-        )
-        .is_none());
+        assert!(
+            worktree_management_outbox_fact(
+                "set_archived",
+                Some(true),
+                Uuid::from_u128(4),
+                Uuid::from_u128(5),
+                &current,
+                &current,
+            )
+            .is_none()
+        );
     }
 }

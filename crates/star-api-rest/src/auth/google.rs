@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=362a60323adfdec2d2a930ab7a43fb70d14c51760a6e8214dbda7edbadcc9877
+@cypher schema=1 source_sha256=ea2112b20f2da9898855445bbbca08a9db302c1e94d4982d582abbdbc1cf99a6
 MERGE (self:File {path:"crates/star-api-rest/src/auth/google.rs"})
 MERGE (state:Type {id:"crates/star-api-rest/src/auth/google.rs::GoogleAuthState",kind:"struct"})
 MERGE (login:Symbol {id:"crates/star-api-rest/src/auth/google.rs::login_handler",kind:"function"})
@@ -8,24 +8,68 @@ MERGE (me:Symbol {id:"crates/star-api-rest/src/auth/google.rs::me_handler",kind:
 MERGE (admin:Symbol {id:"crates/star-api-rest/src/auth/google.rs::admin_status_handler",kind:"function"})
 MERGE (verify:Symbol {id:"crates/star-api-rest/src/auth/google.rs::verify_google_id_token_with_jwks",kind:"function"})
 MERGE (fetch:Symbol {id:"crates/star-api-rest/src/auth/google.rs::GoogleAuthState.jwks",kind:"method"})
-MERGE (roles:Symbol {id:"crates/star-api-rest/src/auth/google.rs::roles_for_email",kind:"function"})
 MERGE (extractor:Type {id:"crates/star-api-rest/src/auth/google.rs::GoogleUser",kind:"struct"})
+MERGE (currentness:Symbol {id:"crates/star-api-rest/src/auth/google.rs::google_membership_currentness_middleware",kind:"function"})
+MERGE (router:Symbol {id:"crates/star-api-rest/src/auth/google.rs::router",kind:"function"})
+MERGE (listTenants:Symbol {id:"crates/star-api-rest/src/auth/google.rs::list_tenants_handler",kind:"function"})
+MERGE (createTeam:Symbol {id:"crates/star-api-rest/src/auth/google.rs::create_team_tenant_handler",kind:"function"})
+MERGE (selectTenant:Symbol {id:"crates/star-api-rest/src/auth/google.rs::select_tenant_handler",kind:"function"})
+MERGE (listMembers:Symbol {id:"crates/star-api-rest/src/auth/google.rs::list_tenant_members_handler",kind:"function"})
+MERGE (createInvite:Symbol {id:"crates/star-api-rest/src/auth/google.rs::create_invitation_handler",kind:"function"})
+MERGE (listInvites:Symbol {id:"crates/star-api-rest/src/auth/google.rs::list_invitations_handler",kind:"function"})
+MERGE (previewInvite:Symbol {id:"crates/star-api-rest/src/auth/google.rs::preview_invitation_handler",kind:"function"})
+MERGE (acceptInvite:Symbol {id:"crates/star-api-rest/src/auth/google.rs::accept_invitation_handler",kind:"function"})
+MERGE (revokeInvite:Symbol {id:"crates/star-api-rest/src/auth/google.rs::revoke_invitation_handler",kind:"function"})
+MERGE (revokeMembership:Symbol {id:"crates/star-api-rest/src/auth/google.rs::revoke_membership_handler",kind:"function"})
+MERGE (session:Symbol {id:"crates/star-api-rest/src/auth/google.rs::issue_membership_session",kind:"function"})
 MERGE (self)-[:DEFINES]->(state)
 MERGE (self)-[:DEFINES]->(login)
 MERGE (self)-[:DEFINES]->(me)
 MERGE (self)-[:DEFINES]->(admin)
 MERGE (self)-[:DEFINES]->(verify)
-MERGE (self)-[:DEFINES]->(roles)
 MERGE (self)-[:DEFINES]->(extractor)
+MERGE (self)-[:DEFINES]->(currentness)
+MERGE (self)-[:DEFINES]->(router)
+MERGE (self)-[:DEFINES]->(listTenants)
+MERGE (self)-[:DEFINES]->(createTeam)
+MERGE (self)-[:DEFINES]->(selectTenant)
+MERGE (self)-[:DEFINES]->(listMembers)
+MERGE (self)-[:DEFINES]->(createInvite)
+MERGE (self)-[:DEFINES]->(listInvites)
+MERGE (self)-[:DEFINES]->(previewInvite)
+MERGE (self)-[:DEFINES]->(acceptInvite)
+MERGE (self)-[:DEFINES]->(revokeInvite)
+MERGE (self)-[:DEFINES]->(revokeMembership)
+MERGE (self)-[:DEFINES]->(session)
 MERGE (login)-[:CALLS]->(fetch)
 MERGE (login)-[:CALLS]->(verify)
-MERGE (login)-[:CALLS]->(roles)
-MERGE (login)-[:CALLS]->(:Symbol {id:"crates/star-api-rest/src/auth/mod.rs::issue_provider_token",kind:"function"})
+MERGE (login)-[:CALLS]->(:Symbol {id:"crates/star-api-rest/src/auth/mod.rs::issue_google_membership_token",kind:"function"})
+MERGE (login)-[:CALLS]->(session)
 MERGE (me)-[:USES_TYPE]->(extractor)
 MERGE (admin)-[:USES_TYPE]->(extractor)
-MERGE (admin)-[:CALLS]->(:Symbol {id:"crates/star-api-rest/src/auth/oauth/middleware.rs::require_role",kind:"function"})
+MERGE (currentness)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.current_membership",kind:"method"})
+MERGE (extractor)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.current_membership",kind:"method"})
+MERGE (listTenants)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.list_memberships",kind:"method"})
+MERGE (createTeam)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.create_team_tenant",kind:"method"})
+MERGE (selectTenant)-[:CALLS]->(session)
+MERGE (createInvite)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.create_invitation",kind:"method"})
+MERGE (previewInvite)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.preview_invitation",kind:"method"})
+MERGE (acceptInvite)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.accept_invitation",kind:"method"})
 MERGE (verify)-[:READS]->(:ExternalService {id:"google.openid.jwks",kind:"oidc_jwks"})
+MERGE (login)-[:CALLS]->(:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.resolve_google_login",kind:"method"})
+MERGE (router)-[:REGISTERS]->(login)
+MERGE (router)-[:REGISTERS]->(listTenants)
+MERGE (router)-[:REGISTERS]->(createTeam)
+MERGE (router)-[:REGISTERS]->(selectTenant)
+MERGE (router)-[:REGISTERS]->(listMembers)
+MERGE (router)-[:REGISTERS]->(createInvite)
+MERGE (router)-[:REGISTERS]->(listInvites)
+MERGE (router)-[:REGISTERS]->(previewInvite)
+MERGE (router)-[:REGISTERS]->(acceptInvite)
+MERGE (router)-[:REGISTERS]->(revokeInvite)
+MERGE (router)-[:REGISTERS]->(revokeMembership)
 MERGE (self)-[:IMPORTS]->(:File {path:"crates/star-api-rest/src/auth/mod.rs"})
+MERGE (self)-[:IMPORTS]->(:File {path:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs"})
 @endcypher
 */
 //! Google OIDC 登录 + 管理员后台 (per 2026-11-11 用户发令)
@@ -33,10 +77,10 @@ MERGE (self)-[:IMPORTS]->(:File {path:"crates/star-api-rest/src/auth/mod.rs"})
 //! - `POST /api/v1/auth/google` — 用 Google ID token 换 Star JWT
 //!   (RS256 验签 Google 公钥 JWKS, `email_verified` 必须为 true)。
 //! - `GET  /api/v1/auth/me`    — 当前 Star JWT 身份回显。
-//! - `GET  /api/v1/admin/status` — 管理员后台状态 (role=admin 才可读)。
+//! - `GET  /api/v1/admin/status` — platform operator grant status.
 //!
-//! 管理员判定: `STAR_ADMIN_EMAIL` (默认 `lidian727@gmail.com`) 与 Google
-//! 已验证邮箱完全相等时, roles = ["admin","user"]; 其余 Google 用户为 ["user"]。
+//! Tenant membership and platform operator authority are persistent owner facts;
+//! email/domain values are never promoted to either role.
 //! 配置: `GOOGLE_CLIENT_ID` (Google OAuth web client id, 未配置则登录端点 503),
 //! `GOOGLE_JWKS_URL` (默认 https://www.googleapis.com/oauth2/v3/certs)。
 //! 守门 #5: token / email 不入 log。
@@ -45,24 +89,26 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::{
-    extract::{FromRef, FromRequestParts, State},
-    http::{header, request::Parts, StatusCode},
-    response::{IntoResponse, Json, Response},
-    routing::{get, post},
     Router,
+    extract::{DefaultBodyLimit, FromRef, FromRequestParts, Path, Request, State},
+    http::{HeaderValue, StatusCode, header, request::Parts},
+    middleware::Next,
+    response::{IntoResponse, Json, Response},
+    routing::{delete, get, post},
 };
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
+use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::Digest;
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::auth::{issue_provider_token, verify_token, AuthUser, JwtConfig, JwtError};
+use crate::auth::{
+    AuthUser, Claims, JwtConfig, JwtError, issue_google_membership_token, verify_token,
+};
+use star_pg_adapter::repository::{GoogleTenantAuthRepository, GoogleTenantMembership};
 
-/// Deterministic placeholder tenant for Google logins until tenant onboarding
-/// exists (per WBS §23.24: tenant mapping is a follow-up lane).
+/// Reserved identity for rejecting pre-migration shared-tenant Google sessions.
 const GOOGLE_TENANT_PLACEHOLDER: &str = "star.google.tenant.placeholder";
 
 fn deterministic_uuid(name: &str) -> Uuid {
@@ -70,26 +116,37 @@ fn deterministic_uuid(name: &str) -> Uuid {
     Uuid::from_slice(&digest[..16]).expect("sha256 prefix is 16 bytes")
 }
 
-fn google_tenant_id() -> Uuid {
+fn legacy_google_tenant_id() -> Uuid {
     deterministic_uuid(GOOGLE_TENANT_PLACEHOLDER)
 }
 
-fn google_subject_uuid(google_sub: &str) -> Uuid {
-    deterministic_uuid(&format!("google:{}", google_sub))
+fn google_subject_uuid(issuer: &str, google_sub: &str) -> Uuid {
+    deterministic_uuid(&format!("google:{}:{}", issuer, google_sub))
+}
+
+fn google_personal_tenant_id(user_id: Uuid) -> Uuid {
+    deterministic_uuid(&format!("star:google:personal:{user_id}"))
+}
+
+fn google_team_tenant_id(user_id: Uuid, idempotency_key: Uuid) -> Uuid {
+    deterministic_uuid(&format!("star:google:team:{user_id}:{idempotency_key}"))
 }
 
 const DEFAULT_GOOGLE_JWKS_URL: &str = "https://www.googleapis.com/oauth2/v3/certs";
-const DEFAULT_ADMIN_EMAIL: &str = "lidian727@gmail.com";
 const JWKS_CACHE_TTL: Duration = Duration::from_secs(600);
+const JWKS_FETCH_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_GOOGLE_AUTH_BODY_BYTES: usize = 32 * 1024;
 
 /// Google 登录服务状态 (axum state)。
 #[derive(Clone)]
 pub struct GoogleAuthState {
     pub jwt: Arc<JwtConfig>,
-    /// Sole administrator email (role=admin gate, per 用户拍板 2026-11-11)。
-    pub admin_email: String,
     /// Google OAuth web client id; `None` ⇒ login endpoint fails closed (503).
     pub google_client_id: Option<String>,
+    pub repository: Option<Arc<dyn GoogleTenantAuthRepository>>,
+    pub team_creation_enabled: bool,
+    /// Per-user creation limit; missing or invalid configuration keeps creation disabled.
+    pub team_tenant_creation_limit: Option<i64>,
     jwks_url: String,
     http: reqwest::Client,
     jwks_cache: Arc<Mutex<Option<(Instant, GoogleJwks)>>>,
@@ -100,13 +157,16 @@ impl GoogleAuthState {
     pub fn from_env(jwt: Arc<JwtConfig>) -> Self {
         Self {
             jwt,
-            admin_email: std::env::var("STAR_ADMIN_EMAIL")
-                .ok()
-                .filter(|v| !v.trim().is_empty())
-                .unwrap_or_else(|| DEFAULT_ADMIN_EMAIL.to_string()),
             google_client_id: std::env::var("GOOGLE_CLIENT_ID")
                 .ok()
                 .filter(|v| !v.trim().is_empty()),
+            repository: None,
+            team_creation_enabled: std::env::var("STAR_TEAM_TENANT_CREATION_ENABLED")
+                .is_ok_and(|value| value.eq_ignore_ascii_case("true")),
+            team_tenant_creation_limit: std::env::var("STAR_TEAM_TENANT_MAX_PER_USER")
+                .ok()
+                .and_then(|value| value.parse::<i64>().ok())
+                .filter(|value| (1..=100).contains(value)),
             jwks_url: std::env::var("GOOGLE_JWKS_URL")
                 .ok()
                 .filter(|v| !v.trim().is_empty())
@@ -117,6 +177,21 @@ impl GoogleAuthState {
                 .expect("reqwest client build"),
             jwks_cache: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub fn with_repository(mut self, repository: Arc<dyn GoogleTenantAuthRepository>) -> Self {
+        self.repository = Some(repository);
+        self
+    }
+
+    fn identity_repository(&self) -> Result<&Arc<dyn GoogleTenantAuthRepository>, GoogleAuthError> {
+        self.repository.as_ref().ok_or_else(|| {
+            GoogleAuthError::Unavailable("identity owner is not configured".to_string())
+        })
+    }
+
+    fn team_creation_available(&self) -> bool {
+        self.team_creation_enabled && self.team_tenant_creation_limit.is_some()
     }
 
     /// 拉取 Google JWKS (带 10 分钟缓存)。
@@ -130,6 +205,7 @@ impl GoogleAuthState {
         let jwks: GoogleJwks = self
             .http
             .get(&self.jwks_url)
+            .timeout(JWKS_FETCH_TIMEOUT)
             .send()
             .await
             .map_err(|_| GoogleAuthError::Unavailable("google jwks fetch failed".to_string()))?
@@ -166,10 +242,9 @@ struct GoogleJwk {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-// iss/aud/exp/iat are validated by jsonwebtoken's `Validation` during `decode`
-// (issuer pinned to accounts.google.com, audience pinned to client_id, exp
-// checked with default leeway); the fields stay on the struct to document the
-// verified claim contract even though this code never reads them directly.
+// iss/aud/exp are validated by jsonwebtoken's `Validation` during `decode`
+// (issuer pinned to Google and audience pinned to client_id). azp is compared
+// with client_id when supplied; iat is retained for the verified claim record.
 #[allow(dead_code)]
 struct GoogleIdTokenPayload {
     iss: String,
@@ -179,6 +254,8 @@ struct GoogleIdTokenPayload {
     #[serde(default)]
     name: Option<String>,
     aud: String,
+    #[serde(default)]
+    azp: Option<String>,
     #[serde(default)]
     exp: i64,
     #[serde(default)]
@@ -195,6 +272,14 @@ pub enum GoogleAuthError {
     InvalidToken(String),
     #[error("star jwt signing unavailable: {0}")]
     Signing(String),
+    #[error("tenant action is not authorized")]
+    Forbidden,
+    #[error("tenant request is invalid")]
+    InvalidRequest,
+    #[error("tenant invitation or membership was not found")]
+    NotFound,
+    #[error("tenant state conflicts with this request")]
+    Conflict,
 }
 
 impl GoogleAuthError {
@@ -204,6 +289,10 @@ impl GoogleAuthError {
             GoogleAuthError::Unavailable(_) => "GOOGLE_AUTH_UNAVAILABLE",
             GoogleAuthError::InvalidToken(_) => "GOOGLE_TOKEN_INVALID",
             GoogleAuthError::Signing(_) => "JWT_SIGNING_UNAVAILABLE",
+            GoogleAuthError::Forbidden => "TENANT_ACTION_FORBIDDEN",
+            GoogleAuthError::InvalidRequest => "TENANT_REQUEST_INVALID",
+            GoogleAuthError::NotFound => "TENANT_RESOURCE_NOT_FOUND",
+            GoogleAuthError::Conflict => "TENANT_STATE_CONFLICT",
         }
     }
 }
@@ -215,6 +304,10 @@ impl IntoResponse for GoogleAuthError {
             GoogleAuthError::Unavailable(_) => StatusCode::BAD_GATEWAY,
             GoogleAuthError::InvalidToken(_) => StatusCode::UNAUTHORIZED,
             GoogleAuthError::Signing(_) => StatusCode::SERVICE_UNAVAILABLE,
+            GoogleAuthError::Forbidden => StatusCode::FORBIDDEN,
+            GoogleAuthError::InvalidRequest => StatusCode::BAD_REQUEST,
+            GoogleAuthError::NotFound => StatusCode::NOT_FOUND,
+            GoogleAuthError::Conflict => StatusCode::CONFLICT,
         };
         (status, Json(json!({ "error": self.code() }))).into_response()
     }
@@ -248,6 +341,14 @@ fn verify_google_id_token_with_jwks(
     let payload = decode::<GoogleIdTokenPayload>(token, &decoding_key, &validation)
         .map_err(|_| GoogleAuthError::InvalidToken("signature or claims invalid".to_string()))?
         .claims;
+    if let (Some(expected_client_id), Some(authorized_party)) = (client_id, payload.azp.as_deref())
+    {
+        if authorized_party != expected_client_id {
+            return Err(GoogleAuthError::InvalidToken(
+                "authorized presenter mismatch".to_string(),
+            ));
+        }
+    }
     if !payload.email_verified {
         return Err(GoogleAuthError::InvalidToken(
             "email not verified".to_string(),
@@ -261,13 +362,12 @@ fn verify_google_id_token_with_jwks(
     Ok(payload)
 }
 
-/// 角色映射: 管理员邮箱完全匹配 ⇒ admin + user; 否则 user。
-fn roles_for_email(email: &str, admin_email: &str) -> Vec<String> {
-    if email.eq_ignore_ascii_case(admin_email) {
-        vec!["admin".to_string(), "user".to_string()]
-    } else {
-        vec!["user".to_string()]
-    }
+fn roles_for_membership(membership: &GoogleTenantMembership) -> Vec<String> {
+    let scoped_role = match membership.role.as_str() {
+        "owner" | "admin" => "tenant_admin",
+        _ => "tenant_member",
+    };
+    vec![scoped_role.to_string(), "user".to_string()]
 }
 
 #[derive(Debug, Deserialize)]
@@ -285,6 +385,10 @@ pub struct GoogleLoginResponse {
 
 #[derive(Debug, Serialize)]
 pub struct GoogleUserInfo {
+    pub user_id: Uuid,
+    pub tenant_id: Uuid,
+    pub membership_id: Uuid,
+    pub membership_generation: i64,
     pub email: String,
     pub name: Option<String>,
     pub is_admin: bool,
@@ -303,13 +407,38 @@ pub async fn login_handler(
     let jwks = state.jwks().await?;
     let payload = verify_google_id_token_with_jwks(&jwks, Some(&client_id), &request.id_token)?;
 
-    let roles = roles_for_email(&payload.email, &state.admin_email);
-    let is_admin = roles.iter().any(|role| role == "admin");
+    let issuer = "https://accounts.google.com";
+    let user_id = google_subject_uuid(issuer, &payload.sub);
+    let personal_tenant_id = google_personal_tenant_id(user_id);
+    let subject_hash = sha2::Sha256::digest(payload.sub.as_bytes());
+    let repository = state.identity_repository()?;
+    let membership = repository
+        .resolve_google_login(
+            user_id,
+            personal_tenant_id,
+            issuer,
+            subject_hash.as_slice(),
+            &payload.email,
+            payload.name.as_deref(),
+        )
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("identity owner request failed".to_string()))?
+        .ok_or_else(|| {
+            GoogleAuthError::Unavailable("personal membership unavailable".to_string())
+        })?;
+    let roles = roles_for_membership(&membership);
+    let is_admin = repository
+        .is_platform_operator(user_id)
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("operator grant lookup failed".to_string()))?;
     let scope = "worktree:read worktree:write".to_string();
-    let (access_token, _claims) = issue_provider_token(
+    let (access_token, _claims) = issue_google_membership_token(
         &state.jwt,
-        google_subject_uuid(&payload.sub),
-        google_tenant_id(),
+        user_id,
+        membership.tenant_id,
+        membership.membership_id,
+        membership.generation,
+        is_admin,
         roles.clone(),
         scope,
         payload.email.clone(),
@@ -324,6 +453,10 @@ pub async fn login_handler(
         token_type: "Bearer",
         expires_in: state.jwt.ttl_seconds,
         user: GoogleUserInfo {
+            user_id,
+            tenant_id: membership.tenant_id,
+            membership_id: membership.membership_id,
+            membership_generation: membership.generation,
             email: payload.email,
             name: payload.name,
             is_admin,
@@ -332,13 +465,436 @@ pub async fn login_handler(
     }))
 }
 
+fn membership_json(membership: &GoogleTenantMembership) -> serde_json::Value {
+    json!({
+        "membership_id": membership.membership_id,
+        "tenant_id": membership.tenant_id,
+        "tenant_kind": membership.tenant_kind,
+        "tenant_name": membership.tenant_name,
+        "user_id": membership.user_id,
+        "role": membership.role,
+        "generation": membership.generation,
+        "email": membership.email,
+        "display_name": membership.display_name,
+    })
+}
+
+fn invitation_json(
+    invitation: &star_pg_adapter::repository::GoogleTenantInvitation,
+) -> serde_json::Value {
+    json!({
+        "invitation_id": invitation.invitation_id,
+        "tenant_id": invitation.tenant_id,
+        "email": invitation.invited_email,
+        "role": invitation.role,
+        "expires_at": invitation.expires_at,
+    })
+}
+
+async fn issue_membership_session(
+    state: &GoogleAuthState,
+    membership: &GoogleTenantMembership,
+    email: &str,
+) -> Result<String, GoogleAuthError> {
+    let platform_operator = state
+        .identity_repository()?
+        .is_platform_operator(membership.user_id)
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("operator grant lookup failed".to_string()))?;
+    let (token, _) = issue_google_membership_token(
+        &state.jwt,
+        membership.user_id,
+        membership.tenant_id,
+        membership.membership_id,
+        membership.generation,
+        platform_operator,
+        roles_for_membership(membership),
+        "worktree:read worktree:write".to_string(),
+        email.to_string(),
+    )
+    .map_err(|error| match error {
+        JwtError::Config(detail) => GoogleAuthError::Signing(detail),
+        other => GoogleAuthError::Signing(other.code().to_string()),
+    })?;
+    Ok(token)
+}
+
+pub async fn list_tenants_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, _): GoogleUser,
+) -> Result<Json<serde_json::Value>, GoogleAuthError> {
+    let memberships = state
+        .identity_repository()?
+        .list_memberships(user.user_id)
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("membership list failed".to_string()))?;
+    Ok(Json(json!({
+        "items": memberships.iter().map(membership_json).collect::<Vec<_>>(),
+        "team_creation_enabled": state.team_creation_available(),
+    })))
+}
+
+pub async fn list_tenant_members_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, claims): GoogleUser,
+) -> Result<Json<serde_json::Value>, GoogleAuthError> {
+    let members = state
+        .identity_repository()?
+        .list_tenant_members(user.user_id, claims.tenant_id)
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("tenant member list failed".to_string()))?
+        .ok_or(GoogleAuthError::Forbidden)?;
+    Ok(Json(json!({
+        "items": members.iter().map(membership_json).collect::<Vec<_>>(),
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateTeamTenantRequest {
+    pub name: String,
+    pub idempotency_key: Uuid,
+}
+
+pub async fn create_team_tenant_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, _claims): GoogleUser,
+    Json(request): Json<CreateTeamTenantRequest>,
+) -> Result<Json<serde_json::Value>, GoogleAuthError> {
+    let team_tenant_limit = if state.team_creation_available() {
+        state
+            .team_tenant_creation_limit
+            .ok_or(GoogleAuthError::Forbidden)?
+    } else {
+        return Err(GoogleAuthError::Forbidden);
+    };
+    let name = request.name.trim();
+    if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
+        return Err(GoogleAuthError::InvalidRequest);
+    }
+    let repository = state.identity_repository()?;
+    let membership = repository
+        .create_team_tenant(
+            user.user_id,
+            google_team_tenant_id(user.user_id, request.idempotency_key),
+            Uuid::new_v4(),
+            name,
+            team_tenant_limit,
+        )
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("team tenant creation failed".to_string()))?
+        .ok_or(GoogleAuthError::Conflict)?;
+    let token = issue_membership_session(&state, &membership, &membership.email).await?;
+    Ok(Json(json!({
+        "access_token": token,
+        "token_type": "Bearer",
+        "expires_in": state.jwt.ttl_seconds,
+        "tenant": membership_json(&membership),
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SelectTenantRequest {
+    pub tenant_id: Uuid,
+}
+
+pub async fn select_tenant_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, _claims): GoogleUser,
+    Json(request): Json<SelectTenantRequest>,
+) -> Result<Json<serde_json::Value>, GoogleAuthError> {
+    let repository = state.identity_repository()?;
+    let memberships = repository
+        .list_memberships(user.user_id)
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("membership list failed".to_string()))?;
+    let membership = memberships
+        .into_iter()
+        .find(|membership| membership.tenant_id == request.tenant_id)
+        .ok_or(GoogleAuthError::NotFound)?;
+    let token = issue_membership_session(&state, &membership, &membership.email).await?;
+    Ok(Json(json!({
+        "access_token": token,
+        "token_type": "Bearer",
+        "expires_in": state.jwt.ttl_seconds,
+        "tenant": membership_json(&membership),
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateInvitationRequest {
+    pub email: String,
+    pub role: String,
+}
+
+fn normalized_invitation_email(email: &str) -> Option<String> {
+    let email = email.trim().to_ascii_lowercase();
+    let (local, domain) = email.split_once('@')?;
+    if email.len() > 254
+        || local.is_empty()
+        || domain.is_empty()
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+        || email.chars().any(char::is_whitespace)
+    {
+        return None;
+    }
+    Some(email)
+}
+
+pub async fn create_invitation_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, claims): GoogleUser,
+    Json(request): Json<CreateInvitationRequest>,
+) -> Result<Json<serde_json::Value>, GoogleAuthError> {
+    if request.role != "member" && request.role != "admin" {
+        return Err(GoogleAuthError::InvalidRequest);
+    }
+    let email =
+        normalized_invitation_email(&request.email).ok_or(GoogleAuthError::InvalidRequest)?;
+    let raw_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let token_hash = sha2::Sha256::digest(raw_token.as_bytes());
+    let invitation = state
+        .identity_repository()?
+        .create_invitation(
+            user.user_id,
+            claims.tenant_id,
+            Uuid::new_v4(),
+            &email,
+            &request.role,
+            token_hash.as_slice(),
+            chrono::Utc::now() + chrono::Duration::days(7),
+        )
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("invitation creation failed".to_string()))?
+        .ok_or(GoogleAuthError::Forbidden)?;
+    Ok(Json(json!({
+        "invitation": invitation_json(&invitation),
+        "token": raw_token,
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PreviewInvitationRequest {
+    pub token: String,
+}
+
+/// Return recipient-matched invitation details before the user confirms acceptance.
+pub async fn preview_invitation_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, claims): GoogleUser,
+    Json(request): Json<PreviewInvitationRequest>,
+) -> Result<Json<serde_json::Value>, GoogleAuthError> {
+    if request.token.len() != 64 || !request.token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(GoogleAuthError::InvalidRequest);
+    }
+    let verified_email = claims.email.as_deref().ok_or(GoogleAuthError::Forbidden)?;
+    let token_hash = sha2::Sha256::digest(request.token.as_bytes());
+    let preview = state
+        .identity_repository()?
+        .preview_invitation(
+            user.user_id,
+            verified_email,
+            token_hash.as_slice(),
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("invitation preview failed".to_string()))?
+        .ok_or(GoogleAuthError::NotFound)?;
+    Ok(Json(json!({
+        "email": preview.invited_email,
+        "tenant_name": preview.tenant_name,
+        "role": preview.role,
+        "expires_at": preview.expires_at,
+    })))
+}
+
+pub async fn list_invitations_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, claims): GoogleUser,
+) -> Result<Json<serde_json::Value>, GoogleAuthError> {
+    let invitations = state
+        .identity_repository()?
+        .list_invitations(user.user_id, claims.tenant_id, chrono::Utc::now())
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("invitation list failed".to_string()))?
+        .ok_or(GoogleAuthError::Forbidden)?;
+    Ok(Json(json!({
+        "items": invitations.iter().map(invitation_json).collect::<Vec<_>>(),
+    })))
+}
+
+pub async fn revoke_invitation_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, claims): GoogleUser,
+    Path(invitation_id): Path<Uuid>,
+) -> Result<StatusCode, GoogleAuthError> {
+    if !state
+        .identity_repository()?
+        .revoke_invitation(
+            user.user_id,
+            claims.tenant_id,
+            invitation_id,
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("invitation revoke failed".to_string()))?
+    {
+        return Err(GoogleAuthError::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AcceptInvitationRequest {
+    pub token: String,
+    pub id_token: String,
+}
+
+pub async fn accept_invitation_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, _claims): GoogleUser,
+    Json(request): Json<AcceptInvitationRequest>,
+) -> Result<Json<serde_json::Value>, GoogleAuthError> {
+    if request.token.len() != 64
+        || !request.token.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || request.id_token.len() > 16_384
+    {
+        return Err(GoogleAuthError::InvalidRequest);
+    }
+    let client_id = state
+        .google_client_id
+        .as_deref()
+        .ok_or_else(|| GoogleAuthError::Config("GOOGLE_CLIENT_ID not set".to_string()))?;
+    let jwks = state.jwks().await?;
+    let identity = verify_google_id_token_with_jwks(&jwks, Some(client_id), &request.id_token)?;
+    if google_subject_uuid("https://accounts.google.com", &identity.sub) != user.user_id {
+        return Err(GoogleAuthError::Forbidden);
+    }
+    let token_hash = sha2::Sha256::digest(request.token.as_bytes());
+    let membership = state
+        .identity_repository()?
+        .accept_invitation(
+            user.user_id,
+            &identity.email,
+            token_hash.as_slice(),
+            Uuid::new_v4(),
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("invitation acceptance failed".to_string()))?
+        .ok_or(GoogleAuthError::NotFound)?;
+    let token = issue_membership_session(&state, &membership, &identity.email).await?;
+    Ok(Json(json!({
+        "access_token": token,
+        "token_type": "Bearer",
+        "expires_in": state.jwt.ttl_seconds,
+        "tenant": membership_json(&membership),
+    })))
+}
+
+pub async fn revoke_membership_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, claims): GoogleUser,
+    Path(membership_id): Path<Uuid>,
+) -> Result<StatusCode, GoogleAuthError> {
+    if !state
+        .identity_repository()?
+        .revoke_membership(
+            user.user_id,
+            claims.tenant_id,
+            membership_id,
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("membership revoke failed".to_string()))?
+    {
+        return Err(GoogleAuthError::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// 轻量 extractor: 验证 Star JWT 并注入 AuthUser (Google 会话无 device context)。
-pub struct GoogleUser(pub AuthUser);
+pub struct GoogleUser(pub AuthUser, pub Claims);
+
+/// Revalidate Google membership against the identity owner on every protected request.
+pub async fn google_membership_currentness_middleware(
+    State(state): State<GoogleAuthState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let path = request.uri().path();
+    // This is the only endpoint that must work without a Star session.
+    // Every other endpoint is guarded here, including future routes mounted
+    // under /auth; route extractors still perform their own authentication.
+    if path == "/api/v1/auth/google" {
+        return next.run(request).await;
+    }
+    let Some(token) = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return next.run(request).await;
+    };
+    let Ok(claims) = verify_token(state.jwt.as_ref(), token) else {
+        return next.run(request).await;
+    };
+    if claims.tenant_id == legacy_google_tenant_id() {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error":"GOOGLE_SESSION_REAUTH_REQUIRED"})),
+        )
+            .into_response();
+    }
+    if claims.auth_provider.as_deref() != Some("google") {
+        return next.run(request).await;
+    }
+    let (Some(membership_id), Some(generation)) = (
+        claims.tenant_membership_id,
+        claims.tenant_membership_generation,
+    ) else {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error":"GOOGLE_SESSION_INVALID"})),
+        )
+            .into_response();
+    };
+    let repository = match state.identity_repository() {
+        Ok(repository) => repository,
+        Err(_) => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({"error":"GOOGLE_IDENTITY_OWNER_UNAVAILABLE"})),
+            )
+                .into_response();
+        }
+    };
+    match repository
+        .current_membership(claims.user_id, claims.tenant_id, membership_id, generation)
+        .await
+    {
+        Ok(Some(_)) => next.run(request).await,
+        Ok(None) => (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error":"GOOGLE_MEMBERSHIP_REVOKED"})),
+        )
+            .into_response(),
+        Err(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error":"GOOGLE_MEMBERSHIP_CURRENTNESS_UNAVAILABLE"})),
+        )
+            .into_response(),
+    }
+}
 
 impl<S> FromRequestParts<S> for GoogleUser
 where
     S: Send + Sync,
     Arc<JwtConfig>: FromRef<S>,
+    GoogleAuthState: FromRef<S>,
 {
     type Rejection = BearerReject;
 
@@ -361,10 +917,38 @@ where
             JwtError::Expired => BearerReject::Expired,
             _ => BearerReject::Invalid,
         })?;
-        if claims.sub != claims.user_id || claims.sub.is_nil() || claims.tenant_id.is_nil() {
+        if claims.sub != claims.user_id
+            || claims.sub.is_nil()
+            || claims.tenant_id.is_nil()
+            || claims.auth_provider.as_deref() != Some("google")
+            || claims.tenant_membership_id.is_none()
+            || claims
+                .tenant_membership_generation
+                .is_none_or(|generation| generation <= 0)
+            || claims.tenant_id == legacy_google_tenant_id()
+        {
             return Err(BearerReject::Invalid);
         }
-        Ok(GoogleUser(claims.to_auth_user()))
+        let auth_state = GoogleAuthState::from_ref(state);
+        let repository = auth_state
+            .identity_repository()
+            .map_err(|_| BearerReject::OwnerUnavailable)?;
+        match repository
+            .current_membership(
+                claims.user_id,
+                claims.tenant_id,
+                claims.tenant_membership_id.ok_or(BearerReject::Invalid)?,
+                claims
+                    .tenant_membership_generation
+                    .ok_or(BearerReject::Invalid)?,
+            )
+            .await
+        {
+            Ok(Some(_)) => {}
+            Ok(None) => return Err(BearerReject::MembershipRevoked),
+            Err(_) => return Err(BearerReject::OwnerUnavailable),
+        }
+        Ok(GoogleUser(claims.to_auth_user(), claims))
     }
 }
 
@@ -380,6 +964,10 @@ pub enum BearerReject {
     Invalid,
     #[error("insufficient role")]
     InsufficientRole,
+    #[error("Google membership has been revoked or changed")]
+    MembershipRevoked,
+    #[error("Google identity owner is unavailable")]
+    OwnerUnavailable,
 }
 
 impl IntoResponse for BearerReject {
@@ -390,34 +978,57 @@ impl IntoResponse for BearerReject {
             BearerReject::Expired => (StatusCode::UNAUTHORIZED, "BEARER_TOKEN_EXPIRED"),
             BearerReject::Invalid => (StatusCode::UNAUTHORIZED, "BEARER_INVALID_TOKEN"),
             BearerReject::InsufficientRole => (StatusCode::FORBIDDEN, "BEARER_INSUFFICIENT_ROLE"),
+            BearerReject::MembershipRevoked => {
+                (StatusCode::UNAUTHORIZED, "GOOGLE_MEMBERSHIP_REVOKED")
+            }
+            BearerReject::OwnerUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "GOOGLE_IDENTITY_OWNER_UNAVAILABLE",
+            ),
         };
         (status, Json(json!({ "error": code }))).into_response()
     }
 }
 
 /// `GET /api/v1/auth/me` — 当前身份回显。
-pub async fn me_handler(GoogleUser(user): GoogleUser) -> Json<serde_json::Value> {
-    Json(json!({
+pub async fn me_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, claims): GoogleUser,
+) -> Result<Json<serde_json::Value>, GoogleAuthError> {
+    let is_platform_operator = state
+        .identity_repository()?
+        .is_platform_operator(user.user_id)
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("operator grant lookup failed".to_string()))?;
+    Ok(Json(json!({
         "user_id": user.user_id,
         "tenant_id": user.tenant_id,
         "email": user.email,
         "roles": user.roles,
-        "is_admin": user.roles.iter().any(|role| role == "admin"),
-    }))
+        "is_admin": is_platform_operator,
+        "membership_id": claims.tenant_membership_id,
+        "membership_generation": claims.tenant_membership_generation,
+    })))
 }
 
-/// `GET /api/v1/admin/status` — 仅 role=admin。
+/// `GET /api/v1/admin/status` — only a live platform operator grant may read this.
 pub async fn admin_status_handler(
     State(state): State<GoogleAuthState>,
-    GoogleUser(user): GoogleUser,
-) -> Result<Json<serde_json::Value>, BearerReject> {
-    crate::auth::oauth::middleware::require_role(&user, "admin")
-        .map_err(|_| BearerReject::InsufficientRole)?;
+    GoogleUser(user, _claims): GoogleUser,
+) -> Result<Json<serde_json::Value>, GoogleAuthError> {
+    let is_platform_operator = state
+        .identity_repository()?
+        .is_platform_operator(user.user_id)
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("operator grant lookup failed".to_string()))?;
+    if !is_platform_operator {
+        return Err(GoogleAuthError::Forbidden);
+    }
     Ok(Json(json!({
         "server_time": chrono::Utc::now().to_rfc3339(),
         "version": env!("CARGO_PKG_VERSION"),
         "admin": {
-            "email": state.admin_email,
+            "is_platform_operator": is_platform_operator,
             "google_client_configured": state.google_client_id.is_some(),
         },
         "auth": {
@@ -429,17 +1040,55 @@ pub async fn admin_status_handler(
     })))
 }
 
+async fn no_store_auth_responses(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store, max-age=0"),
+    );
+    response
+}
+
 pub fn router(state: GoogleAuthState) -> Router {
     Router::new()
         .route("/api/v1/auth/google", post(login_handler))
         .route("/api/v1/auth/me", get(me_handler))
+        .route(
+            "/api/v1/auth/tenants",
+            get(list_tenants_handler).post(create_team_tenant_handler),
+        )
+        .route("/api/v1/auth/memberships", get(list_tenant_members_handler))
+        .route("/api/v1/auth/tenant", post(select_tenant_handler))
+        .route(
+            "/api/v1/auth/invitations",
+            get(list_invitations_handler).post(create_invitation_handler),
+        )
+        .route(
+            "/api/v1/auth/invitations/preview",
+            post(preview_invitation_handler),
+        )
+        .route(
+            "/api/v1/auth/invitations/accept",
+            post(accept_invitation_handler),
+        )
+        .route(
+            "/api/v1/auth/invitations/{invitation_id}",
+            delete(revoke_invitation_handler),
+        )
+        .route(
+            "/api/v1/auth/memberships/{membership_id}",
+            delete(revoke_membership_handler),
+        )
         .route("/api/v1/admin/status", get(admin_status_handler))
+        .layer(DefaultBodyLimit::max(MAX_GOOGLE_AUTH_BODY_BYTES))
+        .layer(axum::middleware::from_fn(no_store_auth_responses))
         .with_state(state)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use jsonwebtoken::{EncodingKey, Header};
     use rsa::pkcs8::{EncodePrivateKey, LineEnding};
     use rsa::traits::PublicKeyParts;
@@ -518,12 +1167,14 @@ mod tests {
         let (private, public) = test_rsa_keypair();
         let jwks = jwks_for(&public, "kid-1");
         let token = sign_test_id_token(&private, "kid-1", &base_payload("other-client"));
-        assert!(verify_google_id_token_with_jwks(
-            &jwks,
-            Some("test-client.apps.googleusercontent.com"),
-            &token,
-        )
-        .is_err());
+        assert!(
+            verify_google_id_token_with_jwks(
+                &jwks,
+                Some("test-client.apps.googleusercontent.com"),
+                &token,
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -533,12 +1184,14 @@ mod tests {
         let mut payload = base_payload("test-client.apps.googleusercontent.com");
         payload["email_verified"] = serde_json::json!(false);
         let token = sign_test_id_token(&private, "kid-1", &payload);
-        assert!(verify_google_id_token_with_jwks(
-            &jwks,
-            Some("test-client.apps.googleusercontent.com"),
-            &token,
-        )
-        .is_err());
+        assert!(
+            verify_google_id_token_with_jwks(
+                &jwks,
+                Some("test-client.apps.googleusercontent.com"),
+                &token,
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -550,35 +1203,25 @@ mod tests {
             "kid-2",
             &base_payload("test-client.apps.googleusercontent.com"),
         );
-        assert!(verify_google_id_token_with_jwks(
-            &jwks,
-            Some("test-client.apps.googleusercontent.com"),
-            &token,
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn admin_email_maps_to_admin_role() {
-        let roles = roles_for_email("lidian727@gmail.com", "lidian727@gmail.com");
-        assert!(roles.contains(&"admin".to_string()));
-        assert!(roles.contains(&"user".to_string()));
-
-        let roles = roles_for_email("lidian727@gmail.com", "lidian727@GMAIL.com");
-        assert!(roles.contains(&"admin".to_string()));
-
-        let roles = roles_for_email("someone@gmail.com", "lidian727@gmail.com");
-        assert!(!roles.contains(&"admin".to_string()));
-        assert_eq!(roles, vec!["user".to_string()]);
+        assert!(
+            verify_google_id_token_with_jwks(
+                &jwks,
+                Some("test-client.apps.googleusercontent.com"),
+                &token,
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn google_subject_is_stable_across_tokens() {
-        let first = google_subject_uuid("google-subject-123");
-        let second = google_subject_uuid("google-subject-123");
-        let other = google_subject_uuid("google-subject-456");
+        let first = google_subject_uuid("https://accounts.google.com", "google-subject-123");
+        let second = google_subject_uuid("https://accounts.google.com", "google-subject-123");
+        let other = google_subject_uuid("https://accounts.google.com", "google-subject-456");
+        let different_issuer = google_subject_uuid("https://other.example", "google-subject-123");
         assert_eq!(first, second);
         assert_ne!(first, other);
+        assert_ne!(first, different_issuer);
     }
 
     #[test]
