@@ -80,7 +80,7 @@
 | FR-04-25 | 检查点保存与按任务查询，支持恢复 | P1 | 🟡 | crates/star-dispatcher/src/lib.rs:901（CheckpointStore，进程内，无恢复入口） |
 | FR-04-26 | 租户配额在派发路径生效（并发、排队、每分钟任务数） | P0 | ⬜ | crates/star-dispatcher/src/lib.rs:520（TenantQuotaTracker 存在）；dispatch（:223 起）未调用 check，check 仅在测试 :1915-1974 调用 |
 | FR-04-27 | 共享资源池（LLM、HTTP、MCP、RAG）有上限获取与释放 | P1 | 🟡 | crates/star-dispatcher/src/lib.rs:683（SharedPool，仅计数，无真实连接池） |
-| FR-04-28 | 记忆存储短期与长期分层，按 Agent 读写删 | P2 | 🟡 | crates/star-memory/src/lib.rs:53; crates/star-memory/src/lib.rs:73; crates/star-api-rest/src/routes/memory.rs:97-99 |
+| FR-04-28 | legacy Agent 记忆短期与长期分层、进程内读写删除（不代表新 Memory SRS 的 owner-backed scope） | P2 | 🟡 | crates/star-memory/src/lib.rs:32-49,71-117; crates/star-memory/src/short_term.rs; crates/star-memory/src/long_term.rs; crates/star-api-rest/src/routes/memory.rs:52-100,168-208 |
 | FR-04-29 | 上下文分层 L0 全局、L1 子代理、L2 共享池 | P2 | 🟡 | crates/star-context-tiering/src/lib.rs:28; crates/star-context-tiering/src/lib.rs:92（内存态，无 lazy load 与压缩） |
 | FR-04-30 | Token 计量与 Prometheus 导出 | P2 | 🟡 | crates/star-telemetry/src/meter.rs:48; crates/star-telemetry/src/exporter.rs:20 |
 | FR-04-31 | TokenBudget 在调度或调用路径中扣减 | P2 | ❓ | crates/star-agent-runtime/src/components.rs（TokenBudget 字段）；扣减调用点需 grep 运行时路径确认 |
@@ -215,7 +215,7 @@ REST（`crates/star-api-rest` 与 `crates/api`）:
 | 方法与路径 | 处理位置 | 挂载状态 | 现状 |
 |---|---|---|---|
 | GET `/api/v1/agents` | crates/star-api-rest/src/routes/agents.rs:83 | 已挂载（crates/star-api-rest/src/lib.rs:174） | 🟡 内存样例 |
-| GET、POST `/api/v1/memory`，GET `/agent/{agent_id}`，DELETE `/record/{record_id}` | crates/star-api-rest/src/routes/memory.rs:97-99 | 已挂载 | 🟡 内存态 |
+| GET、POST `/api/v1/memory`，GET `/agent/{agent_id}`，DELETE `/record/{record_id}` | crates/star-api-rest/src/routes/memory.rs:97-100 | 已挂载 | 🟡 legacy in-process endpoint：MemoryApiState 使用 Mutex/OnceLock，create_record 将 tenant_id 设为 Uuid::nil()；端点本身未证明 owner ACL、持久化或新 scope contract |
 | GET `/api/v1/worktrees/{worktree_id}/work-items/{work_item_id}/runs` | crates/star-api-rest/src/group_api/task_runs.rs:201 | 已注册 | ✅ |
 | GET `/api/v1/worktrees/{worktree_id}/work-items/{work_item_id}/runs/{run_id}` | crates/star-api-rest/src/group_api/task_runs.rs:206 | 已注册 | ✅ |
 | POST `/api/v1/worktrees/{worktree_id}/work-items/{work_item_id}/lifecycle` | crates/star-api-rest/src/group_api/work_items.rs:335，处理器 :673 | 已注册 | ✅ |
@@ -491,7 +491,7 @@ ARG 注释与画布派生: 默认选择 active Agent（FR-04-91）；派生布�
 | L0 内存派发器与子代理池 | crates/star-dispatcher/src/lib.rs | 🟡 | crates/star-dispatcher/src/lib.rs:223; crates/star-dispatcher/src/lib.rs:1082 |
 | SQLite WAL 任务队列 | crates/star-taskqueue/src | 🟡 | crates/star-taskqueue/src/lib.rs:146 |
 | 租户配额（独立 crate） | crates/star-quota/src/lib.rs | 🟡 | crates/star-quota/src/lib.rs:54（used 字段）; crates/star-quota/src/lib.rs:98（increment_used） |
-| 记忆存储 | crates/star-memory/src/lib.rs | 🟡 | crates/star-memory/src/lib.rs:53 |
+| Legacy Agent 记忆存储 | crates/star-memory/src/lib.rs、short_term.rs、long_term.rs | 🟡 | 当前仅为进程内 short-term ring buffer 与 long-term HashMap；MemoryRecord 仅含 record/tenant/agent/kind/content/time/weight，不含新 SRS scope/resource identity、source lineage/revision、审批或生命周期 receipt |
 | 上下文分层 | crates/star-context-tiering/src/lib.rs | 🟡 | crates/star-context-tiering/src/lib.rs:28 |
 | 计量与导出 | crates/star-telemetry/src | 🟡 | crates/star-telemetry/src/meter.rs:48 |
 | 运行时指标 | crates/star-agent-runtime/src/metrics.rs | 🟡 | crates/star-agent-runtime/src/metrics.rs:24 |
@@ -535,7 +535,7 @@ ARG 注释与画布派生: 默认选择 active Agent（FR-04-91）；派生布�
 | 差距 | 影响 | 闭合它的下一步 |
 |---|---|---|
 | Rust 运行时与 Python 运行时是两套实现，无共享契约（FR-04-33、FR-04-01） | 派发语义可能分叉，守门要求不一致 | 确定 Rust 为执行内核、Python 为适配层，并以共享测试向量覆盖状态机与模式切换 |
-| star-taskqueue、star-dispatcher、star-quota、star-memory、star-context-tiering、star-telemetry 无上层调用方（FR-04-22、FR-04-26、FR-04-28 至 FR-04-30） | 基础设施存在但运行时与 REST 不能使用 | 在派发入口接入实际调用，并补端到端测试 |
+| star-taskqueue、star-dispatcher、star-quota、star-context-tiering、star-telemetry 未接入 Agent Runtime；star-memory 仅由 legacy REST route 调用（FR-04-22、FR-04-26、FR-04-28 至 FR-04-30） | Agent Runtime 无法消费这些组件；REST 侧 memory 仍是进程内 CRUD，tenant_id 为占位值，不构成可用的 scoped/durable Memory Owner。新目标由 [Memory SRS](../requirements/SRS-MEMORY-MANAGEMENT-001.md) 与 [Memory BD](../basic-design/BD-MEMORY-MANAGEMENT-001.md) 定义，包括六类 owner-backed scope、auth-first 授权、lineage/forget receipt 与不可变 Run snapshot。 | legacy 基础设施接入仍需单独完成；新分级记忆能力保持 Phase 10.1–10.7 OPEN/NOT_RUN，直至 owner/profile/storage API、详细设计及验收证据闭合。 |
 | 派发与执行无超时、无取消（FR-04-15） | 失控任务占用 HOT 槽位 | 在 Dispatcher::dispatch 增加超时与取消令牌，并接入 Cancelled 状态 |
 | 配额未接入派发（FR-04-26） | 超额派发不会被拒绝 | 在 Dispatcher::dispatch 调用 TenantQuotaTracker::check，并让 QuotaChecker::reserve 写入 used |
 | 任务队列领取无事务（FR-04-23） | 多消费者可能重复领取 | 使用 BEGIN IMMEDIATE 或单条 UPDATE ... RETURNING |
@@ -610,6 +610,7 @@ ARG 注释与画布派生: 默认选择 active Agent（FR-04-91）；派生布�
 | F48-arg-relations.md | ARG 数据模型、REST、WS、前端 store、关系页与 stub 状况 | 与 F08 大量重叠；AgentViewTab 渲染状态为 ❓ | ARG 相关需求集中于 FR-04-99 至 FR-04-114；AgentViewTab 结论以代码为准 |
 | docs/adr/0029-defect-workitem-owner-boundary.md | 任务状态权威归 WorkItem owner，缺陷生命周期归 Defect owner | 无冲突；任务卡与 WorkItem 的权威归属与之一致 | 采纳裁决 1 与 2 作为任务状态设计依据 |
 | docs/architecture/2026-11-27-agent-core-crate-owner-map.md | Agent 核心的 12 个设计角色映射、7 步纵向切片规格、验收条件 | 与 F21 "双运行时并存" 的描述一致；切片全部 NOT_RUN | 采纳 §3 的 7 步作为 Agent 执行的目标规格；执行状态标 ⬜ |
+| [SRS-MEMORY-MANAGEMENT-001](../requirements/SRS-MEMORY-MANAGEMENT-001.md) 与 [BD-MEMORY-MANAGEMENT-001](../basic-design/BD-MEMORY-MANAGEMENT-001.md) | 六类持久 scope、auth-first retrieval、candidate/promotion/forget、lineage/invalidation 与 Run snapshot 的目标合同 | 两份文档均 Draft；AC-MM-01～08 为 NOT_RUN；Memory Owner、物理 schema/provider 与 owner API 尚未证明已实现 | 作为新 memory 目标设计引用；不将 FR-04-28 的 legacy in-memory CRUD 视为这些能力的实施证据 |
 | docs/implementation-plans/AUDIT-CLOSURE-20261127.md | M6 Agent 核心可执行性、M7 调度与基础设施 的 NOT_RUN 状态 | 无冲突 | 采纳其 NOT_RUN 结论作为执行闭环的状态依据 |
 | docs/prototypes/INDEX.md 与 docs/prototypes/ 下文件夹 | 页面原型索引 | 未逐一对应到本文件所列路由 | 原型对照记为不适用，差异未逐项核对 |
 | 其他设计文档（LangGraph、agent-runtime 2026-09-03、subtask-binding 等，经来源文档引用） | 设计意图 | 来源文档的完成标注与代码不一致（如 summarize、reassign 端点） | 不作为现状证据；状态以代码为准，设计意图保留为需求 |
@@ -625,4 +626,5 @@ ARG 注释与画布派生: 默认选择 active Agent（FR-04-91）；派生布�
 7. AgentViewTab 可达性: 以代码为准，不可达（FR-04-99 与 4.7.4）。
 8. `/agent-view` 路由: 已由提交 7ac1465f 删除，状态标 🗑，导航入口指向 `/canvas/canvas-001?tab=agent`（frontend/src/lib/nav/registry.ts:342、:396）。
 9. 普通子任务与绑定子任务分开: 层级关系（addSubTask）与 1:1 独占绑定不计入 FR-04-81 至 FR-04-89。
+10. 当前记忆能力对照（2026-12-03 dev@e18d913）：`star-memory` 的 MemoryRecord 仅含 legacy 字段，short/long store 为进程内结构；`/api/v1/memory` 使用进程内 MemoryApiState，create_record 写入 tenant_id 占位值。上述 legacy 能力不满足 Memory SRS/BD 的 owner-backed scope、授权、provenance、forget receipt 或 Run snapshot 要求；Memory SRS/BD 保持 Draft，AC-MM-01～08 为 NOT_RUN，Lane WBS Phase 10.1–10.7 保持 OPEN/NOT_RUN。
 
