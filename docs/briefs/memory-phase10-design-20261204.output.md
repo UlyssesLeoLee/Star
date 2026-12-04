@@ -4,7 +4,7 @@
 **Dispatcher status**: `deferred` (`mavis task dispatch` CLI is unavailable on PATH; exit code is null).
 **Brief**: `docs/briefs/memory-phase10-design-20261204.md`
 
-The dispatcher did not launch this worker and did not verify a Git commit. Its deferred status is distinct from the host's collaboration handoff. The actual lane changes were completed and committed by the host worker. The parent-verification and integration wording above describes the original worker handoff, not the current lane status.
+The dispatcher did not launch this worker and did not verify a Git commit. Its deferred status is distinct from the host's collaboration handoff. The actual lane changes were completed and committed by the host worker. The original worker handoff required parent verification and integration; that is a historical handoff note, not the current lane status.
 
 **Review status (2026-12-04)**: Parent and independent design reviews are complete. The current integration status is tracked by the WBS and Git history.
 
