@@ -1,4 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
+/*
+@cypher schema=1 source_sha256=c6b9b87b97d7ceb82b53fbccc23a9feede9824865fef3b2c952e702184862eef
+MERGE (self:File {path:"crates/star-memory/src/lib.rs"})
+MERGE (contracts:Module {name:"contracts",type:"module",language:"rust"})
+MERGE (self)-[:CONTAINS]->(contracts)
+@endcypher
+*/
 //! `star-memory` — Memory Store (Phase G.6, per `docs/briefs/next-session/OPT-NEXT-04-phase-g.md` §3.6)
 //!
 //! **目的**: 短/长期 memory 分层 (per SRS-001 §3)
@@ -23,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
+pub mod contracts;
 mod long_term;
 mod short_term;
 
