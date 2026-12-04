@@ -1,24 +1,56 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=8cf81c2a22d66f3c0068ddc71533922e1ce4bd4be0fbaa99b19b18b67daf258a
+@cypher schema=1 source_sha256=15dc09c6216e6b5f6ebe0357f4ebbb3bdabdcb8115a3f2a7df17fe0549e7cfad
 MERGE (self:File {path:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs"})
 MERGE (repository:Type {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::PgGoogleTenantAuthRepository",kind:"struct"})
 MERGE (contract:Type {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository",kind:"trait"})
 MERGE (homeAnchor:Type {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleIdentityHomeTenantAnchor",kind:"struct"})
+MERGE (homeAnchorRow:Type {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::HomeTenantAnchorRow",kind:"type_alias"})
 MERGE (resolveHome:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.resolve_home_tenant_anchor",kind:"method"})
 MERGE (resolveHomePg:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::PgGoogleTenantAuthRepository.resolve_home_tenant_anchor",kind:"method"})
+MERGE (validateHome:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::home_tenant_anchor_from_row",kind:"function"})
+MERGE (homeAnchorTests:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::home_tenant_anchor_tests",kind:"module"})
+MERGE (testValidAnchor:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::home_tenant_anchor_tests.returns_anchor_for_actor_owned_personal_catalog_row",kind:"test"})
+MERGE (testMissingIdentity:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::home_tenant_anchor_tests.returns_none_when_identity_row_is_absent",kind:"test"})
+MERGE (testMissingCatalog:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::home_tenant_anchor_tests.rejects_missing_catalog_row",kind:"test"})
+MERGE (testWrongOwner:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::home_tenant_anchor_tests.rejects_catalog_row_owned_by_another_actor",kind:"test"})
+MERGE (testTeamCatalog:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::home_tenant_anchor_tests.rejects_team_catalog_row_as_home_tenant",kind:"test"})
+MERGE (testInvalidGeneration:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::home_tenant_anchor_tests.rejects_non_positive_generation",kind:"test"})
+MERGE (testNilActor:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::home_tenant_anchor_tests.nil_actor_does_not_resolve_an_anchor",kind:"test"})
 MERGE (setScope:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::set_scope",kind:"function"})
 MERGE (self)-[:DEFINES]->(repository)
 MERGE (self)-[:DEFINES]->(contract)
 MERGE (self)-[:DEFINES]->(homeAnchor)
+MERGE (self)-[:DEFINES]->(homeAnchorRow)
 MERGE (self)-[:DEFINES]->(resolveHome)
 MERGE (self)-[:DEFINES]->(resolveHomePg)
+MERGE (self)-[:DEFINES]->(validateHome)
+MERGE (self)-[:DEFINES]->(homeAnchorTests)
+MERGE (homeAnchorTests)-[:DEFINES]->(testValidAnchor)
+MERGE (homeAnchorTests)-[:DEFINES]->(testMissingIdentity)
+MERGE (homeAnchorTests)-[:DEFINES]->(testMissingCatalog)
+MERGE (homeAnchorTests)-[:DEFINES]->(testWrongOwner)
+MERGE (homeAnchorTests)-[:DEFINES]->(testTeamCatalog)
+MERGE (homeAnchorTests)-[:DEFINES]->(testInvalidGeneration)
+MERGE (homeAnchorTests)-[:DEFINES]->(testNilActor)
 MERGE (self)-[:DEFINES]->(setScope)
 MERGE (repository)-[:IMPLEMENTS]->(contract)
 MERGE (resolveHomePg)-[:IMPLEMENTS]->(resolveHome)
 MERGE (resolveHomePg)-[:CALLS]->(setScope)
+MERGE (resolveHomePg)-[:CALLS]->(validateHome)
 MERGE (resolveHomePg)-[:READS]->(:Table {id:"star_identity.identity_people"})
+MERGE (resolveHomePg)-[:READS]->(:Table {id:"star_identity.tenant_catalog"})
 MERGE (resolveHomePg)-[:USES_TYPE]->(homeAnchor)
+MERGE (resolveHomePg)-[:USES_TYPE]->(homeAnchorRow)
+MERGE (validateHome)-[:USES_TYPE]->(homeAnchor)
+MERGE (validateHome)-[:USES_TYPE]->(homeAnchorRow)
+MERGE (testValidAnchor)-[:TESTS]->(validateHome)
+MERGE (testMissingIdentity)-[:TESTS]->(validateHome)
+MERGE (testMissingCatalog)-[:TESTS]->(validateHome)
+MERGE (testWrongOwner)-[:TESTS]->(validateHome)
+MERGE (testTeamCatalog)-[:TESTS]->(validateHome)
+MERGE (testInvalidGeneration)-[:TESTS]->(validateHome)
+MERGE (testNilActor)-[:TESTS]->(validateHome)
 @endcypher
 */
 //! PostgreSQL owner for Google identities, personal/team tenants and invitations.
@@ -42,6 +74,9 @@ pub struct GoogleIdentityHomeTenantAnchor {
     /// Positive immutable generation for this anchor mapping.
     pub generation: u64,
 }
+
+/// Identity-person mapping plus the catalog facts required for a personal home anchor.
+type HomeTenantAnchorRow = (Uuid, i64, Option<String>, Option<Uuid>);
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 /// Active tenant membership returned by the Google identity owner.
@@ -226,7 +261,7 @@ impl GoogleTenantAuthRepository for PgGoogleTenantAuthRepository {
         actor_id: Uuid,
     ) -> Result<Option<GoogleIdentityHomeTenantAnchor>, PgAdapterError> {
         if actor_id.is_nil() {
-            return Ok(None);
+            return home_tenant_anchor_from_row(actor_id, None);
         }
 
         let mut tx = self
@@ -235,32 +270,19 @@ impl GoogleTenantAuthRepository for PgGoogleTenantAuthRepository {
             .await
             .map_err(query_error("begin home-tenant anchor lookup"))?;
         set_scope(&mut tx, actor_id, None, None, false).await?;
-        let row: Option<(Uuid, i64)> = sqlx::query_as(
-            "SELECT home_tenant_id,home_tenant_generation \
-             FROM star_identity.identity_people WHERE user_id=$1",
+        let row: Option<HomeTenantAnchorRow> = sqlx::query_as(
+            "SELECT person.home_tenant_id,person.home_tenant_generation, \
+                    catalog.tenant_kind,catalog.owner_user_id \
+             FROM star_identity.identity_people person \
+             LEFT JOIN star_identity.tenant_catalog catalog \
+               ON catalog.tenant_id=person.home_tenant_id \
+             WHERE person.user_id=$1",
         )
         .bind(actor_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(query_error("read identity home-tenant anchor"))?;
-        let anchor = match row {
-            Some((home_tenant_id, generation)) if !home_tenant_id.is_nil() && generation > 0 => {
-                Some(GoogleIdentityHomeTenantAnchor {
-                    contract_version: 1,
-                    actor_id,
-                    home_tenant_id,
-                    generation: u64::try_from(generation).map_err(|_| {
-                        PgAdapterError::Query("invalid identity home-tenant generation".to_string())
-                    })?,
-                })
-            }
-            Some(_) => {
-                return Err(PgAdapterError::Query(
-                    "invalid identity home-tenant anchor".to_string(),
-                ));
-            }
-            None => None,
-        };
+        let anchor = home_tenant_anchor_from_row(actor_id, row)?;
         tx.commit()
             .await
             .map_err(query_error("commit home-tenant anchor lookup"))?;
@@ -1177,4 +1199,139 @@ async fn find_membership(
 
 fn query_error(operation: &'static str) -> impl FnOnce(sqlx::Error) -> PgAdapterError {
     move |error| PgAdapterError::Query(format!("{operation}: {error}"))
+}
+
+fn home_tenant_anchor_from_row(
+    actor_id: Uuid,
+    row: Option<HomeTenantAnchorRow>,
+) -> Result<Option<GoogleIdentityHomeTenantAnchor>, PgAdapterError> {
+    if actor_id.is_nil() {
+        return Ok(None);
+    }
+
+    let Some((home_tenant_id, generation, tenant_kind, owner_user_id)) = row else {
+        return Ok(None);
+    };
+    if home_tenant_id.is_nil()
+        || generation <= 0
+        || tenant_kind.as_deref() != Some("personal")
+        || owner_user_id != Some(actor_id)
+    {
+        return Err(PgAdapterError::Query(
+            "invalid identity home-tenant anchor".to_string(),
+        ));
+    }
+
+    let generation = u64::try_from(generation)
+        .map_err(|_| PgAdapterError::Query("invalid identity home-tenant anchor".to_string()))?;
+    Ok(Some(GoogleIdentityHomeTenantAnchor {
+        contract_version: 1,
+        actor_id,
+        home_tenant_id,
+        generation,
+    }))
+}
+
+#[cfg(test)]
+mod home_tenant_anchor_tests {
+    use super::{GoogleIdentityHomeTenantAnchor, home_tenant_anchor_from_row};
+    use uuid::Uuid;
+
+    fn valid_row(actor_id: Uuid) -> (Uuid, i64, Option<String>, Option<Uuid>) {
+        (
+            Uuid::from_u128(2),
+            1,
+            Some("personal".to_string()),
+            Some(actor_id),
+        )
+    }
+
+    #[test]
+    fn returns_anchor_for_actor_owned_personal_catalog_row() {
+        let actor_id = Uuid::from_u128(1);
+        let row = valid_row(actor_id);
+
+        let anchor = home_tenant_anchor_from_row(actor_id, Some(row))
+            .expect("valid identity mapping must resolve")
+            .expect("present identity must return an anchor");
+
+        assert_eq!(
+            anchor,
+            GoogleIdentityHomeTenantAnchor {
+                contract_version: 1,
+                actor_id,
+                home_tenant_id: Uuid::from_u128(2),
+                generation: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn returns_none_when_identity_row_is_absent() {
+        assert_eq!(
+            home_tenant_anchor_from_row(Uuid::from_u128(1), None)
+                .expect("absent identity is not an inconsistent mapping"),
+            None
+        );
+    }
+
+    #[test]
+    fn rejects_missing_catalog_row() {
+        let actor_id = Uuid::from_u128(1);
+        let row = (Uuid::from_u128(2), 1, None, None);
+
+        let error = home_tenant_anchor_from_row(actor_id, Some(row))
+            .expect_err("missing catalog row must fail closed");
+
+        assert!(matches!(
+            error,
+            crate::PgAdapterError::Query(message)
+                if message == "invalid identity home-tenant anchor"
+        ));
+    }
+
+    #[test]
+    fn rejects_catalog_row_owned_by_another_actor() {
+        let actor_id = Uuid::from_u128(1);
+        let row = (
+            Uuid::from_u128(2),
+            1,
+            Some("personal".to_string()),
+            Some(Uuid::from_u128(3)),
+        );
+
+        assert!(home_tenant_anchor_from_row(actor_id, Some(row)).is_err());
+    }
+
+    #[test]
+    fn rejects_team_catalog_row_as_home_tenant() {
+        let actor_id = Uuid::from_u128(1);
+        let row = (
+            Uuid::from_u128(2),
+            1,
+            Some("team".to_string()),
+            Some(actor_id),
+        );
+
+        assert!(home_tenant_anchor_from_row(actor_id, Some(row)).is_err());
+    }
+
+    #[test]
+    fn rejects_non_positive_generation() {
+        let actor_id = Uuid::from_u128(1);
+
+        for generation in [0, -1] {
+            let mut row = valid_row(actor_id);
+            row.1 = generation;
+            assert!(home_tenant_anchor_from_row(actor_id, Some(row)).is_err());
+        }
+    }
+
+    #[test]
+    fn nil_actor_does_not_resolve_an_anchor() {
+        assert_eq!(
+            home_tenant_anchor_from_row(Uuid::nil(), None).expect("nil actor is an empty lookup"),
+            None
+        );
+    }
 }
