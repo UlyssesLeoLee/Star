@@ -1,4 +1,4 @@
-/* @cypher schema=1 source_sha256=37f2f63511c16a2edc8593f9a7b43f0fda3a1c7d91bfa9f2823c844d946d6d89
+/* @cypher schema=1 source_sha256=df617a4f9dfff3eb839928260d64c14fc6b9da9fa534ffd852938083aba8e7b8
 MERGE (self:File {path:"crates/domain-defect/src/pg_service.rs"})
 MERGE (svc:Type {id:"crates/domain-defect/src/pg_service.rs::PgDefectService",kind:"struct"})
 MERGE (self)-[:DEFINES]->(svc)
@@ -7,6 +7,7 @@ MERGE (svc)-[:CALLS]->(fixer:Symbol {id:"crates/domain-defect/src/lib.rs::resolv
 MERGE (transition:Symbol {id:"crates/domain-defect/src/pg_service.rs::transition_status_on_connection",kind:"function"})
 MERGE (create:Symbol {id:"crates/domain-defect/src/pg_service.rs::create_defect_on_connection",kind:"function"})
 MERGE (submit_verification:Symbol {id:"crates/domain-defect/src/pg_service.rs::submit_verification_on_connection",kind:"function"})
+MERGE (authorize_defect:Symbol {id:"crates/domain-defect/src/pg_service.rs::get_defect_on_connection",kind:"function"})
 MERGE (require_version:Symbol {id:"crates/domain-defect/src/pg_service.rs::require_expected_lifecycle_version",kind:"function"})
 MERGE (validate_version:Symbol {id:"crates/domain-defect/src/pg_service.rs::validate_expected_lifecycle_version",kind:"function"})
 MERGE (lock_key:Symbol {id:"crates/domain-defect/src/pg_service.rs::lock_idempotency_key",kind:"function"})
@@ -25,6 +26,7 @@ MERGE (tuple_test:Symbol {id:"crates/domain-defect/src/pg_service.rs::tests::ut_
 MERGE (self)-[:DEFINES]->(transition)
 MERGE (self)-[:DEFINES]->(create)
 MERGE (self)-[:DEFINES]->(submit_verification)
+MERGE (self)-[:DEFINES]->(authorize_defect)
 MERGE (self)-[:DEFINES]->(require_version)
 MERGE (self)-[:DEFINES]->(validate_version)
 MERGE (self)-[:DEFINES]->(lock_key)
@@ -49,10 +51,12 @@ MERGE (transition)-[:CALLS]->(lock_key)
 MERGE (transition)-[:CALLS]->(request_digest)
 MERGE (transition)-[:CALLS]->(lookup_key)
 MERGE (transition)-[:CALLS]->(save_receipt)
+MERGE (transition)-[:CALLS]->(authorize_defect)
 MERGE (submit_verification)-[:CALLS]->(lock_key)
 MERGE (submit_verification)-[:CALLS]->(request_digest)
 MERGE (submit_verification)-[:CALLS]->(lookup_key)
 MERGE (submit_verification)-[:CALLS]->(save_receipt)
+MERGE (submit_verification)-[:CALLS]->(authorize_defect)
 MERGE (lookup_key)-[:CALLS]->(decode_receipt)
 MERGE (lookup_key)-[:READS]->(idempotency_table)
 MERGE (save_receipt)-[:WRITES]->(idempotency_table)
@@ -398,6 +402,8 @@ async fn transition_status_on_connection(
     if let Some(existing) =
         lookup_idempotency(connection, actor, &cmd.idempotency_key, &request_hash).await?
     {
+        // 缓存回执不是授权凭证；命中前仍须确认当前 actor 可读取现存缺陷。
+        get_defect_on_connection(connection, defect_id, actor).await?;
         return Ok(existing);
     }
 
@@ -610,6 +616,8 @@ async fn submit_verification_on_connection(
     if let Some(existing) =
         lookup_idempotency(connection, actor, &cmd.idempotency_key, &request_hash).await?
     {
+        // 缓存回执不是授权凭证；命中前仍须确认当前 actor 可读取现存缺陷。
+        get_defect_on_connection(connection, defect_id, actor).await?;
         return Ok(existing);
     }
 
