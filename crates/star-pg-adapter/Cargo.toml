@@ -27,6 +27,7 @@ chrono = { workspace = true }
 domain-scm = { path = "../domain-scm" }
 domain-automation = { path = "../domain-automation" }
 platform-messaging-runtime = { path = "../platform-messaging-runtime" }
+star-memory = { path = "../star-memory" }
 sha2 = { workspace = true }
 hex = { workspace = true }
 # tracing
