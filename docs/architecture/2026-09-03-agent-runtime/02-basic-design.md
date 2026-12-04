@@ -186,7 +186,7 @@
 | **AgentState** | 12 状态 (per SRS REQ-ECS-002) | `enum AgentState { Idle, Ready, Scheduled, ..., Failed, Suspended, Cancelled }` | 9 SA 共用 |
 | **LifecycleState** | HOT/WARM/COLD (per SRS REQ-ECS-003) | `enum LifecycleState { Hot, Warm, Cold }` | 9 SA 共用 |
 | **ContextRef** | Context 引用 (不存 Full Context) | `struct ContextRef { context_id: ContextId }` | 9 SA 共用 |
-| **MemoryRef** | Memory 引用 | `struct MemoryRef { memory_id: MemoryId }` | 9 SA 共用 |
+| **RunMemorySnapshotRef** | Run owner 固定的记忆消费集合引用；ECS 仅持 snapshot 身份与 generation | `struct RunMemorySnapshotRef { snapshot_id: SnapshotId, generation: u64 }` | 9 SA 共用 |
 | **ModelRef** | 模型配置 + 共享 LLM Pool 引用 | `struct ModelRef { provider, model, profile }` | SA-04/05/06/07 (LLM 调用类) |
 | **ToolPolicyRef** | Tool 权限引用 | `struct ToolPolicyRef { policy_id }` | SA-05/06/08/09 (Tool 调用类) |
 | **McpPolicyRef** | MCP 权限引用 | `struct McpPolicyRef { policy_id }` | SA-06/07 (MCP 调用类) |
@@ -228,7 +228,7 @@
 | **McpSystem** | MCP 调用 | MCP 调用时 | 跟 LangGraph MCP node 协作 |
 | **RetrievalSystem** | RAG 检索 | RAG 调用时 | 独立 (L2 RAG Pool) |
 | **ContextSystem** | Context 装载/卸载 (Lazy Load) | Context 需要时 | 独立 (L2 Context Store) |
-| **MemorySystem** | Memory 读写 | Memory 访问时 | 独立 (L2 Memory Store) |
+| **MemorySystem** | 消费 Run owner 固定的 Memory snapshot；候选写入不具备 durable promotion 权限 | Runtime 需要记忆时 | 独立 (L2 Memory Store)；无 snapshot/授权 receipt 时 fail closed |
 | **PermissionSystem** | 权限检查 | 任何外部调用 | 跨域 (Tenant + ACL) |
 | **PersistenceSystem** | Checkpoint + 持久化 | 任务状态变更 | 跨域 (L2 + DB) |
 | **MetricsSystem** | 可观测性指标采集 | 每 frame | 独立 (L0 Observer) |
@@ -292,9 +292,35 @@ pub struct ContextRef {
 }
 
 #[derive(Component)]
+pub struct RunMemorySnapshotRef {
+    pub snapshot_id: SnapshotId,
+    pub generation: u64,
+}
+
+/// Immutable item reference pinned by the Run owner's snapshot.
+/// It carries neither memory content nor authorization capability.
 pub struct MemoryRef {
     pub memory_id: MemoryId,
-    pub memory_type: MemoryType,   // Semantic / Episodic / User / Workflow / Knowledge
+    pub revision: u64,
+    pub content_digest: Digest,
+    pub scope: MemoryScope,
+    pub resource_identity: ResourceIdentity,
+    pub memory_type: MemoryType, // Semantic / Episodic / User / Workflow / Knowledge
+    pub lineage_ref: LineageRef,
+}
+
+/// Immutable Run-owned consumption contract; Runtime may not widen its scope.
+pub struct RunMemorySnapshot {
+    pub snapshot_id: SnapshotId,
+    pub run_id: RunId,
+    pub generation: u64,
+    pub refs: Vec<MemoryRef>,
+    pub scope_allowlist: Vec<MemoryScopeBinding>,
+    pub owner_receipts: Vec<OwnerReceiptRef>,
+    pub source_fences: Vec<OwnerFence>,
+    pub profile: ProfileDigestRef,
+    pub context_budget: TokenBudget,
+    pub cancellation: CancelFenceRef,
 }
 
 #[derive(Component)]
@@ -537,7 +563,7 @@ pub trait LifecycleManager {
 | **MCP Permission** | McpPolicyRef + McpSystem 统一检查 |
 | **Model Permission** | Provider Quota + ModelRef 验证 |
 | **Context Permission** | ContextRef + Tenant 隔离 |
-| **Memory Permission** | MemoryRef + Tenant 隔离 |
+| **Memory Permission** | RunMemorySnapshotRef + Memory/源资源 owner 当前授权 receipt；未知或失效时 fail closed，Agent 不可扩 scope |
 | **Rate Limit** | Token Bucket per tenant / per agent |
 | **Resource Quota** | Tenant Quota (per SRS §43) |
 | **Secret 安全** | SecretRef 模式, **不**直接保存 API Key (per SRS §47 + 守门 #5 11:06 JST hard ban) |
@@ -630,6 +656,7 @@ pub trait LifecycleManager {
 | 版本 | 日期 | 修订人 | 修订内容 | 触发 |
 |---|---|---|---|---|
 | v0.1 | 2026-09-03 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手 | 初版: 引用 LangGraph 9/3 02 范式, 落档 Agent Runtime 基本设计; 3 层架构 (L0 派发 + L1 ECS + L2 业务) + Runtime 双模式 + 9 SA Type 引用 + 31 domain-* 目标 + 13 Systems + NFR 性能/安全/可用性/可观测性 + 守门 24 + G-1~G-15 已知缺口 | 2026-09-03 18:48 JST 用户发令"基本设计和详细设计也都到位" + 18:59 JST 拍板 "A. 独立目录 + A. 引用 LangGraph + ADR-0045 + 双落 docs 同步" |
+| v0.2 | 2026-12-03 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 将 ECS 记忆句柄改为 RunMemorySnapshotRef；MemoryRef 固定 revision/digest/scope/provenance，明确 Run owner snapshot、receipts、预算与 fail-closed 消费边界。P3-D 仍未实现。 | Memory Management Phase 10 跨文档审查。 |
 
 ---
 
@@ -639,6 +666,7 @@ pub trait LifecycleManager {
 - [ADR-0044 STAR Agent Runtime SRS Baseline](../2026-08-26-upgrade/adr/0044-star-agent-runtime-srs.md) (12KB, commit `5460d33`)
 - [docs/architecture/2026-09-03-langgraph/01-requirements.md](../2026-09-03-langgraph/01-requirements.md) §6.1 9 SA Type (引用, 不重写)
 - [docs/architecture/2026-09-03-langgraph/02-basic-design.md](../2026-09-03-langgraph/02-basic-design.md) §3-§4 (引用, 不重写)
+- [SRS-MEMORY-MANAGEMENT-001.md](../../requirements/SRS-MEMORY-MANAGEMENT-001.md) FR-MM-001～010 / AC-MM-01～08（记忆 scope、owner、provenance 与 Run snapshot；仍为 Draft/NOT_RUN）
 - [docs/architecture/2026-09-03-langgraph/03-detailed-design.md](../2026-09-03-langgraph/03-detailed-design.md) (LangGraph view 詳細設計, 引用)
 - [docs/architecture/preview/1m-orchestrator-l0-l1.html](../preview/1m-orchestrator-l0-l1.html) (1M 派发架构图预览, 16GB 内存账)
 - [AGENTS.md §3 报告 7 段结构 + §4 守门 #1-#24 + §4.1 累积规 v1-v24 + §5 仓库拓扑 + §6 ADR 索引 + §7 待办](../../AGENTS.md)

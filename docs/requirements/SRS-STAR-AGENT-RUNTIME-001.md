@@ -176,6 +176,7 @@
 |---|---|---|---|---|
 | v1.0 | 2026-09-03 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手 | 初版: 参考 Rust Hybrid ECS 高并发 Agent Runtime SRS v1.0 100 节结构, 映射 STAR 项目当前状态, 标 ✅/🟡/⏳/❌; 目标量级从 100K 推到 1M logical agents on 16-32GB 单机; 12 节已落地 / 8 节部分 / 60 节待 P3-B-F / 4 节 N/A; G-1~G-12 已知缺口; 守门 #1-#24 + 累积规 v1-v24 全列; DDD Review 必查项已标 | 2026-09-03 用户发令"参考这个制作需求文档" |
 | v1.1 | 2026-11-24 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 增加 FR-ARC-01～08 与核心基本设计及未运行验收追踪；历史性能数字保持原时点证据。 | 用户要求完善任务管理 Agent 的核心能力设计。 |
+| v1.2 | 2026-12-03 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 对齐 Memory SRS：Runtime 只消费 Run owner 固定的 Memory snapshot 与精确版本 refs，不自行扩 scope；新增 receipt、新鲜度、取消/提交点授权边界；本项目 P3-D 与 AC-014 仍待实现验收。 | Memory Management Phase 10 跨文档审查。 |
 
 ---
 
@@ -444,13 +445,15 @@ Agent 内部**不**保存完整 Context。**STAR 映射**: brief 落地路径已
 
 ## 13. ECS Component: MemoryRef (REQ-ECS-005)
 
-长期 Memory 外置:
+长期 Memory 外置。Runtime 消费由 Run owner 固定的 `RunMemorySnapshot`；ECS 只持有不可变的 snapshot 引用，不自行选择 scope、扩展 allowlist 或直接查询未授权记忆。
 
 ```
-Agent → MemoryRef → Memory Store
+Agent Runtime → RunMemorySnapshotRef → RunMemorySnapshot → MemoryRef[] → Memory Owner
 ```
 
-**STAR 映射**: P3-D 待启 (per G-6)。
+每个 `MemoryRef` 固定 `memory_id + revision + content_digest + scope/resource identity + kind + lineage reference`，不含记忆正文、ACL 或授权能力。Run owner 创建 snapshot 前重新核验 actor、Run/Task 绑定和 scope allowlist，并固定源/目标 owner 的授权/当前性 receipt、fence、snapshot generation、profile/version/digest、context budget 与取消状态。Runtime 仅消费 snapshot 中已固定的 refs；身份、receipt、新鲜度、snapshot 或预算未知时 fail closed。工具副作用在提交点仍需 live re-authorization，snapshot 不是授权凭据。
+
+**STAR 映射**: P3-D 待启 (per G-6)。scope 和生命周期目标合同见 [SRS-MEMORY-MANAGEMENT-001](SRS-MEMORY-MANAGEMENT-001.md) FR-MM-001～010；Memory Owner 与 Run owner 及其 receipt 边界尚未实现或验收。
 
 ---
 
@@ -759,9 +762,11 @@ Need Context?
 
 ## 41. Memory Store (REQ-MEM-001)
 
-长期记忆外置: Semantic / Episodic / User / Workflow / Knowledge Reference。Agent 只持有 `MemoryRef`。
+长期记忆由 owner-backed Memory Store 外置，兼容 Semantic / Episodic / User / Workflow / Knowledge Reference 五类 kind；kind 不决定 scope。持久 scope、候选晋升、provenance、失效与 forget 按 [SRS-MEMORY-MANAGEMENT-001](SRS-MEMORY-MANAGEMENT-001.md) 执行。Memory Owner 只管理派生记忆，不取代源资源 owner、Context owner 或 Run owner；它不得把进程内 legacy store、Agent 服务身份或 tenant 隔离单独当作 scope 授权。
 
-**STAR 映射**: P3-D 待启 (per G-6)。
+Agent Runtime 只能消费 Run owner 事先固定的不可变 `RunMemorySnapshot` 及精确版本的 `MemoryRef`。候选与 durable memory 必须隔离；Agent 可提出候选，但不得自行批准、晋升、forget 或直接写入权威 store。来源编辑/撤回、授权撤销、归档、删除、依赖缺失或 owner 不可用时，Memory owner 返回持久 receipt；receipt 不完整或状态为 partial/unknown 时隔离受影响 refs 并阻断安全执行。恢复、cancel/drain 与提交点授权仍由相应 owner 的版本化合同约束。
+
+**STAR 映射**: P3-D 待启 (per G-6)。legacy `/api/v1/memory` 进程内 CRUD 不满足此要件，亦不得作为生产能力证据；FR-MM-001～010 与 AC-MM-01～08 当前仍为 Draft/NOT_RUN。
 
 ---
 
@@ -1342,7 +1347,7 @@ Runtime 核心使用 **Rust**。**STAR 已落** (22 domain-* crate 实证)。
 | AC-011 | 支持 Backpressure | ⏳ P3-B |
 | AC-012 | 支持 Crash Recovery | ⏳ P3-D |
 | AC-013 | 支持 ContextRef | 🟡 守门 #20 brief 落档 (雏形) |
-| AC-014 | 支持 MemoryRef | ⏳ P3-D |
+| AC-014 | 支持 Run owner 固定的不可变 Memory snapshot 与精确版本 MemoryRef；不允许 Runtime 扩大 scope 或用裸 memory_id 作为授权/内容固定证明 | ⏳ P3-D |
 | AC-015 | 支持 PayloadRef | ⏳ P3-C |
 | AC-016 | 支持 Runtime Mode 自动选择 | ⏳ P3-B |
 | AC-017 | Runtime Mode 切换不丢失 Event | ⏳ P3-B |

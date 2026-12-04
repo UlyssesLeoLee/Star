@@ -1,13 +1,13 @@
 # SRS-MEMORY-MANAGEMENT-001 — 记忆范围与生命周期要件
 
-> 版本：v0.1，2026-12-03；状态：Draft / 全部验收 NOT_RUN。本文件定义目标行为，不证明实现、存储接入或生产验收。
-> 设计：[记忆范围与生命周期基本设计](../basic-design/BD-MEMORY-MANAGEMENT-001.md)。关联：[聊天撤回与上下文控制](SRS-CHAT-CONTEXT-CONTROL-001.md)、[Agent Runtime §41 Memory Store](SRS-STAR-AGENT-RUNTIME-001.md#41-memory-store-req-mem-001)。
+> 版本：v0.2，2026-12-03；状态：Draft / 全部验收 NOT_RUN。本文件定义目标行为，不证明实现、存储接入或生产验收。
+> 设计：[记忆范围与生命周期基本设计](../basic-design/BD-MEMORY-MANAGEMENT-001.md)。关联：[聊天撤回与上下文控制](SRS-CHAT-CONTEXT-CONTROL-001.md)、[Agent Runtime §13 MemoryRef](SRS-STAR-AGENT-RUNTIME-001.md#13-ecs-component-memoryref-req-ecs-005)、[Agent Runtime §41 Memory Store](SRS-STAR-AGENT-RUNTIME-001.md#41-memory-store-req-mem-001)。
 
 ## §0 目的与适用边界
 
 定义 Star 中可被 Agent 检索的持久记忆、临时候选和一次 Run 使用的上下文快照如何隔离、授权、采集、晋升、失效、遗忘和验收。本文把 **scope（存放与授权边界）** 和 **kind（记忆语义类型）** 作为两条独立轴；一条记忆同时有一个 scope 和一个 kind，改变 kind 不会扩大 scope。
 
-记忆是由源事实派生的可撤销、可过期数据，不是 Project、Lane、Worktree、Task Card、Canvas、消息或策略的权威事实，也不能充当授权证明。源 owner 的当前事实和 ACL 始终优先。本文不定义物理 schema、具体 API 或数据库，也不宣称当前已有 Memory Owner、持久 MemoryRef Store、可靠失效事件或模型供应商遗忘能力。
+记忆是由源事实派生的可撤销、可过期数据，不是 Project、Lane、Worktree、Task Card、Canvas、消息或策略的权威事实，也不能充当授权证明。源资源 owner 的当前事实、revision 与 ACL 始终优先。Memory Owner 是目标逻辑 owner，负责记忆自身的版本、scope binding、provenance、检索派生物、生命周期和 owner-local receipts；它不取代源资源 owner。与上下文控制设计中的通用“派生数据 owner”相对应，Memory Owner 是记忆这一派生数据的专属责任边界；它不等于 Context Owner，也不决定 Context Owner 与 Memory Owner 是否由同一服务承载。本文不定义物理 schema、具体 API 或数据库，也不宣称当前已有 Memory Owner、持久 MemoryRef Store、可靠失效事件或模型供应商遗忘能力。
 
 ## §1 词汇与范围模型
 
@@ -36,9 +36,9 @@ Task Card 与 Canvas 是同一 Lane 工作空间里的兄弟资源，不互相�
 | FR-MM-001 | 系统必须支持 Task Card、Canvas、Worktree、Lane、Project 与 user-global 六种持久 scope，并将 Run/Agent 使用表示为一次执行的固定快照。每项 scope 必须有可验证的资源身份；Task Card 是 Branch 子项，Canvas 属于 Lane 且可选绑定明确 Worktree。 | P0 | Draft |
 | FR-MM-002 | Task Card 与 Canvas 必须彼此隔离；Task Card 不自动读取兄弟卡。上层 Worktree/Lane/Project 记忆只可在显式允许的 scope 集合中读取，并逐次经相应 owner 当前授权过滤。user-global 只属于其 actor；不得默认为项目或共享上下文。 | P0 | Draft |
 | FR-MM-003 | scope 与 Semantic/Episodic/User/Workflow/Knowledge Reference kind 必须独立表达。记忆不得成为授权凭据或权威当前事实；检测到源事实修订、过期或互相冲突时标为 stale/conflict 并要求核对，不以最新写入覆盖冲突。 | P0 | Draft |
-| FR-MM-004 | Agent 只能提出有来源范围的候选记忆，不能自行将候选写成 durable memory。只有用户或目标 scope owner 在有权范围内显式确认后，记忆才能被采纳并进入持久版本。 | P0 | Draft |
-| FR-MM-005 | 跨 scope 晋升必须由有权 actor 显式选择目标 scope，并由目标 owner 校验写入授权；保留来源血缘并检查敏感内容。禁止自动晋升；任何授权不得因复制、摘要、kind 转换或 Agent 调用而扩大。 | P0 | Draft |
-| FR-MM-006 | 每项持久记忆及其修订必须记录 scope/resource identity、kind、全部已知来源 identity/revision/digest、产生时授权范围、创建者与审核/确认者、版本、状态、expiry/retention 与可追踪 lineage。缺少必要血缘或审核事实时不得标为已采纳。 | P0 | Draft |
+| FR-MM-004 | Agent 只能提出带来源范围的候选记忆，不能批准或自行将其写成 durable memory。采纳必须由具名、经认证且在目标 scope 有写权限的 actor 显式确认；目标 owner 另行核验授权并提交 owner receipt，owner 服务提交本身不构成 actor 审批。 | P0 | Draft |
+| FR-MM-005 | 晋升必须由具名、有权 actor 显式选择目标 scope（Task Card、Canvas、Worktree、Lane、Project 或 user-global）；目标 owner 按当前授权校验写入。保留来源血缘并检查敏感内容。禁止自动晋升；任何授权不得因复制、摘要、kind 转换或 Agent 调用而扩大。 | P0 | Draft |
+| FR-MM-006 | 每项持久记忆及其修订必须记录 scope/resource identity、kind、全部已知来源 identity/revision/digest、源及目标 owner 的授权/当前性 receipt 引用、提议者、审批 actor、Memory Owner commit receipt、版本、状态、expiry/retention 与可追踪 lineage。缺少必要血缘、授权或审批事实时不得标为已采纳。 | P0 | Draft |
 | FR-MM-007 | 每次读取必须先基于当前 actor、目标资源和显式 scope allowlist 完成授权过滤，再从授权且有效的记忆集合中检索。源 owner 的当前事实和策略优先于记忆；权限未知、已撤销或新鲜度无法证明时，不得把受影响记忆送入模型上下文。 | P0 | Draft |
 | FR-MM-008 | 来源消息撤回、源事实修改、授权撤销、资源归档或删除必须触发依赖记忆与检索派生物的失效/重建流程，并留下可核实回执。血缘、依赖清单或 owner receipt 不完整时须标记 partial/unknown、隔离受影响数据并阻断不安全继续；不得宣称第三方模型已经遗忘。 | P0 | Draft |
 | FR-MM-009 | 获授权用户须能查看记忆及其来源、修订、scope 和影响，显式修订、拒绝候选、禁止后续使用或请求 forget。状态变更不得静默覆盖冲突；forget 的完成范围须以 Memory Owner 与相关源 owner 的实际回执说明。 | P1 | Draft |
@@ -64,9 +64,9 @@ Task Card 与 Canvas 是同一 Lane 工作空间里的兄弟资源，不互相�
 | AC-MM-01 | 分别在 Task Card、Canvas、Worktree、Lane、Project 与 user-global 创建候选/读取记忆；验证 Task Card 与 Canvas 互不读取、Task Card 不读兄弟卡，Canvas 无明确 Worktree binding 时不读 Worktree 记忆；Run/Agent 只取得单次快照。 | NOT_RUN |
 | AC-MM-02 | 多 actor、多角色以及撤权/资源切换期间验证父 scope 读取、scope allowlist 和 GLOBAL 边界；未授权资源在检索前即被排除，不能通过结果、计数或缓存侧信道泄露。 | NOT_RUN |
 | AC-MM-03 | 覆盖五类 kind 与多个 scope 组合；源事实更新、版本冲突、过期和授权策略改变时源 owner 事实优先，旧记忆标 stale/conflict，不按最新记忆写入覆盖。 | NOT_RUN |
-| AC-MM-04 | Agent 生成候选、用户/目标 owner 批准、拒绝、超时和重复确认；未获显式确认的候选不能出现在 durable memory 或后续 Run 检索中。 | NOT_RUN |
-| AC-MM-05 | 对 user-global 与 Task Card/Canvas/Lane/Project 目标执行晋升；无显式目标、目标无授权、来源范围超限或敏感检查未完成时失败关闭，成功时来源血缘与审批者可审计。 | NOT_RUN |
-| AC-MM-06 | 对每一条持久版本核对身份、scope、kind、来源 revision/digest、授权来源、创建者/审核者、版本、状态、expiry、lineage；必需字段缺失时无法采纳；逻辑事实逐类落入 W/T/M。 | NOT_RUN |
+| AC-MM-04 | Agent 生成候选、具名 actor 批准/拒绝、owner 授权检查、超时和重复确认；Agent 或 Memory Owner 服务身份不能替代审批 actor，未获显式确认的候选不能出现在 durable memory 或后续 Run 检索中。 | NOT_RUN |
+| AC-MM-05 | 对 user-global 与 Task Card/Canvas/Worktree/Lane/Project 目标执行晋升；无显式目标、目标无授权、来源范围超限或敏感检查未完成时失败关闭，成功时分别核对提议者、审批 actor、源/目标 owner receipts 与 Memory Owner commit receipt。 | NOT_RUN |
+| AC-MM-06 | 对每一条持久版本核对身份、scope、kind、来源 revision/digest、源/目标 owner authorization/currentness receipt、提议者/审批 actor/Memory Owner commit receipt、版本、状态、expiry、lineage；缺字段时无法采纳；授权 UI 只展示其 actor 可见的 provenance，逻辑事实逐类落入 W/T/M。 | NOT_RUN |
 | AC-MM-07 | 对来源编辑、消息撤回、撤权、归档和删除注入事件丢失、重复、乱序、owner 不可用及血缘缺失；受影响记忆被隔离并返回 partial/unknown，安全执行被阻断，完整恢复仅在相关 owner 回执闭合后报告。 | NOT_RUN |
 | AC-MM-08 | 验证 Run 的显式 scope allowlist、auth-first 过滤、固定 profile/version/digest、context budget 与 retrieval 上限；注入运行中撤权/失效以验证 cancel/drain；工具操作在提交点重新授权；检查消费 snapshot 与 UI 回执不越权、不虚报供应商遗忘。 | NOT_RUN |
 
@@ -87,10 +87,11 @@ Task Card 与 Canvas 是同一 Lane 工作空间里的兄弟资源，不互相�
 
 ## §6 依赖、未决与修订历史
 
-实施前仍须由各资源 owner 明确权威授权/当前 revision API、资源身份映射、可靠事件与 receipt、Memory Owner 的版本化写入/失效契约、profile/version/digest 规则、预算和物理存储。具体 UI 入口须嵌入既有 Lane、Task Card 和 Canvas 上下文，不新增未经审查的 Lane 顶层 App tab。
+实施前仍须确认：Memory Owner 如何映射到上下文控制设计的派生数据 owner、是否与 Context Owner 分离；各资源 owner 的规范身份及授权/当前 revision receipt 契约；可靠事件与恢复；Memory Owner 的版本化写入/失效契约；profile/version/digest、预算及物理存储。还须裁决人类候选提议者是否允许自批，以及各 scope 的审批角色。user-global 只能由对应 actor 明确确认。具体 UI 入口须嵌入既有 Lane、Task Card 和 Canvas 上下文，并为 user-global 提供独立个人设置入口；不得把 GLOBAL chat 当授权，也不新增未经审查的 Lane 顶层 App tab。
 
-本文件与 [聊天撤回与上下文控制要件](SRS-CHAT-CONTEXT-CONTROL-001.md) 共用源撤回、派生 lineage、未知状态和 Run 安全边界；与 Agent Runtime §41 的五种 kind 和外置 MemoryRef 概念兼容。本文不改写上述来源的历史，也不把其目标设计视为已接入能力。
+本文件与 [聊天撤回与上下文控制要件](SRS-CHAT-CONTEXT-CONTROL-001.md) 共用源撤回、派生 lineage、未知状态和 Run 安全边界；与 Agent Runtime §13/§41 的外置 MemoryRef 与五种 kind 概念兼容。MemoryRef 必须指向固定 revision/digest，并由 Run owner 的不可变 snapshot 固定本次消费集合；裸 `memory_id` 不能作为内容固定或授权证明。本文不改写上述来源的历史，也不把其目标设计视为已接入能力。
 
 | 版本 | 日期 | 修订 | 触发 |
 |---|---|---|---|
 | v0.1 | 2026-12-03 | 建立记忆 scope/kind 双轴、授权、候选晋升、lineage、失效、Run snapshot 与验收追踪。 | memory-scope-20261203 brief |
+| v0.2 | 2026-12-03 | 明确 Memory Owner 与源资源/Context/Run owner 的责任分界及 receipt 语义；澄清审批 actor 与 owner commit 的区别；将 Worktree 晋升、provenance/UI 与固定 MemoryRef snapshot 纳入追踪。所有 FR 仍为 Draft，所有 AC 仍 NOT_RUN。 | 2026-12-03 独立设计审查与跨文档一致性修订 |

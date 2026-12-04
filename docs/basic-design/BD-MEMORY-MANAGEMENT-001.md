@@ -1,11 +1,11 @@
 # BD-MEMORY-MANAGEMENT-001 — 记忆范围与生命周期基本设计
 
-> 版本：v0.1，2026-12-03；状态：Draft / 目标设计，全部验收 NOT_RUN。本设计不表示 Memory Owner、数据库、索引或 provider 已实现。
-> 上游：[记忆范围与生命周期要件](../requirements/SRS-MEMORY-MANAGEMENT-001.md)；关联：[聊天撤回与上下文控制要件](../requirements/SRS-CHAT-CONTEXT-CONTROL-001.md)、[聊天上下文控制基本设计](BD-CHAT-CONTEXT-CONTROL-001.md)、[Agent Runtime §41 Memory Store](../requirements/SRS-STAR-AGENT-RUNTIME-001.md#41-memory-store-req-mem-001)、[仓库协作边界](../../AGENTS.md)。
+> 版本：v0.2，2026-12-03；状态：Draft / 目标设计，全部验收 NOT_RUN。本设计不表示 Memory Owner、数据库、索引或 provider 已实现。
+> 上游：[记忆范围与生命周期要件](../requirements/SRS-MEMORY-MANAGEMENT-001.md)；关联：[聊天撤回与上下文控制要件](../requirements/SRS-CHAT-CONTEXT-CONTROL-001.md)、[聊天上下文控制基本设计](BD-CHAT-CONTEXT-CONTROL-001.md)、[Agent Runtime §13 MemoryRef](../requirements/SRS-STAR-AGENT-RUNTIME-001.md#13-ecs-component-memoryref-req-ecs-005)、[Agent Runtime §41 Memory Store](../requirements/SRS-STAR-AGENT-RUNTIME-001.md#41-memory-store-req-mem-001)、[仓库协作边界](../../AGENTS.md)。
 
 ## §0 目标、边界与复用
 
-本设计把可持久记忆、短时候选、检索派生物和 Run 消费快照放在统一的授权与 lineage 合同下。Source Owner 继续对源事实、当前 revision 与 ACL 负责；提出的 Memory Owner 只对记忆版本、记忆 scope、授权过滤后的派生索引、失效/忘记事实与自身回执负责。各 owner 只在自己的事务内写入，不跨 owner 直接写表。
+本设计把可持久记忆、短时候选、检索派生物和 Run 消费快照放在统一的授权与 lineage 合同下。Source Owner 继续对源事实、当前 revision 与 ACL 负责；提出的 Memory Owner 是上下文控制设计中通用“派生数据 owner”在记忆域的具体逻辑责任边界，只对记忆版本、记忆 scope、授权过滤后的派生索引、失效/忘记事实与自身回执负责。它不等于消息/其他源资源 owner、Context Owner 或 Run/Agent owner；是否与 Context Owner 共享进程、部署或物理存储尚未决定。各 owner 只在自己的事务内写入，不跨 owner 直接写表。
 
 复用现有文档约束：聊天上下文设计要求源撤回/编辑沿派生 lineage 失效，并对不完整回执采用 partial/unknown 与执行阻断；Agent Runtime §41 定义 Semantic、Episodic、User、Workflow、Knowledge Reference 五种 kind，并提出 Agent 持有 MemoryRef、实际 Store 外置。两者均是相关设计约束，不代表 durable MemoryRef Store 或事件契约已落地。本设计不复制或改写其历史声明。
 
@@ -42,9 +42,12 @@ GLOBAL chat 是聊天上下文选项；user-global memory 是 actor 私有偏好
 | Owner/角色 | 责任 | 明确不拥有 |
 |---|---|---|
 | 源资源 owner | 源内容/修订、当前资源 identity、成员和 ACL、编辑/撤回/归档/删除事实及其权威 receipt。 | Memory index、其他 owner 数据和 Agent 授权决定。 |
-| Memory Owner（目标逻辑 owner，待接口审查） | Durable memory revision、目标 scope、审批/创建 provenance、memory lineage、生命周期状态、查询前授权过滤、派生索引版本、forget/失效事实和本 owner receipt。 | 源内容权威性、其他 owner ACL、Project membership、Run 执行决定及第三方模型保留。 |
+| Memory Owner（目标逻辑 owner，待接口审查） | Durable memory revision、目标 scope、提议/审批 provenance、memory lineage、生命周期状态、授权过滤后的派生索引版本、forget/失效事实和本 owner receipt。 | 源内容权威性、其他 owner ACL、Project membership、Context revision/fence、Run 执行决定及第三方模型保留。 |
+| Context Owner | 聊天/Agent 上下文 revision、排除规则与 context epoch/fence；按当前 Context-control 设计处理撤回后的上下文失效。 | Memory revision/index、消息事实及 Run 执行决定。是否与 Memory Owner 共用实现未决定。 |
 | Run/Agent owner | 固定本次 snapshot/profile/budget，记录实际消费；对在途执行 cancel/drain；每个工具提交点复验当前授权、policy 和预算。 | 读取时刻之后的持久 scope 或工具目标 owner 权威事实。 |
-| Actor/审批者 | 在当前获授权范围内审查候选、批准目标 scope、修订或发起 forget。 | 越权晋升、改变来源事实或绕过源 owner 授权。 |
+| 候选提议者 / 审批 actor | 提议者可为用户或 Agent；Agent 只能提议。具名、经认证的审批 actor 必须拥有当前来源读取权限及目标 scope 写权限；user-global 必须由该 actor 本人明确确认。 | 审批 actor 不能替代 owner authorization receipt；Memory Owner 服务身份不能冒充审批 actor。 |
+
+源/目标 owner receipt 的逻辑最小事实为：owner 与资源 identity、被检查 actor/capability、决策结果、授权或 resource revision/fence、请求/receipt identity，以及可证明的当前性/水位。来源是否提供 digest、策略版本、有效期或其他 freshness 机制由该 owner 的正式契约决定；具体 API、签名格式、传输与物理 schema 未定。无法取得可验证的当前授权或 resource revision receipt 时拒绝/隔离读取与写入，不能用旧快照、客户端缓存或 Memory Owner 自述代替。
 
 每次请求先由调用者身份解析授权 actor、目的和目标资源，然后逐个 owner 验证 scope。Memory Store 保存的 capture-time 授权依据仅供 provenance 与审计，不是之后的许可。ACL 无法核实、已撤权、owner 超时或资源 identity 不明确时，拒绝读取/写入并返回 blocked、partial 或 unknown 状态；不得用 client state、缓存或旧 token 猜测授权。
 
@@ -52,9 +55,9 @@ GLOBAL chat 是聊天上下文选项；user-global memory 是 actor 私有偏好
 
 1. **生成候选**：Agent 只能对其本次获授权上下文中的来源提出候选，并携带 scope identity 与来源 revision/digest。候选设短 TTL、字节与数量上限；候选属于 Work，未确认前不可供其他 Run 检索。
 2. **检查候选**：呈现候选原文/摘要、来源范围、可能敏感内容、kind、拟写入 scope、期限和影响。缺少 provenance、来源权限不明或内容疑似包含客户/机密/原消息正文时，禁止静默提升并请求人工处置。
-3. **显式审批**：审批者必须有来源读取授权以及目标 scope 写授权；明确选择“接受/拒绝”和精确目标。Agent 提议、自动总结、复制/粘贴、 kind 转换或用户只读某资源都不等同于持久化确认。
-4. **Owner commit**：Memory Owner 在自身事务内校验请求幂等键、源版本/授权引用、目标 scope/current policy、审批者和策略摘要；提交一个新 memory revision、provenance、review receipt 与 durable Outbox。失败时不生成 active memory。
-5. **跨 scope 晋升**：来源和目标分别核对 ACL。晋升到 user-global 必须由该 actor 明确确认，且只允许通用个人偏好；不得将项目、客户、Task Card、Canvas 或消息内容自动沉淀为个人全局记忆。跨工作资源写入还要经过目标 owner 的授权和敏感检查。
+3. **显式审批**：单独记录提议者与具名审批 actor。审批 actor 必须有来源读取授权和目标 scope 写授权，并明确选择“接受/拒绝”和精确目标。Agent 提议、自动总结、复制/粘贴、kind 转换、仅拥有来源读取权或 owner 服务提交都不等同于持久化确认。人类提议者是否允许自批尚未定义，是启动实现前的策略决策；在该策略未定前，不得据此声称审批闭环完成。
+4. **Owner commit**：Memory Owner 在自身事务内核对请求幂等键、源 owner 的当前版本/授权 receipt、目标 scope 的当前授权 receipt、具名审批 actor 与版本化 policy；然后提交一个新 memory revision、provenance、approval/owner receipts 与 durable Outbox。Memory Owner 只执行授权后的提交，不能代替审批者或源/目标 owner。任何核验失败都不生成 active memory。
+5. **跨 scope 晋升**：来源和目标分别取得其 owner 当前授权 receipt。允许的目标 scope 为 Task Card、Canvas、Worktree、Lane、Project 与 user-global；Branch 不是独立 memory scope。晋升到 user-global 必须由该 actor 明确确认，且只允许通用个人偏好；不得将项目、客户、Task Card、Canvas、Worktree 或消息内容自动沉淀为个人全局记忆。跨工作资源写入还要经过目标 owner 的授权和敏感检查。
 6. **修订与冲突**：批准后的修改形成新 revision，基于当前 owner revision/CAS。若源 revision 改变、双人并发或旧版本依赖不同，标 conflict/stale，保留双方提案并要求核对；不执行 last-write-wins。
 7. **拒绝与 forget**：拒绝候选使候选不能检索；forget 由 Memory Owner 提交授权的停止使用/失效事实、抑制索引并发回执。源 owner 的源内容是否删除、审计保留多久及第三方 provider 能否清除分别由相应 owner/合同决定，Memory Owner 不伪造确认。
 
@@ -69,19 +72,20 @@ GLOBAL chat 是聊天上下文选项；user-global memory 是 actor 私有偏好
 | Source lineage | 每个来源的 owner/resource identity、source revision 与 digest；包括作为来源的既有 memory revision。完整依赖链须可追踪，不复制未授权源数据替代链接。 |
 | Authorization provenance | 捕获/审批时的 actor、source/target scope、授权来源与策略版本；仅供解释历史决策，不替代当前权限。 |
 | Creator/reviewer | 提议者/创建者与明确审批者 identity；候选未审批状态不写作 durable memory。 |
+| Owner receipts | 源/目标 owner 的授权与当前性回执引用，以及 Memory Owner 自身的 commit/lifecycle receipt；分别证明不同 owner 只对自己负责的事实作结论。 |
 | Memory revision | owner revision、内容 digest、创建时间/事件 identity；修订产生新版本，不静默覆盖。 |
 | Status/expiry | 生命周期状态以及策略版本、过期时点或 retention 依据；读取时重新核对当前策略。 |
 | Lineage/control receipts | 上游失效引用、父记忆关系、审批/拒绝、失效、forget、重建和删除影响的 owner receipt；按允许的最小审计事实保存。 |
 
-Lineage 不完整的记录不能标为 clean/active 并正常送入新模型请求。若只缺少部分可重建证据，则隔离潜在受影响记忆和其检索投影，标记 partial/unknown，并由受权 owner 对账。不同版本间冲突保留来源修订、状态与冲突指针，不以时间戳决胜。
+Lineage 不完整的记录不能标为 clean/active 并正常送入新模型请求。若只缺少部分可重建证据，则隔离潜在受影响记忆和其检索投影，标记 partial/unknown，并由受权 owner 对账。不同版本间冲突保留来源修订、状态与冲突指针，不以时间戳决胜。旧的 Agent Runtime/G04 内存态能力至多作为 partial/ephemeral 行为记录；它不证明 scoped durable revision、owner ACL receipt、auth-first retrieval、provenance 或 Run snapshot。G04 原文件及 WBS 状态同步需在独立 lane 完成，本文件不代其改写或标记关闭。
 
 ## §5 Read Path 与受控 Retrieval
 
 1. 收到 Agent 请求后，Run owner 解析当前 actor、Project/Lane/Worktree/当前 Task Card 或 Canvas 资源、可选显式上层 scopes、purpose 和 Run profile；未声明 scope 的请求不做全域搜索。
-2. 对 allowlist 中每个 exact resource identity 向当前 source owner 核验读权限与 resource state。未核验的父级 scope、兄弟卡、其他 Canvas/Worktree、其他 actor global memory 直接排除。
+2. 对 allowlist 中每个 exact resource identity 向当前 source owner 核验读权限与 resource state，取得能关联当前 request、actor/capability、owner/resource identity 与 revision/fence 的 receipt 或等价 owner 权威事实。未核验的父级 scope、兄弟卡、其他 Canvas/Worktree、其他 actor global memory 直接排除；receipt freshness 语义未确认时 fail closed。
 3. Memory Owner 只从已授权 scope、active 且未过期/未失效的 index partition 中检索。授权过滤发生在检索之前；不得先跨资源搜索再删掉不可见命中，不得通过命中数、摘要、计数或 cache side channel 透露无权数据。
-4. 对返回 memory revision 做 lineage/status/expiry 校验，并在可行时向来源 owner 比较当前 revision 或可靠失效水位。源事实/当前 policy 优先；stale/conflict 需停止使用、显示原因并请求核对或按授权重建。
-5. Run 在预算内选取有界数量、字节与 token 的 memory refs；记录确切 scope identity、memory revision/digest、source digest、profile/version/digest、context budget 与消费回执，建立不可变本次 snapshot。snapshot 不自动复用给其他 Run。
+4. 对返回 memory revision 做 lineage/status/expiry 校验，并向来源 owner 取得当前 revision 或可证明未漏失效的 owner waterline/receipt。源事实/当前 policy 优先；stale/conflict 需停止使用、显示原因并请求核对或按授权重建。
+5. Memory Owner 返回固定到 `memory_id + memory_revision + content_digest + scope/resource identity + kind + lineage reference` 的只读 MemoryRef；MemoryRef 本身不是授权。Run owner 在预算内选取有界 refs，并创建不可变 `RunMemorySnapshot`，记录 snapshot/run identity、这些精确 refs、source owner receipt/fence、scope allowlist、profile/version/digest、context budget/retrieval bounds、实际消费和 fence generation。该 snapshot 由 Run owner 持有，不自动复用给其他 Run。
 6. 在首次模型调用以及 fence/epoch 更新时校验 snapshot；撤权、失效或无法确认新鲜度时，Run owner cancel/drain 受影响输出与尚未提交步骤。所有工具动作还须在目标 owner commit 前重新校验实时身份、ACL、策略版本、命令身份与预算。旧 snapshot 不能授权新副作用。
 7. retrieval 并发、结果数、context bytes/token、缓存和队列由版本化 profile 限定，使用公平调度、背压与取消。目标数值在明确部署 topology 后实测；无数据不设通过阈值。
 
@@ -124,14 +128,14 @@ Work 采用短 TTL、到期和受控物理删除；Transaction 不物理删除�
 ## §8 UI 入口与可见状态
 
 - 不增加 Lane 顶层 App tab。Task Card 的管理入口置于 Backlog 的 Task Card 可关闭子窗口；Canvas 入口置于当前 Canvas 上下文；Worktree/Lane/Project 入口只能由已有授权的资源上下文发起。具体控件由 UI 详细设计和资源 owner 接口评审确定。
-- user-global 入口仅为该 actor 的个人偏好管理上下文；不得将 GLOBAL chat 作为授权开关，也不得显示他人 global memory。
-- 审批/晋升界面显示当前与目标 scope、来源/修订、目标 owner、kind、过期策略、敏感信息检查、共享范围和可撤销影响。默认目标为当前 scope；跨 scope 必须重新选择并确认。
-- 每条 memory 展示来源、revision、状态、有效期、谁创建/审核，以及 stale/conflict/partial/unknown 的原因。查看来源本身也须重新授权，撤权后隐藏正文但可在权限允许时展示不泄密的状态回执。
+- user-global 入口属于该 actor 的个人偏好管理上下文，须有独立、可定位的个人 Memory Settings/Preferences 入口；不得将 GLOBAL chat 作为授权开关，也不得显示他人 global memory。若该入口尚无 owner-backed API/授权连接，应明确显示未接入并禁用读写。
+- 审批/晋升界面显示当前与目标 scope、来源/修订、目标 owner、kind、过期策略、敏感信息检查、共享范围、提议者、审批 actor、源/目标 owner receipt 引用及可撤销影响。默认目标为当前 scope；跨 scope 必须重新选择并确认。
+- 每条 memory 展示来源、revision、状态、有效期、提议/创建者、审批者、相关 owner receipt 状态，以及 stale/conflict/partial/unknown 的原因。查看来源本身也须重新授权，撤权后隐藏正文但可在权限允许时展示不泄密的状态回执。不能用 Memory Owner commit receipt 代替人的审批或源 owner 当前事实。
 - 操作提供查看、修订、拒绝候选、禁止后续使用/forget、影响追踪。成功/部分失败/未知均使用 owner receipt 更新，不依赖 optimistic UI。对于第三方已收到输入的事实，使用有限保证文案。
 
 ## §9 Run/Agent 使用合同
 
-Run 创建时由 Run owner 固定 actor、task/context identity、当前 policy profile/version/digest、有限 scope allowlist、context budget、retrieval bounds 和取消能力。Memory Owner 仅返回当前已授权且有效的 refs；Run owner 将被实际选择的 memory refs 及 digest 固定进该次消费 snapshot。Agent/子 Agent 不得扩大 scope，后续调用工具不从记忆继承授权，必须按实时 owner API 校验。
+Run 创建时由 Run owner 固定 actor、task/context identity、当前 policy profile/version/digest、有限 scope allowlist、context budget、retrieval bounds 和取消能力。每个 MemoryRef pin `memory_id + revision + content_digest + scope/resource identity + kind + lineage reference`；它不包含完整记忆，也不是授权凭据。Run owner 将这些 exact refs、auth/source owner receipt/fence、snapshot generation、profile/version/digest 与 budget 固定到不可变 `RunMemorySnapshot`，并记录实际消费/取消回执。Memory Owner 仅返回当前已授权且有效的 refs；Agent/子 Agent 不得扩大 scope，后续调用工具不从记忆继承授权，必须按实时 owner API 校验。
 
 撤权、记忆失效或上下文 fence 改变时，Run owner 阻断新的模型/工具派发并 cancel/drain 在途动作；目标工具的提交 owner 对尚未 commit 的命令再校验当前权限/策略/预算。若送达/取消/外部副作用状态未知，Run 显示 unknown/partial 并对账，不自动重放，也不把 memory cleanup 当作供应商删除证明。
 
@@ -143,8 +147,8 @@ Run 创建时由 Run owner 固定 actor、task/context identity、当前 policy 
 | FR-MM-002 | AC-MM-01/02 | §1、§2、§5、§8 | 显式继承 allowlist、owner 当前 ACL、撤权和跨 scope 负向用例。 | NOT_RUN |
 | FR-MM-003 | AC-MM-03 | §1、§4、§5 | 五类 kind 与 scope 交叉、源事实优先、stale/conflict 保留。 | NOT_RUN |
 | FR-MM-004 | AC-MM-04 | §3、§8 | candidate 与 durable 状态隔离、审批/拒绝 receipt。 | NOT_RUN |
-| FR-MM-005 | AC-MM-05 | §3、§4、§8 | 用户选定目标、目标 owner 授权、敏感审查及 provenance。 | NOT_RUN |
-| FR-MM-006 | AC-MM-06 | §4、§7 | durable identity/lineage 字段完整性、缺项失败及 100% W/T/M。 | NOT_RUN |
+| FR-MM-005 | AC-MM-05 | §3、§4、§8 | 六个目标 scope 含 Worktree；用户选定目标、目标 owner 授权、敏感审查与审批/owner provenance。 | NOT_RUN |
+| FR-MM-006 | AC-MM-06 | §4、§7、§8 | durable identity/lineage/source-target owner receipts/提议者-审批者-commit receipts 完整性、缺项失败、授权 UI trace 及 100% W/T/M。 | NOT_RUN |
 | FR-MM-007 | AC-MM-02/03 | §2、§5、§9 | 查询前授权过滤、源 owner 新鲜度、旧结果不可泄漏。 | NOT_RUN |
 | FR-MM-008 | AC-MM-07 | §4、§6、§7 | 事件 gap/重放、Memory/Run owner receipt、未知时隔离阻断。 | NOT_RUN |
 | FR-MM-009 | AC-MM-05/07 | §3、§6、§8 | 修订/forget 可见影响、失效状态与 provider 有限保证。 | NOT_RUN |
@@ -152,8 +156,9 @@ Run 创建时由 Run owner 固定 actor、task/context identity、当前 policy 
 
 ## §11 开放项与实施门
 
-开始实现前须审查并确认：Memory Owner 是否为新 owner 或适配既有 owner；各 scope 的 canonical resource/ACL/revision API；来源 Outbox/Inbox 和恢复 receipt；MemoryRef 协议及存储/索引 owner；scope inheritance policy；retention/删除策略；profile/version/digest 与预算；用户候选审批和敏感检查入口；目标运行中失效传播与 provider 限制。其一缺失时维持关闭或未接入，不以 mock、seed、preview 或内存数据补足证明。
+开始实现前须审查并确认：Memory Owner 与 Context-control 派生数据 owner 的映射及与 Context Owner 是否分离；各 scope 的 canonical resource/ACL/revision receipt API；来源 Outbox/Inbox 和恢复 receipt；MemoryRef/RunMemorySnapshot 协议及存储/索引 owner；scope inheritance policy；retention/删除策略；profile/version/digest 与预算；用户候选审批、同一人自批策略和敏感检查入口；目标运行中失效传播与 provider 限制。2026-12-03 源码审计发现当前 Task Card/Canvas owner 与本基本设计所遵循的产品身份模型不一致，Project canonical owner API 也未证实；迁移或兼容方案及各 owner 的事务回执须先闭合，详见[源码审计](../reviews/MEMORY-MANAGEMENT-SOURCE-AUDIT-001.md)。G04 的旧/部分内存态功能及其 WBS/索引状态不能代替本 WBS。其一缺失时维持关闭或未接入，不以 mock、seed、preview 或内存数据补足证明。
 
 | 版本 | 日期 | 修订 | 触发 |
 |---|---|---|---|
 | v0.1 | 2026-12-03 | 定义 scope/kind、owner 与 auth-first retrieval、候选审批、lineage/失效、Run snapshot、W/T/M 和验收映射。 | memory-scope-20261203 brief |
+| v0.2 | 2026-12-03 | 将 Memory Owner 明确为记忆派生数据 owner 边界；加入授权/currentness owner receipt、提议/审批/commit actor 区分、固定 MemoryRef 与 RunMemorySnapshot、user-global/provenance UI 以及 Worktree 晋升；列出 G04 状态对账依赖。 | 2026-12-03 独立设计审查与跨文档一致性修订 |
