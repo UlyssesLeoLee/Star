@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# @cypher schema=1 source_sha256=57d179701e17147855ff9944c400197ad715ef3809e5c0b8cfc0909efb6eb544
+# @cypher schema=1 source_sha256=584a579196454bacde807c81fc28c83bbd1dea9ae7b6509e782489fc1d67bc69
 # MERGE (self:File {path:"scripts/automation/memory_phase10_contract.py"})
 # MERGE (apply:Symbol {id:"scripts/automation/memory_phase10_contract.py::apply_contract",kind:"function"})
 # MERGE (main:Symbol {id:"scripts/automation/memory_phase10_contract.py::main",kind:"function"})
@@ -96,14 +96,22 @@ MERGE (self)-[:DEFINES]->(snapshot)
 MERGE (scope_kind)-[:CONTAINS]->(scope_kind_all)
 MERGE (test_scope:Symbol {id:"crates/star-memory/src/contracts.rs::tests::persistent_scope_axis_has_exactly_six_values",kind:"test"})
 MERGE (test_kind:Symbol {id:"crates/star-memory/src/contracts.rs::tests::memory_kind_uses_stable_snake_case",kind:"test"})
+MERGE (test_task_card:Symbol {id:"crates/star-memory/src/contracts.rs::tests::task_card_scope_carries_the_required_product_parent_chain",kind:"test"})
 MERGE (serde_to_string:Symbol {id:"serde_json::to_string",kind:"function"})
+MERGE (serde_to_value:Symbol {id:"serde_json::to_value",kind:"function"})
+MERGE (uuid_from_u128:Symbol {id:"uuid::Uuid::from_u128",kind:"function"})
 MERGE (result_unwrap:Symbol {id:"std::result::Result::unwrap",kind:"method"})
 MERGE (self)-[:DEFINES]->(test_scope)
 MERGE (self)-[:DEFINES]->(test_kind)
+MERGE (self)-[:DEFINES]->(test_task_card)
 MERGE (test_scope)-[:TESTS]->(scope_kind)
 MERGE (test_kind)-[:TESTS]->(memory_kind)
 MERGE (test_kind)-[:CALLS]->(serde_to_string)
 MERGE (test_kind)-[:CALLS]->(result_unwrap)
+MERGE (test_task_card)-[:TESTS]->(scope)
+MERGE (test_task_card)-[:CALLS]->(serde_to_value)
+MERGE (test_task_card)-[:CALLS]->(uuid_from_u128)
+MERGE (test_task_card)-[:CALLS]->(result_unwrap)
 __CGG_CYPHER_END__
 */
 
@@ -460,7 +468,7 @@ def apply_contract(root: Path) -> None:
         raise FileExistsError(f"refusing to overwrite existing contract file: {contract_path}")
 
     library = library_path.read_text(encoding="utf-8")
-    module_anchor = "mod short_term;\n"
+    module_anchor = "mod long_term;\n"
     if library.count(module_anchor) != 1 or "pub mod contracts;" in library:
         raise RuntimeError("star-memory module declarations changed; inspect before applying")
     spdx_anchor = "// SPDX-License-Identifier: MIT OR Apache-2.0\n"
@@ -485,7 +493,7 @@ def apply_contract(root: Path) -> None:
         + "*/\n",
         1,
     )
-    library = library.replace(module_anchor, module_anchor + "pub mod contracts;\n", 1)
+    library = library.replace(module_anchor, "pub mod contracts;\n" + module_anchor, 1)
     library_path.write_text(library, encoding="utf-8", newline="\n")
     print("generated crates/star-memory/src/contracts.rs")
     print("exported star_memory::contracts")
