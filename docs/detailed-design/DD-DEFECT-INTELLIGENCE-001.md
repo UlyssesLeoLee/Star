@@ -1,26 +1,26 @@
 # DD-DEFECT-INTELLIGENCE-001
 
-> **2026-11-24 对账说明**：现行创建、部分失败、独立验证与 WorkItem/defect owner 归属以 [基本设计 §3.4](../basic-design/BD-DEFECT-INTELLIGENCE-001.md#34-缺陷创建查询与验证的统一契约) 为准；**物理接线判定规则**见 [基本设计 §3.5](../basic-design/BD-DEFECT-INTELLIGENCE-001.md#35-单一写入路径与物理接线判定per-2026-11-24-物理事实核对)。以下 PG 适配器流程记录候选实现；以报告者代替实际修复者校验验证独立性不能满足 FR-DI-018，需修复并验收。候选表和路由是否属于同一权威 owner 尚待核实，不证明生产接入。
+> **2026-12-04 对账说明**：现行设计契约见 SRS v1.6 / BD v1.8；当前源码、测试与环境验收按 dev@4f8cc2c8、§2.3.1、§6.4、§7.0 登记。CA-01/05 仍 OPEN，CA-02/03 为 PARTIAL，AC-DI-01～08 为 NOT_RUN。CA-03 digest、typed response_body replay 和重放授权后续修正已集成并通过定向单测；4 个 PG 用例 ignored。旧活跃回执最长 24h 可能保存结果派生摘要，目标 DB 是否有此类记录未知，需调查兼容/滚动策略，不预设迁移。CA-05 仍缺可复用 Project 授权 currentness owner 契约；JWT 验签与 Group API 直查 SQL 均不代表此门已关闭。
 
-> **智能缺陷管理 — 詳細設計書 v1.6** (per 日本 IPA SEC 標準 / 詳細設計書 テンプレート)
+> **智能缺陷管理 — 詳細設計書 v1.7** (per 日本 IPA SEC 標準 / 詳細設計書 テンプレート)
 >
-> - 状态: 🟡 Draft v1.6 (2026-11-25 · 缺口补缺后同步；代码层缺口 18/26 闭合，端到端验收未通过)
+> - 状态: 🟡 Draft v1.7 (2026-12-04 · 当前源码/验收 crosswalk 按 WBS v1.7 对账；CA-02/03 PARTIAL、CA-01/05 OPEN；AC-DI-01～08 NOT_RUN)
 > - 目标阶段: 詳細設計 → 実装 → テスト → リリース
-> - 上游: [`docs/requirements/SRS-DEFECT-INTELLIGENCE-001.md`](../requirements/SRS-DEFECT-INTELLIGENCE-001.md) v1.5 + [`docs/basic-design/BD-DEFECT-INTELLIGENCE-001.md`](../basic-design/BD-DEFECT-INTELLIGENCE-001.md) v1.7 (12 模块 / 13 表 W/T/M / 6 决策点)
+> - 上游: [`docs/requirements/SRS-DEFECT-INTELLIGENCE-001.md`](../requirements/SRS-DEFECT-INTELLIGENCE-001.md) v1.6 + [`docs/basic-design/BD-DEFECT-INTELLIGENCE-001.md`](../basic-design/BD-DEFECT-INTELLIGENCE-001.md) v1.8 (12 模块 / 13 表 W/T/M / 6 决策点)
 > - 下游: 实装代码 (`crates/domain-defect/` + `crates/star-api-rest/src/routes/defects.rs` + `crates/star-api-rest/src/defect_outbox/` + `frontend/src/app/(app)/defect/page.tsx`) + 测试 + 验收报告
 > - 关联实装基线: `crates/domain-defect/src/pg_schema.rs` + `pg_service.rs` (owner 事务) + `crates/star-api-rest/src/defect_outbox/` (contract/consumer/relay) + `frontend/src/components/board/WorkItemDetailDrawer.tsx`
 > - 守门基线: 守门 #1+#5+#9+#10+#11+#12+#13+#14 v4 共 8 项必过 (守门 #13 W/T/M 横展 100% 覆盖、#11 缺标比错标为本专题硬约束)
-> - 上位文書: `docs/requirements/SRS-DEFECT-INTELLIGENCE-001.md` v1.5 + `docs/basic-design/BD-DEFECT-INTELLIGENCE-001.md` v1.7 + `AGENTS.md` §0/§4
+> - 上位文書: `docs/requirements/SRS-DEFECT-INTELLIGENCE-001.md` v1.6 + `docs/basic-design/BD-DEFECT-INTELLIGENCE-001.md` v1.8 + `AGENTS.md` §0/§4
 > - 平行参考: `docs/detailed-design/DD-SANDBOX-002.md` v0.1.1 (IPA 詳細設計書 模板参考)
 > - 修订人: `Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手`
 > - 审批: `架构师 (Mavis 接手 agent per DEC-008)` (per 守门 #14 v4 反转 v0.62)
-> - 日期: 2026-11-24 JST
+> - 日期: 2026-12-04 JST
 > - 受众: 実装エンジニア / QA Lead / 詳細設計エンジニア
 > - 対象範囲: 缺陷域的实体与版本、API 契约、Owner 事务、模块/时序/状态迁移/测试 5 维设计、数据库 DDL、前端代码片段、验收映射
 > - 対象バージョン: 缺陷域 v1.0 (P0) → v2.0 (P2)
 > - 適用プラットフォーム: Web (Next.js / Vercel 呈现层) + Rust (`star-api-rest`) + Neon PostgreSQL
 > - データモデル: 13 表 W/T/M 横展 (T 8 / M 3 / W 2)；本 DD 给出 6 张 `defect.*` 表 DDL，其余 7 张按 §4.3 分流
-> - 関連 commit: 候选 `dev@b1db1c99`（实现状态证据，非设计规则；仅出现在 §7 实现状态章节）
+> - 当前源码/验收状态: [缺陷 WBS v1.7](../architecture/DEFECT-WBS-2026-11-23.md)；旧候选提交保留为带日期历史证据
 >
 > 部署边界：Vercel 仅承载 Web 呈现与同源 BFF（`docs/adr/vercel/ADR-STAR-VERCEL-DEPLOY-001.md` v0.2 草案，未批准）；业务 Owner、持久化与执行权威仍在 Star 侧。
 > 本设计不启动生产部署，实体与版本、API 契约、Project owner 事务、前端模块映射、数据库 DDL、前端代码片段、测试钩子、已知缺口均已显式列出。
@@ -33,20 +33,22 @@
 |---|---|
 | 文書 ID | DD-DEFECT-INTELLIGENCE-001 |
 | 文書名 | 智能缺陷管理 — 詳細設計書 |
-| バージョン | v1.6 |
+| バージョン | v1.7 |
 | 作成日 | 2026-11-24 |
 | 作成者 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手 |
 | 承認者 | 架构师 (Mavis 接手 agent per DEC-008) |
 | 対象範囲 | 缺陷域详细设计：实体/版本、API 契约、Owner 事务、5 维设计、DDL、前端片段、测试与验收 |
 | 対象バージョン | 缺陷域 v1.0 (P0) → v2.0 (P2) |
 | 適用プラットフォーム | Web (Next.js / Vercel 呈现层) + Rust (`star-api-rest`) + Neon PostgreSQL |
-| 上位文書 | `docs/requirements/SRS-DEFECT-INTELLIGENCE-001.md` v1.5 + `docs/basic-design/BD-DEFECT-INTELLIGENCE-001.md` v1.7 |
-| 関連文書 | `docs/architecture/DEFECT-WBS-2026-11-23.md` v1.1 + `crates/domain-defect/tests/defect_lifecycle_test.rs` |
+| 上位文書 | `docs/requirements/SRS-DEFECT-INTELLIGENCE-001.md` v1.6 + `docs/basic-design/BD-DEFECT-INTELLIGENCE-001.md` v1.8 |
+| 関連文書 | `docs/architecture/DEFECT-WBS-2026-11-23.md` v1.7 + `crates/domain-defect/tests/defect_lifecycle_test.rs` |
 | 設計 5 維 | モジュール設計 (§3) / クラス設計 (§0, §2) / 時序設計 (§2.1, §3.4) / 状態遷移設計 (§2.2) / テスト設計 (§6) |
 | データモデル | 6 张 `defect.*` 表 DDL (§4.2)；其余 7 张按 §4.3 分流 |
-| 関連 commit | 候选 `dev@b1db1c99`（实现状态证据） |
+| 関連 commit | 历史候选 `dev@b1db1c99`；当前源码/验收状态见 WBS v1.7 |
 
 ---
+
+> **2026-12-04 当前边界**：本文件的历史状态表与测试矩阵保留为 dated evidence；当前 CA/AC 状态见 §2.3.1、§6.4 和 §7.0。目标 PostgreSQL/Neon、REST contract、浏览器 E2E 与生产验收不能由迁移文件或单测代替。
 
 ## §0 实体与版本
 
@@ -133,7 +135,7 @@ Association/binding revisions are monotonically increasing owner versions. An AP
 | ID | 决策点 | 推荐项 | 备选 1 | 备选 2 | 状态 | 影响 |
 |---|---|---|---|---|---|---|
 | D-DI-01 | `defect.*` 表与 WorkItem owner 的权威归属 | 视为 WorkItem owner 的持久化适配器 | 独立缺陷 owner + 版本化协议 | 放弃扩展列回落通用字段 | 待拍板（默认按推荐） | §2.1 事务边界；§4.2 DDL 归属 |
-| D-DI-02 | 验证独立性的比较基准 | 比较实际修复者/执行者，豁免须记理由 | 修复者 + 报告者双重排除 | 比较报告者（当前实现） | 待拍板（默认按推荐） | §2.2.3 INV-SM-03；G-20 |
+| D-DI-02 | 验证独立性的比较基准 | 比较实际修复者/执行者，豁免须记理由 | 修复者 + 报告者双重排除 | 比较报告者（2026-11-24 历史实现快照；当前源码使用 fixer_id） | 设计决议待确认；源码已采用推荐判据 | §2.2.3 INV-SM-03；FR-DI-018，PG 验收开放 |
 | D-DI-03 | 缺陷扩展字段读模型形态 | 新增 `GET /defects` 专属读模型（含 `latest_verification`） | 扩充 `GroupWorkItemView` 通用投影 | 暂不提供真实来源 | 待拍板（默认按推荐） | §3.2.2；G-14 |
 | D-DI-04 | 缺陷写入口收敛形态 | 三入口统一调用同一 owner 创建命令 | 保留本地 store 为主 | 缺陷页独立入口 | 待拍板（默认按推荐） | §3.2.3；G-13 |
 | D-DI-05 | `defect_status_event` 是否独立建表 | 独立建表 | 合并 + `event_type` 区分 | 合并到通用审计 | 待拍板（默认按推荐） | §4.3、§4.4；G-22 |
@@ -148,7 +150,7 @@ Association/binding revisions are monotonically increasing owner versions. An AP
 
 Logical routes are mounted under existing Project/Lane/Worktree API groups. Exact route names must be reconciled with current route conventions during implementation; they must preserve the command semantics below.
 
-### 1.0 已接线的 REST 契约（物理现状，2026-11-24 `dev@b1db1c99`）
+### 1.0 历史 REST 契约快照（2026-11-24，候选 `dev@b1db1c99`）
 
 以下 6 条端点已注册于 `build_legacy_mirror_routes`（`crates/star-api-rest/src/lib.rs:215-220`），
 实现位于 `crates/star-api-rest/src/routes/defects.rs`，路径前缀 `/api/v1`（per `src/lib.rs:91`）。
@@ -270,7 +272,7 @@ COMMIT
 - **授权失败不重放**：403/401 直接返回，不自动重试写入（per SRS §5.2、FR-DI-020）。
 - **Outbox 投递端未实现**：事件停留在 `pending`；投递、重复消费、断线补缺属未接入（G-8）。
 
-#### 2.1.1 与物理实现的差异（2026-11-24 核对）
+#### 2.1.1 历史物理实现差异（2026-11-24 核对）
 
 | 设计要求 | 实现位置 | 物理差异 | 缺口 |
 |---|---|---|---|
@@ -368,7 +370,7 @@ COMMIT
 | INV-SM-05 | 每次状态变更同事务产生审计事件 + Outbox 事件 | §2.1 不变量 |
 | INV-SM-06 | 授权失败不产生状态变更，不自动重放写入 | §1.1 |
 
-### 2.3 詳細追跡表 (FR → DD 章节 → 物理位置 → 缺口)
+### 2.3 历史 FR 追踪表快照（2026-11-24；FR → DD 章节 → 物理位置 → 缺口）
 
 逐条覆盖 SRS 全部 34 条 FR。**每条 FR 必须能落到本 DD 的某个章节和某个物理位置**；
 未接线者显式标"未接线"并指向缺口，不以"代码存在"充当覆盖。
@@ -414,6 +416,21 @@ COMMIT
 其中 **完全未接线 13 条 / 部分满足 9 条 / 未满足 2 条**（FR-DI-006、FR-DI-009），
 无一例外均指向 §7 缺口表条目。
 
+
+### 2.3.1 当前 FR/WBS 源码与验收 crosswalk（2026-12-04）
+
+当前状态按 [缺陷 WBS v1.7](../architecture/DEFECT-WBS-2026-11-23.md) 核对；下表只更新本轮 CA-01～05 相关的 FR 事实。完整目标设计仍见 §2.3 历史矩阵，未验收条目不得以源码存在标为完成。
+
+| WBS / FR | 当前候选源码或测试证据 | 当前状态 | 验收 / 缺口 |
+|---|---|---|---|
+| WBS-CA-01 / FR-DI-
+| WBS-CA-02 / FR-DI-020 | CAS 在幂等 lookup 前要求 expected_version；4 个 CAS 单测覆盖缺失/过期/匹配/i32 溢出 | PARTIAL | dev@4f8cc2c8 定向命令 19 unit + 18 lifecycle passed，4 PG ignored；AC-DI-03 的 PG 验收 NOT_RUN |
+| WBS-CA-03 / FR-DI-020 | dev@4f8cc2c8 已集成规范化 request digest、stored hash 比较、typed response_body 原回执 replay 与重放授权后续修正；19 unit + 18 lifecycle 测试通过 | PARTIAL | 4 个 PG 测试 ignored，目标 DB 未执行。旧活跃回执最长 24h 可能存结果派生摘要，新摘要下同请求可能在旧行过期前返回 409；目标 DB 是否有旧行未知，需调查兼容/滚动策略，不预设迁移 |
+| WBS-CA-04 / FR-DI-001～034 | 本轮同步了 SRS/BD/DD/WBS 状态与追踪；不更改实现结论 | COMPLETE（文档工作） | 不改变 AC-DI-01～08 的执行状态 |
+| WBS-CA-05 / FR-DI-002/006/020 | 验签 middleware 注入 JWT claims；`actor_from_session` 拷贝 roles/projects。未找到可复用、版本化的 Project 授权 currentness port/API；Group API Lane 辅助/成员查询直接读 `permission.project_role_binding` | OPEN | AC-DI-01/03；需真实撤权当前性契约和验收；签名校验或直接 SQL 均不关闭此门 |
+| FR-DI-018 | 当前源码使用 fixer_id 比较验证者与实际修复者；单测路径存在，PG/目标环境独立验证未运行 | SOURCE IMPLEMENTATION PRESENT | 设计/策略确认及 AC-DI-03 仍待目标 PG 和端到端证据 |
+
+核验基线：dev HEAD 与测试候选均为 4f8cc2c8；cargo test -p domain-defect --all-targets -j 4 通过 19 unit + 18 lifecycle，4 个 PG 测试 ignored。
 
 ## §3 Frontend module mapping
 
@@ -860,9 +877,9 @@ CREATE INDEX IF NOT EXISTS idx_defect_outbox_created
 > `defect.command_idempotency` 以 `(tenant_id, actor_id, idempotency_key)` 为主键，
 > 保证重复命令在 owner 事务内唯一（per SRS FR-DI-020、NFR-DI-05）。
 
-### 4.2 目标物理 DDL（迁移文件内容，**当前不存在**，per G-11 / G-12）
+### 4.2 历史目标 DDL 草案（2026-11-24；现行迁移文件已存在）
 
-以下为缺陷域迁移文件的**目标内容**，尚未在 `db/migrations/` 下落地。
+以下 SQL 是当时的目标 DDL 草案，不是当前 migration 文件内容。当前物理 schema 位于 `db/migrations/2026-11-25-defect-domain-phase-a.sql`：文件声明 15 张表并对 15 张表启用/强制 RLS；目标 PostgreSQL/Neon 实际应用仍为 NOT_RUN。
 落地要求（per BD §4.4）：每行一条语句，不含 `BEGIN`/`COMMIT`（迁移 runner 自带事务）；
 表名与 `crates/domain-defect/src/pg_schema.rs` 的 `CREATE_ALL_TABLES` 一致；
 RLS 与触发器参照 `db/migrations/2026-09-29-worktree-group-phase-2c.sql` 的既有写法。
@@ -1052,28 +1069,32 @@ BD §2.1 登记的 13 表中，本 DD 只对**缺陷域自有**表出 DDL；外�
 
 ### 4.4 W/T/M 横展 100% 覆蓋自審 (per 守门 #13)
 
-| # | 表 | 主分类 | 本 DD DDL | 迁移文件 | RLS | 缺口 |
+| # | 表 | 主分类 | 本 DD DDL（历史目标草案） | 当前 migration 文件 | 文件内 RLS 声明 | 缺口 / 运行状态 |
 |---|---|---|---|---|---|---|
-| 1 | `defect_work_item` | T | ✅ §4.2 | ❌ | ❌ | G-11 |
-| 2 | `defect_field_value` | T | ❌ | ❌ | ❌ | G-21 |
-| 3 | `defect_relation` | T | ❌ | ❌ | ❌ | G-21 |
-| 4 | `defect_status_event` | T | ❌（合并承载） | ❌ | ❌ | G-22 |
-| 5 | `defect_verification_record` | T | ✅ §4.2 | ❌ | ❌ | G-11 |
-| 6 | `defect_evidence_attachment` | T | 外部 owner | — | — | G-23 |
-| 7 | `defect_comment` | T | ❌ | ❌ | ❌ | G-21 |
-| 8 | `defect_ai_suggestion` | T | ✅ §4.2 | ❌ | ❌ | G-11 |
-| 9 | `defect_workflow_strategy` | M | 外部 owner | — | — | G-23 |
-| 10 | `defect_notification_subscription` | M | 外部 owner | — | — | G-23 |
-| 11 | `defect_draft` | W | ❌ | ❌ | ❌ | G-21、G-24 |
-| 12 | `defect_quality_projection` | W | 外部 owner | — | — | G-23、G-24 |
-| 13 | `defect_sla_policy` | M | 外部 owner | — | — | G-23 |
-| + | `defect_command_idempotency` | T | ✅ §4.2 | ❌ | ❌ | G-11 |
-| + | `defect_audit_event` | T | ✅ §4.2 | ❌ | ❌ | G-11（缺触发器） |
-| + | `defect_outbox` | T | ✅ §4.2（补 envelope 列） | ❌ | ❌ | G-11、G-12 |
+| 1 | defect_work_item | T | §4.2（历史） | 有 | 有 | 目标 DB 未执行；Lane/Worktree owner 绑定 CA-01 OPEN |
+| 2 | defect_field_value | T | — | 有 | 有 | 目标 DB 未执行；字段可写性策略仍待确认 |
+| 3 | defect_relation | T | — | 有 | 有 | 目标 DB 未执行；关系 owner 验收未运行 |
+| 4 | defect_status_event | T | 历史草案曾合并承载 | 有，独立表声明 | 有 | 独立表存在于文件；写入可达与 DB 验收未运行 |
+| 5 | defect_verification_record | T | §4.2（历史） | 有 | 有 | 目标 DB 与独立验证验收未运行 |
+| 6 | defect_evidence_attachment | T | 外部 owner | — | — | 外部 owner 契约未完成（G-23） |
+| 7 | defect_comment | T | — | 有 | 有 | 目标 DB/owner 写入验收未运行 |
+| 8 | defect_ai_suggestion | T | §4.2（历史） | 有 | 有 | 目标 DB 未执行 |
+| 9 | defect_workflow_strategy | M | 外部 owner | — | — | 外部 owner 契约未完成（G-23） |
+| 10 | defect_notification_subscription | M | 外部 owner | — | — | 外部 owner 契约未完成（G-23） |
+| 11 | defect_draft | W | — | 有 | 有 | migration 文件含 TTL 列；清理及目标 DB 验收未运行 |
+| 12 | defect_quality_projection | W | 外部 owner | — | — | 外部 owner 契约及 retention 待确认（G-23） |
+| 13 | defect_sla_policy | M | 外部 owner | — | — | 外部 owner 契约未完成（G-23） |
+| + | defect_command_idempotency | T | §4.2（历史） | 有 | 有 | schema 不含 defect_id 列；当前实现从 typed response_body 取实体 ID并比较 request hash；PG 回放验收仍 NOT_RUN（CA-03 PARTIAL） |
+| + | defect_audit_event | T | §4.2（历史） | 有 | 有 | 文件声明审计触发器；目标 DB 未执行 |
+| + | defect_outbox | T | §4.2（历史 envelope） | 有 | 有 | 文件声明 envelope 列；投递与目标 DB 验收未运行 |
 
-**自审结论**：主分类单计、无混合（守门 #13 横展满足）；
-**13 表主分类覆盖 100%，DDL 覆盖 6/13**；迁移文件 0/13；RLS 0/13。
+**自审结论**：主分类单计、无混合（守门 #13 横展满足）。13 个专题逻辑表中，8 个缺陷域表在当前 migration 文件中有物理表声明；此外文件还含 3 张缺陷域支撑表和 4 张通知 Inbox 表，共 15 张表。15 张表均有 ENABLE/FORCE RLS 源码声明；这不证明目标 PostgreSQL/Neon 已执行或授权策略已验收。
 
+> Migration/RLS 标记只代表当前 SQL 文件声明，不代表目标数据库 schema 已应用或读写策略已验收。
+
+
+
+> **Physical evidence boundary**：本表的 migration/RLS ✅ 只代表当前 SQL 文件声明；不代表目标 PostgreSQL/Neon schema 已应用或读写策略已验收。
 
 ## §5 前端关键代码片段（摘要，与实现保持一致）
 
@@ -1134,7 +1155,7 @@ const charts = useMemo(
 | AC-DI-07 | FR-DI-033～034、NFR-DI-08 | 配置不同时区/工作日历并校验暂停、重开和超时 | 归档恢复和历史迁移遇冲突/未知状态可追溯、可恢复 |
 | AC-DI-08 | NFR-DI-02/03/06/09/10 | 按指定数据量和负载测量 p95、错误率与资源上限 | 桌面/窄屏/缩放/键盘检查；每种部署及固定 AI 样本上记录可复现结果 |
 
-### 6.1 已有自动化测试（代码级证据，2026-11-24 `dev@b1db1c99`）
+### 6.1 历史自动化测试记录（2026-11-24，候选 `dev@b1db1c99`）
 
 | 测试 | 位置 | 覆盖 | 结果 |
 |---|---|---|---|
@@ -1153,9 +1174,11 @@ const charts = useMemo(
 | 浏览器端到端 | 真实授权与持久化环境下“创建 → 修复 → 独立验证 → 关闭”一条完整链路 | 上述全部 + Neon 环境 |
 
 
-### 6.3 テスト設計 5 階梯 (per IPA 詳細設計書 テスト設計 章)
+### 6.3 历史测试设计状态快照（2026-11-24；阶梯设计仍适用）
 
 缺陷域测试分 5 阶梯，每阶有明确**被测层级**、**环境前提**、**通过条件**与**阻塞缺口**。
+本节中的 UT/IT/E2E/PT/UAT「现状」和覆盖计数是 2026-11-24 状态快照，不作为当前执行结论；当前执行证据见 §6.4。任一阶未执行即不得关闭对应 AC。
+
 **任一阶未执行即不得关闭对应 AC**；本节登记"未执行"而非省略。
 
 #### 6.3.1 単元テスト (UT) — 领域层纯逻辑
@@ -1221,18 +1244,46 @@ const charts = useMemo(
 | PT | NFR-DI-02/09 类 | 0 / 4 | 全部 4 项 |
 | UAT | NFR-DI-08 + 可用性 | 0 / 4 | 全部 4 项 |
 
-**自审结论**：测试设计 5 阶梯已定义完整，但**实际执行率为 0**（除既有前端全量回归 1535 用例
-与领域层生命周期测试外，缺陷域专项测试未跑）。全部 AC-DI-01～08 维持 `NOT_RUN`。
+**历史自审结论（2026-11-24）**：测试设计 5 阶梯已定义完整，但当时的覆盖计数与执行率如上；当前 AC-DI-01～08 仍维持 NOT_RUN，细节见 §6.4。
 
 > 以上测试缺口与 §7 缺口表一一对应；在对应缺口关闭前，AC-DI-01～08 保持 `NOT_RUN`。
 
 ---
 
+### 6.4 当前测试执行与环境验收状态（2026-12-04）
+
+以下状态区分源码/测试文件、实际命令结果与目标环境验收；不因 migration 文件或候选分支存在而升级。
+
+| 项目 | 当前证据 | 状态 / 边界 |
+|---|---|---|
+| WBS-CA-02/03 定向测试 | dev@4f8cc2c8、Rust 1.99.1：cargo test -p domain-defect --all-targets -j 4，19 unit + 18 lifecycle passed；4 个 PG 用例因缺 STAR_DEFECT_TEST_DATABASE_URL ignored | CA-02/03 PARTIAL；只支持代码/单测，PG 未运行 |
+| Rust 格式检查 | 同候选 rustfmt --edition 2021 --check crates/domain-defect/src/pg_service.rs 通过；全包 fmt 被未修改测试文件格式差异阻塞 | 全包 fmt 未通过/未完成 |
+| Clippy / REST | clippy -D warnings 受既有依赖/包内 lint 阻塞；REST contract 未运行，存在当前编译阻塞 | NOT_RUN / BLOCKED；详见 WBS v1.7 |
+| CA-03 集成 UT | digest/replay 与授权后续修正已集成；定向单元测试在当前 dev 命令内通过 | PG replay/changed-command NOT_RUN；不表示目标数据库已验收 |
+| Migration 与 RLS | 当前 SQL 文件声明 15 张表及对应 ENABLE/FORCE RLS；文件状态不证明目标数据库执行 | PostgreSQL/Neon NOT_RUN |
+| Browser / production | 真实授权浏览器 E2E、生产部署、稳定发布证据未提供 | NOT_RUN / NO-GO |
+| AC-DI-01～08 | 真实 PG、REST、浏览器、性能与 UAT 条件尚未全部执行 | 全部 NOT_RUN |
+
+---
+
 ## §7 已知缺口（显式列，per 缺标比错标）
 
-### 2026-11-24 实现状态与部署边界
+### 7.0 当前 WBS/源码与验收 crosswalk（2026-12-04）
 
-本节登记当前候选提交（`dev@b1db1c99`）的实现状态，不改变前文目标契约。
+| WBS / FR | 当前源码或测试证据 | 状态 | 仍需验收 |
+|---|---|---|---|
+| WBS-CA-01 / FR-DI-
+| WBS-CA-02 / FR-DI-020 | 缺失 expected_version 在幂等查询前拒绝；版本匹配/i32 溢出有 4 个单测，dev@4f8cc2c8 测试 19+18 passed、4 PG ignored | PARTIAL | disposable PG 并发/持久化验收 NOT_RUN；AC-DI-03 NOT_RUN |
+| WBS-CA-03 / FR-DI-020 | dev@4f8cc2c8 已集成规范化 request digest、stored hash 比较、typed response_body 原回执 replay 与重放授权后续修正；19 unit + 18 lifecycle 测试通过 | PARTIAL | 4 个 PG 测试 ignored，目标 DB 未执行。旧活跃回执最长 24h 可能存结果派生摘要，新摘要下同请求可能在旧行过期前返回 409；目标 DB 是否有旧行未知，需调查兼容/滚动策略，不预设迁移 |
+| WBS-CA-04 / FR-DI-001～034 | SRS/BD/DD/WBS 已同步当前证据及状态 | COMPLETE（文档工作） | 不改变 AC 执行状态 |
+| WBS-CA-05 / FR-DI-002/006/020 | middleware 每请求只验 JWT 签名、subject/tenant 与可选 DeviceBinding；actor_from_session 复制 claims roles/projects。未找到可复用版本化 Project 授权 currentness owner API；Group API Lane helper/member list 直接查 permission.project_role_binding | OPEN | 建立 owner 当前授权契约并做撤权后下一请求拒绝测试；JWT 验签和直查 SQL不关闭此门 |
+| FR-DI-018 | 当前源码用 fixer_id 比较验证者与实际修复者；相关源码/测试存在 | SOURCE PRESENT | 策略确认与 PG/端到端独立验证未运行 |
+
+Migration 源文件声明 15 张表及 RLS；目标 PostgreSQL/Neon 未执行。REST contract、浏览器 E2E、生产和 AC-DI-01～08 均 NOT_RUN；稳定发布 NO-GO。当前源码与定向测试基线 dev@4f8cc2c8。
+
+### 2026-11-24 历史实现状态与部署边界（本节快照不作为现行结论）
+
+本历史小节登记当时候选提交（dev@b1db1c99）的实现状态，不改变前文目标契约；其中未接入结论不覆盖当前源码。现行状态见 §7.0。
 判定规则见基本设计 §3.5.2（调用可达 / 物理持久化 / 授权真实 / 数据同源）。
 
 **已具备（代码级）**
@@ -1336,7 +1387,7 @@ AC-DI-01～08 全部 `NOT_RUN`。本节不得替代候选提交在真实环境�
 
 ---
 
-## §7.1 跟现有守门关系 (per 守门 #11 缺标比错标 显式列)
+## §7.1 历史守门关系自审（2026-11-24）
 
 | 守门 | 跟缺陷域详细设计的联动 |
 |---|---|
@@ -1349,7 +1400,7 @@ AC-DI-01～08 全部 `NOT_RUN`。本节不得替代候选提交在真实环境�
 | **#13 T/M 横展** | §4.4 13 表 W/T/M 100% 覆蓋自審表，主分类单计无混合，DDL/迁移/RLS 逐列登记 |
 | **#14 v4 Mavis 永久代签** | §8 签字栏按代签流程记录，不虚构真人签字 |
 
-## §7.2 跟 SRS + BD 对齐自審 (per IPA 詳細設計書 对齐自审)
+## §7.2 历史 SRS + BD 对齐自审（2026-11-24）
 
 | 对齐维度 | SRS 锚点 | BD 锚点 | DD 锚点 | 结论 |
 |---|---|---|---|---|
@@ -1364,8 +1415,7 @@ AC-DI-01～08 全部 `NOT_RUN`。本节不得替代候选提交在真实环境�
 | 制约/前提/依存 | §8.1～§8.3 | §3.5 判定规则 | §2.1.1 差异表 + §7 缺口表 | ✅ 全部落为可验证缺口 |
 | 决策点 | §8.5 D-DI-01～04 | §5.2 D-DI-01～06 | §2.2 T-10/§4.3 引用 | ✅ 编号一致，DD 增补依赖 D-DI-05/06 |
 
-**自审结论**：三份文档在编号、追踪与契约口径上**一致**；差异集中在**物理落地程度**，
-且全部已显式登记为 §7 缺口（无隐藏差异）。
+**历史自审结论（2026-11-24）**：此结论仅代表当时的编号、追踪和契约状态；当前差异与验收门见 §7.0 和 WBS v1.7。
 
 ## §8 签字栏 (Sign-off)
 
@@ -1392,3 +1442,4 @@ AC-DI-01～08 全部 `NOT_RUN`。本节不得替代候选提交在真实环境�
 | 2026-11-24 | v1.4 | 按 IPA SEC 標準 詳細設計書 模板补齐：头部 IPA 模板声明 + 守门基线 + 改訂人/承認/日付/受众/対象範囲/対象バージョン/適用プラットフォーム/設計 5 維；新增 §-1 文書情報 表；新增 §2.2 状態遷移設計（状态机全图 + 15 条迁移表 + 6 条不变量）；新增 §2.3 詳細追跡表（34 FR → DD 章节 → 物理位置 → 缺口，覆盖 100%）；新增 §4.3 数据表分流（13 表 → 本 DD 覆盖范围）；新增 §4.4 W/T/M 横展 100% 覆蓋自審；新增 §6.3 テスト設計 5 階梯（UT 8 + IT 7 + E2E 5 + PT 4 + UAT 4，含执行率自审）；新增 §7.1 跟现有守门关系表；新增 §7.2 跟 SRS + BD 对齐自審表；新增 §8 签字栏；§7 新增缺口 G-21～G-26。AC-DI-01～08 维持 NOT_RUN。 |
 | 2026-11-24 | v1.5 | IPA 自审第二轮补齐：新增 §0.2 制約・前提・依存（詳細設計级，11 项）；新增 §0.3 决策点 D-DI-01～06（详细设计级，与 SRS §8.5 / BD §5.2 同编号同推荐项）；§2.3 追踪表增加 BR 列，形成 FR → BR → DD 章节 → 物理位置 → 缺口完整链路；§4.4 W/T/M 自審表补齐 `defect_status_event` 与 3 张辅助表的分流行。版本号与头部声明同步升 v1.5，配套 SRS 升 v1.4、BD 升 v1.6。AC-DI-01～08 维持 NOT_RUN。 |
 | 2026-11-25 | v1.6 | 缺口补缺后同步：§7 缺口表按代码核验结果逐条重写（18 完全闭合 / 3 部分闭合 / 5 仍未做或非本期），每条附闭合证据；新增 §7.0.1 缺口闭合汇总；§4.2 目标 DDL 与 `db/migrations/2026-11-25-defect-domain-phase-a.sql` 对齐（15 表，含 4 张通知 Inbox 表 + `fixer_id` 列）；§2.2 T-10 标注关闭前置校验已落地；§2.3 追踪表 G-11～G-26 的物理位置与缺口状态同步。版本号与头部声明同步升 v1.6，配套 SRS 升 v1.5、BD 升 v1.7。**AC-DI-01～08 维持 NOT_RUN**（缺口闭合是代码层事实，受理仍需真实 PG + 浏览器 E2E）；稳定版维持 NO-GO。 |
+| 2026-12-04 | v1.7 | 以 dev@4f8cc2c8 核对当前源码；新增 CA/WBS 当前 crosswalk、当前测试/环境验收状态与 2026-11 历史快照标记；记录 CA03 digest、typed receipt replay、授权后续修正已集成，19+18 定向测试通过、4 PG ignored，并保留旧回执摘要兼容风险。AC 全部 NOT_RUN，稳定发布 NO-GO。 |

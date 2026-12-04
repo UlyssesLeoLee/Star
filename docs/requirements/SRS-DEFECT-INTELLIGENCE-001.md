@@ -1,20 +1,20 @@
 # SRS-DEFECT-INTELLIGENCE-001 — 智能缺陷管理要件定义書
 
-> **2026-11-24 现行适用说明**：智能缺陷、Backlog 和看板共享授权的任务事实及写入路径；§7.1 的历史失败、源码复核及当前未重测状态保持分开，未运行的 AC 不得标通过。 统合边界与状态说明见 [要件总索引](README.md)。
+> **2026-12-04 现行适用说明**：缺陷、Backlog 和看板的统一授权任务事实是目标契约；当前实现与验收按 §7.2.2 和 [缺陷 WBS v1.7](../architecture/DEFECT-WBS-2026-11-23.md) 登记。§7.1～§7.2.1 的旧提交结果保留为历史证据，未运行的 AC 不得标通过。
 
-> **智能缺陷管理 — 要件定義書 v1.5** (per 日本 IPA SEC 標準 / 要件定義書 テンプレート)
+> **智能缺陷管理 — 要件定義書 v1.6** (per 日本 IPA SEC 標準 / 要件定義書 テンプレート)
 >
-> - 状态: 🟡 Draft v1.5 (2026-11-25 · 缺口补缺后同步；基本設計/詳細設計 已落档；代码层缺口 18/26 闭合，端到端验收未通过)
+> - 状态: 🟡 Draft v1.6 (2026-12-04 · 源码/文档状态按 WBS v1.7 对账；WBS-CA-02/03 为 PARTIAL，CA-01/05 为 OPEN；AC-DI-01～08 为 NOT_RUN)
 > - 目标阶段: 要件定義 → 基本設計 → 詳細設計 → 実装 → テスト → リリース
 > - 上游: `docs/requirements/SRS-KANBAN-001.md` v1.0 (任务卡与看板主题) + `AGENTS.md` §4 守门硬约束
-> - 下游: 基本设计 `docs/basic-design/BD-DEFECT-INTELLIGENCE-001.md` v1.7 + 詳細設計 `docs/detailed-design/DD-DEFECT-INTELLIGENCE-001.md` v1.6
+> - 下游: 基本设计 `docs/basic-design/BD-DEFECT-INTELLIGENCE-001.md` v1.8 + 詳細設計 `docs/detailed-design/DD-DEFECT-INTELLIGENCE-001.md` v1.7
 > - 关联实装基线: `crates/domain-defect/` (领域 + PG owner 事务) + `crates/star-api-rest/src/routes/defects.rs` (6 REST 端点) + `crates/star-api-rest/src/defect_outbox/` (Outbox 契约层) + `frontend/src/app/(app)/defect/page.tsx` (缺陷页)
 > - 守门基线: 守门 #1+#5+#9+#10+#11+#12+#13+#14 v4 共 8 项必过 (守门 #11 缺标比错标、#13 W/T/M 横展 100% 覆盖为本专题硬约束)
 > - 上位文書: `AGENTS.md` §0 一句话硬约束 + §4 守门硬约束 (per 2026-08-31 联动审计) + `docs/requirements/README.md` (要件总索引)
 > - 平行参考: `docs/requirements/SRS-SANDBOX-002.md` v0.1.2 (IPA 模板参考) + `docs/requirements/SRS-STAR-CLI-001.md` v1.0 (IPA 模板参考)
 > - 修订人: `Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手`
 > - 审批: `架构师 (Mavis 接手 agent per DEC-008)` (per 守门 #14 v4 反转 v0.62)
-> - 日期: 2026-11-24 JST
+> - 日期: 2026-12-04 JST
 > - 受众: 詳細設計エンジニア / 実装エンジニア / QA Lead / プロジェクト管理者
 > - 対象範囲: Star Project / Lane 工作空间内的缺陷报告、分诊、修复协作、验证、度量与智能辅助
 > - 対象バージョン: 缺陷域 v1.0 (P0 闭环) → v1.1 (P1 智能与协作) → v2.0 (P2 治理增强)
@@ -25,8 +25,8 @@
 > 本文参考 IPA 的业务、功能及非功能需求定义方法与非功能要求分级资料，结合 Star 现行架构形成可检验规格。IPA 指南用于组织需求和选择目标，本文件不代表 IPA 对产品的认证。
 >
 > 配套设计文档：
-> - 基本设计：`docs/basic-design/BD-DEFECT-INTELLIGENCE-001.md` v1.7（逻辑上下文、W/T/M 事实所有权、模块与接口、物理接线判定规则、非功能设计、测试设计方针、阶段交付物、已知缺口）
-> - 详细设计：`docs/detailed-design/DD-DEFECT-INTELLIGENCE-001.md` v1.6（实体与版本、API 契约、Project owner 事务、状态机与迁移表、前端模块映射、数据库 DDL、前端代码片段、测试 5 阶梯与验收映射、已知缺口）
+> - 基本设计：`docs/basic-design/BD-DEFECT-INTELLIGENCE-001.md` v1.8（逻辑上下文、W/T/M 事实所有权、模块与接口、当前源码状态与验收门）
+> - 详细设计：`docs/detailed-design/DD-DEFECT-INTELLIGENCE-001.md` v1.7（实体与版本、API 契约、Owner 事务、状态机、物理迁移、测试与当前验收映射）
 
 ## 0. 文档依据与当前边界
 
@@ -36,7 +36,7 @@
 |---|---|
 | 文書 ID | SRS-DEFECT-INTELLIGENCE-001 |
 | 文書名 | 智能缺陷管理 — 要件定義書 |
-| バージョン | v1.5 (缺口补缺后同步) |
+| バージョン | v1.6 (2026-12-04 源码/文档对账) |
 | 作成日 | 2026-11-24 |
 | 作成者 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手 |
 | 承認者 | 架构师 (Mavis 接手 agent per DEC-008) |
@@ -44,10 +44,10 @@
 | 対象バージョン | 缺陷域 v1.0 (P0) → v2.0 (P2) |
 | 適用プラットフォーム | Web (Next.js / Vercel 呈现层) + Rust (`star-api-rest`) + Neon PostgreSQL |
 | 上位文書 | `AGENTS.md` §0 + §4 守门硬约束 + `docs/requirements/SRS-KANBAN-001.md` v1.0 |
-| 関連文書 | `docs/basic-design/BD-DEFECT-INTELLIGENCE-001.md` v1.7 + `docs/detailed-design/DD-DEFECT-INTELLIGENCE-001.md` v1.6 + `docs/architecture/DEFECT-WBS-2026-11-23.md` v1.1 |
+| 関連文書 | `docs/basic-design/BD-DEFECT-INTELLIGENCE-001.md` v1.8 + `docs/detailed-design/DD-DEFECT-INTELLIGENCE-001.md` v1.7 + `docs/architecture/DEFECT-WBS-2026-11-23.md` v1.7 |
 | 機能数 | 34 機能 (FR-DI-001 ~ FR-DI-034) + 6 業務要件 (BR-DI-01 ~ BR-DI-06) + 10 非機能 (NFR-DI-01 ~ NFR-DI-10) + 8 受理条件 (AC-DI-01 ~ AC-DI-08) |
 | データモデル | 13 表 W/T/M 横展 (T 8 / M 3 / W 2)，物理落地状态见 BD §2.1 |
-| 関連 commit | 候选 `dev@b1db1c99`（实现状态证据，非需求规则；仅出现在 §7.2 实现状态章节） |
+| 関連実装/验收状态 | 当前源码快照见 [缺陷 WBS v1.7](../architecture/DEFECT-WBS-2026-11-23.md)；旧候选提交仅作为 §7 的历史证据 |
 
 | 依据 | 用途 |
 |---|---|
@@ -304,7 +304,7 @@ Project Worktree Index / Project 级缺陷汇总只展示当前主体有权访�
 
 ### 7.2 2026-11-24 物理事实复核（候选 `dev@b1db1c99`）
 
-本节登记**对当前候选提交源码与仓库物理文件的逐项复核结果**，与 §7.1 的历史验收结论分列。
+本节仅保留**对 2026-11-24 候选提交源码与仓库物理文件的历史复核结果**，与当前状态分列；不得将其作为现行代码事实。
 复核口径为基本设计 §3.5.2 的四项判定：调用可达 / 物理持久化 / 授权真实 / 数据同源。
 
 | 需求 | 复核发现 | 是否满足 |
@@ -364,6 +364,22 @@ Project Worktree Index / Project 级缺陷汇总只展示当前主体有权访�
 1. 未実行は合格を意味しない（`NOT_RUN` 保持）；
 2. 単体テスト合格は結合検証の代替ではない；
 3. 検証者は実際の修正者と異なる主体でなければ独立検証を構成しない（FR-DI-018）。
+
+### 7.2.2 当前源码与验收状态（2026-12-04，源码快照）
+
+当前实现/验收状态以 [缺陷 WBS v1.7](../architecture/DEFECT-WBS-2026-11-23.md) 为单一状态索引。以下源码文件为本轮直接核验对象；源码存在不等于运行环境验收。
+
+| WBS | 相关需求 | 当前源码/测试证据 | 状态 | 对应 AC / 仍缺证据 |
+|---|---|---|---|---|
+| WBS-CA-01 | FR-DI-002 | `pg_service.rs::create_defect_on_connection` 校验 tenant/Project 后把请求的 `lane_id`/`worktree_id` 写入；未见 owner 关联校验 | OPEN | AC-DI-01；补齐版本化 owner 校验及跨域/无权拒绝测试 |
+| WBS-CA-02 | FR-DI-020 | expected_version 在 transition 幂等查询前必填；版本匹配及 i32 溢出拒绝有 4 个 CAS 单测；当前定向命令 19 unit + 18 lifecycle passed / 4 PG ignored | PARTIAL | AC-DI-03；disposable PostgreSQL 并发/持久化验收 NOT_RUN |
+| WBS-CA-03 | FR-DI-020 | request-bound digest、同键摘要比较、typed response_body 原始回执回放及重放授权后续修正已集成；dev@4f8cc2c8 定向测试 19 unit + 18 lifecycle passed | PARTIAL | AC-DI-03；4 个 PG 用例 ignored，目标 DB/Neon 未执行。旧活跃回执（最多 24h）可能存结果派生摘要，新摘要下同请求可能在旧行过期前返回 409；目标 DB 是否有旧行未知，需调查兼容/滚动策略，不预设迁移 |
+| WBS-CA-04 | FR-DI-001～034 | SRS/BD/DD 与 WBS 已同步当前 CA 状态、源码/测试证据层级和验收门 | COMPLETE | 仅文档对账完成；不改变实现或 AC 状态 |
+| WBS-CA-05 | FR-DI-002/006/020 | middleware 每请求验签 JWT、subject/tenant 与可选 DeviceBinding；不刷新 Project owner memberships。`actor_from_session` 把已验签 claims roles/projects 复制到 `ActorContext`；未见可复用版本化 Project 授权 currentness owner API | OPEN | AC-DI-01/03；撤权后当前授权复验契约及正反验收未完成。Group API 直查 `permission.project_role_binding` 不关闭此门 |
+
+领域定向测试证据为 dev@4f8cc2c8：cargo test -p domain-defect --all-targets -j 4 通过 19 个单元与 18 个生命周期测试，4 个 PG 用例因未配置 STAR_DEFECT_TEST_DATABASE_URL 而 ignored；CAS/幂等源码核验与测试均以此为基线。该结果不关闭 PG/Neon、REST 或浏览器验收。
+
+AC-DI-01～08 当前全部 `NOT_RUN`；目标 PostgreSQL/Neon、REST contract、浏览器 E2E 和生产/稳定发布仍未验收，发布保持 `NO-GO`。
 
 ### 7.3 追跡表（FR → BR → BD 章节 → DD 章节 → AC）
 
@@ -437,9 +453,9 @@ Project Worktree Index / Project 级缺陷汇总只展示当前主体有权访�
 | ID | 前提 | 验证方式 | 当前状态 |
 |---|---|---|---|
 | PRE-DI-01 | WorkItem owner 的 Bug 身份与状态映射已确认 | BD §3.4 裁决记录 | **未确认**：新增 `defect.*` 表与 WorkItem owner 的权威归属待裁决 |
-| PRE-DI-02 | 已有授权会话可提供 tenant / Project / 能力 | `AuthLayer` 注入 extension 或 JWT claim | **不满足**：`actor_from_headers` 为随机 UUID 桩（G-15） |
-| PRE-DI-03 | 目标 PostgreSQL（Neon）可达且迁移已应用 | `db/migrations/` 含 defect 迁移且 runner 已执行 | **不满足**：无 defect 迁移文件（G-11） |
-| PRE-DI-04 | 验证独立性策略（比较谁）已由生效策略确定 | 生效策略版本 + 修复者/执行者身份事实 | **未确定**：当前比较报告人（G-20） |
+| PRE-DI-02 | 已有授权会话可提供 tenant / Project / 能力 | 已验签 JWT claims → `AuthUser` → `ActorContext`；另需验证授权当前性 | **部分**：缺陷路由从验签 claims 取 roles/projects；撤权后 claims 是否即时更新未证实（WBS-CA-05 OPEN） |
+| PRE-DI-03 | 目标 PostgreSQL（Neon）可达且迁移已应用 | 当前 migration 文件存在；需在目标 DB 执行并核验 | **部分**：migration 源文件含 15 张表及 RLS 声明；目标 PostgreSQL/Neon 可达性与实际应用均 NOT_RUN |
+| PRE-DI-04 | 验证独立性策略（比较谁）已由生效策略确定 | 生效策略版本 + 修复者/执行者身份事实 | **部分**：当前 PG 源码以 fixer_id 检查实际修复者；版本化策略与目标 DB 验收仍待证据（见 WBS） |
 | PRE-DI-05 | 附件/证据 owner 的版本化接口可用 | 证据 owner 契约 | **未确认**：属外部 owner，按契约协作 |
 | PRE-DI-06 | 工作日历/时区基线（影响 SLA）已按部署确认 | 部署配置 | **未确认**：P2 范围内（G-1 系列） |
 
@@ -477,7 +493,7 @@ Project Worktree Index / Project 级缺陷汇总只展示当前主体有权访�
 | ID | 决策点 | 推荐项 | 备选 1 | 备选 2 | 状态 | 影响 |
 |---|---|---|---|---|---|---|
 | D-DI-01 | `defect.*` 表与 WorkItem owner 的权威归属 | **推荐**：视为 WorkItem owner 的持久化适配器，缺陷扩展字段随 owner 事务写入，`defect.work_items` 承载扩展列 | 独立缺陷 owner + 版本化协议关联（需防双权威） | 放弃扩展列，全部回落 WorkItem 通用字段（功能降级） | 待拍板 | 决定 PRE-DI-01 与 §5.1 权威边界；影响 G-13 写入路径设计 |
-| D-DI-02 | 验证独立性的比较基准 | **推荐**：比较实际修复者/执行者（修复任务 owner 事件），管理员可豁免且须记录理由 | 比较修复者 + 报告者双重排除 | 比较报告者（当前实现，不满足 FR-DI-018） | 待拍板 | 决定 G-20 关闭方式与 FR-DI-018 是否满足 |
+| D-DI-02 | 验证独立性的比较基准 | **推荐**：比较实际修复者/执行者（修复任务 owner 事件），管理员可豁免且须记录理由 | 比较修复者 + 报告者双重排除 | 比较报告者（2026-11-24 历史实现快照；当前源码按 fixer_id 判定） | 设计决议待确认；源码实现已采用推荐判据 | FR-DI-018；PG 验收仍开放 |
 | D-DI-03 | 缺陷扩展字段的读模型形态 | **推荐**：新增缺陷专属读模型 `GET /defects`（含 `latest_verification`），WorkItem 投影保持不变 | 扩充 `GroupWorkItemView` 通用投影（影响看板/BI 全链路） | 扩展字段暂不提供真实来源，保持"未接入" | 待拍板 | 决定 G-14 关闭方式与前端数据契约 |
 | D-DI-04 | 缺陷写入口收敛形态 | **推荐**：三个入口统一调用同一 owner 创建命令，本地 store 仅作显式降级并标注 | 保留本地 store 为主，缺陷域只读 | 缺陷页独立入口，看板不提供新建 | 待拍板 | 决定 §1.3 统合边界达成方式与 G-13 范围 |
 
@@ -505,3 +521,4 @@ Project Worktree Index / Project 级缺陷汇总只展示当前主体有权访�
 | 2026-11-24 | v1.3 | 按 IPA SEC 標準 要件定義書 模板补齐：头部 IPA 模板声明 + 守门基线 + 改訂人/承認/日付/受众/対象バージョン/適用プラットフォーム；新增 §0.1 文書情報 表；新增 §1.1.1 業務要件 BR-DI-01～06（与 FR/AC 双向挂钩）；新增 §8.1 制约条件 CON-DI-01～08、§8.2 前提条件 PRE-DI-01～06、§8.3 依存关系 DEP-DI-01～09、§8.5 决策点 D-DI-01～04（每项带推荐项）；新增 §9 签字栏；原 §8 顺延为 §8.4、修订历史顺延为 §10。配套 BD 升 v1.5、DD 升 v1.4。AC-DI-01～08 维持 NOT_RUN。 |
 | 2026-11-24 | v1.4 | IPA 自审第二轮补齐：新增 §2.2 状態遷移設計（要件层允许的 9 状态流转 + 6 条要件层不变量，与 BD §3.6 / DD §2.2 状态集合逐值一致）；新增 §7.2.1 テスト設計方針（5 阶梯 → AC 映射 + 3 条受入原则）；新增 §7.3.1 跟 BD + DD 对齐自審表（9 个维度）；§7.3 补全追踪闭合性自审结果。版本号与头部声明同步升 v1.4，配套 BD 升 v1.6、DD 升 v1.5。AC-DI-01～08 维持 NOT_RUN。 |
 | 2026-11-25 | v1.5 | 缺口补缺后同步：§8.3 缺口编号登记更新为「26 项中 18 完全闭合 / 3 部分闭合 / 5 仍未做或非本期」；§8.2 前提条件 PRE-DI-02（真实会话身份）与 PRE-DI-03（迁移已应用）状态由「不满足」更新为「已满足（代码层）」，并注明验收仍待真实环境执行。FR 编号与追踪口径不变。AC-DI-01～08 维持 NOT_RUN，稳定版维持 NO-GO。 |
+| 2026-12-04 | v1.6 | 对齐当前 dev@4f8cc2c8 与 WBS v1.7：记录 CA03 幂等摘要、原回执回放与授权后续修正已集成、19+18 测试通过及 4 个 PG 用例 ignored；保留旧活跃回执 24 小时摘要兼容风险；AC-DI-01～08 NOT_RUN、发布 NO-GO。 |

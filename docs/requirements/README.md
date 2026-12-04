@@ -1,6 +1,6 @@
 # Star 要件定义总索引
 
-> 整理日期：2026-11-24。本文组织入口和冲突裁决，不代表实现或验收通过。主需求为 [统合需求](../requirements.md)；各专题下的需求 ID、版本、设计、测试和证据仍以专题原文为准。
+> 整理日期：2026-12-04（缺陷专题入口同步；其余全局对账范围不变）。本文组织入口和冲突裁决，不代表实现或验收通过。主需求为 [统合需求](../requirements.md)；各专题下的需求 ID、版本、设计、测试和证据仍以专题原文为准。
 
 ## 使用规则
 
@@ -16,7 +16,7 @@
 
 | 领域 | 要件 | 重点与状态解释 |
 |---|---|---|
-| 任务、缺陷与工作流 | [看板与 Sprint](SRS-KANBAN-001.md) · [智能缺陷](SRS-DEFECT-INTELLIGENCE-001.md) · [任务生命周期](SRS-MULTICA-TASK-001.md) · [工作流模板](SRS-WORKFLOW-TEMPLATE-001.md) | 共用授权任务事实；缺陷整合验收见智能缺陷 §7.1。模板列身份独立于状态。 |
+| 任务、缺陷与工作流 | [看板与 Sprint](SRS-KANBAN-001.md) · [智能缺陷 SRS v1.6](SRS-DEFECT-INTELLIGENCE-001.md) · [任务生命周期](SRS-MULTICA-TASK-001.md) · [工作流模板](SRS-WORKFLOW-TEMPLATE-001.md) | 共用授权任务事实；缺陷当前对账见 [WBS v1.7](../architecture/DEFECT-WBS-2026-11-23.md)：CA-01/05 OPEN、CA-02/03 PARTIAL、CA-04 文档 COMPLETE；4 个 PG 用例 ignored，AC-DI-01～08 NOT_RUN。 |
 | 画布和协作 | [Canvas 总册](SRS-CANVAS-001.md) · [Canvas Agent](SRS-CANVAS-AGENT-001.md) · [Canvas Workflow](SRS-CANVAS-WORKFLOW-001.md) · [Canvas 游戏化](SRS-CANVAS-GAMIFY-001.md) · [Worktree Canvas](SRS-WORKTREE-CANVAS-001.md) | Lane 画布与 Project 级汇总是不同资源；协作和授权边界参见各专题当前条款。 |
 | Agent 与执行 | [Agent Runtime 与核心要件](SRS-STAR-AGENT-RUNTIME-001.md) · [Runtime 探测](SRS-MULTICA-RUNTIME-001.md) · [Agent 关系](SRS-AGENT-RELATIONSHIP-001.md) · [Agent 视图](SRS-AGENT-VIEW-001.md) · [Skill](SRS-MULTICA-SKILL-001.md) · [会话恢复](SRS-MULTICA-POISON-001.md) · [设计借鉴](SRS-PI-BORROW-001.md) · [CLI](SRS-STAR-CLI-001.md) | [Agent 核心基本设计](../basic-design/BD-AGENT-CORE-001.md)统一编排、工具、流、子 Agent、提问和用量；执行、恢复、独立验证仍需各自验收。 |
 | 自动化、安全与隔离 | [Schedule API](SRS-AUTOMATION-SCHEDULE-API-001.md) · [Autopilot](SRS-MULTICA-AUTOPILOT-001.md) · [Hook](SRS-MULTICA-HOOK-001.md) · [工具调用守卫](SRS-PRE-TOOL-USE-GUARD-001.md) · [Sandbox 界面](SRS-SANDBOX-001.md) · [Sandbox 隔离](SRS-SANDBOX-002.md) · [载荷安全](SRS-W16-PAYLOAD-SECURITY-001.md) | 原生安全门不可降级；run-as、owner 事务及独立 sandbox 均须分别验证。 |
