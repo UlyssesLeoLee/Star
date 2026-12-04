@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# @cypher schema=1 source_sha256=584a579196454bacde807c81fc28c83bbd1dea9ae7b6509e782489fc1d67bc69
+# @cypher schema=1 source_sha256=863770028a375d2b6e98618b0f015a8f5fc7d2930f0feac58b21fe9737877749
 # MERGE (self:File {path:"scripts/automation/memory_phase10_contract.py"})
 # MERGE (apply:Symbol {id:"scripts/automation/memory_phase10_contract.py::apply_contract",kind:"function"})
 # MERGE (main:Symbol {id:"scripts/automation/memory_phase10_contract.py::main",kind:"function"})
@@ -97,10 +97,10 @@ MERGE (scope_kind)-[:CONTAINS]->(scope_kind_all)
 MERGE (test_scope:Symbol {id:"crates/star-memory/src/contracts.rs::tests::persistent_scope_axis_has_exactly_six_values",kind:"test"})
 MERGE (test_kind:Symbol {id:"crates/star-memory/src/contracts.rs::tests::memory_kind_uses_stable_snake_case",kind:"test"})
 MERGE (test_task_card:Symbol {id:"crates/star-memory/src/contracts.rs::tests::task_card_scope_carries_the_required_product_parent_chain",kind:"test"})
-MERGE (serde_to_string:Symbol {id:"serde_json::to_string",kind:"function"})
-MERGE (serde_to_value:Symbol {id:"serde_json::to_value",kind:"function"})
-MERGE (uuid_from_u128:Symbol {id:"uuid::Uuid::from_u128",kind:"function"})
-MERGE (result_unwrap:Symbol {id:"std::result::Result::unwrap",kind:"method"})
+MERGE (serde_to_string:Symbol {id:"crates/star-memory/src/contracts.rs::serde_json::to_string",kind:"function"})
+MERGE (serde_to_value:Symbol {id:"crates/star-memory/src/contracts.rs::serde_json::to_value",kind:"function"})
+MERGE (uuid_from_u128:Symbol {id:"crates/star-memory/src/contracts.rs::uuid::Uuid::from_u128",kind:"function"})
+MERGE (result_unwrap:Symbol {id:"crates/star-memory/src/contracts.rs::std::result::Result::unwrap",kind:"method"})
 MERGE (self)-[:DEFINES]->(test_scope)
 MERGE (self)-[:DEFINES]->(test_kind)
 MERGE (self)-[:DEFINES]->(test_task_card)
