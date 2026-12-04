@@ -1,5 +1,7 @@
 # Star WBS
 
+> **状态核对基线：** `dev@233734cc11a981835e316c468d5518567026b317`（2026-12-03）。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
+
 | 编号 | 任务 | 负责人 | 预定开始 | 预定结束 | 实际结束 | 工数(人日) | 进度% | 状态 |
 |---|---|---|---|---|---|---|---|---|
 | 1 | 要件定义 | Ulysses |  |  | 2026-11-09 |  | 100 | 已完成 |
@@ -46,7 +48,7 @@
 | 3.2 | 数据设计 | Ulysses |  |  |  |  |  | 进行中 |
 | 3.2.1 | 数据设计总册（data-design） | Ulysses |  |  | 2026-10-18 |  | 100 | 已完成 |
 | 3.2.2 | 100 表 IPA 表定义与 Work / Transaction / Master 三类分类 | Ulysses |  |  | 2026-10-25 |  | 100 | 已完成 |
-| 3.2.3 | DB 迁移脚本与数据库角色 / RLS（db/migrations，122 个脚本） | Ulysses |  |  |  |  |  | 进行中 |
+| 3.2.3 | DB 迁移与角色 / RLS（`db/migrations` 当前 111 个 `.sql` 文件；逐迁移核对版本顺序、目标表 RLS/角色授权及目标库执行证据） | Ulysses |  |  |  |  |  | 进行中 |
 | 3.3 | API 与前端设计 | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
 | 3.3.1 | REST / MCP API 设计 | Ulysses |  |  | 2026-09-08 |  | 100 | 已完成 |
 | 3.3.2 | MCP 能力管理 API 设计 | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
@@ -217,3 +219,17 @@
 | 12.5 | 交付资产清理（退役 Canvas 游戏服务身份） | Ulysses |  |  |  |  |  | 进行中 |
 | 12.6 | star-game 独立游戏后端服务 | Ulysses |  |  | 2026-10-30 |  |  | 已取消 |
 | 12.7 | 代码健康度重构（RF-001 T1–T3） | Ulysses |  |  |  |  |  | 进行中 |
+
+## 开放项详细 WBS 入口
+
+以下文件用于拆解主表开放范围；它们是计划/阶段证据入口，历史快照不能单独证明当前验收通过。集成代码或环境发生变化后，须按当前 `dev` 重新核对并更新对应阶段状态。
+
+| 主表范围 | 详细 WBS / 证据入口 | 关闭核对重点 |
+|---|---|---|
+| 5.3.2 REST 后端接入 | [后端补全 WBS](architecture/2026-11-14-backend-support/WBS-BACKEND-SUPPORT-001.md) | 当前路由、owner 持久化、授权与真实端到端证据 |
+| 7.1–7.17 Worktree-first 平台 | [Worktree Group WBS](implementation-plans/WORKTREE-GROUP-NEXT-WBS-2026-10-18.md)、[Lane Workspace WBS](architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md)、[运行时平台 WBS](implementation-plans/WBS-PLATFORM-RUNTIME-DELTA-20261018.md)、[Run Lifecycle WBS](implementation-plans/WBS-RUN-LIFECYCLE-DELTA-20261018.md) | 逐 owner/阶段检查当前 dev；目标数据库、真实网络、恢复、授权与性能门禁不能由局部测试替代 |
+| 8.3–8.8 前端与桌面 | [UI 后续 WBS](implementation-plans/WBS-UI-PLAN-NEXT-20261022.md) | 已接入能力与预览/mock 区分；桌面发行、签名与辅助技术验收单独闭合 |
+| 10.4 稳定版发布、11 部署运维 | [稳定版发布 WBS](implementation-plans/WBS-STAR-STABLE-RELEASE-20261031.md)、[交付清理 WBS](implementation-plans/WBS-STAR-DELIVERY-CLEANUP-20261030.md) | 当前 hosted CI、SBOM/attestation、安装/升级/回滚、目标环境与最终 gate |
+| 12.7 RF-001 代码健康度 | [RF-001 WBS](refactor/WBS-001-refactor.md) | 逐子项核对当前分支的代码、设计同步和实际质量门结果 |
+
+2026-12-03 文件盘点仅确认 `db/migrations` 有 111 个 SQL 文件；这不是迁移已执行、所有表均有正确 RLS/角色授权或目标数据库验收通过的证据。
