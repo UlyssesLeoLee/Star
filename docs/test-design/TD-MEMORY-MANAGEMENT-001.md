@@ -1,12 +1,14 @@
 # TD-MEMORY-MANAGEMENT-001 — 记忆范围与生命周期测试设计
 
-> 版本：v0.1，2026-12-04；状态：测试计划 / 所有用例 NOT_RUN。
+> 版本：v0.2，2026-12-04；状态：测试计划 / 所有用例 NOT_RUN。
 > 上游：[SRS-MEMORY-MANAGEMENT-001](../requirements/SRS-MEMORY-MANAGEMENT-001.md)、[BD-MEMORY-MANAGEMENT-001](../basic-design/BD-MEMORY-MANAGEMENT-001.md)、[DD-MEMORY-MANAGEMENT-001](../detailed-design/DD-MEMORY-MANAGEMENT-001.md)。
 > 本文件定义执行计划，不是单测、PostgreSQL/Neon、UI、E2E、性能或生产结果。
 
 ## §0 测试范围与准入条件
 
 验证 Memory Owner 的 scope 身份、源/目标授权 currentness、Task Card/Canvas 隔离、candidate/approval、W/T/M retention、provenance/lineage、invalidation/forget、auth-first retrieval、RunMemorySnapshot、cancel/drain、budget 与 UI 状态。任何 test double 只能验证 adapter/算法逻辑，不能证明 owner 的当前授权、持久 Outbox/Inbox、数据库 RLS 或生产连接。
+
+当前代码快照 `dev@e92ed619`（含 `437d700c`）已从 legacy 与 production router assembly 排除 Memory CRUD；`production_router` 源码包含 GET/POST 404 回归断言。这是被测代码路由组装的证据，不等于这些断言已在本轮执行，也不证明 scoped durable Memory capability 或部署 ingress/proxy 路由安全；历史源码审计 `dev@e18d9138` 的挂载结论只适用于其基线时点。
 
 下列依赖缺少时，对应集成/端到端用例记为 `BLOCKED / NOT_RUN`，不能改为 mock pass：
 
@@ -87,9 +89,9 @@
 | 10.1 | SRS §1，BD §1/§2，DD §1/§2 | 所有 scope 的 canonical owner/ID/receipt 已由 owner API integration 证明；Task Card/Canvas 差异完成批准映射。 |
 | 10.2 | SRS §3/§4，BD §2/§5，DD §1/§5 | owner currentness/RLS/auth-first 的正负 PG/E2E 用例通过，scope sibling 隔离无侧信道。 |
 | 10.3 | SRS FR-004/005/009，BD §3/§8，DD §4/§5/§7 | 审批权限、不可自批、user-global 确认、跨 scope 晋升、forget receipt 在真实 owner 上通过。 |
-| 10.4 | SRS FR-003/006/008，BD §4/§6/§7，DD §3/§6 | 逐表 W/T/M + RLS；source outbox/inbox lost/duplicate/gap/revoke/archive/delete 恢复实测。 |
+| 10.4 | SRS FR-MM-003/006/008/009、AC-MM-03/06/07；BD §4/§6/§7，DD §3/§6 | 逐表 W/T/M + RLS；source outbox/inbox lost/duplicate/gap/revoke/archive/delete 恢复实测。 |
 | 10.5 | SRS FR-010/AC-08，BD §5/§9，DD §1.3/§6.3/§8 | Run owner snapshot pin、预算、profile digest、撤权 cancel/drain 与工具提交点复验实测。 |
-| 10.6 | SRS FR-009/AC-05..07，BD §8，DD §7 | UI 连真实 owner receipts、范围提示/拒绝状态、失权后敏感字段隐藏、user-global 独立入口。 |
+| 10.6 | SRS FR-MM-001/002/004/005/006/009、AC-MM-01/02/04/05/06/07；BD §8，DD §7 | UI 连真实 owner receipts、范围提示/拒绝状态、失权后敏感字段隐藏、user-global 独立入口。 |
 | 10.7 | 本矩阵 | 独立设计审查；AC-01..08 全量证据；实际目标环境、安全/性能/回滚发布门全通过后方可关闭。 |
 
 ## §5 执行状态与缺口
@@ -99,3 +101,4 @@
 | 版本 | 日期 | 修订内容 | 审核 |
 |---|---|---|---|
 | v0.1 | 2026-12-04 | 建立 FR/AC/WBS 到 UT/owner/PG/RLS/E2E/性能目标门的测试映射，列明真实依赖、通过证据和 NOT_RUN 规则。 | 架构师 (Mavis 接手 agent per DEC-008) — 待主代理独立复核 |
+| v0.2 | 2026-12-04 | 标明历史审计与当前路由证据的基线边界；按 WBS 修正 10.4、10.6 的完整 FR/AC 覆盖映射；全部测试仍 NOT_RUN。 | Phase 10 独立复核修正 |

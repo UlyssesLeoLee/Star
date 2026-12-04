@@ -1,6 +1,6 @@
 # BD-MEMORY-MANAGEMENT-001 — 记忆范围与生命周期基本设计
 
-> 版本：v0.3，2026-12-04；状态：Draft / 目标设计，全部验收 NOT_RUN。本设计不表示 Memory Owner、数据库、索引或 provider 已实现。
+> 版本：v0.4，2026-12-04；状态：Draft / 目标设计，全部验收 NOT_RUN。本设计不表示 Memory Owner、数据库、索引或 provider 已实现。
 > 上游：[记忆范围与生命周期要件](../requirements/SRS-MEMORY-MANAGEMENT-001.md)；下游：[记忆管理详细设计](../detailed-design/DD-MEMORY-MANAGEMENT-001.md)、[记忆管理测试设计](../test-design/TD-MEMORY-MANAGEMENT-001.md)；关联：[聊天撤回与上下文控制要件](../requirements/SRS-CHAT-CONTEXT-CONTROL-001.md)、[聊天上下文控制基本设计](BD-CHAT-CONTEXT-CONTROL-001.md)、[Agent Runtime §13 MemoryRef](../requirements/SRS-STAR-AGENT-RUNTIME-001.md#13-ecs-component-memoryref-req-ecs-005)、[Agent Runtime §41 Memory Store](../requirements/SRS-STAR-AGENT-RUNTIME-001.md#41-memory-store-req-mem-001)、[仓库协作边界](../../AGENTS.md)。
 
 ## §0 目标、边界与复用
@@ -156,10 +156,11 @@ Run 创建时由 Run owner 固定 actor、task/context identity、当前 policy 
 
 ## §11 开放项与实施门
 
-开始实现前须审查并确认：Memory Owner 与 Context-control 派生数据 owner 的映射及与 Context Owner 是否分离；各 scope 的 canonical resource/ACL/revision receipt API；来源 Outbox/Inbox 和恢复 receipt；MemoryRef/RunMemorySnapshot 协议及存储/索引 owner；scope inheritance policy；retention/删除策略；profile/version/digest 与预算；owner capability/审批角色映射和敏感检查入口；目标运行中失效传播与 provider 限制。2026-12-03 源码审计发现当前 Task Card/Canvas owner 与本基本设计所遵循的产品身份模型不一致，Project canonical owner API 也未证实；迁移或兼容方案及各 owner 的事务回执须先闭合，详见[源码审计](../reviews/MEMORY-MANAGEMENT-SOURCE-AUDIT-001.md)。G04 的旧/部分内存态功能及其 WBS/索引状态不能代替本 WBS。其一缺失时维持关闭或未接入，不以 mock、seed、preview 或内存数据补足证明。详细接口、逻辑 W/T/M、状态机、幂等/Outbox、错误和验证门见 [DD-MEMORY-MANAGEMENT-001](../detailed-design/DD-MEMORY-MANAGEMENT-001.md) 与 [TD-MEMORY-MANAGEMENT-001](../test-design/TD-MEMORY-MANAGEMENT-001.md)。
+开始实现前须审查并确认：Memory Owner 与 Context-control 派生数据 owner 的映射及与 Context Owner 是否分离；各 scope 的 canonical resource/ACL/revision receipt API；来源 Outbox/Inbox 和恢复 receipt；MemoryRef/RunMemorySnapshot 协议及存储/索引 owner；scope inheritance policy；retention/删除策略；profile/version/digest 与预算；owner capability/审批角色映射和敏感检查入口；目标运行中失效传播与 provider 限制。历史源码审计的基线为 `dev@e18d9138`（2026-12-03）；其中 Task Card/Canvas owner 与产品身份模型的差异、Project canonical owner API 尚未证实等发现属于该审计时点，详见[历史源码审计](../reviews/MEMORY-MANAGEMENT-SOURCE-AUDIT-001.md)。当前已核对代码快照 `dev@e92ed619`（包含 `437d700c`）：Memory CRUD 不在 legacy 与 production router assembly 中挂载，`production_router` 源码含 GET/POST 404 回归断言；该证据仅覆盖测试路由组装，不证明 scoped durable Memory capability 或部署 ingress/proxy 路由安全已验收。历史审计对 handler 不安全的描述只表示重新挂载时的潜在风险，不表示当前存在可达端点。G04 的旧/部分内存态功能及其 WBS/索引状态不能代替本 WBS。owner、storage 或回执缺失时维持关闭或未接入，不以 mock、seed、preview 或内存数据补足证明。详细接口、逻辑 W/T/M、状态机、幂等/Outbox、错误和验证门见 [DD-MEMORY-MANAGEMENT-001](../detailed-design/DD-MEMORY-MANAGEMENT-001.md) 与 [TD-MEMORY-MANAGEMENT-001](../test-design/TD-MEMORY-MANAGEMENT-001.md)。
 
 | 版本 | 日期 | 修订 | 触发 |
 |---|---|---|---|
 | v0.1 | 2026-12-03 | 定义 scope/kind、owner 与 auth-first retrieval、候选审批、lineage/失效、Run snapshot、W/T/M 和验收映射。 | memory-scope-20261203 brief |
 | v0.2 | 2026-12-03 | 将 Memory Owner 明确为记忆派生数据 owner 边界；加入授权/currentness owner receipt、提议/审批/commit actor 区分、固定 MemoryRef 与 RunMemorySnapshot、user-global/provenance UI 以及 Worktree 晋升；列出 G04 状态对账依赖。 | 2026-12-03 独立设计审查与跨文档一致性修订 |
 | v0.3 | 2026-12-04 | 明确共享 scope 禁止自批与 user-global 人工确认默认；为忘记定义先 tombstone/index suppression、W/T/M 与密钥擦除边界；链接详细设计和测试设计。FR/AC、真实 owners 与目标环境验收保持未完成。 | 2026-12-04 Phase 10 详细设计与测试设计 |
+| v0.4 | 2026-12-04 | 将源码审计标为 `dev@e18d9138` 历史基线，补记 `dev@e92ed619` Memory CRUD 路由未挂载及 GET/POST 404 断言，并限定其不能证明 durable capability 或部署路由安全。 | Phase 10 独立复核修正 |

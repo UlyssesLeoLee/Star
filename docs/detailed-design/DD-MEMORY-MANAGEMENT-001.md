@@ -1,12 +1,12 @@
 # DD-MEMORY-MANAGEMENT-001 — 记忆范围与生命周期详细设计
 
-> 版本：v0.1，2026-12-04；状态：设计基线候选 / 实施关闭 / AC-MM-01..08 NOT_RUN。
+> 版本：v0.2，2026-12-04；状态：设计基线候选 / 实现仍关闭、尚未授权 / AC-MM-01..08 NOT_RUN。
 > 本文定义可实现的逻辑合同，不表示相关 owner API、数据库、索引、Memory Runtime、UI 或 provider 已接入。
 > 上游：[SRS-MEMORY-MANAGEMENT-001](../requirements/SRS-MEMORY-MANAGEMENT-001.md)、[BD-MEMORY-MANAGEMENT-001](../basic-design/BD-MEMORY-MANAGEMENT-001.md)、[TD-MEMORY-MANAGEMENT-001](../test-design/TD-MEMORY-MANAGEMENT-001.md)。
 
 ## §0 目的、范围与证据边界
 
-本文将记忆管理的 scope、owner、授权、新鲜度、晋升、lineage、失效、forget、索引、Run snapshot、UI 与错误处理细化为版本化逻辑接口和 owner-local 状态机。它不规定现存 API 路由或迁移文件，不把旧 `/api/v1/memory`、`MemorySettingsPanel` 的本地存储、Agent ECS `MemoryRef` 或 in-memory Store 当作此设计的实现。
+本文将记忆管理的 scope、owner、授权、新鲜度、晋升、lineage、失效、forget、索引、Run snapshot、UI 与错误处理细化为版本化逻辑接口和 owner-local 状态机。它不规定现存 API 路由或迁移文件，不把旧 `/api/v1/memory`、`MemorySettingsPanel` 的本地存储、Agent ECS `MemoryRef` 或 in-memory Store 当作此设计的实现。历史源码审计的基线为 `dev@e18d9138`（2026-12-03）；当前核对快照 `dev@e92ed619`（含 `437d700c`）已从 legacy 与 production router assembly 排除 Memory CRUD，且 `production_router` 源码含 GET/POST 404 回归断言。该代码证据只覆盖被测试的路由组装，不证明 scoped durable Memory capability 或部署 ingress/proxy 安全已验收；历史审计中 handler 的不安全特征只表示重新挂载时的潜在风险，不表示当前有可达端点。测试执行仍为 NOT_RUN。
 
 当 Project、Task Card、Canvas、Lane、Worktree、Context、Run 任一 canonical owner 无法提供本设计所需的身份、授权或 revision/fence 事实时，调用链必须返回 blocked/unknown 并关闭 memory read/write；适配器不能自行读取别的 owner 表补齐，也不能把 JWT/UI 快照转换成当前授权回执。
 
@@ -58,6 +58,8 @@
 | Run Owner | `pin_memory_snapshot_v1`, `record_consumption_v1`, `cancel_memory_use_v1`, `get_snapshot_receipt_v1` | 本次 Run 的不可变 refs/profile/budget/fence、实际消费和 cancel/drain 结果。Engineering Run 与执行 Run 必须映射到唯一且明确的 canonical owner。 |
 | Context Owner | `resolve_context_fence_v1`, `exclude_source_v1`, `get_context_receipt_v1` | 当前 chat/context revision、排除规则和撤回状态；不代替 Memory Owner 或源消息 owner。 |
 
+各 Source Owner 的 durable Outbox event/envelope，以及各 consumer owner 的 Inbox dedupe、checkpoint/waterline 与 gap ledger 均为 Transaction，详见 §3 对应行。生产者在自身事实事务内提交 Outbox；消费者在自己的 owner-local 事务内原子提交业务效果、去重事实、checkpoint 与 receipt，仅在提交后确认事件。checkpoint 不构成当前授权证明。
+
 ### 2.1 跨 owner 调用顺序
 
 1. 入口验证调用者身份与 Run/Worktree/task 绑定；授权事实不从客户端 payload 取值。
@@ -76,7 +78,7 @@
 | 记忆 revision 和 scope binding | Transaction | Memory Owner | `memory_id + revision`；不可变 revision、内容 digest、加密 payload reference、scope identity/kind/status/expiry-policy-version；当前 head 仅为 owner revision 投影。 |
 | lineage edge 与 source reference | Transaction | Memory Owner | `memory_revision + source_owner/resource/revision/digest`；保存最小必要引用，不以未授权正文副本替代 source link。 |
 | proposal/approval/commit/reject/forget receipt | Transaction | 各自事实的 owner | 显式 actor/service identity 与 request digest；owner-local、append-only 或版本化；服务 receipt 不伪造人类审批。 |
-| source invalidation demand / Inbox dedupe / gap record | Transaction | Memory Owner | `source_owner + event_id + owner_generation`；重复可幂等，gap/unknown 保持可对账状态。 |
+| Source Owner durable Outbox event/envelope；consumer Inbox dedupe/checkpoint/waterline/gap ledger | Transaction | Source Owner、Memory Owner、Run Owner 各自持有自己的事实 | Outbox 与源事实同一 owner-local 事务提交；Inbox 去重、已应用 checkpoint/waterline、gap ledger、业务效果和 receipt 在 consumer owner-local 事务中保持幂等且可恢复；仅事务提交后确认；持久保留并按 owner generation 对账。 |
 | retrieval/embedding/index projection | Transaction | Memory Owner | 按 scope/tenant partition 和 generation fence；每行固定 source lineage/index revision/digest；仅当前 generation 可检索。 |
 | RunMemorySnapshot、消费、cancel/drain receipt | Transaction | Run Owner | `run_id + snapshot_id + generation`；不可变 exact refs/profile/allowlist；不授权后续 Run。 |
 | lifecycle/security/audit facts | Transaction | 写事实的 owner | Append-only、可归因；禁止普通日志写入源正文或 secrets。 |
@@ -153,7 +155,7 @@ stateDiagram-v2
 
 ### 6.1 Durable source events
 
-Source Owner 在其本地事实事务内产生 versioned outbox event，携带 `event_id, contract_version, owner/resource identity, event_kind, source_revision, owner_generation, source_digest/reference, occurred_at`。Memory Owner Inbox 以 `(source_owner,event_id)` 幂等；重复不重复作用，乱序按 owner generation 处理，发现 gap 时按 source owner 当前 receipt/waterline 对账。owner 不可用、generation 不单调、lineage 不完整或回执未知时，把相关 memory/index refs 立刻置为不可检索并返回 partial/unknown。
+Source Owner 在其本地事实事务内产生 versioned Outbox event/envelope，携带 `event_id, contract_version, owner/resource identity, event_kind, source_revision, owner_generation, source_digest/reference, occurred_at`；这类 durable Outbox 属 §3 的 Transaction 分类。Memory Owner Inbox 以 `(source_owner,event_id)` 幂等，并在同一 consumer owner-local 事务内更新去重事实、应用结果、checkpoint/waterline 和 receipt；只有事务提交后才能确认事件。重复不重复作用，乱序按 owner generation 处理，发现 gap 时按 source owner 当前 receipt/waterline 对账。consumer checkpoint 与 gap ledger 也是 §3 的 Transaction 对象，不代表当前授权。owner 不可用、generation 不单调、lineage 不完整或回执未知时，把相关 memory/index refs 立刻置为不可检索并返回 partial/unknown。
 
 Memory Owner 只在自身事务内追加 invalidation fact、提高 generation/fence、抑制索引与缓存并发布本 owner Outbox。Run Owner 只通过自己的 Inbox/command 接收影响，取消受影响 snapshot 派发并执行 cancel/drain；目标工具 owner 在副作用 commit 前做实时 reauthorization。所有 owner receipts 都可核验前，系统不汇总为“完成”。
 
@@ -231,3 +233,4 @@ Run snapshot 最小状态为 `assembling → pinned → consuming → cancel_req
 | 版本 | 日期 | 修订内容 | 审核 |
 |---|---|---|---|
 | v0.1 | 2026-12-04 | 首次建立逻辑 owner API/receipt、数据分类、状态机、idempotency、auth-first retrieval、forget、Run snapshot、错误恢复与实施门；审批策略采用保守默认，未声称用户既有裁决。 | 架构师 (Mavis 接手 agent per DEC-008) — 待主代理独立复核 |
+| v0.2 | 2026-12-04 | 明确历史源码审计与当前路由证据的时点边界；将 durable Outbox、consumer checkpoint/waterline 与 gap ledger 明确列为 Transaction 并补充 owner-local commit/ACK 语义；实现保持关闭且未授权。 | Phase 10 独立复核修正 |
