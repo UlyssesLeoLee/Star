@@ -1,12 +1,24 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=f55f088a7c68218dc47b8c646389918cf27def3a8846e2b91080615730807679
+@cypher schema=1 source_sha256=8cf81c2a22d66f3c0068ddc71533922e1ce4bd4be0fbaa99b19b18b67daf258a
 MERGE (self:File {path:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs"})
 MERGE (repository:Type {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::PgGoogleTenantAuthRepository",kind:"struct"})
 MERGE (contract:Type {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository",kind:"trait"})
+MERGE (homeAnchor:Type {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleIdentityHomeTenantAnchor",kind:"struct"})
+MERGE (resolveHome:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::GoogleTenantAuthRepository.resolve_home_tenant_anchor",kind:"method"})
+MERGE (resolveHomePg:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::PgGoogleTenantAuthRepository.resolve_home_tenant_anchor",kind:"method"})
+MERGE (setScope:Symbol {id:"crates/star-pg-adapter/src/repository/google_tenant_auth.rs::set_scope",kind:"function"})
 MERGE (self)-[:DEFINES]->(repository)
 MERGE (self)-[:DEFINES]->(contract)
+MERGE (self)-[:DEFINES]->(homeAnchor)
+MERGE (self)-[:DEFINES]->(resolveHome)
+MERGE (self)-[:DEFINES]->(resolveHomePg)
+MERGE (self)-[:DEFINES]->(setScope)
 MERGE (repository)-[:IMPLEMENTS]->(contract)
+MERGE (resolveHomePg)-[:IMPLEMENTS]->(resolveHome)
+MERGE (resolveHomePg)-[:CALLS]->(setScope)
+MERGE (resolveHomePg)-[:READS]->(:Table {id:"star_identity.identity_people"})
+MERGE (resolveHomePg)-[:USES_TYPE]->(homeAnchor)
 @endcypher
 */
 //! PostgreSQL owner for Google identities, personal/team tenants and invitations.
@@ -17,6 +29,19 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::PgAdapterError;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Stable user-global home-tenant mapping; this is not an authorization receipt.
+pub struct GoogleIdentityHomeTenantAnchor {
+    /// Version of the mapping shape returned by the identity owner.
+    pub contract_version: u16,
+    /// Star actor whose immutable home-tenant anchor was resolved.
+    pub actor_id: Uuid,
+    /// Immutable personal/home tenant recorded by the identity owner.
+    pub home_tenant_id: Uuid,
+    /// Positive immutable generation for this anchor mapping.
+    pub generation: u64,
+}
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 /// Active tenant membership returned by the Google identity owner.
@@ -72,6 +97,12 @@ pub struct GoogleTenantInvitationPreview {
 #[async_trait]
 /// Persistence contract for Google identities and tenant membership lifecycle.
 pub trait GoogleTenantAuthRepository: Send + Sync {
+    /// Resolve the actor's stable home-tenant mapping without granting Memory access.
+    async fn resolve_home_tenant_anchor(
+        &self,
+        actor_id: Uuid,
+    ) -> Result<Option<GoogleIdentityHomeTenantAnchor>, PgAdapterError>;
+
     /// Resolve a verified Google identity and atomically ensure its personal tenant membership.
     async fn resolve_google_login(
         &self,
@@ -190,6 +221,52 @@ impl PgGoogleTenantAuthRepository {
 
 #[async_trait]
 impl GoogleTenantAuthRepository for PgGoogleTenantAuthRepository {
+    async fn resolve_home_tenant_anchor(
+        &self,
+        actor_id: Uuid,
+    ) -> Result<Option<GoogleIdentityHomeTenantAnchor>, PgAdapterError> {
+        if actor_id.is_nil() {
+            return Ok(None);
+        }
+
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(query_error("begin home-tenant anchor lookup"))?;
+        set_scope(&mut tx, actor_id, None, None, false).await?;
+        let row: Option<(Uuid, i64)> = sqlx::query_as(
+            "SELECT home_tenant_id,home_tenant_generation \
+             FROM star_identity.identity_people WHERE user_id=$1",
+        )
+        .bind(actor_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query_error("read identity home-tenant anchor"))?;
+        let anchor = match row {
+            Some((home_tenant_id, generation)) if !home_tenant_id.is_nil() && generation > 0 => {
+                Some(GoogleIdentityHomeTenantAnchor {
+                    contract_version: 1,
+                    actor_id,
+                    home_tenant_id,
+                    generation: u64::try_from(generation).map_err(|_| {
+                        PgAdapterError::Query("invalid identity home-tenant generation".to_string())
+                    })?,
+                })
+            }
+            Some(_) => {
+                return Err(PgAdapterError::Query(
+                    "invalid identity home-tenant anchor".to_string(),
+                ));
+            }
+            None => None,
+        };
+        tx.commit()
+            .await
+            .map_err(query_error("commit home-tenant anchor lookup"))?;
+        Ok(anchor)
+    }
+
     async fn resolve_google_login(
         &self,
         user_id: Uuid,
