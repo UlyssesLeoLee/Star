@@ -39,7 +39,7 @@ MERGE (entry)-[:CALLS]->(scmRouter)
 //! Covered here:
 //! - composition itself does not panic (Axum's duplicate-route guard)
 //! - `/health` stays anonymous
-//! - the 8 supplemental modules are mounted under `/api/v1/...` (not 404)
+//! - the 7 enabled supplemental modules are mounted under `/api/v1/...` (not 404)
 //! - anonymous access to the three SCM paths is 401 -- the anonymous `*_compat`
 //!   preview handlers used to answer 200/400 without a token
 //! - work-item compat reads answer 401 with and without a valid session:
@@ -457,7 +457,6 @@ async fn supplemental_modules_mounted_in_production_router() {
     let token = h.token(Uuid::new_v4(), vec![h.project], Some((Uuid::new_v4(), 1)));
 
     let endpoints = [
-        "/api/v1/memory",
         "/api/v1/agents",
         "/api/v1/runtime",
         "/api/v1/terminal/pane",
@@ -490,4 +489,38 @@ async fn supplemental_modules_mounted_in_production_router() {
             "{path} should be mounted in the production router"
         );
     }
+}
+
+/// The legacy in-memory Memory CRUD API stays unavailable until authenticated
+/// owner scoping and durable storage are wired into production.
+#[tokio::test]
+async fn memory_routes_are_unmounted_in_production_router() {
+    let h = Harness::new(true);
+    let token = h.token(Uuid::new_v4(), vec![h.project], Some((Uuid::new_v4(), 1)));
+    let agent_id = Uuid::new_v4();
+    let paths = [
+        "/api/v1/memory".to_owned(),
+        "/api/v1/memory/".to_owned(),
+        format!("/api/v1/memory/agent/{agent_id}"),
+    ];
+
+    for path in paths {
+        let (status, _) = send(&h.app, get_req(&path, None)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "unauthenticated GET {path}");
+
+        let (status, _) = send(&h.app, get_req(&path, Some(&token))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "authenticated GET {path}");
+    }
+
+    let payload = json!({
+        "agent_id": agent_id,
+        "kind": "context",
+        "content": {"private": "must not be returned"},
+        "weight": 0.5
+    });
+    let (status, _) = send(&h.app, post_json("/api/v1/memory", None, payload.clone())).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "unauthenticated POST");
+
+    let (status, _) = send(&h.app, post_json("/api/v1/memory", Some(&token), payload)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "authenticated POST");
 }

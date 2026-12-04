@@ -121,8 +121,8 @@ pub fn build_router() -> Router {
     // 44 条 MCP 镜像 / 内核门面 / webhooks / exclusion 路由与生产
     // supplemental 共用同一份定义 (build_legacy_mirror_routes), 杜绝漂移。
     let api = build_legacy_mirror_routes()
-        // ── Agent 记忆 + Agent 列表 (star-memory / agent-domain, 2026-11-15) ──
-        .nest("/memory", routes::memory::router())
+        // Memory CRUD is intentionally not exposed through public router
+        // assembly until authenticated owner scoping and durable storage exist.
         .nest("/agents", routes::agents::router())
         // ── 其余 6 模块 nest 统一由 build_supplemental_routers() 提供 ──
         // (2026-11-17 F15 G-01: 生产 main.rs 与本 legacy 预览共用同一组合,
@@ -151,15 +151,11 @@ pub fn build_router() -> Router {
 
 /// 生产补充模块路由 (F15 G-01 修复, 2026-11-17)
 ///
-/// `build_group_router` 只合并群组域路由; 下列 8 个自持 state (OnceLock /
-/// 内存态) 的模块路由此前仅挂在 legacy `build_router()` 上, 生产二进制
-/// (main.rs) 从未挂载 → 前端收件箱 / IM / 记忆 / runtime / terminal / IDE
-/// 页面真实模式全部 404。本函数把这 8 个 nest 以与 `build_router` 完全
-/// 一致的路径形态返回, 由 main.rs `.merge` 进生产 app; 全部为无外部
-/// state 依赖的 `Router`, 不触碰 `GroupApiState`。
+/// `build_group_router` 只合并群组域路由; 本函数装配其它 supplemental routers
+/// 并由 `build_production_app()` 合入生产 app。Memory CRUD 被有意排除：当前
+/// handler 没有 authenticated owner scope 和 durable storage，等契约落实后再接入。
 ///
 /// 挂载清单 (与 lib.rs `build_router` 内 `.nest` 一一对应):
-/// - `/api/v1/memory`        — Agent 记忆 CRUD (star-memory)
 /// - `/api/v1/agents`        — Agent 列表 (agent-domain)
 /// - `/api/v1/runtime`       — Local Runtime 注册/心跳/挂载
 /// - `/api/v1/terminal`      — 终端 pane / 滚动缓冲
@@ -170,7 +166,8 @@ pub fn build_router() -> Router {
 pub fn build_supplemental_routers() -> Router {
     Router::new()
         .route("/api/v1/health", get(routes::health))
-        .nest("/api/v1/memory", routes::memory::router())
+        // Memory CRUD stays unavailable until authenticated owner scoping,
+        // durable persistence, and lifecycle receipts are implemented.
         .nest("/api/v1/agents", routes::agents::router())
         .nest("/api/v1/runtime", routes::runtime::router())
         .nest("/api/v1/terminal", routes::terminal::router())
@@ -236,7 +233,7 @@ pub fn build_production_app(deps: ProductionAppDeps) -> Router {
     } = deps;
 
     let app = group_api::build_group_router(group_api_state)
-        // F15 G-01 (2026-11-17): 其余 8 模块路由进生产二进制
+        // F15 G-01 (2026-11-17): 其余 7 模块路由进生产二进制
         .merge(build_supplemental_routers())
         // 2026-11-11: 网页版关联本地文件夹 (受控只读, 白名单 STAR_FILE_ROOTS)
         .merge(workspace_files::router(
@@ -254,7 +251,7 @@ pub fn build_production_app(deps: ProductionAppDeps) -> Router {
 }
 
 /// legacy `build_router` 的 41 条 MCP 镜像 / 内核门面 / webhooks / exclusion
-/// 路由 (不含 8 个已 nest 的模块; SCM 3 条 2026-11-19 起由 build_scm_router
+/// 路由 (不含 7 个已 nest 的模块; SCM 3 条 2026-11-19 起由 build_scm_router
 /// 挂真实鉴权版), 路径形态与 `build_router` 内完全一致。
 ///
 /// 单独成函数以便 `build_router` 与生产 supplemental 共用同一份定义,
@@ -403,9 +400,10 @@ pub fn build_oauth_router() -> axum::Router<auth::oauth::OAuth2State> {
 pub fn build_router_with_oauth(oauth_state: auth::oauth::OAuth2State) -> Router {
     let oauth_router = build_oauth_router();
     // REST 部分与 build_router() 完全同源 (build_legacy_mirror_routes +
-    // 8 模块 nest), 仅多 OAuth2 5 endpoints + 3 stub middleware layers。
+    // 7 模块 nest), 仅多 OAuth2 5 endpoints + 3 stub middleware layers。
     let api = build_legacy_mirror_routes()
-        .nest("/memory", routes::memory::router())
+        // Memory CRUD stays unavailable until authenticated owner scoping and
+        // durable persistence are implemented.
         .nest("/agents", routes::agents::router())
         .merge(
             Router::new()
@@ -524,6 +522,27 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn legacy_router_does_not_expose_memory_crud() {
+        let app = build_router();
+        for path in ["/api/v1/memory", "/api/v1/memory/"] {
+            for method in ["GET", "POST"] {
+                let resp = app
+                    .clone()
+                    .oneshot(
+                        Request::builder()
+                            .method(method)
+                            .uri(path)
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{method} {path}");
+            }
+        }
     }
 
     /// 2026-11-27 P0-1: 无会话来源的 work-items 兼容读路径已关闭, 返回 401
@@ -906,6 +925,20 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
+
+        // Memory CRUD remains unavailable until the authenticated Memory Owner
+        // and durable storage contract is implemented.
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/memory")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 
         // 2. JWKS OAuth2 路由可用
         let resp = app
