@@ -1,9 +1,11 @@
 # DEFECT-WBS — 缺陷管理模块交付工作分解结构
 
-版本：v1.3 · 2026-11-25 · 基于 dev@184dac93 · 设计文档 SRS v1.5 / BD v1.7 / DD v1.6  
+版本：v1.5 · 2026-12-03 · 基于 dev@233734cc11a981835e316c468d5518567026b317 · 设计文档当前登记为 SRS v1.5 / BD v1.7 / DD v1.6
 适用：`crates/domain-defect`、前端 `/defect` 页面、`star-api-rest` 路由、SRS/BD/DD 设计文档（IPA 模板对齐版）  
 发布门禁：稳定版在所需门禁通过前维持 NO-GO（per 用户发布门禁）。  
 状态判定口径：基本设计 §3.5.2 四项判定（调用可达 / 物理持久化 / 授权真实 / 数据同源）。
+
+> **当前快照口径（2026-12-03）：** 以下状态按当前 `dev@233734cc` 源码和测试文件核对。存在源码或测试用例不代表目标 PostgreSQL/Neon 已迁移、测试已执行或生产已验收；真实 PG、浏览器 E2E、生产部署和稳定发布均继续保持 `NOT_RUN` / `NO-GO`。SRS/BD/DD 当前登记版本仍保留旧实现缺口描述，文档同步本身列为未完成工作。
 
 ---
 
@@ -11,12 +13,12 @@
 
 | 阶段 | 目标 | 状态 | 验收标准 |
 |------|------|------|----------|
-| Phase A | PostgreSQL 持久化（缺陷/验证/建议表 + 迁移） | **部分完成** | `cargo check` 通过 ✓；PG 下跨 tenant/Project 拒绝、状态机、验证闭环测试通过 ✓（领域层 14/14）；**物理迁移文件 + RLS 缺失** ✗（G-11） |
-| Phase B | 审计 + Outbox 接线（fail-closed 去掉 Noop） | **部分完成** | owner 事务内处理版本/幂等回执/审计/Outbox ✓（代码级）；重复命令/回执丢失/并发修改/过期授权/跨租户拒绝测试通过（仅内存层 ✓）；**Outbox envelope 物理列缺失** ✗（G-12）、**幂等回执不保真** ✗（G-11） |
-| Phase C | `defects.rs` 路由接入 `star-api-rest` | **部分完成** | create/get/list/transition/submit_verification 路由 ✓（6 端点已注册）；**PG 未接线** ✗（G-16）、**会话身份为桩** ✗（G-15）、**HTTP 状态码未区分** ✗（G-18）；API 契约测试 4/4 ✗ |
-| Phase D | 前端缺陷页面完善（P0-3） | **部分完成** | 新建按钮打开 Bug 类型窗口 ✗（G-13：实际 kind="task"）；多 Worktree 部分失败显示失败范围 ✗（G-17）；未接入字段显示"未知/未接入" ✗（G-14：仍由 `done` 反推"已验证"）；401/403/草稿恢复场景 ✗ |
-| Phase E | 剩余模块整合（P1：Lane/BI/CLI/Agent/通知/插件深链） | 未开始 | Lane Backlog/Sprint/看板收敛；任务详情接通 CLI/Agent/取消/恢复/独立验证；统一统计口径；AI 更新与授权通知事件；Lane 插件页深链修复 |
-| Phase F | 测试与交付 | 部分完成 | domain-defect 14/14 测试通过 ✓；vitest 1535/1535 ✓；重跑看板/Lane/任务详情/缺陷/设置深链测试 ✗（仅全量回归）；E2E 验收记录 ✗；SRS/BD/DD/WBS 逐项标记 ✓（本轮） |
+| Phase A | PostgreSQL 持久化（缺陷/验证/建议表 + 迁移） | **部分完成** | PG schema、15 表迁移、`PgDefectService` 与事务写入已有源码；迁移未在目标 PG 执行。Lane/Worktree 归属校验、强制 CAS、真实 PG 测试仍开（WBS-CA-01/02）。 |
+| Phase B | 审计 + Outbox 接线 | **部分完成** | 审计和 Outbox 写入位于 PG owner 事务，物理 envelope 列已在迁移中；幂等请求摘要未与重试请求比对，且命中时优先读当前缺陷而非原样回放缓存回执（WBS-CA-03）。 |
+| Phase C | `defects.rs` 路由接入 `star-api-rest` | **实现部分完成，集成验收未运行** | 六个端点、已验证 `AuthUser` 提取、PG pool 注入与缺 PG 时 503 fail-closed 已有源码；REST 契约测试文件存在，但当前未执行；真实 PG/Neon 未验证。 |
+| Phase D | 前端缺陷页面完善（P0-3） | **实现部分完成，验收未运行** | Bug 类型锁定、owner 创建回执、扩展字段三态与多 Worktree 部分失败已有源码和对应 Vitest 用例；权限/恢复、完整浏览器流程和本轮定向测试未验收。 |
+| Phase E | 剩余模块整合（P1：Lane/BI/CLI/Agent/通知/插件深链） | **进行中** | E.5.1 插件设置深链已完成；Lane Backlog、任务详情 CLI/Agent 闭环、统一统计、授权通知与 Hooks/策略深链仍开。 |
+| Phase F | 测试与交付 | **部分完成** | 旧提交的领域/Vitest 结果保留为历史证据；本轮未重跑。`AC-DI-01～08`、真实 PG、浏览器 E2E 与发布门仍 `NOT_RUN` / `NO-GO`。 |
 
 ---
 
@@ -25,34 +27,34 @@
 ### A.1 依赖与表设计
 - [x] A.1.1 `crates/domain-defect/Cargo.toml` 添加 `sqlx`（workspace 版本，features: postgres/uuid/chrono/json/macros/runtime-tokio-rustls）
 - [x] A.1.2 新增 `crates/domain-defect/src/pg_schema.rs`：定义 `defect.work_items`、`defect.verifications`、`defect.suggestions`、`defect.command_idempotency`、`defect.audit_events`、`defect.outbox` 表 DDL（按 `multica.*` 命名空间惯例，使用 `defect.*`）
-- [ ] A.1.3 **新增迁移脚本**（Neon 兼容）——**未完成**：`db/migrations/` 下无 defect 迁移文件。目标 DDL 见 DD §4.2（含六表、唯一约束、索引、逐表 RLS、审计不可变触发器、Outbox envelope 列）。缺口 **G-11 / G-12**
+- [x] A.1.3 新增 defect 迁移脚本：`db/migrations/2026-11-25-defect-domain-phase-a.sql` 当前存在，含 15 张表、15 张表的 `ENABLE`/`FORCE ROW LEVEL SECURITY`、审计/状态事件 append-only 触发器及 Outbox envelope 列。**只证明迁移文件已落地；未证明目标 PostgreSQL/Neon 已应用。** G-11/G-12 中迁移/schema 子项的代码侧缺口关闭；幂等回执缺口单列为 WBS-CA-03。
 
 ### A.2 PG 服务实现（参考 `crates/infrastructure/src/run_task_card_pg.rs` 模式）
-- [ ] A.2.1 新增 `PgDefectService` 实现 `DefectCommandPort` / `DefectQueryPort`（在 owner 事务内：`BEGIN` → 设 tenant/actor GUC → 校验授权 → 幂等锁 → 写 defects/verifications/audit/outbox → `COMMIT`）
-- [ ] A.2.2 `create_defect`：复用 `WorkItemId` 作为 `defect_id`；按 actor tenant/Project/Lane/Worktree 归属与能力校验；拒绝可直接指定其他 tenant/project 的创建路径
-- [ ] A.2.3 `transition_status`：受控状态流转表；禁止任意状态直接跳 Closed；版本乐观锁（`expected_version`）；返回具体拒绝原因
-- [ ] A.2.4 `submit_verification`：保存验证主体/修复版本/方法/结果/证据；按策略检查验证独立性（验证人 != 报告人，非管理员）
-- [ ] A.2.5 审计写入 + Outbox 投递在同一 owner 事务内；禁止跨 owner 直接写表
+- [x] A.2.1 `PgDefectService` 实现 `DefectCommandPort` / `DefectQueryPort`；写命令开 PG 事务并设置 tenant/actor scope，再授权检查、幂等锁、写事实和提交（`crates/domain-defect/src/pg_service.rs`）。**真实数据库事务行为仍待 PG 验收。**
+- [ ] A.2.2 `create_defect` 已检查 actor tenant 与 Project，但请求中的 `lane_id` / `worktree_id` 被直接写入缺陷表，当前实现未核验它们与已授权 Project/Lane/Worktree 的 owner 关联。补齐版本化 owner 校验或从已授权上下文导出绑定，并覆盖跨 Project、跨租户及无权 Lane/Worktree 拒绝。见 WBS-CA-01。
+- [ ] A.2.3 状态机、行锁及 `expected_version` 不匹配拒绝已实现；但 `TransitionDefectCommand.expected_version` 为可选，源码只在有值时执行比较。将 CAS 版本改为必填/缺失即拒绝，并覆盖缺失、过期、当前版本三条路径。见 WBS-CA-02。
+- [x] A.2.4 `submit_verification` 写入验证者、修复版本、方法、结果和证据，并按实际 `fixer_id` 执行独立性检查；管理员例外需要显式理由（源码：`pg_service.rs` 与 `check_defect_verify_capability`）。DB 行为尚未在本轮验证。
+- [x] A.2.5 PG 命令路径在同一事务内写审计与 Outbox；禁止跨 owner 直接写表（源码：`pg_service.rs` 的 `insert_defect_audit` / `emit_defect_outbox`）。真实投递与恢复仍待验证。
 
 ### A.3 集成与降级
-- [ ] A.3.1 `InMemoryDefectService` 保留为开发/降级实现，生产路由走 `PgDefectService` —— **部分**：`InMemoryDefectService` 已保留，但 `DEFECT_SERVICE` 恒 `DefectService::new(None)` → 生产路由**从未**走 `PgDefectService`。缺口 **G-16**
+- [x] A.3.1 `InMemoryDefectService` 仅作为显式测试实现；生产 `service()` 从 `STAR_DEFECT_DATABASE_URL` / `DATABASE_URL` 构造 PG pool 并注入 `PgDefectService`，缺少 pool 时 fail-closed 返回 503（`routes/defects.rs`）。**运行环境是否有配置及 PG 是否可达未验证。** G-16 代码侧关闭。
 - [x] A.3.2 `cargo check -p domain-defect` 通过（2 个 dead_code warning，非新增错误）
-- [ ] A.3.3 单元/集成测试在 PG 下通过 —— **部分**：领域层 14/14 通过（跨 tenant/Project 拒绝、任意状态跳转拒绝、版本冲突、幂等重试、验证独立性）；**PG 下未跑**（无迁移文件、无 Neon 连接）。缺口 **G-11 / G-16**
+- [ ] A.3.3 PG 集成测试仍未运行：`crates/domain-defect/tests/defect_independence_pg.rs` 用例标记 `ignore` 并要求 `STAR_DEFECT_TEST_DATABASE_URL`；本轮未提供目标 DB 执行证据。迁移文件和连接配置代码已存在，不能再以“无迁移文件”解释阻塞。
 
 ---
 
 ## Phase B — 审计与 Outbox 接线
 
 ### B.1 真实端口实现
-- [ ] B.1.1 `AuditPort.record`：写入 `defect_audit_events` 表（event_type、actor_user_id、tenant_id、project_id、target_id、payload、created_at）
-- [ ] B.1.2 `OutboxPort.emit`：写入 `defect_outbox` 表（aggregate_type、aggregate_id、event_type、payload，带状态字段供后续投递）
-- [ ] B.1.2 去掉 `NoopAuditPort`/`NoopOutboxPort` 的 fail-closed 占位，改为真实 PG 实现
+- [x] B.1.1 PG audit writer 写入 `defect.audit_events`（事件类型、actor、tenant、Project、目标、payload、时间）并与业务事实同事务提交（`pg_service.rs:991`）。
+- [x] B.1.2 PG outbox writer 写入 `defect.outbox` envelope；迁移已有 envelope 列和序列约束（`pg_service.rs:1028`；migration §Outbox）。投递 consumer / 恢复仍单独验收。
+- [x] B.1.3 `NoopAuditPort` / `NoopOutboxPort` 只留在内存测试实现；生产路由不回退到内存实现，缺 PG 时 503 fail-closed。
 
 ### B.2 事务内幂等与回执
-- [x] B.2.1 重复命令：同一 idempotency key 返回原记录，不新增（`pg_service.rs:657` advisory lock + `:665` 幂等查询）
-- [ ] B.2.2 回执丢失：幂等表查询后返回缓存的 write receipt（`replayed: true`）—— **部分**：去重成立，但命中时返回 `build_defect_stub`（空标题/空现象/nil reporter），**未回放 `response_body`**；`request_hash` 绑的是 key 本身而非请求摘要，从不比对。缺口 **G-11**
-- [x] B.2.3 并发修改：版本乐观锁，`expected_version` 不匹配返回 `Conflict`（`pg_service.rs:287`）
-- [x] B.2.4 过期授权：actor tenant/Project 归属校验失败返回 `CrossTenantDenied`/`CrossProjectDenied`（`pg_service.rs:282`、`:285`）
+- [x] B.2.1 同 actor/tenant/key 通过事务 advisory lock 去重；同键可避免再次插入（`pg_service.rs:893`、`:908`）。不同请求复用同一 key 的拒绝路径仍见 WBS-CA-03。
+- [ ] B.2.2 幂等回执尚未满足 DD §4.2 的“同键不同请求判定 + `response_body` 原样回放”：`lookup_idempotency` 读出但忽略 `request_hash`，有当前 defect 行时返回当前行；`save_defect_idempotency` 的摘要由结果对象生成而非输入命令，且冲突更新未更新摘要。补齐 canonical request hash 比较与原始回执回放，并增加 PG replay/changed-request 测试。见 WBS-CA-03（取代旧 G-11 描述）。
+- [x] B.2.3 并发修改：读取行时 `FOR UPDATE`，非空 `expected_version` 不匹配返回 `Conflict`（`pg_service.rs:309`、`:329`）；缺失版本仍需按 WBS-CA-02 fail-closed。
+- [ ] B.2.4 跨 tenant/Project 的拒绝分支已有源码；但 `actor_from_session` 使用已验签 `AuthUser` claims，当前撤权后是否即时失效取决于身份 middleware/issuer 的实时性，本轮没有运行证据。验收时覆盖撤权后的下一次写入，且不得用旧 claims 静默放行；Lane/Worktree owner 关联另见 WBS-CA-01。
 - [x] B.2.5 跨租户/跨 Project 拒绝测试通过（领域层测试覆盖；PG 层未跑）
 
 ---
@@ -60,25 +62,25 @@
 ## Phase C — `defects.rs` 路由接入 `star-api-rest`
 
 ### C.1 路由与授权
-- [x] C.1.1 新增 `crates/star-api-rest/src/routes/defects.rs`：create / get / list / transition / submit_verification + list_verifications（共 6 端点，已注册于 `src/lib.rs:215-220`）
-- [ ] C.1.2 复用授权中间件与会话身份提取 —— **部分**：`auth_layer_stub` 为桩（`src/middleware/auth.rs:23`）；`actor_from_headers` 随机生成 user/tenant UUID，与请求 tenant 永不相等 → 跨 tenant 拒绝路径不可达。缺口 **G-15**
-- [ ] C.1.3 空 sessionId 路径依赖缺失时保持禁用并返回具体原因 —— **未完成**：缺陷路由暂无 sessionId 相关端点；`DefectService` 的 PG 降级无显式原因标注。缺口 **G-16**
+- [x] C.1.1 `routes/defects.rs` 注册 create/get/list/transition/submit_verification/list_verifications 六个端点；生产 `router()` 挂载已验证 JWT middleware。
+- [x] C.1.2 会话身份来自 `VerifiedDefectActor` 中间件注入的 `AuthUser`；缺 extension 返回 401，不读取 header 兜底、不生成随机身份。G-15 代码侧关闭；认证当前性仍需真实会话环境验收。
+- [x] C.1.3 缺陷 REST 没有暴露 CLI/sessionId 执行端点；生产 PG pool 缺失或无法构造时返回 `STORAGE_UNAVAILABLE` 503 并提供配置原因，不回退到 InMemory（`routes/defects.rs:71-78, 217-254`）。若后续增加 sessionId 执行能力，必须新增授权与失效验收。
 
 ### C.2 契约验证
-- [ ] C.2.1 后端 API 契约测试 4/4 通过 —— **未完成**：`cargo test -p star-api-rest` 现有集成测试因缺 `star_api_rest` crate 链接而无法编译（`E0463 can't find crate for star_api_rest`）。缺口 **G-15 / G-16 / G-18**
+- [ ] C.2.1 `crates/star-api-rest/tests/defect_endpoints.rs` 当前有 10 个以上的路由、401、分页、降级、错误码与 fail-closed 用例；本轮未运行，不能记为通过。旧版 `E0463` 结果只保留为历史记录，不作为当前结论；当前 `star-api-rest` 测试执行另受 `group_api/worktrees.rs` 未解析 `StatusCode` 编译错误阻塞（见当前执行门禁）。
 
 ---
 
 ## Phase D — 前端缺陷页面完善（P0-3）
 
 ### D.1 新建与详情
-- [ ] D.1.1 缺陷新建按钮实际打开 Bug 类型创建窗口 —— **未完成**：`WorkItemDetailDrawer` 声明 `defaultKind`/`lockKind` prop 但函数签名未解构；缺陷页 `handleCreate` 只传 `{kind:"new",defaultStatus:"todo"}` → draft kind 落到 `"task"`；Kind 下拉未按 `lockKind` 禁用。目标方案见 DD §3.2.3。缺口 **G-13**
-- [ ] D.1.2 创建成功后使用 owner 回执 + 授权投影刷新列表 —— **未完成**：三处新建均走本地 `store.addWorkItem`（`localOnly=true`），无 owner 回执、无 revision 驱动刷新。缺口 **G-13**
-- [ ] D.1.3 缺陷详情接入统一 `WorkItemDetailDrawer`；缺陷扩展字段接入真实来源 —— **部分**：抽屉已接入 ✓；扩展字段仍为占位值（`severity` 恒 `"unknown"`、`actual_result`/`expected_result`/`fix_version` 恒 `undefined`），且 `GroupWorkItemView` 不含缺陷扩展字段 → 需新增缺陷专属读模型。缺口 **G-14**
+- [x] D.1.1 缺陷页创建窗口传入并锁定 `defaultKind="bug"`；`WorkItemDetailDrawer` 消费 `defaultKind` / `lockKind`。源码与 `page.test.tsx` 用例存在；本轮未执行 Vitest。
+- [x] D.1.2 缺陷创建调用 `POST /api/v1/defects`，用 owner 响应更新列表；失败时明确展示原因，不静默写入本地 store。源码与成功/失败用例存在；本轮未执行 Vitest。
+- [x] D.1.3 详情扩展字段来自缺陷 REST 读模型；`latest_verification` 是验证结论来源；缺字段显示“未接入”，显式 `null` 显示“未填写”，不从看板 `done` 推断已验证。源码与三态用例存在；真实后端响应映射与端到端行为未验收。
 
 ### D.2 上下文与多 Worktree
 - [x] D.2.1 保留 Project/Lane/Worktree/Branch 上下文；四级树选择联动过滤（`defect/page.tsx` 读 `navStore.selectedLaneId`/`selectedWorktreeId`/`selectedProjectId`）
-- [ ] D.2.2 多 Worktree 部分失败时显示失败范围和原因 —— **未完成**：`defect/page.tsx:138` 单 worktree 失败被 `catch {}` 吞掉。目标契约见 DD §3.2.4。缺口 **G-17**
+- [x] D.2.2 多 Worktree 部分失败在 UI 显示失败 Worktree、范围与原因，局部结果不冒充完整集合；源码及 `page.test.tsx` 有断言。G-17 代码侧关闭；本轮未执行 Vitest。
 
 ### D.3 权限与异常场景
 - [ ] D.3.1 覆盖：无 Worktree 的 Lane、两个 Project、同名 Branch、不同权限用户、切换上下文、迟到响应、401/403、草稿恢复 —— **未完成**：无对应测试
@@ -105,14 +107,14 @@
 - [ ] E.4.2 核对 Team 的 Runtime/Daemon 和 Worker/Router 管理操作是否真实接入
 
 ### E.5 Lane 插件页深链
-- [x] E.5.1 修复 Lane 插件页 `/settings?tab=integrations` 落到 MCP 页的问题（`LEGACY_TAB_MAP` 已映射 `integrations -> plugins`、`permissions -> permission`、`members -> identity`、`workspace -> tenant`，经 `settings/__tests__/page.test.tsx` 与 `panels.test.tsx` 验证）
+- [x] E.5.1 修复 Lane 插件页 `/settings?tab=integrations` 落到 MCP 页的问题（`LEGACY_TAB_MAP` 已映射 `integrations -> plugins`、`permissions -> permission`、`members -> identity`、`workspace -> tenant`；v1.4 记录了 Vitest 证据）。
 - [ ] E.5.2 Hooks 保持"高级设置"；验证插件及策略深链
 
 ---
 
 ## Phase F — 测试与交付
 
-### F.1 domain-defect 测试（已完成 14/14，持续维护）
+### F.1 domain-defect 测试（历史记录：14/14；持续维护，本轮 NOT_RUN）
 - [x] F.1.1 跨 tenant/Project 拒绝
 - [x] F.1.2 任意状态跳转拒绝（返回具体原因）
 - [x] F.1.3 首次提交修复版本（fix_version 字段）
@@ -121,19 +123,19 @@
 - [x] F.1.6 幂等重试（同一 key 返回原记录）
 
 ### F.2 前端与 Rust 检查
-- [x] F.2.1 重跑 vitest 全量 —— 170 文件 / 1535 用例全通过（`dev@b1db1c99`）；**定向重跑**（看板/Lane 导航/任务详情/缺陷页面/设置深链）未单独执行
+- [x] F.2.1 全量 Vitest 历史记录：170 文件 / 1535 用例通过（`dev@b1db1c99`）；该结果不是当前 `dev@233734cc` 的运行证明，缺陷页和设置深链定向重跑仍待执行。
 - [ ] F.2.2 使用真实 NEMA WASM 路径单独验证 —— 未执行
-- [ ] F.2.3 运行相关 Rust 定向测试、`cargo fmt`、`cargo clippy` 静态检查 —— `cargo check -p domain-defect` / `-p star-api-rest` 通过 ✓；`cargo fmt`/`clippy` 未执行；`cargo test -p star-api-rest` 因集成测试缺 crate 链接而失败
+- [ ] F.2.3 运行相关 Rust 定向测试、`cargo fmt`、`cargo clippy` —— 有 `crates/star-api-rest/tests/defect_endpoints.rs` 测试源码；本轮未执行。当前 `star-api-rest` 测试门受 `crates/star-api-rest/src/group_api/worktrees.rs` 中未解析 `StatusCode` 编译错误阻塞；须在该保留 lane 获准处理后重跑。此前 `E0463` 仅作为历史结果，不代表当前根因。
 
 ### F.3 浏览器端到端验收
 - [ ] F.3.1 真实授权与持久化环境完成一条：缺陷创建 → 修复 → 独立验证 → 关闭
 - [ ] F.3.2 记录提交、环境、命令和证据
 
 ### F.4 设计文档逐项标记
-- [x] F.4.1 SRS-DEFECT-INTELLIGENCE-001 / BD / DD / WBS：每项标明 已完成 / 部分完成 / 未运行 / 阻塞
-- [x] F.4.2 最后报告每项修改、测试结果与仍未接入的能力
+- [ ] F.4.1 SRS/BD/DD 当前仍包含已过期实现描述（例如 BD 的 WBS 缺口表仍称迁移文件不存在，DD 的前端/身份/回执差异表仍保留 11 月 24 日实现事实）；按 `dev@233734cc` 更新 FR→源码→测试→验收映射，并同步 WBS-CA-01～04。不得把源码实现写成已运行验收。
+- [ ] F.4.2 形成 v1.5 当前阶段报告，列明本轮只做静态源码核对、未运行测试、当前编译阻塞、未连接目标 PG/Neon 与未做浏览器 E2E；历史报告继续按其当时证据保留。
 
-### F.5 缺口总表（2026-11-24 物理事实复核 + IPA 自审，与 BD §6 / DD §7 一致，共 26 项）
+### F.5 缺口总表（历史快照：2026-11-25；共 26 项，不作为当前执行状态）
 
 | # | 缺口 | 阻塞的阶段 | 状态（2026-11-25 代码核验） |
 |---|------|-----------|------|
@@ -168,22 +170,40 @@
 **闭合 ≠ 验收通过**：AC-DI-01～08 仍全部 `NOT_RUN`（真实 PG + 浏览器 E2E 未执行）。
 
 
+### F.5.1 当前 dev 对账与剩余验收项（2026-12-03，`dev@233734cc`）
+
+| ID | 当前状态 | 剩余工作与关闭条件 |
+|---|---|---|
+| G-11 / G-12 | **迁移/schema 代码侧子项关闭；DB 未验收** | migration 含 15 张表、15 张表均声明 `ENABLE`+`FORCE RLS`，并包含 envelope 与 append-only 触发器；旧 G-11 中的幂等回执缺口转列 WBS-CA-03，仍为 OPEN。在 disposable PostgreSQL 应用迁移并验证角色、RLS、触发器和 Outbox schema 后，才可关闭 PG 验收门。Neon/生产环境另需真实执行记录。 |
+| G-13 / G-14 / G-17 | **代码侧关闭；UI 测试 NOT_RUN** | Bug 创建 owner 路径、字段三态、真实验证字段和多 Worktree 失败范围已有源码/测试用例；重跑缺陷页定向 Vitest 并完成浏览器验收。 |
+| G-15 / G-16 / G-18 | **代码侧关闭；REST 测试 NOT_RUN** | JWT 注入身份、PG pool 注入、缺存储 503 与 HTTP 错误映射已有源码/测试用例；修复当前 `star-api-rest` 编译阻塞后运行端点契约测试，再以真实会话和 PG 环境验收。 |
+| G-23 | **OPEN / 等待外部 owner 契约** | 明确 5 张外部 owner 表的版本化读写 API、授权、revision、Outbox/回执与恢复边界；在各 owner 可用测试环境完成调用/撤权/重放验收，不跨 owner 直接写表。 |
+| G-26 | **PARTIAL** | 9 项 enum 映射用例已有；补齐字段可写性策略、授权角色与正负测试，并同步 BD/DD。 |
+| WBS-CA-01 | **OPEN** | 创建缺陷时，服务端必须从当前授权上下文确认 `lane_id` / `worktree_id` 属于该 Project 且 actor 可访问；拒绝请求体伪造的跨租户、跨 Project 或无权绑定。若需跨 owner 查询，使用版本化 owner API。增加合法、缺失、跨域和撤权用例。 |
+| WBS-CA-02 | **OPEN** | 状态变更必须要求 `expected_version`；缺失或过期均拒绝并返回可恢复冲突信息。增加缺失/过期/匹配版本测试；`None` 不得绕过 CAS。 |
+| WBS-CA-03 | **OPEN** | 按操作类型与完整规范化命令计算摘要；同 key 不同摘要拒绝；相同请求原样返回保存的 `response_body`，不以已变化的当前行替代原回执。覆盖创建、流转、验证的丢回执重试与同键不同请求 PG 测试。 |
+| WBS-CA-04 | **OPEN** | 同步 SRS/BD/DD 中过期的“迁移不存在、身份桩、前端 kind/字段/部分失败未实现”等描述，更新 FR→代码→测试→验收追踪；保持真实 PG、E2E 和发布状态为 `NOT_RUN` / `NO-GO`。 |
+| WBS-CA-05 | **OPEN** | 验证已验签 actor claims 的撤权当前性：撤销 Project/Lane 权限后，下一条写命令必须按最新 owner 授权拒绝；记录 middleware/issuer 的实际机制和正负测试，不能把 JWT 验签本身等同于实时授权复验。 |
+| AC-DI-01～08 | **NOT_RUN** | 使用 disposable PostgreSQL 应用 migration，执行领域/REST PG 用例，再在真实授权会话与真实持久化环境跑缺陷创建→修复→独立验证→关闭，并记录 SHA、环境、命令与结果。浏览器 E2E 未通过前不得标为验收完成。 |
+| G-4 / G-5 / G-9 与 E.1～E.4 / E.5.2 | **OPEN / PARTIAL** | 版本化工作流策略与 UI、辅助技术/窄屏实测、Lane Backlog/Sprint 入口与统一写入、CLI/Agent/取消恢复/独立验证闭环、统计口径、授权通知/慢消费者恢复、Hooks/策略深链按各自 AC 分拆验收；不把预览常量或静态入口计为完成。 |
+
+
 ### F.6 发布门禁
 - [ ] F.6.1 Vercel 生产分支（旧域名 `starcanvas.vercel.app`）构建通过并载入最新代码
 - [ ] F.6.2 稳定版在所需门禁通过前维持 NO-GO
-- [ ] F.6.3 缺口 G-1～G-26 全部关闭并留证（per 守门 #11 缺标比错标）
+- [ ] F.6.3 所有本期范围内缺口及 WBS-CA-01～05 关闭并留证；明确标记非本期项和外部 owner 依赖，不得把未运行项改写成“已关闭”。
 
 ---
 
 ## 当前执行指令
 
-按缺口依赖顺序推进，前置缺口不关闭则后置无法验证：
+按依赖顺序继续推进，且每个阶段分别记录代码实现、测试执行和目标环境验收：
 
-1. **G-11**（迁移文件 + RLS + 幂等回执保真）—— 解锁 PG 层一切验证
-2. **G-15 / G-16**（真实会话身份 + PgPool 注入）—— 解锁授权与持久化验收
-3. **G-13 / G-14 / G-17**（前端 kind 锁定 + 扩展字段真实来源 + 部分失败）—— 解锁 AC-DI-01
-4. **G-12**（Outbox envelope 列）→ **G-8**（投递回路）—— 解锁通知验收
-5. **G-19 / G-20**（原子写 + 实际修复者独立性）—— 解锁 AC-DI-03
+1. 先关闭 **WBS-CA-01～03 / WBS-CA-05**：补齐授权绑定、必需 CAS、请求绑定的幂等原样回执及撤权当前性，并同步详细设计。
+2. 修复当前 `star-api-rest` 编译阻塞后，运行 defect Rust/REST 定向测试、格式与 clippy；Vitest 定向重跑 D.1/D.2/E.5.1。
+3. 在 disposable PostgreSQL 应用当前 migration，执行 RLS/审计/Outbox/幂等 PG 测试；记录具体数据库版本、角色和命令。该项不代替 Neon 运行证明。
+4. 完成 **WBS-CA-04** 与 SRS/BD/DD 逐项对账，再跑真实授权 + PG 浏览器 E2E，覆盖创建→修复→独立验证→关闭及 401/403/撤权/结果未知恢复。
+5. 按 E 阶段工作项闭合外部 owner、Lane/BI/CLI/Agent/通知/插件深链；稳定版持续 NO-GO，直到稳定发布 WBS 的每项门禁都有实际证据。
 
 严格按 `git add -- <显式文件列表>` 提交，不整体暂存或清理用户工作树改动（`snapshot.test.ts.snap` 修改与 `鍏朵腑` 等保留不动）。
 稳定版在所需门禁通过前维持 **NO-GO**。
@@ -199,3 +219,4 @@
 | 2026-11-24 | v1.2 | 设计文档 IPA 模板对齐后同步：新增缺口 G-21～G-26（4 表缺 DDL / 状态事件表 / 外部 owner 契约 / W 类 retention / closed 前置校验 / 字段可写性策略）；头部登记 SRS v1.4 / BD v1.6 / DD v1.5 版本口径。稳定版维持 NO-GO。 |
 | 2026-11-25 | v1.3 | 缺口补缺执行后同步：F.5 缺口总表按代码核验重写（18 完全闭合 / 3 部分闭合 / 5 仍未做或非本期）；Phase A/B/C/D 状态按闭合结果更新；头部登记 SRS v1.5 / BD v1.7 / DD v1.6 版本口径。AC-DI-01～08 维持 NOT_RUN，稳定版维持 NO-GO。 |
 | 2026-12-02 | v1.4 | 闭合 E.5.1（`/settings?tab=integrations` 及重定向 `?tab=permissions|members|workspace` 映射与 Vitest 验证）；同步 `sandboxd --all-targets` 测试债务修复说明；F.2.2/F.2.3/F.6 稳定版仍维持 NO-GO / Open。 |
+| 2026-12-03 | v1.5 | 按 `dev@233734cc` 重核 Phase A～F：纠正已存在的 defect migration、PG service/REST/JWT 与前端实现状态；保留真实 PG、Neon、当前测试执行、浏览器 E2E 和发布门禁未验收结论；将幂等摘要/回执、Lane/Worktree 绑定、必需 CAS、撤权当前性与 SRS/BD/DD 同步拆为 WBS-CA-01～05。 |
