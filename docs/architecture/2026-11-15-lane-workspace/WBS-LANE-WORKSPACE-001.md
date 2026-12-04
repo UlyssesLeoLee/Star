@@ -5,7 +5,7 @@ MERGE (self:File {path:"docs/architecture/2026-11-15-lane-workspace/WBS-LANE-WOR
 */
 # WBS-LANE-WORKSPACE-001 — Lane 工作空间收敛与授权上下文统一
 
-> 当前版本：v1.16（2026-12-04）。Phase 10 的需求、基本/详细设计与独立复核已完成；实现 OPEN、全部 AC NOT_RUN，不表示产品能力完成或授权实现。
+> 当前版本：v1.17（2026-12-04）。Phase 10 设计与独立复核完成，实施已获用户授权并进行中；当前仅有记忆契约代码切片及其定向测试证据，完整 owner/storage/Runtime/UI 验收与 AC-MM-01..08 仍 OPEN/NOT_RUN。Phase 11 新增 Google OIDC、多租户和多用户需求，基于个人租户+团队邀请决策；设计草案已形成，实施与 AC-GTA-01..13 仍 OPEN/NOT_RUN。
 
 日期: 2026-11-15 · 触发: 用户 8 大部分需求 (产品导航/Lane 上下文、工作空间布局、看板收敛、
 Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施验收)
@@ -108,9 +108,9 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
 - [ ] 9.3 **提案候选范围，未批准：** 若后续批准写入，再定义 owner revision/CAS、fencing、撤权、Worktree 切换、取消、断线恢复与持久回执；在 owner/provider 与授权链未证实前，不开放编辑写入。
 - [ ] 9.4 **批准与追踪门：** 先取得/建立可追溯的批准 FR/AC、基本设计、详细设计和测试设计，再决定实现与验收范围；当前未找到此 bridge 的专属追踪，不在本 WBS 虚构 ID。未来验证需由批准后的追踪定义，单测、UI 预览或内核健康探测本身不构成 owner/环境验收。
 
-### Phase 10 — 记忆范围设计与后续实施准备（设计产物与独立复核完成 / 实施 OPEN / AC NOT_RUN）
+### Phase 10 — 记忆范围设计与实施（设计产物与独立复核完成 / 实施进行中 / AC NOT_RUN）
 
-> 追踪：[SRS-MEMORY-MANAGEMENT-001](../../requirements/SRS-MEMORY-MANAGEMENT-001.md) FR-MM-001～010 / AC-MM-01～08；[BD-MEMORY-MANAGEMENT-001](../../basic-design/BD-MEMORY-MANAGEMENT-001.md)、[DD-MEMORY-MANAGEMENT-001](../../detailed-design/DD-MEMORY-MANAGEMENT-001.md)、[TD-MEMORY-MANAGEMENT-001](../../test-design/TD-MEMORY-MANAGEMENT-001.md)。[记忆管理源码审计](../../reviews/MEMORY-MANAGEMENT-SOURCE-AUDIT-001.md) 是 `dev@e18d9138`（2026-12-03）的历史快照，其中 F-01“Memory route mounted”只适用于该基线。当前核对快照 `dev@e92ed619`（含 `437d700c`）已从 legacy 与 production router assembly 排除 Memory CRUD，`production_router` 源码含 GET/POST 404 回归断言；这只覆盖被测试的路由组装，不证明 scoped durable Memory capability 或部署 ingress/proxy 路由安全。历史审计对 handler 不安全的观察只代表重新挂载时的潜在风险，不表示当前存在可达端点；该回归断言是否实际执行仍未验证。SRS/BD/DD/TD 覆盖逻辑 scope/owner、审批默认、lineage/receipt、W/T/M、Run snapshot、UI 与测试映射；这些是设计产物，不代表产品批准或实现。Memory Owner 是记忆派生数据的逻辑 owner；源资源 owner、Context Owner 与 Run owner 分别保留其权威事实和事务边界。Project canonical owner API、物理 Memory schema/index/RLS、owner currentness receipts、profile/KMS、Runtime snapshot 等目标能力尚未证明；G04 的 legacy 状态文档已完成对账，但仍不满足本 Phase 的 scoped durable memory 目标。实现、目标环境与所有 AC 保持 OPEN/NOT_RUN，不在 owner/profile/storage/Runtime 门禁前授权实现。
+> 追踪：[SRS-MEMORY-MANAGEMENT-001](../../requirements/SRS-MEMORY-MANAGEMENT-001.md) FR-MM-001～010 / AC-MM-01～08；[BD-MEMORY-MANAGEMENT-001](../../basic-design/BD-MEMORY-MANAGEMENT-001.md)、[DD-MEMORY-MANAGEMENT-001](../../detailed-design/DD-MEMORY-MANAGEMENT-001.md)、[TD-MEMORY-MANAGEMENT-001](../../test-design/TD-MEMORY-MANAGEMENT-001.md)。[记忆管理源码审计](../../reviews/MEMORY-MANAGEMENT-SOURCE-AUDIT-001.md) 是 `dev@e18d9138`（2026-12-03）的历史快照，其中 F-01“Memory route mounted”只适用于该基线。当前核对快照 `dev@e92ed619`（含 `437d700c`）已从 legacy 与 production router assembly 排除 Memory CRUD，`production_router` 源码含 GET/POST 404 回归断言；这只覆盖被测试的路由组装，不证明 scoped durable Memory capability 或部署 ingress/proxy 路由安全。历史审计对 handler 不安全的观察只代表重新挂载时的潜在风险，不表示当前存在可达端点；该回归断言是否实际执行仍未验证。SRS/BD/DD/TD 覆盖逻辑 scope/owner、审批默认、lineage/receipt、W/T/M、Run snapshot、UI 与测试映射；这些设计产物不代表产品能力已实现或验收。Memory Owner 是记忆派生数据的逻辑 owner；源资源 owner、Context Owner 与 Run owner 分别保留其权威事实和事务边界。Project canonical owner API、物理 Memory schema/index/RLS、owner currentness receipts、profile/KMS、Runtime snapshot 等目标能力尚未证明；G04 的 legacy 状态文档已完成对账，但仍不满足本 Phase 的 scoped durable memory 目标。用户已明确授权实施并继续推进；完整实现、目标环境与所有 AC 保持 OPEN/NOT_RUN，未完成 owner/profile/storage/Runtime 门禁前不得标记 AC 通过。
 
 - [x] 10.1 Scope 与 owner contract — 设计定义六个 persistent scope 与 Run/Agent snapshot 的区分、canonical ScopeRef/owner receipt 与 owner-local operation boundary；Task Card/Canvas 产品身份规则已写明。实现门：现有 Task Card 为 tenant+Project+Engineering Run owner 且 Branch 可选，Group Canvas 为 tenant+Worktree 且缺 lane_id，Project canonical owner API 未证实；mapping/migration 与 owner receipts 保持 OPEN。映射 FR-MM-001/006、AC-MM-01/06；设计 SRS §1、BD §1/§2、DD §1/§2，测试 TD §2/§3.2。设计产物完成 / 实现 OPEN / AC NOT_RUN。
 - [x] 10.2 授权过滤、继承与隔离 — 设计定义当前 scope 默认值、显式上层 allowlist、auth-first 查询、source currentness receipt、Task Card/Canvas sibling 隔离、GLOBAL chat 与 user-global 分界及 unknown fail closed。真实 owner ACL/currentness API、RLS、隔离与 side-channel 测试保持 OPEN。映射 FR-MM-002/007、AC-MM-01/02；设计 DD §1/§5/§9，测试 TD §2/§3.1–§3.3。设计产物完成 / 实现 OPEN / AC NOT_RUN。
@@ -120,7 +120,20 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
 - [x] 10.6 UI 入口与范围提示 — 设计定义 Backlog Task Card 子窗口、当前 Canvas、已授权 Project/Lane/Worktree 与 actor-private user-global Preferences 入口；显示 scope、provenance、approval/owner receipt、status、forget impact；未接 owner 时禁用读写。不新增 Lane 顶层 tab，不把 GLOBAL chat 当 user-global 授权。真实 UI 与 owner APIs 接线保持 OPEN。映射 FR-MM-001/002/004/005/006/009、AC-MM-01/02/04/05/06/07；设计 BD §8、DD §7，测试 TD §2/§3.3。设计产物完成 / 实现 OPEN / AC NOT_RUN。
 - [ ] 10.7 验收和实施门 — FR-MM-001～010 已映射 AC-MM-01～08，并形成 SRS/BD/DD/TD 与 W/T/M 逻辑追踪；G04 legacy status trace sync 已完成（见 `docs/features/G04-agent-runtime.md`）。P1/P2 文档复核与整改已完成，见 10.7.1；owner/profile/storage 实施与 AC-MM-01..08 验收仍开放，见 10.7.2。总体 10.7 保持 OPEN；只有 10.7.2 的 owner/API、存储、安全、运行与 AC 证据全部满足后才可关闭。设计 DD §10/§11，测试 TD §4/§5。独立设计复核完成 / 实施门 OPEN / AC NOT_RUN。
   - [x] 10.7.1 独立设计审查与追踪修复 — 父代理与独立 agent 已复核并接受 SRS/BD/DD/TD 作为设计基线候选。P1：源码审计标为历史基线 `dev@e18d9138`，补记 `dev@e92ed619` 的 Memory CRUD 路由卸载与 GET/POST 404 断言，并限定证据不覆盖 scoped durable capability 或部署级路由安全。P2：TD 10.4/10.6 FR/AC 与 WBS 子项对齐；DD §2/§3/§6 明确 Outbox、consumer checkpoint/waterline、gap ledger 的 Transaction 分类；澄清实现关闭状态及 WBS 设计/复核状态。修订 commit：`0260a2e156bead393fc3b99f840f3f5f9f57ce50`（Phase 10 lane rebase 后的对应提交）。此项只关闭文档审查与追踪整改，不代表 Phase 10 总体或产品能力完成。
-  - [ ] 10.7.2 Owner/profile/storage 实施与 AC-MM-01..08 — OPEN / AC NOT_RUN。canonical owner API 与 currentness receipts、物理 schema/index/RLS、profile/KMS、Run Runtime 与 UI owner 接线、目标 PostgreSQL/部署、安全/故障/性能/AC 验收均未关闭；缺少任何 owner 或持久化事实时继续 fail closed，实施授权保持关闭。
+  - [◐] 10.7.2 Owner/profile/storage 实施与 AC-MM-01..08 — 用户已授权实施；OPEN / AC NOT_RUN。dev@dd938a23 已包含六 scope、kind、owner/source 引用、proposal/revision/receipt、profile pin、retrieval bound 与 Run snapshot 的 Rust contract slice；star-memory 定向测试 9/9、clippy 和 fmt 通过。此切片不提供数据库、currentness owner、RLS/KMS、Runtime/UI 或产品闭环。下一步仍须完成 canonical owner API/currentness receipts、持久 schema/index/RLS、profile/KMS、Run Runtime 与 UI 接线，并取得目标 PostgreSQL/部署、安全/故障/性能/AC-MM-01..08 证据。
+    - [x] 10.7.2.1 Memory versioned contract code slice — 六类持久 scope、五类 kind、source generation/encrypted payload reference、policy/revision/expiry、candidate/revision/operation receipts、profile pin、retrieval budget 与 Run snapshot DTO 已落入 star-memory。Rust 1.99.1: cargo test -p star-memory --all-targets -j 4 9/9；cargo clippy -p star-memory --all-targets -j 4 -- -D warnings、cargo fmt -p star-memory -- --check 与 CGG 检查通过。证据仅证明本地代码切片和包级门禁，不关闭任何 AC-MM；数据库/owner/API/Runtime/UI/目标环境保持 OPEN。
+
+### Phase 11 — Google OIDC、多租户与多用户（已纳入 WBS / 设计草案 / 实施 OPEN）
+
+> 来源：用户明确要求把支持 Google 登录的多租户多用户体系纳入 WBS 并实施；用户选择“Google 首次登录创建个人租户 + 团队租户邀请加入”。专题要件：[SRS-GOOGLE-TENANT-AUTH-001](../../requirements/SRS-GOOGLE-TENANT-AUTH-001.md) FR-GTA-001..013 / AC-GTA-01..13；[BD](../../basic-design/BD-GOOGLE-TENANT-AUTH-001.md)、[DD](../../detailed-design/DD-GOOGLE-TENANT-AUTH-001.md)、[TD](../../test-design/TD-GOOGLE-TENANT-AUTH-001.md)。这是新需求，不追溯改写旧 Google 登录记录。Google OIDC 的稳定 sub 与后端 ID-token 验证规则见 SRS §4 官方来源。新增设计不代表源码、迁移、环境或验收完成。
+
+- [◐] 11.1 需求、基本/详细/测试设计与跨索引追踪 — 已建立 FR/AC 草案和设计骨架；索引同步、架构自审与独立复核待完成。明确 (issuer, sub) 身份键；首次登录幂等创建个人租户+owner membership；team tenant 显式创建、成员仅通过邀请加入；tenant membership 与 Project owner ACL 分离；平台操作员不由 email/tenant-admin 推导。所有 AC 初始 NOT_RUN。
+- [ ] 11.2 Identity/Tenant Owner 与 PostgreSQL 数据模型 — 建立 external identity、user、tenant、membership、invitation、platform grant 版本化 owner contract；事务内幂等 onboarding/team 创建、membership generation、单次邀请消费、撤权审计；逐表 W/T/M、owner grants、FORCE RLS、least-privilege tests。未知目标数据库/旧数据不假设为空。
+- [ ] 11.3 Google OIDC 登录与 personal tenant onboarding — 复用现有 JWKS/token verifier；移除固定 tenant 与邮箱 admin 角色；以 (issuer, sub) 原子关联 user；为首次/并发/重试登录固定同一 personal tenant 和 owner membership。
+- [ ] 11.4 团队邀请与成员生命周期 — owner/admin 授权创建邀请；高熵 token 只存 hash，通过第一方 URL fragment 一次返回并在前端清除地址栏；过期/撤销/单次消费；接受时重新验证 Google verified email；成员角色/状态变化递增 generation。
+- [ ] 11.5 Session、tenant switch 与请求级 currentness — JWT 固定 membership_id/generation/auth_provider；所有受保护请求与 AuthenticatedUser、AuthenticatedDeviceContext、GoogleUser 等 auth extractors 在线复验当前 membership 和角色；设备绑定仍独立复验；owner 超时 fail closed；历史 placeholder session 通过显式拒绝或已审查迁移处理。
+- [ ] 11.6 前端登录、租户切换和邀请 UI — 登录后显示服务端 active tenants；选择 tenant 由 API 签发新 session；邀请创建/撤销/接受接入真实 API；不得以本地 seed 冒充用户或成员事实。
+- [ ] 11.7 安全与验收 — 执行 SRS AC-GTA-01..13，覆盖 OIDC claims、并发 onboarding、team 创建、token 单次消费、即时撤权、tenant/RLS 隔离、Project 权限分离、邮件/日志隐私、legacy migration、浏览器完整流与目标环境。缺少目标 DB/真实 OAuth 配置证据时相应 AC 保持 NOT_RUN。
 
 ## 2. 关键决策 (实施中记录)
 
@@ -152,3 +165,4 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
 | 2026-12-04 | v1.14 | 将源码审计标为历史基线并补记当前 Memory CRUD 路由卸载与 404 断言的证据边界；明确 Phase 10 设计产物完成、独立复核待完成；同步 TD 追踪与 Outbox/checkpoint W/T/M 分类 | Phase 10 独立复核修正 |
 | 2026-12-04 | v1.15 | 记录 P1/P2 文档独立复核与整改完成，勾选 10.7.1；拆分并保留 10.7 总项、10.7.2 owner/profile/storage 实施及全部 AC 为 OPEN/NOT_RUN | 父代理及独立 agent 复核 |
 | 2026-12-04 | v1.16 | 记录 Phase 10 lane rebase 后的等价提交 `0260a2e1`，保持 10.7.2 实施与全部 AC 门禁开放 | Mavis 接手审核 |
+| 2026-12-04 | v1.17 | 按用户授权启动 Phase 10 实施，记录 dev@dd938a23 Memory contract slice 与 9/9 包级测试证据但保留完整 AC 门；新增 Phase 11 Google OIDC/多租户/多用户及“个人租户+团队邀请”决策、需求/设计/测试追踪，全部产品验收保持 OPEN/NOT_RUN | 用户要求实施；Mavis 接手审核 |

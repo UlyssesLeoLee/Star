@@ -5,7 +5,8 @@
 | 主题 | 要件定义 | 基本设计 | 详细设计 | 测试设计 | WBS / 当前状态 |
 |---|---|---|---|---|---|
 | 智能缺陷管理 | [SRS v1.6](../requirements/SRS-DEFECT-INTELLIGENCE-001.md) | [BD v1.8](../basic-design/BD-DEFECT-INTELLIGENCE-001.md) | [DD v1.7](DD-DEFECT-INTELLIGENCE-001.md) | 专题测试设计见 DD §6 | [WBS v1.7](../architecture/DEFECT-WBS-2026-11-23.md)；源码/定向测试证据 dev@4f8cc2c8：CA-01/05 OPEN、CA-02/03 PARTIAL、CA-04 文档工作 COMPLETE；19 个单元与 18 个生命周期测试通过，4 个 PostgreSQL 用例 ignored；AC-DI-01～08 NOT_RUN |
-| 记忆范围与生命周期 | [SRS v0.3](../requirements/SRS-MEMORY-MANAGEMENT-001.md) | [BD v0.4](../basic-design/BD-MEMORY-MANAGEMENT-001.md) | [DD v0.3](DD-MEMORY-MANAGEMENT-001.md) | [TD v0.2](../test-design/TD-MEMORY-MANAGEMENT-001.md) | [Lane Workspace WBS v1.16](../architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md) Phase 10：设计产物与 10.7.1 独立复核完成；10.7.2 实施 OPEN，AC-MM-01..08 NOT_RUN |
+| 记忆范围与生命周期 | [SRS v0.3](../requirements/SRS-MEMORY-MANAGEMENT-001.md) | [BD v0.4](../basic-design/BD-MEMORY-MANAGEMENT-001.md) | [DD v0.3](DD-MEMORY-MANAGEMENT-001.md) | [TD v0.2](../test-design/TD-MEMORY-MANAGEMENT-001.md) | [Lane Workspace WBS v1.17](../architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md) Phase 10：设计与 10.7.1 复核完成；10.7.2 用户已授权并在实施，dev@dd938a23 contract slice 的 9/9 包级测试通过；完整 owner/storage/Runtime/UI 与 AC-MM-01..08 仍 OPEN/NOT_RUN |
+| Google 登录、多租户与成员授权 | [SRS v0.1](../requirements/SRS-GOOGLE-TENANT-AUTH-001.md) | [BD v0.1](../basic-design/BD-GOOGLE-TENANT-AUTH-001.md) | [DD v0.1](DD-GOOGLE-TENANT-AUTH-001.md) | [TD v0.1](../test-design/TD-GOOGLE-TENANT-AUTH-001.md) | [Lane Workspace WBS v1.17](../architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md) Phase 11；个人租户+团队邀请已决策；设计自审/实施/AC-GTA-01..13 OPEN/NOT_RUN |
 
 ## 缺陷管理验收边界
 
@@ -13,6 +14,6 @@
 
 ## Memory Phase 10 验收边界
 
-Phase 10 的 SRS/BD/DD/TD 设计产物及独立复核已完成；该状态只关闭文档设计与复核门，不表示功能已实现或授权实现。Memory 路由源码证据基线为 dev@e92ed619（含 437d700c）：Memory CRUD 已从 legacy 与 production router assembly 排除，`production_router` 源码含 GET/POST 404 回归断言；断言执行仍 NOT_RUN，且该证据不覆盖 scoped durable Memory capability 或部署 ingress/proxy 安全。
+Phase 10 的 SRS/BD/DD/TD 设计产物及独立复核已完成；用户已明确授权实施。dev@dd938a23 含 Memory versioned contract code slice；Rust 1.99.1 包级测试 9/9，clippy/fmt/CGG 通过。该证据只证明 DTO/contract slice，不表示 durable owner/storage、Runtime/UI 或完整功能验收已完成。Memory 路由源码证据基线为 dev@e92ed619（含 437d700c）：Memory CRUD 已从 legacy 与 production router assembly 排除，`production_router` 源码含 GET/POST 404 回归断言；断言执行仍 NOT_RUN，且该证据不覆盖 scoped durable Memory capability 或部署 ingress/proxy 安全。
 
 Project/Task Card/Canvas/Lane/Worktree 等 canonical owner API 与 currentness receipts、Memory Owner 持久化 schema/index/RLS、profile/KMS、Runtime snapshot 和 UI 接线仍 OPEN；目标 PostgreSQL/Neon、REST、浏览器 E2E、性能与生产验收均未完成。AC-MM-01..08 保持 NOT_RUN，缺少 owner、授权或持久化证据时继续 fail closed。

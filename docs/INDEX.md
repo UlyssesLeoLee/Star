@@ -5,12 +5,12 @@
 ## 顶层规范文档（canonical 入口）
 | 领域 | 入口 | 状态 | 说明 |
 |---|---|---|---|
-| 需求 | [requirements.md](requirements.md) + [专题要件总索引](requirements/README.md) | active | 主需求与专题入口；索引区分现行边界、历史记录和未完成验收。 |
+| 需求 | [requirements.md](requirements.md) + [专题要件总索引](requirements/README.md) | active | 主需求与专题入口；索引区分现行边界、历史记录和未完成验收；Google 多租户登录见 Phase 11。 |
 | 基本设计 | [basic-design.md](basic-design.md) + [基本设计总索引](basic-design/README.md) | active | 总册负责跨域契约，专题册负责单一设计入口；索引列出差异、验证与待对账项。 |
 | 详细设计 | [detailed-design/](detailed-design/) + 各 *-design.md | active | api/data/security/runtime/integration/ai-agent/external/internal/operation-design |
 | 数据设计 | [data-design.md](data-design.md) + [data-design/](data-design/) | active | db-design/ 仅 1 份补充表设计 |
 | 前端设计 | [frontend-design.md](frontend-design.md) + [frontend/design/](frontend/design/) | active | frontend-internal-01..04 为其子文档 |
-| 测试 / UAT | [test-design.md](test-design.md), [uat-design.md](uat-design.md), [uat-runbook.md](uat-runbook.md) | active | |
+| 测试 / UAT | [test-design.md](test-design.md), [test-design/](test-design/README.md), [uat-design.md](uat-design.md), [uat-runbook.md](uat-runbook.md) | active | 专题验收矩阵独立链接；Phase 10 Memory 与 Phase 11 Google 多租户均须保留 NOT_RUN 状态。 |
 | 统一语言 | [ubiquitous-language.md](ubiquitous-language.md) | active | |
 | Feature 审计 | [features/](features/) | active | F01–F17 逐 feature 现状审计（14 份，未跟踪待提交）；见 reports/PHASE-DELIVERY-SYNC-20261118.md §3 |
 | 计划 | [implementation-plans/](implementation-plans/) | active | 现行 WBS/实施计划 |

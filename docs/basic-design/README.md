@@ -23,7 +23,7 @@
 | 模板状态映射、并发草稿和授权实时推送 | [工作流模板基本设计](../design/BD-WORKFLOW-TEMPLATE-001.md)；跨域协作权威规则见总册 §16.78 | AC-WT-19、26、28、30～32；保留双方草稿，校验断线恢复、撤权和 CAS。 |
 | 任务 Agent、Function Calling、ReAct、流、多 Agent、提问、思考模式和 token 统计 | [Agent 核心基本设计](BD-AGENT-CORE-001.md)；Hook、Sandbox、Schedule 与协作契约分别引用现有专题 | FR-ARC-01～08 / AC-ARC-01～08；详细设计和生产执行验收待完成。 |
 | 聊天撤回、上下文排除与 IM1.0 接入 | [聊天与上下文控制基本设计](BD-CHAT-CONTEXT-CONTROL-001.md)，消息与 Context/Run owner 分别确认事实、fence 和回执 | FR-CC-001～014 / AC-CC-01～08；IM 可靠事件、跨 owner 竞态和真实部署均待验收。 |
-| 记忆 scope、晋升与失效 | [记忆范围与生命周期基本设计](BD-MEMORY-MANAGEMENT-001.md)，区分持久 scope 与 kind、source/Context/Run owner 责任、auth-first 检索、来源 lineage 和不可变 Run snapshot；Agent Runtime 引用同一 snapshot/ref 合同 | SRS/BD/DD/TD 设计产物及 WBS 10.7.1 独立复核已完成；Phase 10.7.2 的 owner/API、持久化、profile/KMS、Runtime/UI 实现仍 OPEN，AC-MM-01～08 全部 NOT_RUN，实施授权保持关闭。 |
+| 记忆 scope、晋升与失效 | [记忆范围与生命周期基本设计](BD-MEMORY-MANAGEMENT-001.md)，区分持久 scope 与 kind、source/Context/Run owner 责任、auth-first 检索、来源 lineage 和不可变 Run snapshot；Agent Runtime 引用同一 snapshot/ref 合同 | SRS/BD/DD/TD 设计产物及 WBS 10.7.1 独立复核已完成；用户已授权 Phase 10.7.2 实施。dev@dd938a23 的 Rust contract slice 包级测试 9/9，完整 owner/API、持久化、profile/KMS、Runtime/UI 实现仍 OPEN，AC-MM-01～08 全部 NOT_RUN。 |
 | Hook 配置与安全执行 | [Hook 基本设计 §8.4](../design/BD-MULTICA-HOOK-001.md#84-安全关键-hook-故障关闭策略)；设置只展示和编辑有效 HookSet，原生执行由 Rust 核心负责 | 检查 Project/Worktree 继承、Run 快照、typed 编辑、故障阻断和审计；localStorage 配置不证明执行。 |
 | Sandbox 不可降级、Agent/CLI 执行闭环 | [Sandbox 基本设计 §1.3](SANDBOX-BASIC-DESIGN-002.md#13-生产执行故障关闭与旧兼容路径)；总册 §16.16、16.17 | 无隔离/授权/预算/独立验证时执行关闭；故障注入、恢复及取消各自留证。 |
 | 无人值守和 Host/cluster 容量 | [Schedule 基本设计](../design/BD-AUTOMATION-SCHEDULE-API-001.md)、总册 §16.49～16.63 | 不可变 run-as 每次复验；各 owner 本地事务和 Host/cluster 独立预留；准备成功不等于执行。 |
@@ -35,3 +35,9 @@
 1. defect.* migration 文件已有 15 表及 RLS 源码声明，但目标 PostgreSQL/Neon 未执行；Lane/Worktree owner 绑定（CA-01）、Project 授权 currentness（CA-05）仍 OPEN。CA-03 的 request digest、typed receipt replay 与重放授权修正已集成到 dev@4f8cc2c8；CA-03 保持 PARTIAL，4 个 PG 用例 ignored。旧活跃回执最长 24 小时可能保留旧摘要，目标数据库是否存在此类记录未知；需调查兼容/滚动策略，不预设迁移。
 2. 本轮整理聚焦上一轮差异及冲突明确的专题。其余专题基本设计、所有详细设计和历史重复段落仍需按需求 ID 分批审计；不能把本索引视为全仓设计去重完成。
 3. 本次未运行产品测试、目标数据库、Vercel 部署、协作性能或生产环境验收；历史基线、当前源码核对结果和验收状态分别记录。
+
+## 新增专题设计入口
+
+| 需求 | 基本设计与边界 | 状态 |
+|---|---|---|
+| [Google 登录、多租户与成员授权 SRS](../requirements/SRS-GOOGLE-TENANT-AUTH-001.md) | [BD-GOOGLE-TENANT-AUTH-001](BD-GOOGLE-TENANT-AUTH-001.md)：外部身份以 issuer+sub 关联；首次登录创建个人 tenant；用户显式创建 team tenant，成员通过邀请加入；membership 与 Project ACL、平台操作员 grant 分离。 | 设计草案已建立；Phase 11 实施与 AC-GTA-01..13 均 OPEN/NOT_RUN；细节见 [DD](../detailed-design/DD-GOOGLE-TENANT-AUTH-001.md)、[TD](../test-design/TD-GOOGLE-TENANT-AUTH-001.md) 与 [WBS](../architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md)。 |
