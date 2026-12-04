@@ -227,7 +227,7 @@
 
 | 主表范围 | 详细 WBS / 证据入口 | 关闭核对重点 |
 |---|---|---|
-| 5.1.2 domain-* 真实数据接入与跨域 Saga | [缺陷管理 WBS](architecture/DEFECT-WBS-2026-11-23.md) | CA01–CA05 按 owner/阶段闭合；区分本地代码与测试、disposable PostgreSQL/Neon、当前授权、E2E 和生产证据 |
+| 5.1.2（缺陷子域） | [缺陷管理 WBS](architecture/DEFECT-WBS-2026-11-23.md) | 此入口仅覆盖缺陷 CA01–CA05；其他 domain-* 与跨域 Saga 必须分别补充其证据入口。缺陷项按 owner/阶段闭合，并区分本地代码与测试、disposable PostgreSQL/Neon、当前授权、E2E 和生产证据 |
 | 5.3.2 REST 后端接入 | [后端补全 WBS](architecture/2026-11-14-backend-support/WBS-BACKEND-SUPPORT-001.md) | 当前路由、owner 持久化、授权与真实端到端证据 |
 | 7.1–7.17 Worktree-first 平台 | [Worktree Group WBS](implementation-plans/WORKTREE-GROUP-NEXT-WBS-2026-10-18.md)、[Lane Workspace WBS](architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md)、[运行时平台 WBS](implementation-plans/WBS-PLATFORM-RUNTIME-DELTA-20261018.md)、[Run Lifecycle WBS](implementation-plans/WBS-RUN-LIFECYCLE-DELTA-20261018.md) | 逐 owner/阶段检查当前 dev；目标数据库、真实网络、恢复、授权与性能门禁不能由局部测试替代 |
 | 8.3–8.8 前端与桌面 | [UI 后续 WBS](implementation-plans/WBS-UI-PLAN-NEXT-20261022.md) | 已接入能力与预览/mock 区分；桌面发行、签名与辅助技术验收单独闭合 |

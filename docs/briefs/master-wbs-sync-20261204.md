@@ -35,6 +35,7 @@ This lane is independent from the active CA-04 and Memory Phase 10 documentation
 
 - Change the root WBS header’s evidence baseline to the exact verified `dev@4f8cc2c8e241b06294ac7e068b4e29b1c558053d` with date `2026-12-04`.
 - Add one row to `## 开放项详细 WBS 入口` for main-table scope `5.1.2` linking `architecture/DEFECT-WBS-2026-11-23.md`, with a closure checklist that distinguishes source/tests from PG/Neon, owner-currentness, and production proof.
+- Label that row `5.1.2（缺陷子域）` or equivalent; the defect WBS covers CA01–CA05 only. Other `domain-*` work and cross-domain Saga need their own evidence entries.
 - Keep `5.1.2` open. Do not change unrelated WBS rows or infer completion from a passing unit/in-memory test.
 - Add a concise dated note beneath the index table if needed to state the CA-03 proof tier and old receipt investigation risk. Keep old target gates explicit.
 - Avoid editing or duplicating detailed CA01–CA05 statuses; the detailed WBS is authoritative for those sub-items.
