@@ -1,6 +1,6 @@
 # TD-GOOGLE-TENANT-AUTH-001 — Google 登录、多租户与成员授权测试设计
 
-> 版本：v0.1，2026-12-04；状态：计划；全部 AC-GTA-01..13 为 NOT_RUN。
+> 版本：v0.2，2026-12-04；状态：计划；全部 AC-GTA-01..13 为 NOT_RUN。实现切片的 Rust library check 通过，但不是测试证据。
 > 需求：[SRS](../requirements/SRS-GOOGLE-TENANT-AUTH-001.md)；设计：[BD](../basic-design/BD-GOOGLE-TENANT-AUTH-001.md)、[DD](../detailed-design/DD-GOOGLE-TENANT-AUTH-001.md)；计划：[Phase 11 WBS](../architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md)。
 
 ## §1 测试层级和证据边界
@@ -13,14 +13,14 @@
 
 | AC | 主要用例 | 负向/故障注入 | 必需证据 |
 |---|---|---|---|
-| AC-GTA-01 | valid token 登录 | bad signature/issuer/aud/expired/unverified email/JWKS down | verifier + HTTP |
+| AC-GTA-01 | valid token 登录 | bad signature/issuer/aud/expired/unverified email/mismatched azp/JWKS down | verifier + HTTP |
 | AC-GTA-02 | 同 sub 更新 email | 不同 sub 同邮箱、issuer 不同同 sub | unique identity + service |
 | AC-GTA-03 | 首次与并发登录 | 同时事务冲突、提交响应丢失后重试 | PG transaction test |
 | AC-GTA-04 | 返回稳定个人 tenant | membership suspended 或 owner 查询超时 | service + HTTP |
-| AC-GTA-05 | 创建/列出/撤销邀请 | raw token 查库不存在；expired/revoked/reused | PG + authorization |
+| AC-GTA-05 | 创建/列出/撤销邀请与 recipient preview | raw token 查库不存在；expired/revoked/reused/wrong email preview | PG + authorization + HTTP |
 | AC-GTA-06 | 邀请者 email 精确匹配 | unverified/mismatched/changed email；wrong tenant token | HTTP + identity test |
 | AC-GTA-07 | 当前 membership session | revoke/status change/generation bump 后旧 JWT 请求 | extractor + HTTP |
-| AC-GTA-08 | active tenant 切换 | 任意 tenant_id、伪造 role/generation、stale membership | HTTP claim assertions |
+| AC-GTA-08 | `POST /api/v1/auth/tenant` active tenant 切换 | 任意 tenant_id、伪造 role/generation、stale membership | HTTP claim assertions |
 | AC-GTA-09 | tenant admin 与 operator 隔离 | STAR_ADMIN_EMAIL、域名、普通邀请、tenant owner 伪造平台角色 | authz matrix |
 | AC-GTA-10 | tenant 隔离 | 两 tenant 下 SELECT/INSERT/UPDATE/DELETE 与 cross-tenant FK | disposable PostgreSQL RLS |
 | AC-GTA-11 | 浏览器完整流程 | API down、401、403、empty memberships、过期 invite | browser E2E + screenshots/log |
@@ -37,6 +37,8 @@
 6. migration 二次运行保持 schema fingerprint/权限不扩大；非授权 tenant fixture 不能读写另一个 tenant 的事实。
 7. tenant creation policy 未配置/禁止/超额时拒绝，不产生孤儿 tenant 或 owner membership。
 
+API-specific requirements: `POST /api/v1/auth/google` accepts `{id_token}` only; `/auth/tenants` team creation accepts `{name,idempotency_key}`; `/auth/invitations/preview` requires a current Star session and `{token}`; `/auth/invitations/accept` requires a current Star session plus `{token,id_token}` and must verify same Google subject/email again. Auth responses must have `Cache-Control: no-store`; body >32 KiB is rejected.
+
 ## §4 Gate 顺序
 
 1. Rust 单元/集成：cargo test -p star-api-rest --all-targets -j 4 与 adapter 所需包；CI baseline Rust 1.99.1。
@@ -47,4 +49,4 @@
 
 ## §5 当前状态
 
-本测试设计是计划，当前未运行本表测试。AC-GTA-01..13 = NOT_RUN；目标数据库、既有数据与浏览器/Google 配置尚无本文件可引用的实测证据。
+本测试设计是计划，当前未运行本表测试。`cargo check -p star-pg-adapter -p star-api-rest --lib -j 4` 仅证明所选 Rust libraries 可编译；不证明测试行为。AC-GTA-01..13 = NOT_RUN；目标数据库/RLS/grants、既有数据与浏览器/Google 配置均无本文件可引用的实测证据。

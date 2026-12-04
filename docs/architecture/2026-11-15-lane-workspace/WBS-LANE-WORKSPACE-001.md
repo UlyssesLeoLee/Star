@@ -5,7 +5,7 @@ MERGE (self:File {path:"docs/architecture/2026-11-15-lane-workspace/WBS-LANE-WOR
 */
 # WBS-LANE-WORKSPACE-001 — Lane 工作空间收敛与授权上下文统一
 
-> 当前版本：v1.17（2026-12-04）。Phase 10 设计与独立复核完成，实施已获用户授权并进行中；当前仅有记忆契约代码切片及其定向测试证据，完整 owner/storage/Runtime/UI 验收与 AC-MM-01..08 仍 OPEN/NOT_RUN。Phase 11 新增 Google OIDC、多租户和多用户需求，基于个人租户+团队邀请决策；设计草案已形成，实施与 AC-GTA-01..13 仍 OPEN/NOT_RUN。
+> 当前版本：v1.20（2026-12-04）。Phase 10 设计与独立复核完成，实施进行中；完整 owner/storage/Runtime/UI 验收与 AC-MM-01..08 仍 OPEN/NOT_RUN。Phase 11 Google 多租户已有 Rust/PG/frontend 代码切片并通过定向 Rust `cargo check`；Google verifier 单测 6/6 通过。需求/设计/WBS 索引同步和独立代码复核完成。复核发现 Project authorization 未接通：Google JWT 仅带 Worktree scopes 且 `projects` 为空，而现有 Project 页面/缺陷路径依赖 Project role owner 事实或 claims；Project owner currentness API、目标 DB/OAuth/browser/integration tests 与 AC-GTA-01..13 仍 OPEN/NOT_RUN。
 
 日期: 2026-11-15 · 触发: 用户 8 大部分需求 (产品导航/Lane 上下文、工作空间布局、看板收敛、
 Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施验收)
@@ -123,17 +123,19 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
   - [◐] 10.7.2 Owner/profile/storage 实施与 AC-MM-01..08 — 用户已授权实施；OPEN / AC NOT_RUN。dev@dd938a23 已包含六 scope、kind、owner/source 引用、proposal/revision/receipt、profile pin、retrieval bound 与 Run snapshot 的 Rust contract slice；star-memory 定向测试 9/9、clippy 和 fmt 通过。此切片不提供数据库、currentness owner、RLS/KMS、Runtime/UI 或产品闭环。下一步仍须完成 canonical owner API/currentness receipts、持久 schema/index/RLS、profile/KMS、Run Runtime 与 UI 接线，并取得目标 PostgreSQL/部署、安全/故障/性能/AC-MM-01..08 证据。
     - [x] 10.7.2.1 Memory versioned contract code slice — 六类持久 scope、五类 kind、source generation/encrypted payload reference、policy/revision/expiry、candidate/revision/operation receipts、profile pin、retrieval budget 与 Run snapshot DTO 已落入 star-memory。Rust 1.99.1: cargo test -p star-memory --all-targets -j 4 9/9；cargo clippy -p star-memory --all-targets -j 4 -- -D warnings、cargo fmt -p star-memory -- --check 与 CGG 检查通过。证据仅证明本地代码切片和包级门禁，不关闭任何 AC-MM；数据库/owner/API/Runtime/UI/目标环境保持 OPEN。
 
-### Phase 11 — Google OIDC、多租户与多用户（已纳入 WBS / 设计草案 / 实施 OPEN）
+### Phase 11 — Google OIDC、多租户与多用户（代码切片已实现 / 验收 OPEN）
 
 > 来源：用户明确要求把支持 Google 登录的多租户多用户体系纳入 WBS 并实施；用户选择“Google 首次登录创建个人租户 + 团队租户邀请加入”。专题要件：[SRS-GOOGLE-TENANT-AUTH-001](../../requirements/SRS-GOOGLE-TENANT-AUTH-001.md) FR-GTA-001..013 / AC-GTA-01..13；[BD](../../basic-design/BD-GOOGLE-TENANT-AUTH-001.md)、[DD](../../detailed-design/DD-GOOGLE-TENANT-AUTH-001.md)、[TD](../../test-design/TD-GOOGLE-TENANT-AUTH-001.md)。这是新需求，不追溯改写旧 Google 登录记录。Google OIDC 的稳定 sub 与后端 ID-token 验证规则见 SRS §4 官方来源。新增设计不代表源码、迁移、环境或验收完成。
 
-- [◐] 11.1 需求、基本/详细/测试设计与跨索引追踪 — 已建立 FR/AC 草案和设计骨架；索引同步、架构自审与独立复核待完成。明确 (issuer, sub) 身份键；首次登录幂等创建个人租户+owner membership；team tenant 显式创建、成员仅通过邀请加入；tenant membership 与 Project owner ACL 分离；平台操作员不由 email/tenant-admin 推导。所有 AC 初始 NOT_RUN。
-- [ ] 11.2 Identity/Tenant Owner 与 PostgreSQL 数据模型 — 建立 external identity、user、tenant、membership、invitation、platform grant 版本化 owner contract；事务内幂等 onboarding/team 创建、membership generation、单次邀请消费、撤权审计；逐表 W/T/M、owner grants、FORCE RLS、least-privilege tests。未知目标数据库/旧数据不假设为空。
-- [ ] 11.3 Google OIDC 登录与 personal tenant onboarding — 复用现有 JWKS/token verifier；移除固定 tenant 与邮箱 admin 角色；以 (issuer, sub) 原子关联 user；为首次/并发/重试登录固定同一 personal tenant 和 owner membership。
-- [ ] 11.4 团队邀请与成员生命周期 — owner/admin 授权创建邀请；高熵 token 只存 hash，通过第一方 URL fragment 一次返回并在前端清除地址栏；过期/撤销/单次消费；接受时重新验证 Google verified email；成员角色/状态变化递增 generation。
-- [ ] 11.5 Session、tenant switch 与请求级 currentness — JWT 固定 membership_id/generation/auth_provider；所有受保护请求与 AuthenticatedUser、AuthenticatedDeviceContext、GoogleUser 等 auth extractors 在线复验当前 membership 和角色；设备绑定仍独立复验；owner 超时 fail closed；历史 placeholder session 通过显式拒绝或已审查迁移处理。
-- [ ] 11.6 前端登录、租户切换和邀请 UI — 登录后显示服务端 active tenants；选择 tenant 由 API 签发新 session；邀请创建/撤销/接受接入真实 API；不得以本地 seed 冒充用户或成员事实。
-- [ ] 11.7 安全与验收 — 执行 SRS AC-GTA-01..13，覆盖 OIDC claims、并发 onboarding、team 创建、token 单次消费、即时撤权、tenant/RLS 隔离、Project 权限分离、邮件/日志隐私、legacy migration、浏览器完整流与目标环境。缺少目标 DB/真实 OAuth 配置证据时相应 AC 保持 NOT_RUN。
+- [◐] 11.1 需求、基本/详细/测试设计与跨索引追踪 — SRS/BD/DD/TD、requirements/basic/detailed/test 索引和本 WBS 已同步为个人租户+团队邀请策略；独立要件与规范审查完成，AC-GTA-01..13 均 NOT_RUN。审查确认 Google 登录尚未接通 Project owner 当前授权链，修复与跨文档再收敛仍 OPEN。
+- [◐] 11.2 Identity/Tenant Owner 与 PostgreSQL 数据模型 — `crates/star-pg-adapter/src/repository/google_tenant_auth.rs` 提供 owner port/SQLx 事务；`db/migrations/2026-12-04-google-tenant-auth.sql` 建立 identity、tenant、membership、invitation、platform grant、audit、W/T/M、FORCE RLS 与 trigger。已编译通过；目标库 migration、应用角色 grants/BYPASSRLS、逐表 non-superuser RLS/并发验收及历史数据 inventory 仍 OPEN/NOT_RUN。
+- [◐] 11.3 Google OIDC 登录与 personal tenant onboarding — `crates/star-api-rest/src/auth/google.rs` 移除 placeholder 默认授权与邮箱 admin 推导；使用 (issuer, subject hash) 绑定，首次登录经 owner 事务获取稳定 personal tenant + owner membership 并签发 membership-bound JWT。定向 Rust `cargo check` 通过；Google verifier claim/unit tests 6/6 通过，但并发 onboarding DB 与真实 Google app 环境仍 NOT_RUN。
+- [◐] 11.4 团队邀请与成员生命周期 — 管理员创建/列出/撤销邀请和成员；只存 SHA-256 token hash，7 日有效，链接一次返回；preview 展示邀请 email/team，接受时 fresh Google 验证同一 subject 与 verified email；owner revoke/接受事务与 generation trigger 已实现。自动邮件、rate limiting、目标 PG 与 concurrency tests 未接入/未运行；链接需管理员安全转发。
+- [◐] 11.5 Session、tenant switch 与请求级 currentness — JWT 固定 provider/tenant/membership/generation；生产 app 全局 middleware 在线复验 Google membership，GoogleUser 管理 extractor 同样 fail closed；device binding 检查保持独立；旧 placeholder session 明确拒绝。**已知集成缺口**：当前 Google JWT 仅有 `worktree:read worktree:write`，且 Project membership claims 为空；`GET /api/v1/projects` 需要 `project:read`，缺陷授权从 JWT Project 列表取范围，因此即使 Project owner 已授权的用户也不能完成对应 Project 流程。不得用 tenant membership 推导 Project ACL，也不得以短期 JWT snapshot 代替 owner currentness；必须接通版本化 Project owner 当前授权 API 后再开放。当前代码已编译；端到端 401/403、撤权时效、其它 extractor 与浏览器流验收未运行。
+- [◐] 11.6 前端登录、租户切换和邀请 UI — `frontend/src/app/login/page.tsx`、`invitations/accept/page.tsx`、GoogleTenantManagement/Switcher 与 auth client 接入真实 API；401 清会话、403 保留；team 创建需显式配置，token/ID token 留内存，不以 seed 冒充授权数据。frontend typecheck、浏览器可用性与目标 OAuth 配置仍 OPEN/NOT_RUN。
+- [ ] 11.7 安全与验收 — AC-GTA-01..13 全部 NOT_RUN；未执行 Google OIDC/并发 onboarding/team quota/invitation replay/即时撤权/RLS 与 Project owner 隔离/浏览器测试。独立审查发现 Project owner currentness API 尚未接通，Google JWT 缺 Project scopes/claims 导致 Project 列表和缺陷路径无法由新会话使用；该权限边界须由 Project owner 提供当前事实，禁止用 tenant membership 或 JWT snapshot 绕过。当前实现有 no-store、32 KiB body、邀请 token 64-hex 与 Google ID token 16 KiB 限制，但没有 distributed rate limiter。
+
+**Phase 11 实施门禁与差异**：rebased implementation worktree 的 `cargo check -p star-pg-adapter -p star-api-rest --lib -j 4` 退出码 0；`cargo test -p star-api-rest -p star-pg-adapter --lib -j 4 google` 退出码 0，其中 `star-api-rest` Google verifier 用例 6/6 通过、`star-pg-adapter` 命中 0 个用例（不作为 adapter 测试证据）；输出包含仓库 warnings。实现脚本 preflight、`git diff --check` 与修改 Rust 文件定向 `rustfmt --check` 通过。未运行 frontend typecheck、migration、数据库、真实 OAuth 或浏览器验收。团队创建默认关闭；只有 `STAR_TEAM_TENANT_CREATION_ENABLED=true` 且 `STAR_TEAM_TENANT_MAX_PER_USER` 为 1..100 整数才开放，限额在事务内校验。Schema migration 尚未 apply，程序启动也不自动 apply；目标 app DB role/grants 未知。平台 operator grant 有持久化和 live read，但无授权发放/撤销 API 或 runbook。旧 placeholder JWT 被拒绝，但没有旧身份/资源归属 inventory。Project canonical owner 当前授权 API 尚未实现/接线，不能把项目权限塞入 tenant roles 或 JWT snapshot。invite 邮件服务、distributed rate limiting 和 frontend/browser 完整验收仍须后续 WBS lane。
 
 ## 2. 关键决策 (实施中记录)
 
@@ -166,3 +168,6 @@ Canvas 关系图、聊天/状态/Team、会话授权、状态可读性、实施�
 | 2026-12-04 | v1.15 | 记录 P1/P2 文档独立复核与整改完成，勾选 10.7.1；拆分并保留 10.7 总项、10.7.2 owner/profile/storage 实施及全部 AC 为 OPEN/NOT_RUN | 父代理及独立 agent 复核 |
 | 2026-12-04 | v1.16 | 记录 Phase 10 lane rebase 后的等价提交 `0260a2e1`，保持 10.7.2 实施与全部 AC 门禁开放 | Mavis 接手审核 |
 | 2026-12-04 | v1.17 | 按用户授权启动 Phase 10 实施，记录 dev@dd938a23 Memory contract slice 与 9/9 包级测试证据但保留完整 AC 门；新增 Phase 11 Google OIDC/多租户/多用户及“个人租户+团队邀请”决策、需求/设计/测试追踪，全部产品验收保持 OPEN/NOT_RUN | 用户要求实施；Mavis 接手审核 |
+| 2026-12-04 | v1.18 | 记录 Google tenant auth Rust/PG/frontend 源码切片和定向 cargo check 证据；同步实际 API/schema/currentness/config/隐私边界；保留所有 AC-GTA、目标 DB/RLS/grants、OAuth、rate limit、platform grant bootstrap、Project owner、browser 与真实环境门禁为 OPEN/NOT_RUN | 用户授权实施；Mavis 接手审核 |
+| 2026-12-04 | v1.19 | 记录独立要件/规范复核：Google session 尚无 Project owner 当前授权链，Project 列表与 defect Project scope 无法使用；明确不得以 tenant membership 或 JWT snapshot 替代 canonical owner currentness，并保持 Phase 11 与所有 AC 开放 | 独立 Phase 11 代码审查 |
+| 2026-12-04 | v1.20 | 追加 `cargo test` 证据：Google verifier 6/6；明确 adapter 同命令 0 项匹配不算测试覆盖；更新 Phase 11 验证摘要，所有集成与环境 AC 仍开放 | 本地定向验证；Mavis 接手审核 |

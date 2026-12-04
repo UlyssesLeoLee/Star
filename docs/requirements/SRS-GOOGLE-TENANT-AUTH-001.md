@@ -1,6 +1,6 @@
 # SRS-GOOGLE-TENANT-AUTH-001 — Google 登录、多租户与成员授权
 
-> 版本：v0.1，2026-12-04；状态：Draft / 实施需求基线；所有 AC 初始为 NOT_RUN。本文定义目标行为，不证明当前代码、数据库、部署或目标数据已满足。
+> 版本：v0.2，2026-12-04；状态：实施需求基线；Phase 11 已有代码切片，AC-GTA-01..13 仍 NOT_RUN。本文定义目标行为，不证明当前代码、数据库、部署或目标数据已满足。
 > 用户决策：首次 Google 登录创建个人租户；团队租户只通过邀请加入。
 > 设计：[基本设计](../basic-design/BD-GOOGLE-TENANT-AUTH-001.md)、[详细设计](../detailed-design/DD-GOOGLE-TENANT-AUTH-001.md)、[测试设计](../test-design/TD-GOOGLE-TENANT-AUTH-001.md)；[Phase 11 WBS](../architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md)。
 
@@ -26,7 +26,7 @@
 
 | ID | 需求 |
 |---|---|
-| FR-GTA-001 | 后端必须验证 Google ID token 的签名、允许的 issuer、配置的 audience、过期时间和 email_verified=true；无效或配置缺失时 fail closed。 |
+| FR-GTA-001 | 后端必须验证 Google ID token 的签名、允许的 issuer、配置的 audience、过期时间和 email_verified=true；若提供 azp 则必须匹配配置的 client id；无效或配置缺失时 fail closed。 |
 | FR-GTA-002 | 外部身份必须以 (issuer, sub) 唯一绑定 Star user。邮箱、显示名可更新，不得用于合并或替换外部身份主键。 |
 | FR-GTA-003 | 首次有效登录必须在一个可重试、幂等的持久 owner 事务内建立/取得 user、个人 tenant 和 owner membership；并发登录最终只有一套身份事实。 |
 | FR-GTA-004 | 登录成功后必须返回当前 user 可用的 active tenant memberships；选定租户必须来自服务端当前成员资格，切换租户由服务端签发绑定该 membership 的新 Star JWT。 |
@@ -46,7 +46,7 @@
 
 | AC | 验收 |
 |---|---|
-| AC-GTA-01 | 有效 Google token 可登录；签名、issuer、audience、expiry、email_verified 任一无效均拒绝，且日志不含 token/email。 |
+| AC-GTA-01 | 有效 Google token 可登录；签名、issuer、audience、expiry、email_verified 或存在但不匹配的 azp 任一无效均拒绝，且日志不含 token/email。 |
 | AC-GTA-02 | 同一 (issuer, sub) 即使邮箱变化仍命中同一 user；不同 subject 即使共享邮箱也不合并。 |
 | AC-GTA-03 | 首次登录与并发重放只产生一个 Star user、一个个人 tenant 和一个 owner membership；失败可安全重试。 |
 | AC-GTA-04 | 已有 user 重登保持个人 tenant 稳定；tenant 列表仅包含服务端当前 active membership。 |

@@ -40,4 +40,4 @@
 
 | 需求 | 基本设计与边界 | 状态 |
 |---|---|---|
-| [Google 登录、多租户与成员授权 SRS](../requirements/SRS-GOOGLE-TENANT-AUTH-001.md) | [BD-GOOGLE-TENANT-AUTH-001](BD-GOOGLE-TENANT-AUTH-001.md)：外部身份以 issuer+sub 关联；首次登录创建个人 tenant；用户显式创建 team tenant，成员通过邀请加入；membership 与 Project ACL、平台操作员 grant 分离。 | 设计草案已建立；Phase 11 实施与 AC-GTA-01..13 均 OPEN/NOT_RUN；细节见 [DD](../detailed-design/DD-GOOGLE-TENANT-AUTH-001.md)、[TD](../test-design/TD-GOOGLE-TENANT-AUTH-001.md) 与 [WBS](../architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md)。 |
+| [Google 登录、多租户与成员授权 SRS v0.2](../requirements/SRS-GOOGLE-TENANT-AUTH-001.md) | [BD-GOOGLE-TENANT-AUTH-001 v0.2](BD-GOOGLE-TENANT-AUTH-001.md)：外部身份以 issuer+sub 关联；首次登录创建个人 tenant；用户显式创建 team tenant，成员通过邀请加入；membership 与 Project ACL、平台操作员 grant 分离。 | Rust/PG/frontend 实现切片已建立，定向 library compile 通过；AC-GTA-01..13 与数据库/OAuth/browser 验收仍 NOT_RUN；细节见 [DD](../detailed-design/DD-GOOGLE-TENANT-AUTH-001.md)、[TD](../test-design/TD-GOOGLE-TENANT-AUTH-001.md) 与 [WBS](../architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md)。 |

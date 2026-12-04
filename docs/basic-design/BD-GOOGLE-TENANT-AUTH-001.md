@@ -1,6 +1,6 @@
 # BD-GOOGLE-TENANT-AUTH-001 — Google 登录、多租户与成员授权基本设计
 
-> 版本：v0.1，2026-12-04；状态：Draft / 实施基线候选；所有 AC NOT_RUN。
+> 版本：v0.2，2026-12-04；状态：代码切片已建立并通过定向 Rust 编译；所有 AC NOT_RUN。
 > 上游：[SRS-GOOGLE-TENANT-AUTH-001](../requirements/SRS-GOOGLE-TENANT-AUTH-001.md)；下游：[详细设计](../detailed-design/DD-GOOGLE-TENANT-AUTH-001.md)、[测试设计](../test-design/TD-GOOGLE-TENANT-AUTH-001.md)、[Phase 11 WBS](../architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md)。
 
 ## §0 目标、边界与复用
@@ -24,7 +24,7 @@ Google OIDC 适配器只验证外部断言并标准化 (issuer, sub, verified_em
 
 ### 2.1 Google 登录与个人租户
 
-验证 ID token 的签名、issuer、audience、expiry、email_verified → 以 (issuer, sub) 在 owner 事务中解析/创建外部身份与 user → 首次创建时同时创建个人 tenant 和 owner membership → 读取 active memberships → 选择个人 tenant 或由客户端明确请求的 active tenant → 返回绑定 membership_id/generation 的 Star JWT。任何写入或当前性读取无法确认时不签发 token。
+验证 ID token 的签名、issuer、audience、expiry、email_verified（有 `azp` 时匹配 client id）→ 以 (issuer, sub) 在 owner 事务中解析/创建外部身份与 user → 首次创建时同时创建个人 tenant 和 owner membership → 返回绑定 membership_id/generation 的 Star JWT。tenant 切换另走服务端选择 API，仅可选择当前 active membership。任何写入或当前性读取无法确认时不签发 token。
 
 ### 2.2 团队邀请
 
@@ -32,11 +32,11 @@ Google OIDC 适配器只验证外部断言并标准化 (issuer, sub, verified_em
 
 ### 2.3 创建团队 tenant
 
-当前用户显式请求创建团队 tenant → 平台 owner/policy 校验启用状态与资源限制 → 同一 tenant owner 事务创建 team tenant 和 active owner membership → 返回该 tenant 的当前 membership session。任一 policy 或持久化事实未知时不创建。
+当前用户显式请求创建团队 tenant → 平台配置校验启用状态与每用户上限 → 同一 tenant owner 事务串行检查 quota 并创建 team tenant 和 active owner membership → 返回该 tenant 的当前 membership session。当前实现默认关闭；只有 `STAR_TEAM_TENANT_CREATION_ENABLED=true` 且 `STAR_TEAM_TENANT_MAX_PER_USER` 为 1..100 整数时开启。任一 policy 或持久化事实未知时不创建。
 
 ### 2.4 租户切换和撤权
 
-客户端从 /auth/tenants 取得服务端 membership 列表；选择 tenant 后，服务端重新检查 active status/role/generation 并签发新 Star JWT。每个受保护 API 请求及所有 auth extractor 都在线核验 Google membership 当前性，包含 /auth/me 和设备绑定路由。禁用/撤销/role 变化会递增 generation；旧 JWT 不因未过期继续生效。当前性 owner 不可用时 fail closed。
+客户端从 `/api/v1/auth/tenants` 取得服务端 membership 列表；通过 `/api/v1/auth/tenant` 选择 tenant 后，服务端重新检查并签发新 Star JWT。生产 app 的全局请求 middleware 对所有 Google JWT 在线核验 membership 当前性；GoogleUser auth 管理 extractor 也执行 owner 检查，设备绑定路由继续独立检查 device。禁用/撤销/role 变化会递增 generation；旧 JWT 不因未过期继续生效。当前性 owner 不可用时 fail closed。
 
 ## §3 数据与授权边界
 
@@ -61,6 +61,8 @@ JWT 扩展 membership_id 与 membership_generation，角色来自该 tenant 的 
 - 401 表示会话/成员关系无效，应清除本地 Star session；403 表示成员 active 但对当前 tenant action 不足，不改变身份。
 - Project 列表/操作仍走 Project owner；tenant selector 不作为 Project ACL。
 
+实现切片已对 auth router 加 `Cache-Control: no-store, max-age=0`，请求 body 限制为 32 KiB；邀请 token 为 64 位 hex，接受请求中的 Google ID token 不超过 16 KiB。当前没有 rate limiter、自动邀请邮件或 operator grant provisioning runbook；team tenant creation 若未设置上述两项环境变量保持禁用。
+
 ## §5 验收追踪
 
-详细路由、表约束和用例映射在 DD/TD。AC-GTA-01..13 初始均 NOT_RUN；local Rust/frontend/ephemeral PostgreSQL 测试与目标 PostgreSQL/Neon、既有数据迁移、部署登录链路是不同证据。未完成 currentness、RLS 或 target data gate 时不宣称多租户生产可用。
+详细路由、表约束和用例映射在 DD/TD。Rust `cargo check -p star-pg-adapter -p star-api-rest --lib -j 4` 已通过，但 AC-GTA-01..13 仍 NOT_RUN；没有运行 Rust tests、frontend typecheck/browser、目标 PostgreSQL/Neon/RLS/grants、OAuth 或既有数据迁移。编译成功不证明登录部署或多租户生产可用。

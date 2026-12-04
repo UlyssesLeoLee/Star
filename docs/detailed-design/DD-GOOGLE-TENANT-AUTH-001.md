@@ -1,11 +1,11 @@
 # DD-GOOGLE-TENANT-AUTH-001 — Google 登录、多租户与成员授权详细设计
 
-> 版本：v0.1，2026-12-04；状态：Draft / 实施基线候选；实现与所有 AC NOT_RUN。
+> 版本：v0.2，2026-12-04；状态：实施代码切片已建立；Rust REST/PG adapter 定向 `cargo check` 通过；所有 AC-GTA-01..13 仍 NOT_RUN。
 > 上游：[SRS](../requirements/SRS-GOOGLE-TENANT-AUTH-001.md)、[BD](../basic-design/BD-GOOGLE-TENANT-AUTH-001.md)；测试：[TD](../test-design/TD-GOOGLE-TENANT-AUTH-001.md)。
 
 ## §0 证据边界
 
-本设计描述预期接口和事务，不能证明代码存在。当前 auth/google.rs 已校验 Google JWKS、issuer/audience、过期和 email_verified；但每个 Google user 被映射到同一 placeholder tenant，role 由配置邮箱推导，且无持久本地 membership。生产数据库身份/数据、RLS 权限、邮件投递和历史 token 当前状态未知。
+当前实施工作树已在 `auth/google.rs` 接入 Google RS256/JWKS 验证、issuer/audience/expiry/email_verified 校验、可选 `azp` 匹配、持久 membership onboarding 与 session；`google_tenant_auth.rs` 提供 PostgreSQL owner；`2026-12-04-google-tenant-auth.sql` 定义数据模型/RLS；前端已接入登录、tenant 切换、邀请和成员管理。`cargo check -p star-pg-adapter -p star-api-rest --lib -j 4` 通过。此证据不覆盖运行时 PostgreSQL、RLS/grants、完整编译/test、浏览器、真实 Google OAuth、历史数据或部署；AC-GTA-01..13 仍 NOT_RUN。
 
 ## §1 模块与接口
 
@@ -15,50 +15,58 @@
 | Identity/Tenant Membership application service | onboarding、tenant list/select、invite lifecycle、membership generation、Star JWT 签发前复验 | Google token 生命周期、Project membership |
 | Identity/Tenant repository port | 在 owner 事务内执行唯一身份绑定、幂等创建、CAS/generation、邀请一次性消费 | 跨 owner 事务写入 |
 | PostgreSQL adapter | migration、SQLx persistence、RLS/owner roles、参数化查询 | 在业务 handler 中绕过 port 写表 |
-| Auth extractors（AuthenticatedUser、AuthenticatedDeviceContext、GoogleUser） | 共用 Star JWT 与 current membership 检查；需要时另行检查设备绑定；产生经过当前性检查的 AuthUser | 仅凭 JWT role/tenant claims 作最终授权 |
+| 生产请求 currentness middleware | 在生产 router 的每个带有效 Google JWT 请求上复验当前 membership；身份 owner 不可用时 503 fail closed | 代替 route extractor 的认证或设备绑定 |
+| Auth extractors（GoogleUser、AuthenticatedUser、AuthenticatedDeviceContext） | GoogleUser 对 auth 管理路由独立验证 JWT/current membership；生产全局 middleware 在其他路由执行同一 membership owner 检查；device extractor 继续单独复验设备绑定 | 仅凭 JWT role/tenant claims 作最终授权 |
 | Web auth client/UI | 登录、租户选择、邀请 UI 和 session 更新 | 生成/编辑 JWT claims |
 
 ## §2 API 契约
 
 | Method / path | 输入 | 成功行为 | 关键拒绝 |
 |---|---|---|---|
-| POST /api/v1/auth/google | {id_token, tenant_id?} | OIDC 验证；确保本地 account/personal tenant；默认签发个人 tenant 会话或当前 active tenant 会话 | GOOGLE_AUTH_NOT_CONFIGURED, GOOGLE_TOKEN_INVALID, IDENTITY_OWNER_UNAVAILABLE |
-| GET /api/v1/auth/tenants | Star Bearer | 返回当前 user active memberships 与安全展示字段 | 401 当前会话/成员失效 |
-| POST /api/v1/auth/tenants/select | {tenant_id} | 重查 membership 后签发新 Star JWT；响应含 user/session metadata | 403 TENANT_MEMBERSHIP_REQUIRED |
-| POST /api/v1/auth/tenants | {name} | 按当前 platform creation policy 原子创建 team tenant+owner membership，并返回 session | TENANT_CREATION_DISABLED, TENANT_LIMIT_REACHED |
-| POST /api/v1/tenants/{tenant_id}/invitations | {email, role, expires_in} | tenant owner/admin 创建；返回 opaque invitation id、URL/token 一次 | 403, 409, 422 |
-| GET /api/v1/tenants/{tenant_id}/invitations | Star Bearer | 授权管理员读取未消费邀请的非秘密元数据 | 403 |
-| DELETE /api/v1/tenants/{tenant_id}/invitations/{id} | Star Bearer | revoke；不得返回或恢复原 token | 403, 404 |
-| POST /api/v1/auth/invitations/accept | {id_token, invitation_token} | 重新验证 Google；校验 recipient；原子接受；返回可用 tenant membership | GOOGLE_TOKEN_INVALID, INVITATION_INVALID, INVITATION_EXPIRED, INVITATION_EMAIL_MISMATCH, INVITATION_ALREADY_USED |
-| GET /api/v1/auth/me | Star Bearer | 回显当前 user/tenant/membership generation 与角色 | membership 当前性失败时 401 |
+| POST /api/v1/auth/google | `{id_token}` | 验证 OIDC；幂等建立/取得 personal tenant owner membership；签发其 session | 503 未配置/owner 不可用；401 token 无效 |
+| GET /api/v1/auth/tenants | Star Bearer | 当前用户 active memberships 与 `team_creation_enabled` | 401 session/member 无效 |
+| POST /api/v1/auth/tenant | `{tenant_id}` | 仅从服务端 active memberships 选择，并签发新 Star JWT | 404 不属于当前用户的 tenant |
+| POST /api/v1/auth/tenants | `{name,idempotency_key}` | 显式创建 team tenant+owner membership 并签发 session；受环境配置与事务 quota 限制 | 403 未启用/超出 policy；409 冲突 |
+| GET /api/v1/auth/memberships | Star Bearer | 列出当前 active tenant 成员；仅 owner/admin 可读 | 403 无管理权限 |
+| POST /api/v1/auth/invitations | `{email,role}` | owner/admin 创建 7 日邀请；响应一次性返回 64-hex raw token | 400 invalid role/email；403 无权 |
+| GET /api/v1/auth/invitations | Star Bearer | 当前 tenant 的未过期 pending 邀请，不含 token | 403 无管理权限 |
+| POST /api/v1/auth/invitations/preview | `{token}` + Star Bearer | 只对当前 verified email 匹配的邀请返回 email/team/role/expiry，供提交前确认 | 404 不匹配、无效或不可见 |
+| DELETE /api/v1/auth/invitations/{invitation_id} | Star Bearer | 在当前 tenant 撤销 pending 邀请；不恢复 token | 404 不存在/非 pending；owner 错误则拒绝 |
+| POST /api/v1/auth/invitations/accept | `{token,id_token}` + Star Bearer | 重新验证同一 Google subject 与当前 verified email，事务内消费邀请/建立 membership，并签发新 session | 400 格式错误；403 subject/email不符；404 不可用邀请 |
+| DELETE /api/v1/auth/memberships/{membership_id} | Star Bearer | 当前 tenant owner/admin 撤销成员；不得撤销最后一个 active owner | 404 不存在；冲突/越权拒绝 |
+| GET /api/v1/auth/me | Star Bearer | 回显当前 user/tenant/membership，并 live 查询平台 operator 状态 | membership 当前性失败 401；owner 不可用 503 |
+| GET /api/v1/admin/status | Star Bearer | 只有 live platform operator grant 可读 | 403 非 platform operator |
 
-错误体不得包含 token、邮箱或 SQL detail。限流和 body size 上限须覆盖登录、邀请创建与接受。
+Auth router 强制 `Cache-Control: no-store, max-age=0`，JSON body 最大 32 KiB；接受邀请另将 Google ID token 限制为 16 KiB、邀请 token 限制为 64 个 hex 字符。错误体不得包含 token、邮箱或 SQL detail。当前尚无登录/邀请尝试 rate limiter，限流是开放安全门禁。
 
 ## §3 持久化约束
 
-数据库表名和列在迁移审查后固定；候选最小字段如下。
+当前迁移文件 `db/migrations/2026-12-04-google-tenant-auth.sql` 使用以下实际表名。迁移已存在但未在目标数据库执行；代码检查不证明列/角色/RLS 的运行行为。
 
 | 表 | 最小字段/约束 | 分类 |
 |---|---|---|
-| identity_users | id, status, created_at, revision; UUID PK | M |
-| external_identities | id, user_id, issuer, subject, verified profile, timestamps; unique (issuer,subject) | M |
-| tenants | id, tenant_type, owner_user_id, status, created_at, revision | M |
-| tenant_memberships | id, tenant_id, user_id, role, status, generation, created_at, updated_at; unique active logical pair | T |
-| tenant_invitations | id, tenant_id, normalized invite email, role, token_hash, expiry/status, inviter, used user/time; unique token hash | T |
-| platform_operator_grants | actor, grantor, generation/status, validity, audit reference | T |
+| `identity_people` | user_id, home_tenant_id, created_at, created_by | T |
+| `identity_user_versions` | user_id/version、SCD email/name profile、current/version times | M |
+| `external_identities` | provider, issuer, SHA-256 subject hash, user_id；provider/issuer/hash 唯一 | T |
+| `tenant_catalog` | tenant_id、personal/team、owner_user_id、创建事实 | T |
+| `tenant_versions` | tenant_id/version、display_name/status SCD | M |
+| `tenant_memberships` | membership_id、tenant/user、owner/admin/member、active/revoked、generation；一个 active pair | T |
+| `tenant_invitations` | tenant、normalized email、role、SHA-256 token hash、7 日 expiry/status/consumer | T |
+| `platform_operator_grants` | user、active/revoked grant、generation、actor | T |
+| `auth_audit` | actor、nullable tenant、aggregate/action/time；append-only | T |
 
 Identity + personal tenant + owner membership creation must commit as one transaction with uniqueness conflict recovery. Invite acceptance locks/fences the invitation row, verifies not expired/revoked/used, validates membership conflict and updates invite+membership atomically. Revoke, membership role/status change and platform grant change append audit facts and bump their relevant generation. No hard delete of T/M authorization facts.
 
-Each table requires an explicit W/T/M classification, tenant isolation and RLS review. User-global identity rows need an identity-owner policy distinct from tenant rows. Application login role must not own tables or bypass RLS. Migration replay safety and no privilege widening are required. Existing target DB catalog/grants are NOT_RUN until inspected.
+迁移已设置所有表 `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY`，并创建 policy、audit/no-delete trigger；SQLx query 使用 actor/tenant session scope。应用 role 的 grants、owner/BYPASSRLS 属性、真实非-superuser 横租户行为、目标 DB catalog 及迁移重放尚未运行核验，不能据 migration 文本宣告 RLS 已通过。Platform grant 目前仅有 live lookup/schema；没有授予/撤销 API 或 bootstrap runbook。
 
 ## §4 Session and authorization algorithm
 
 1. Verify Star JWT signature/issuer/audience/expiry; require sub=user_id.
-2. All protected extractors, including GoogleUser for auth/me and AuthenticatedDeviceContext for device-bound routes, use this same algorithm. If claims contain Google provider identity, require auth_provider=google plus non-null tenant_membership_id and positive tenant_membership_generation. Reject the reserved legacy Google placeholder tenant/session.
-3. Query the membership owner by (tenant_id, membership_id, user_id) and compare status=active, generation and role. Query failure, timeout, missing row or mismatch returns unauthorized/fail-closed.
-4. Independently validate device binding where the route requires it. Device revocation and membership revocation are conjunctive.
-5. Construct request actor with verified tenant role and membership identity. Any Project access must then resolve via Project canonical owner; tenant membership is insufficient.
-6. Role updates bump generation and force new token. Platform operator authority is verified from its own grant, never from email, membership role or request body.
+2. The production app middleware covers every request carrying a Google JWT (only unauthenticated `/api/v1/auth/google` bypasses it). Require provider `google`, membership id and positive membership generation; reject the reserved legacy placeholder tenant/session.
+3. Query membership owner by (tenant_id, membership_id, user_id); only an active row with the token generation passes. Missing/mismatched row returns 401; owner error returns 503. `GoogleUser` repeats the same owner check for auth-management routes.
+4. Device-bound routes independently validate device binding. Device and tenant membership checks are conjunctive.
+5. Tenant role changes bump generation, invalidating existing Google sessions. Project access must still resolve through Project canonical owner; tenant membership is insufficient.
+6. Platform operator status is read live by `/auth/me` and `/admin/status`; the JWT `platform_operator` value is informational only. No provisioning workflow exists yet.
 
 Cache membership currentness only if a bounded invalidation contract with owner revisions is proven; first implementation performs owner check on every authenticated request. No local cache is an authorization source.
 
@@ -66,13 +74,13 @@ Cache membership currentness only if a bounded invalidation contract with owner 
 
 - Add versioned schema/migrations and least-privilege owner login. Inventory old tenant/JWT/Google identity rows before data conversion.
 - Remove DEFAULT_ADMIN_EMAIL and email role mapping. STAR_ADMIN_EMAIL must no longer grant authority; document a controlled operator provisioning path.
-- Reserve the existing deterministic Google placeholder tenant. Reject old JWTs for that tenant after rollout; require fresh Google login to establish user/personal tenant. Do not silently map every old account into one personal or shared tenant.
+- Migration code reserves the existing deterministic Google placeholder tenant; middleware/extractor reject sessions for it and require fresh Google login. This rejection path exists in source, but old identity/resource inventory and migration compatibility tests are OPEN.
 - If existing records are found, generate a deterministic per-user mapping only after identity ownership is confirmed, preserve audit lineage, and verify no cross-user/shared resources are reparented. Unknown ownership blocks migration.
 - Stage schema before API rollout; define rollback/dual-read behavior without reopening placeholder authorization. Target database and current data state remain external gates.
 
 ## §6 Frontend contracts and privacy
 
-Use the existing Google sign-in component but update response types and token handling for selected membership. Tenant selector loads authApi.tenants() and posts selection; on success replace the stored Star JWT and refresh protected state. Invite creation reveals a first-party URL with the token in the fragment once; client extracts the fragment, immediately removes it from browser history, and never sends it in a GET/referrer/analytics request. Later listing shows status/recipient/expiry but never token. Invitation acceptance posts Google ID token and invitation token directly to backend; neither is stored in localStorage or telemetry. Clear Star token on 401, keep it on 403.
+The frontend now has Google sign-in, tenant selector/team creation, member/invitation management and an invitation acceptance page. Invite creation reveals a first-party URL with token in the fragment once; client extracts it, clears browser history, then uses a recipient-scoped preview endpoint to show the email/team before confirmation. Acceptance posts both the token and a freshly obtained Google ID token; Google ID token and raw invitation token stay in React memory, not localStorage or telemetry. Star JWT remains in existing localStorage. Clear Star session on 401; retain it on 403. No mail provider is wired; an authorized manager must safely share the one-time link.
 
 Current browser localStorage stores the Star JWT. A future HttpOnly cookie/BFF migration may reduce token exposure but is separate unless architecture review changes this requirement. Google ID token must remain in memory only for the immediate exchange.
 
@@ -80,4 +88,4 @@ Current browser localStorage stores the Star JWT. A future HttpOnly cookie/BFF m
 
 Metrics may count outcomes by stable error code and provider; logs must not include ID token, Star JWT, raw invitation, email, name or full request body. Bound request bytes, database pool wait, JWKS refresh and invite expiry. Rate-limit invitation creation and token attempts. Alert on membership owner failure without exposing identity PII.
 
-Known gates: target PostgreSQL/Neon and grants; historical data inventory/migration; real Google client configuration and redirect/origin settings; tenant creation policy; invitation delivery handoff; UI/browser E2E; revocation latency; all AC-GTA-01..13. Until closed, describe this as code/schema work in progress, not production-ready multi-tenant auth.
+Team creation is disabled unless `STAR_TEAM_TENANT_CREATION_ENABLED=true` and `STAR_TEAM_TENANT_MAX_PER_USER` is an integer from 1 through 100; quota is rechecked transactionally. Open gates: apply migration and provision least-privilege target PostgreSQL/Neon grants; audit legacy identity/session/resource data; configure real Google client/origin/callback; build distributed rate limiting; provision/revoke platform operator grants by runbook; decide/operate invite delivery (current link is manually shared); audit Project canonical owner integration; frontend typecheck/browser E2E; race/RLS/migration tests; all AC-GTA-01..13. Until those gates close, this is a partially implemented code/schema slice, not production-ready multi-tenant auth.
