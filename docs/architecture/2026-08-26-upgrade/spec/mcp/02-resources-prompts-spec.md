@@ -1,15 +1,54 @@
 # 15. STAR MCP Resources + Prompts Specification
 
-> **状态**：🟡 草案 v0.1
+> **状态**：🟡 实现切片记录 v0.2
+> **更新日期**：2026-12-04
 > **依赖**：[spec/mcp/01-mcp-spec.md §4-§5](./01-mcp-spec.md) · [arch/03 §2.3](../../arch/03-star-ai-compat-arch.md) · [arch/03 §4.3 Fallback Ladder](../../arch/03-star-ai-compat-arch.md) · [ADR-0026 STAR AI Compat](../../adr/0026-star-ai-compat.md)
 
-## 0. 目的
+## H.0. v0.1历史目的（2026-08-27）
 
 定义 STAR MCP server 的 **Resources**（只读 URI 资源）和 **Prompts**（预置 prompt 模板）规范。本 spec 显式覆盖 [spec/mcp/01-mcp-spec.md §4 Resources](./01-mcp-spec.md) 和 §5 Prompts 中 "MVP 不实现（Level 1-2 不含）" 的占位声明（per F-28 / arch/03 §2.3 v0.3 fix），为 **Phase 2+**（Level 3+ Full MCP 2026-07-28）提供可落地的 URI 命名表 / content type / 权限矩阵和 prompt 模板清单。
 
 > **MVP 范围重申（per F-28 修复 2026-08-27）**：MVP（Level 1-2）不实现 Resources / Prompts，IDE 通过 `tools/call` 即可获得全部 MVP 能力（per arch/03 §2.3 + [acceptance/04 §3](../acceptance/04-mvp.md)）。本 spec 是 Phase 2+ 的**设计预研**，不进 MVP 退出条件。
 
-## 1. Resources 类型
+## 0. 当前实现契约（2026-12-04）
+
+本文 v0.2 记录 Star MCP Resources 与 Prompts 的协议约束、当前本地实现和未关闭的接入门槛。它不声明 owner 数据、授权、部署或外部验收已完成。H.0–H.6 保留 2026-08-27 v0.1 材料作为历史记录，不代表当前实现。
+
+### 0.1 当前实现状态
+
+| 范围 | 当前行为 | 证据状态 |
+|---|---|---|
+| Prompts | prompts/list 列出 5 个本地模板；prompts/get 校验参数并返回一条 user guidance message。模板不会调用工具或产生副作用。 | 本地 Rust handler 与定向单元/JSON-RPC 测试；未代表外部客户端验收 |
+| PromptArgument | 输出 name、description、required；不输出非协议字段 type。 | 与 [MCP 2026-07-28 schema](https://modelcontextprotocol.io/specification/2026-07-28/schema) 的 PromptArgument 对齐 |
+| Resources | 当前没有 owner-backed provider。resources/list 返回空数组；旧示例 URI 与 domain fixtures 不再列出或读取。 | 本地 fail-closed handler；真实 owner/provider 未接入 |
+| resources/read | URI 语法错误或未知 scheme 返回 RESOURCE_URI_INVALID；已知 scheme 没有具体、授权的 provider 记录时返回 RESOURCE_NOT_FOUND，retriable=false。 | 本地 JSON-RPC error envelope 测试；不证明 owner 授权 |
+| Resource templates | 未实现 resources/templates/list handler；URI pattern 不会作为 concrete resource 返回。 | 保持 OPEN |
+
+本次只完成 MCP 资源/提示的本地契约切片。WBS §5.2.4 的 owner 数据接入、逐次授权、持久化/部署与外部验收继续保持 OPEN / NOT_RUN。Codebase Memory 覆盖检查对两个 Rust 源文件返回 metadata_changed，对本 spec 返回 excluded；覆盖结论仍未知/不完整。
+
+### 0.2 当前 Prompts 合约
+
+PromptArgument 对象仅包含协议字段 name、description、required。请求参数形状由本地 handler 校验，descriptor 不携带 JSON Schema type。
+
+| Prompt | 参数 | 当前校验 |
+|---|---|---|
+| submit | worktree_id（必填）；force、include_validation（可选） | 非空字符串；两个可选值必须是 boolean |
+| review | mr_id（必填）；reviewers、depth（可选） | 非空字符串；reviewers 为非空字符串数组；depth 为 shallow / normal / deep |
+| context | root_node（必填）；depth、relations（可选） | 非空字符串；depth 为 0–5 的非负整数（默认 2）；relations 为非空字符串数组 |
+| workflow | current_level、capability_missing（必填）；ide（可选） | current_level 为 1–4 整数；capability_missing 为 mcp_client / cli_binary / http_client / git；ide 为非空字符串 |
+| debug | error_code（必填）；retry_count、include_trace（可选） | error_code 为大写字母/数字/下划线；retry_count 为非负整数（默认 0）；include_trace 为 boolean（默认 false） |
+
+所有模板都只提供建议和检查清单。它们不声称已查询 owner、读取资源、执行验证、提交变更、创建 review 请求或触发重试；实际行为必须由另一个已授权的调用方执行并核验回执。
+
+### 0.3 当前 Resources 合约与扩展边界
+
+- resources/list 只可返回 provider 显式列出的 concrete URI；URI template 不能伪装成具体资源。
+- 当前 domain resource trait 的 list_resources 默认返回空集合。旧 sample handlers 即使被注册，也不会让 fixture URI 可见或可读。
+- resources/read 只读取与 provider concrete descriptor 完全匹配的 URI。缺少已连接且授权的 owner-backed provider 时，返回非重试 RESOURCE_NOT_FOUND，不返回 fixture payload。
+- 后续 provider 必须在列举和每次读取时落实真实 owner 授权。当前 handler 没有这类授权证据，因此不能启用任何资源记录。
+- resources/templates/list 尚无 handler；以后要支持模板须新增独立的协议对象与路由，并单独验收。
+
+## H.1. v0.1历史设计：Resources 类型
 
 ### 1.1 4 类总览
 
@@ -77,7 +116,7 @@
 - **`resources/subscribe` 协议** — Phase 3+ 才落地（依赖 Streamable HTTP server-push，per arch/03 §5.1 F-22）；MVP 无订阅语义
 - **list 结果可缓存**（per mcp/01 §1.1 ④）— `resources/list` 响应 metadata 含 `ttlMs=30000` + `cacheScope=workspace`
 
-## 2. Prompts 模板
+## H.2. v0.1历史设计：Prompts 模板
 
 ### 2.1 5 个模板总览
 
@@ -136,7 +175,7 @@
 
 > **F-28 守门**：5 个 Prompts 在 MVP 不实现（per mcp/01 §5 + arch/03 §2.3）。MVP agent 调 `tools/call` 完成同样目标，prompts 是 **Phase 2+** 优化（让 IDE 端可发现 preset 模板）。
 
-## 3. Resources URI 命名表
+## H.3. v0.1历史设计：Resources URI 命名表
 
 | URI scheme | 模板 | 引用 schema | 权限矩阵 | Phase |
 |---|---|---|---|---|
@@ -147,7 +186,7 @@
 
 > **权限矩阵符号**：R = read / R(basic) = 只读基础字段 / R(redact) = 脱敏 / R(all) = 全部 / R(meta) = 仅元数据。**不**存在 W（write）—— Resources 全部只读，写入统一走 `create_*` / `update_*` / `request_*` tools（per mcp/01 §3.1 禁止直接暴露）。
 
-## 4. Prompts 列表
+## H.4. v0.1历史设计：Prompts 列表
 
 | name | arguments | 引用 | Phase |
 |---|---|---|---|
@@ -159,7 +198,7 @@
 
 > **命名约定（per mcp/01 §2.1）**：prompts name 用 snake_case（与 tools name 一致）；`workflow` / `debug` 是 `noun_verb` 风格；`submit` / `review` / `context` 是单动词（MCP 2026-07-28 spec 允许）。
 
-## 5. 客户端集成
+## H.5. v0.1历史设计：客户端集成
 
 ### 5.1 stdio transport（per mcp/01 §1）
 
@@ -188,7 +227,7 @@ resources / prompts 操作的 6 字段 Error 行为（per agent-api/v1 §3.14 + 
 - **`resources/subscribe` 未实现** — `code: NOT_IMPLEMENTED`（`retriable=false` / `source_module=mcp` / `hint: Streamable HTTP Phase 3+ 才落地`）
 - **`prompts/get` 渲染失败** — `code: PROMPT_RENDER_FAILED`（`retriable=true` / `source_module=mcp` / `hint: 检查 arguments 类型，1s 后重试`）
 
-## 6. 已知缺口
+## H.6. v0.1历史设计：已知缺口
 
 1. **Resources **Phase 2** 评估延迟**：MVP 不实现（per F-28），4 类资源设计完整但无 Rust 代码实装（per 任务授权："不实装 Rust 代码"）；Phase 2 启动时需重新评估 URI scheme 是否与 2026-07-28 spec 后续版本冲突。
 2. **Prompts 模板内容待填**：5 个 prompt 仅 `name` / `description` / `arguments[]`，**不含** `messages[]` 模板正文（mcp/01 §5 也未给正文）。Phase 2 启动时需补每个 prompt 的 实际消息模板（当前是 placeholder）。
@@ -202,3 +241,4 @@ resources / prompts 操作的 6 字段 Error 行为（per agent-api/v1 §3.14 + 
 | 版本 | 日期 | 修订人 | 修订内容 | 触发 |
 |---|---|---|---|---|
 | v0.1 | 2026-08-27 | Mavis（接手 agent per DEC-008）| 初版：4 类 Resources（workspace/worktree/agent/decision）+ 5 个 Prompts（submit/review/context/workflow/debug）+ URI 命名表 + prompts 列表 + stdio/Streamable HTTP 集成 + 6 项已知缺口；显式标 "MVP 不实现（Level 1-2 不含），Phase 2+ 评估" 守 mcp/01 §4-§5 + F-28 修复 | Phase E spec 子代理任务（per parent 19:39 JST 代签授权）|
+| v0.2 | 2026-12-04 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 与 MCP 2026-07-28 PromptArgument 合约对齐；prompt 参数与校验改为当前 spec；声明模板只提供 guidance；资源 mock 与示例从 list/read 面移除；保留 v0.1 设计为历史材料并记录 owner/provider、templates/list 与外部验收缺口 | WBS §5.2.4 本地 MCP Prompts/Resources 契约切片 |
