@@ -1,11 +1,11 @@
 # DEFECT-WBS — 缺陷管理模块交付工作分解结构
 
-版本：v1.5 · 2026-12-03 · 基于 dev@233734cc11a981835e316c468d5518567026b317 · 设计文档当前登记为 SRS v1.5 / BD v1.7 / DD v1.6
+版本：v1.6 · 2026-12-04 · 基于 dev@744b5b63b63b3312ca927b78c0c38428084499bc · 设计文档当前登记为 SRS v1.5 / BD v1.7 / DD v1.6
 适用：`crates/domain-defect`、前端 `/defect` 页面、`star-api-rest` 路由、SRS/BD/DD 设计文档（IPA 模板对齐版）  
 发布门禁：稳定版在所需门禁通过前维持 NO-GO（per 用户发布门禁）。  
 状态判定口径：基本设计 §3.5.2 四项判定（调用可达 / 物理持久化 / 授权真实 / 数据同源）。
 
-> **当前快照口径（2026-12-03）：** 以下状态按当前 `dev@233734cc` 源码和测试文件核对。存在源码或测试用例不代表目标 PostgreSQL/Neon 已迁移、测试已执行或生产已验收；真实 PG、浏览器 E2E、生产部署和稳定发布均继续保持 `NOT_RUN` / `NO-GO`。SRS/BD/DD 当前登记版本仍保留旧实现缺口描述，文档同步本身列为未完成工作。
+> **当前快照口径（2026-12-04）：** 以下状态按 `dev@744b5b63` 源码及本轮实际命令核对。`domain-defect --all-targets` 通过 17 个单元测试和 18 个生命周期测试；4 个 PostgreSQL 测试因缺少 disposable DB URL 而 ignored。目标 PostgreSQL/Neon、REST 契约、浏览器 E2E、生产部署和稳定发布均未验收，保持 `NOT_RUN` / `NO-GO`。SRS/BD/DD 当前登记版本仍保留旧实现缺口描述，文档同步本身列为未完成工作。
 
 ---
 
@@ -13,12 +13,12 @@
 
 | 阶段 | 目标 | 状态 | 验收标准 |
 |------|------|------|----------|
-| Phase A | PostgreSQL 持久化（缺陷/验证/建议表 + 迁移） | **部分完成** | PG schema、15 表迁移、`PgDefectService` 与事务写入已有源码；迁移未在目标 PG 执行。Lane/Worktree 归属校验、强制 CAS、真实 PG 测试仍开（WBS-CA-01/02）。 |
+| Phase A | PostgreSQL 持久化（缺陷/验证/建议表 + 迁移） | **部分完成** | PG schema、15 表迁移、`PgDefectService` 与事务写入已有源码；迁移未在目标 PG 执行。Lane/Worktree 归属校验与真实 PG 测试仍开；必需 CAS 代码和单测已完成，PG 集成验收仍开（WBS-CA-01/02）。 |
 | Phase B | 审计 + Outbox 接线 | **部分完成** | 审计和 Outbox 写入位于 PG owner 事务，物理 envelope 列已在迁移中；幂等请求摘要未与重试请求比对，且命中时优先读当前缺陷而非原样回放缓存回执（WBS-CA-03）。 |
 | Phase C | `defects.rs` 路由接入 `star-api-rest` | **实现部分完成，集成验收未运行** | 六个端点、已验证 `AuthUser` 提取、PG pool 注入与缺 PG 时 503 fail-closed 已有源码；REST 契约测试文件存在，但当前未执行；真实 PG/Neon 未验证。 |
 | Phase D | 前端缺陷页面完善（P0-3） | **实现部分完成，验收未运行** | Bug 类型锁定、owner 创建回执、扩展字段三态与多 Worktree 部分失败已有源码和对应 Vitest 用例；权限/恢复、完整浏览器流程和本轮定向测试未验收。 |
 | Phase E | 剩余模块整合（P1：Lane/BI/CLI/Agent/通知/插件深链） | **进行中** | E.5.1 插件设置深链已完成；Lane Backlog、任务详情 CLI/Agent 闭环、统一统计、授权通知与 Hooks/策略深链仍开。 |
-| Phase F | 测试与交付 | **部分完成** | 旧提交的领域/Vitest 结果保留为历史证据；本轮未重跑。`AC-DI-01～08`、真实 PG、浏览器 E2E 与发布门仍 `NOT_RUN` / `NO-GO`。 |
+| Phase F | 测试与交付 | **部分完成** | 本轮 `domain-defect --all-targets` 为 35 passed / 4 ignored；源码单文件 rustfmt 通过。全包 fmt、clippy、REST 契约、真实 PG、浏览器 E2E 与发布门仍未通过或未运行；`AC-DI-01～08` 保持 `NOT_RUN` / `NO-GO`。 |
 
 ---
 
@@ -32,7 +32,7 @@
 ### A.2 PG 服务实现（参考 `crates/infrastructure/src/run_task_card_pg.rs` 模式）
 - [x] A.2.1 `PgDefectService` 实现 `DefectCommandPort` / `DefectQueryPort`；写命令开 PG 事务并设置 tenant/actor scope，再授权检查、幂等锁、写事实和提交（`crates/domain-defect/src/pg_service.rs`）。**真实数据库事务行为仍待 PG 验收。**
 - [ ] A.2.2 `create_defect` 已检查 actor tenant 与 Project，但请求中的 `lane_id` / `worktree_id` 被直接写入缺陷表，当前实现未核验它们与已授权 Project/Lane/Worktree 的 owner 关联。补齐版本化 owner 校验或从已授权上下文导出绑定，并覆盖跨 Project、跨租户及无权 Lane/Worktree 拒绝。见 WBS-CA-01。
-- [ ] A.2.3 状态机、行锁及 `expected_version` 不匹配拒绝已实现；但 `TransitionDefectCommand.expected_version` 为可选，源码只在有值时执行比较。将 CAS 版本改为必填/缺失即拒绝，并覆盖缺失、过期、当前版本三条路径。见 WBS-CA-02。
+- [x] A.2.3 状态机、行锁与必需 CAS 已实现；缺失 `expected_version` 在幂等查询前拒绝，过期/匹配/PG `i32` 范围溢出由安全转换处理。4 项单测通过；PG 集成验收仍开放（A.3.3 / WBS-CA-02）。
 - [x] A.2.4 `submit_verification` 写入验证者、修复版本、方法、结果和证据，并按实际 `fixer_id` 执行独立性检查；管理员例外需要显式理由（源码：`pg_service.rs` 与 `check_defect_verify_capability`）。DB 行为尚未在本轮验证。
 - [x] A.2.5 PG 命令路径在同一事务内写审计与 Outbox；禁止跨 owner 直接写表（源码：`pg_service.rs` 的 `insert_defect_audit` / `emit_defect_outbox`）。真实投递与恢复仍待验证。
 
@@ -53,7 +53,7 @@
 ### B.2 事务内幂等与回执
 - [x] B.2.1 同 actor/tenant/key 通过事务 advisory lock 去重；同键可避免再次插入（`pg_service.rs:893`、`:908`）。不同请求复用同一 key 的拒绝路径仍见 WBS-CA-03。
 - [ ] B.2.2 幂等回执尚未满足 DD §4.2 的“同键不同请求判定 + `response_body` 原样回放”：`lookup_idempotency` 读出但忽略 `request_hash`，有当前 defect 行时返回当前行；`save_defect_idempotency` 的摘要由结果对象生成而非输入命令，且冲突更新未更新摘要。补齐 canonical request hash 比较与原始回执回放，并增加 PG replay/changed-request 测试。见 WBS-CA-03（取代旧 G-11 描述）。
-- [x] B.2.3 并发修改：读取行时 `FOR UPDATE`，非空 `expected_version` 不匹配返回 `Conflict`（`pg_service.rs:309`、`:329`）；缺失版本仍需按 WBS-CA-02 fail-closed。
+- [x] B.2.3 并发修改：读取行时 `FOR UPDATE`；缺失版本在幂等查询前返回 `Conflict`，非回执重放路径按当前生命周期版本 CAS（`pg_service.rs`）；PG 并发行为仍待 A.3.3 验收。
 - [ ] B.2.4 跨 tenant/Project 的拒绝分支已有源码；但 `actor_from_session` 使用已验签 `AuthUser` claims，当前撤权后是否即时失效取决于身份 middleware/issuer 的实时性，本轮没有运行证据。验收时覆盖撤权后的下一次写入，且不得用旧 claims 静默放行；Lane/Worktree owner 关联另见 WBS-CA-01。
 - [x] B.2.5 跨租户/跨 Project 拒绝测试通过（领域层测试覆盖；PG 层未跑）
 
@@ -114,26 +114,26 @@
 
 ## Phase F — 测试与交付
 
-### F.1 domain-defect 测试（历史记录：14/14；持续维护，本轮 NOT_RUN）
+### F.1 domain-defect 测试（历史记录：14/14；本轮定向 all-targets 35 passed / 4 ignored）
 - [x] F.1.1 跨 tenant/Project 拒绝
 - [x] F.1.2 任意状态跳转拒绝（返回具体原因）
 - [x] F.1.3 首次提交修复版本（fix_version 字段）
 - [x] F.1.4 独立验证（验证人 != 报告人，fix_version 匹配）—— 注意：比较对象是**报告人**，非实际修复者，见缺口 G-20
-- [x] F.1.5 版本冲突（expected_version 不匹配）
+- [x] F.1.5 版本 CAS：缺失、过期、匹配及超出 PG `i32` 范围（4 项单元测试；目标 PG 测试未运行）
 - [x] F.1.6 幂等重试（同一 key 返回原记录）
 
 ### F.2 前端与 Rust 检查
 - [x] F.2.1 全量 Vitest 历史记录：170 文件 / 1535 用例通过（`dev@b1db1c99`）；该结果不是当前 `dev@233734cc` 的运行证明，缺陷页和设置深链定向重跑仍待执行。
 - [ ] F.2.2 使用真实 NEMA WASM 路径单独验证 —— 未执行
-- [ ] F.2.3 运行相关 Rust 定向测试、`cargo fmt`、`cargo clippy` —— 有 `crates/star-api-rest/tests/defect_endpoints.rs` 测试源码；本轮未执行。当前 `star-api-rest` 测试门受 `crates/star-api-rest/src/group_api/worktrees.rs` 中未解析 `StatusCode` 编译错误阻塞；须在该保留 lane 获准处理后重跑。此前 `E0463` 仅作为历史结果，不代表当前根因。
+- [ ] F.2.3 Rust 定向门：`cargo test -p domain-defect --all-targets -j 4` 通过（17 unit + 18 lifecycle；4 PG 用例因未设置 `STAR_DEFECT_TEST_DATABASE_URL` 而 ignored）；`rustfmt --edition 2021 --check crates/domain-defect/src/pg_service.rs` 通过。全包 `cargo fmt --check` 被未修改的 PG/lifecycle 测试文件格式差异阻塞；clippy `-D warnings` 被 `star-context` 与 `domain-defect` 既有 lint 阻塞；REST 契约测试仍受 `star-api-rest/src/group_api/worktrees.rs` 未解析 `StatusCode` 编译错误阻塞。需分别修复/授权后重跑；此前 `E0463` 仅作为历史结果，不代表当前根因。
 
 ### F.3 浏览器端到端验收
 - [ ] F.3.1 真实授权与持久化环境完成一条：缺陷创建 → 修复 → 独立验证 → 关闭
 - [ ] F.3.2 记录提交、环境、命令和证据
 
 ### F.4 设计文档逐项标记
-- [ ] F.4.1 SRS/BD/DD 当前仍包含已过期实现描述（例如 BD 的 WBS 缺口表仍称迁移文件不存在，DD 的前端/身份/回执差异表仍保留 11 月 24 日实现事实）；按 `dev@233734cc` 更新 FR→源码→测试→验收映射，并同步 WBS-CA-01～04。不得把源码实现写成已运行验收。
-- [ ] F.4.2 形成 v1.5 当前阶段报告，列明本轮只做静态源码核对、未运行测试、当前编译阻塞、未连接目标 PG/Neon 与未做浏览器 E2E；历史报告继续按其当时证据保留。
+- [ ] F.4.1 SRS/BD/DD 当前仍包含已过期实现描述（例如 BD 的 WBS 缺口表仍称迁移文件不存在，DD 的前端/身份/回执差异表仍保留 11 月 24 日实现事实）；按最新 dev 更新 FR→源码→测试→验收映射，并同步 WBS-CA-01～04。不得把源码实现写成已运行验收。
+- [x] F.4.2 形成 v1.6 当前阶段快照，记录本轮实际领域测试、忽略的 PG 用例、格式/clippy/REST 阻塞以及目标 PG/Neon、浏览器 E2E 和发布门仍未验收；历史报告继续按其当时证据保留。
 
 ### F.5 缺口总表（历史快照：2026-11-25；共 26 项，不作为当前执行状态）
 
@@ -170,7 +170,7 @@
 **闭合 ≠ 验收通过**：AC-DI-01～08 仍全部 `NOT_RUN`（真实 PG + 浏览器 E2E 未执行）。
 
 
-### F.5.1 当前 dev 对账与剩余验收项（2026-12-03，`dev@233734cc`）
+### F.5.1 当前 dev 对账与剩余验收项（2026-12-04，`dev@744b5b63`）
 
 | ID | 当前状态 | 剩余工作与关闭条件 |
 |---|---|---|
@@ -180,7 +180,7 @@
 | G-23 | **OPEN / 等待外部 owner 契约** | 明确 5 张外部 owner 表的版本化读写 API、授权、revision、Outbox/回执与恢复边界；在各 owner 可用测试环境完成调用/撤权/重放验收，不跨 owner 直接写表。 |
 | G-26 | **PARTIAL** | 9 项 enum 映射用例已有；补齐字段可写性策略、授权角色与正负测试，并同步 BD/DD。 |
 | WBS-CA-01 | **OPEN** | 创建缺陷时，服务端必须从当前授权上下文确认 `lane_id` / `worktree_id` 属于该 Project 且 actor 可访问；拒绝请求体伪造的跨租户、跨 Project 或无权绑定。若需跨 owner 查询，使用版本化 owner API。增加合法、缺失、跨域和撤权用例。 |
-| WBS-CA-02 | **OPEN** | 状态变更必须要求 `expected_version`；缺失或过期均拒绝并返回可恢复冲突信息。增加缺失/过期/匹配版本测试；`None` 不得绕过 CAS。 |
+| WBS-CA-02 | **PARTIAL：代码与单测完成；PG 集成未运行** | 缺失 `expected_version` 在幂等回执查询前返回可恢复 `Conflict`；非回执重放路径须精确匹配当前生命周期版本，超出 PostgreSQL `i32` 范围同样拒绝。4 项单测覆盖缺失、过期、匹配和范围溢出并已通过；disposable PostgreSQL 并发/持久化验收仍 `NOT_RUN`。 |
 | WBS-CA-03 | **OPEN** | 按操作类型与完整规范化命令计算摘要；同 key 不同摘要拒绝；相同请求原样返回保存的 `response_body`，不以已变化的当前行替代原回执。覆盖创建、流转、验证的丢回执重试与同键不同请求 PG 测试。 |
 | WBS-CA-04 | **OPEN** | 同步 SRS/BD/DD 中过期的“迁移不存在、身份桩、前端 kind/字段/部分失败未实现”等描述，更新 FR→代码→测试→验收追踪；保持真实 PG、E2E 和发布状态为 `NOT_RUN` / `NO-GO`。 |
 | WBS-CA-05 | **OPEN** | 验证已验签 actor claims 的撤权当前性：撤销 Project/Lane 权限后，下一条写命令必须按最新 owner 授权拒绝；记录 middleware/issuer 的实际机制和正负测试，不能把 JWT 验签本身等同于实时授权复验。 |
@@ -199,8 +199,8 @@
 
 按依赖顺序继续推进，且每个阶段分别记录代码实现、测试执行和目标环境验收：
 
-1. 先关闭 **WBS-CA-01～03 / WBS-CA-05**：补齐授权绑定、必需 CAS、请求绑定的幂等原样回执及撤权当前性，并同步详细设计。
-2. 修复当前 `star-api-rest` 编译阻塞后，运行 defect Rust/REST 定向测试、格式与 clippy；Vitest 定向重跑 D.1/D.2/E.5.1。
+1. 补齐 **WBS-CA-01 / WBS-CA-03 / WBS-CA-05**：授权绑定、请求绑定的幂等原样回执及撤权当前性；WBS-CA-02 的代码/单测已完成，仍需进入 disposable PostgreSQL 验证。
+2. 清理已记录的全包 fmt/clippy 债务并修复 `star-api-rest` 编译阻塞后，运行 REST 契约及 Vitest D.1/D.2/E.5.1 定向验收。
 3. 在 disposable PostgreSQL 应用当前 migration，执行 RLS/审计/Outbox/幂等 PG 测试；记录具体数据库版本、角色和命令。该项不代替 Neon 运行证明。
 4. 完成 **WBS-CA-04** 与 SRS/BD/DD 逐项对账，再跑真实授权 + PG 浏览器 E2E，覆盖创建→修复→独立验证→关闭及 401/403/撤权/结果未知恢复。
 5. 按 E 阶段工作项闭合外部 owner、Lane/BI/CLI/Agent/通知/插件深链；稳定版持续 NO-GO，直到稳定发布 WBS 的每项门禁都有实际证据。
@@ -220,3 +220,4 @@
 | 2026-11-25 | v1.3 | 缺口补缺执行后同步：F.5 缺口总表按代码核验重写（18 完全闭合 / 3 部分闭合 / 5 仍未做或非本期）；Phase A/B/C/D 状态按闭合结果更新；头部登记 SRS v1.5 / BD v1.7 / DD v1.6 版本口径。AC-DI-01～08 维持 NOT_RUN，稳定版维持 NO-GO。 |
 | 2026-12-02 | v1.4 | 闭合 E.5.1（`/settings?tab=integrations` 及重定向 `?tab=permissions|members|workspace` 映射与 Vitest 验证）；同步 `sandboxd --all-targets` 测试债务修复说明；F.2.2/F.2.3/F.6 稳定版仍维持 NO-GO / Open。 |
 | 2026-12-03 | v1.5 | 按 `dev@233734cc` 重核 Phase A～F：纠正已存在的 defect migration、PG service/REST/JWT 与前端实现状态；保留真实 PG、Neon、当前测试执行、浏览器 E2E 和发布门禁未验收结论；将幂等摘要/回执、Lane/Worktree 绑定、必需 CAS、撤权当前性与 SRS/BD/DD 同步拆为 WBS-CA-01～05。 |
+| 2026-12-04 | v1.6 | 按 `dev@744b5b63` 复核本轮 CAS 改动与定向证据：缺失版本在幂等查询前拒绝，当前/过期/范围溢出由安全转换校验；新增 4 项单测，领域 all-targets 35 passed、4 个 PG 用例保持 ignored；同步记录 fmt/clippy/REST 阻塞及真实 PG、E2E、发布门未验收。 |
