@@ -1,6 +1,6 @@
 # Star WBS
 
-> **状态核对基线：** 本轮 Task Card Agent Harness 组合范围以 `dev@0fc846aa43f1e2c69c794eed2dd01c6352999eb2`（2026-12-04）为基线；其他范围仍按各自行内和修订记录标注的 evidence baseline 核对。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
+> **状态核对基线：** 本轮 Task Card Agent Harness、Memory Phase 10 与 Google Phase 11 源码状态以本地 `dev@c98c374c8eb9d91b137338bcc5fa760dce8cf9d3`（2026-12-04）为基线；其他范围仍按各自行内和修订记录标注的 evidence baseline 核对。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
 
 | 编号 | 任务 | 负责人 | 预定开始 | 预定结束 | 实际结束 | 工数(人日) | 进度% | 状态 |
 |---|---|---|---|---|---|---|---|---|
@@ -182,9 +182,9 @@
 | 8.7.4 | 开发者控制台与出站 Webhook 管理页 | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
 | 8.7.5 | 首次启动 Onboarding 前端（API Key 探测、重试、解决步骤） | Ulysses |  |  | 2026-09-16 |  | 100 | 已完成 |
 | 8.7.6 | Google 多租户界面（tenant 切换、团队邀请与成员管理） | Ulysses |  |  |  |  |  | 前端代码切片已接入；typecheck/browser/OAuth 环境验收仍 OPEN / NOT_RUN |
-| 8.7.7 | Task Card Agent CLI 选项卡 UI 与真实 session/authorization 状态 | Ulysses |  |  |  |  |  | OPEN / NOT_RUN；preview 不视为执行 |
-| 8.7.8 | Task Card Agent GUI 独立选项卡 UI（embedded/companion capability 与平台状态） | Ulysses |  |  |  |  |  | OPEN / NOT_RUN；tab 不等于 Provider 接通 |
-| 8.7.9 | Task Card Shared Memory 选项卡 UI（scope allowlist、lineage/freshness/visibility、candidate/conflict/receipt） | Ulysses |  |  |  |  |  | OPEN / NOT_RUN；不以 UI 冒充 Memory Owner |
+| 8.7.7 | Task Card Agent CLI 选项卡 UI 与真实 session/authorization 状态 | Ulysses |  |  |  |  |  | PARTIAL / OPEN；Task Card 提供跳转至 Worktree Task CLI 的入口，但 provider session、Runtime 和当前授权状态尚未由该抽屉接通；本地命令记录不算执行 |
+| 8.7.8 | Task Card Agent GUI 独立选项卡 UI（embedded/companion capability 与平台状态） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；独立 Agent GUI tab 与禁用状态已实现；尚无经验证 Provider GUI capability，因此不能打开外部 GUI |
+| 8.7.9 | Task Card Shared Memory 选项卡 UI（scope allowlist、lineage/freshness/visibility、candidate/conflict/receipt） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；独立 tab 与 fail-closed 未接入状态已实现；Memory Owner、scope allowlist、记忆交换和持久回执未接通 |
 | 8.8 | 桌面应用（Tauri） | Ulysses |  |  |  |  |  | 进行中 |
 | 8.8.1 | Tauri 桌面 PoC（前端、Rust IPC、三平台构建、签名 / 公证 / 自动更新代码） | Ulysses |  |  | 2026-10-01 |  | 100 | 已完成 |
 | 8.8.2 | 稳定版桌面打包与 SBOM / attestation | Ulysses |  |  |  |  |  | 进行中 |
@@ -269,11 +269,11 @@
 
 2026-12-04 CA-03 局部证据更新：`dev@4f8cc2c8` 已包含请求摘要绑定与缓存回执授权复核；`cargo test -p domain-defect --all-targets -j 4` 中 19 个单元测试和 18 个生命周期测试通过，4 个现有 PostgreSQL 用例因未配置 `STAR_DEFECT_TEST_DATABASE_URL` 而忽略。该证据不关闭 WBS-CA-03：请求重放/同键不同请求的 PostgreSQL 验收仍未运行，目标 PG/Neon、REST/浏览器 E2E 和生产验收仍为 NOT_RUN。旧版活动回执使用不同摘要算法且最长保留 24 小时；目标数据库中是否存在此类记录未知，发布前须调查，当前未证明迁移或向后兼容。
 
-2026-12-04 Memory Phase 10 核对状态（当前 WBS 基线 `dev@c5e1f997`；源码/测试证据 `dev@e3204e55`）：已授权实施并处于 PARTIAL。dev 已包含 versioned Memory contract 与 `IdentityHomeTenantAnchorV1` actor-scope validation；`star-memory` all-targets 10/10 通过。Identity home-tenant anchor focused tests 7/7 通过；`star-pg-adapter` all-targets 42 个单测和 1 个非 DB 集成测试通过，9 个 PostgreSQL 测试因缺少 DB runner 被忽略。Identity migration 仅完成静态预检，尚未应用。`Cargo.lock` 的 adapter dependency 更新因 MAGOS lane 冲突尚未集成。Memory Owner per-request authorization/currentness verifier、物理 storage/index/RLS/grants、KMS/profile、Run snapshot、Runtime/UI 接线尚未实现；AC-MM-01..08 全部 NOT_RUN。用户确认 user-global 逻辑 scope 保持 actor 级，RLS 锚点固定于该 actor 不可变的 personal/home tenant；anchor 不授予权限，team context/membership/JWT claim 不能改变锚点或授权，每次访问仍须验证 actor-specific authorization。
+2026-12-04 Memory Phase 10 当前状态（基线 `dev@c98c374c`）：已授权实施且 PARTIAL。dev 包含 versioned Memory contract、`IdentityHomeTenantAnchorV1` actor-scope validation 与 home-tenant anchor 代码切片；user-global 仍是 actor scope，personal/home tenant 只作固定 RLS 锚点，不授权。Memory Owner storage migration/repository 的 commit `aeca66bf` 尚在隔离 lane，待独立安全/数据库审查；不得把未集成代码算作 dev 证据。dev 仍缺 per-request authorization/currentness verifier、已授权 API、scope 检索/index/RLS/grants、KMS/profile、Run snapshot、Runtime/UI 接线和目标数据库迁移证明；AC-MM-01..08 全部 NOT_RUN。
 
-2026-12-04 Google Tenant Auth Phase 11 核对状态（当前 WBS 基线 `dev@c5e1f997`；源码/测试证据 `dev@e3204e55`）：首次登录采用 personal tenant，team tenant 通过邀请加入。Rust/PG/frontend 代码切片已集成；home-tenant anchor migration 尚未应用。Project canonical owner currentness API 尚未接通，Google session 的项目授权不可由 tenant membership/JWT snapshot 推导。目标 PostgreSQL/RLS/grants、旧数据兼容、真实 Google OAuth、browser/integration/security tests 和 AC-GTA-01..13 全部 OPEN / NOT_RUN；Phase 11 未完成。
+2026-12-04 Google Tenant Auth Phase 11 当前状态（基线 `dev@c98c374c`）：首次登录采用 personal tenant，team tenant 通过邀请加入；Google/Tenant Auth 的既有 Rust/PG/frontend 代码切片已在 dev。Project Owner currentness lane commit `19dca7e7` 尚未集成；独立复核发现 owner receipt 与后续 Lane/defect 事务之间无 fencing、owner 表初始化缺可信 backfill、成员分页不完整，且该 lane 的 lockfile 未随提交更新。此前 review 所述 `Cargo.lock` 脏状态是目标 lane 状态，不表示 dev 已有可锁定构建。Project owner currentness 未有可验收闭环；目标 PostgreSQL/RLS/grants、旧数据兼容、真实 Google OAuth、browser/integration/security tests 和 AC-GTA-01..13 全部 OPEN / NOT_RUN；Phase 11 未完成。
 
-2026-12-04 Google Project currentness 复核补充（本轮只作主 WBS 状态注记）：dirty implementation worktree 的 routes 引用了 `project_owner.rs`，但 `star-pg-adapter/Cargo.toml` 尚缺 `domain-project` 依赖，`repository/mod.rs` 尚未声明/导出 `project_owner`；当前没有编译接通证据。独立依赖 commit `3b26ab9f` 仅在另一 lane，未集成；Cargo.lock 仍脏，`--locked` adapter 检查被该 lock edge 阻断。Phase 11 implementation 保持 PARTIAL / OPEN；依赖与模块接线后须在隔离干净 lane 重新编译并复核 Project owner authorization/currentness，不能按此代码切片关闭 WBS。
+2026-12-04 Task Card Agent Harness 当前源码证据（基线 `dev@c98c374c`）：任务卡详情抽屉现有 CLI、Agent GUI、共享记忆三个独立选项卡；CLI tab 跳转至 Star Worktree Task CLI，GUI 与共享记忆 tab 在 Provider GUI capability / Memory Owner 未接入时保持禁用，不加载任意 URL、复用 Cookie 或读取未授权记忆。聚焦 Vitest 两个文件共 32 项、`npm run typecheck`、CGG 与 `git diff --check` 在本地 lane 通过。该证据只将 8.7.7–8.7.9 标为 UI shell partial，不关闭 7.8.1–7.8.7 或 9.14；用户确认的目标是组合其他 Agent CLI 与 GUI，由 Star 管理任务绑定、授权与 Memory Owner 跨 harness 记忆交换。T3 Code / Stably Orca 是候选外部 harness，adapter、Runtime、授权/撤权、记忆交换和目标验收仍未完成。
 
 ## 本索引修订记录
 
@@ -284,3 +284,4 @@
 | 2026-12-04 | `dev@e3204e55` | 记录 `IdentityHomeTenantAnchorV1` 已集成及 10/10 contract、7/7 home-anchor 与 adapter all-targets 42 + 1 通过、9 个 DB 用例忽略；Cargo.lock 与数据库迁移仍未集成/应用，Memory Owner authorization/storage 和 Google Project owner/环境/AC 门禁继续 OPEN / NOT_RUN。 |
 | 2026-12-04 | `dev@c5e1f997` | 同步 Memory SRS v0.4、BD v0.6、DD v0.4、TD v0.3 与 Phase 10/11 证据索引；user-global anchor 不授权、Project owner currentness 及所有目标环境/AC 门禁继续 OPEN / NOT_RUN。 |
 | 2026-12-04 | `dev@0fc846aa43f1e2c69c794eed2dd01c6352999eb2` | 新增 Agent Harness Composition SRS/BD/DD/TD 与 WBS 跟踪；明确 CLI/GUI tabs、分开的 provider/runtime 接入、Star canonical Memory scope exchange、显式授权/lineage/freshness/visibility/conflict 与验收 OPEN / NOT_RUN。未修改被登记占用的 Lane Workspace WBS。 |
+| 2026-12-04 | `dev@c98c374c` | 更新当前基线；将 Task Card CLI/Agent GUI/共享记忆三个 UI 壳层标为 PARTIAL，并分别保留 Provider、Runtime、Memory Owner、授权和 AC 验收开放项；同步 Phase 10/11 当前集成与未集成 lane 状态。 |
