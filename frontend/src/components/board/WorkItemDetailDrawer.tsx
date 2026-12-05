@@ -68,7 +68,7 @@ import { clsx } from "clsx";
 import {
   X, Trash2, Plus, Flag, Hash, Tag, FileText, User, Bot, Users,
   GitBranch, AlertTriangle, Save, ChevronDown, ListTodo, Workflow,
-  Terminal, ArrowRightLeft, MessageSquare, Clock, Monitor, Brain,
+  Terminal, ArrowRightLeft, MessageSquare, Clock, Monitor, Brain, Server,
 } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { useStore } from "@/lib/store";
@@ -101,7 +101,7 @@ export type WorkItemCreateCommand = {
   branch_name: string | null;
 };
 
-type WorkItemDrawerTab = "details" | "cli" | "agent-gui" | "shared-memory" | "comments" | "history";
+type WorkItemDrawerTab = "details" | "cli" | "agent-gui" | "runtime" | "shared-memory" | "comments" | "history";
 
 // ---- Mode discriminator ----
 export type WorkItemDrawerMode =
@@ -603,6 +603,7 @@ export function WorkItemDetailDrawer({
                   { id: "details", label: "详情", icon: FileText },
                   { id: "cli", label: "CLI", icon: Terminal },
                   { id: "agent-gui", label: "Agent GUI", icon: Monitor },
+                  { id: "runtime", label: "运行时", icon: Server },
                   { id: "shared-memory", label: "共享记忆", icon: Brain },
                   { id: "comments", label: "评论", icon: MessageSquare },
                   { id: "history", label: "历史", icon: Clock },
@@ -669,6 +670,9 @@ export function WorkItemDetailDrawer({
             )}
             {activeTab !== "agent-gui" && (
               <div id="work-item-drawer-panel-agent-gui" role="tabpanel" aria-labelledby="work-item-drawer-tab-agent-gui" hidden />
+            )}
+            {activeTab !== "runtime" && (
+              <div id="work-item-drawer-panel-runtime" role="tabpanel" aria-labelledby="work-item-drawer-tab-runtime" hidden />
             )}
             {activeTab !== "shared-memory" && (
               <div id="work-item-drawer-panel-shared-memory" role="tabpanel" aria-labelledby="work-item-drawer-tab-shared-memory" hidden />
@@ -1087,6 +1091,34 @@ export function WorkItemDetailDrawer({
                 className="btn-primary opacity-50"
               >
                 打开 Agent GUI（未接通）
+              </button>
+            </section>
+          </div>
+          )}
+          {activeTab === "runtime" && (
+          <div
+            role="tabpanel"
+            id="work-item-drawer-panel-runtime"
+            aria-labelledby="work-item-drawer-tab-runtime"
+            tabIndex={0}
+            data-testid="work-item-runtime-panel"
+            className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-4"
+          >
+            <section className="w-full max-w-2xl space-y-4 rounded-xl border border-line bg-bg-card p-6 text-center">
+              <Server size={30} className="mx-auto text-ink-mute" aria-hidden="true" />
+              <div className="space-y-2">
+                <h3 className="text-base font-semibold">Runtime 暂不可用</h3>
+                <p className="text-sm leading-relaxed text-ink-dim">Host Broker pairing、Sandtree capability、资源 owner 的实时授权/版本复验、Memory Owner 和 Runtime provider 均尚未接通，可用状态为 Unknown。此页面不会启动或连接沙盒，也不会读取上下文或向其他 Runtime 发送数据。</p>
+                <p className="text-xs text-ink-mute">计划目标包括本机或配对主机上的 Hyper-V Windows Sandbox，以及已配对的其他电脑。只有目标身份/generation、每次操作授权与受控 bridge 均验证后才会显示可用状态；此处不使用示例主机或在线标记。</p>
+                <p className="text-xs text-ink-mute">Runtime 的 Agent context / Memory 交换须显式选择当前授权的 MemoryRef 或有限 context packet，并核验来源 owner revision 与 lineage；不会继承 Provider 私有记忆、完整 transcript、Cookie、Token 或隐藏推理。预算、队列、取消/drain、恢复和独立验证尚未接通。</p>
+              </div>
+              <button
+                type="button"
+                disabled
+                data-testid="work-item-runtime-open"
+                className="btn-primary opacity-50"
+              >
+                打开 Runtime（未接通）
               </button>
             </section>
           </div>
