@@ -1,6 +1,6 @@
 # TD-MEMORY-MANAGEMENT-001 — 记忆范围与生命周期测试设计
 
-> 版本：v0.2，2026-12-04；状态：测试计划 / 所有用例 NOT_RUN。
+> 版本：v0.3，2026-12-04；状态：测试计划 / 所有用例 NOT_RUN。
 > 上游：[SRS-MEMORY-MANAGEMENT-001](../requirements/SRS-MEMORY-MANAGEMENT-001.md)、[BD-MEMORY-MANAGEMENT-001](../basic-design/BD-MEMORY-MANAGEMENT-001.md)、[DD-MEMORY-MANAGEMENT-001](../detailed-design/DD-MEMORY-MANAGEMENT-001.md)。
 > 本文件定义执行计划，不是单测、PostgreSQL/Neon、UI、E2E、性能或生产结果。
 
@@ -46,7 +46,7 @@
 | Test ID | 断言 | 层级 |
 |---|---|---|
 | UT-MM-001 | ScopeRef 每种身份规范化；Branch 不被当作独立 memory scope；Run snapshot 不能进入 persistent scope 枚举。 | 单元 |
-| UT-MM-002 | 六类 scope 与五类 kind 轴正交；User kind 不自动成为 user-global。 | 单元 |
+| UT-MM-002 | 六类 scope 与五类 kind 轴正交；User kind 不自动成为 user-global。Identity home-tenant anchor 仅验证同一 actor 的 UserGlobal scope；错误 actor、错误 generation、team tenant 代替 home tenant 均失败关闭。 | 单元 |
 | UT-MM-003 | task-card siblings、Task Card/Canvas、两个 Canvas、两个 Worktree 与两个 Project 的索引 partition 不交叉。 | 单元/性质 |
 | UT-MM-004 | Retriever 只能收到已授权的 exact partition allowlist；授权未知、owner timeout、receipt stale/generation mismatch 发生在查询前。 | 单元/契约 |
 | UT-MM-005 | Agent 不能 approve/promote/forget；共享 scope proposer=approver 被拒；只有显式个人 user-global 通用偏好确认按 policy 例外。 | 单元 |
@@ -62,7 +62,7 @@
 |---|---|---|
 | IT-MM-001 | 每个 Resource Owner 独立身份和当前 actor ACL API | receipt 对 actor/capability/resource revision 绑定；owner 当前授权结果可在撤权后重新核验；无 owner 的 scope 未接入。 |
 | PG-MM-001 | disposable PostgreSQL 的 migration/version + 全 Memory Owner relations | 迁移顺序/回滚边界明确，所有实际表有主类、owner、retention、RLS/grants，越租户读写拒绝。 |
-| PG-MM-002 | T/M tables 以低权限 app role + 13 类 RLS 测试矩阵执行 | 各 tenant/resource owner 范围只读写自身；owner/admin 例外有明确 identity/capability；绕过 role 不可服务于 Agent。 |
+| PG-MM-002 | T/M tables 以低权限 app role + 13 类 RLS 测试矩阵执行 | 各 tenant/resource owner 范围只读写自身；owner/admin 例外有明确 identity/capability；user-global 使用 Identity owner 的 immutable personal/home tenant 作 RLS anchor，team context 不改变 anchor 且每次访问需 actor receipt；绕过 role 不可服务于 Agent。 |
 | PG-MM-003 | Memory revision CAS + 两个并发 approver/不同 digest | 只有一个 expected revision commit；另一个 conflict 保留可对账来源；Outbox 和业务事实同一 owner transaction。 |
 | PG-MM-004 | idempotency duplicate/different payload/expired key/response replay | 重复请求不产生第二条业务事实；相同 key 不同摘要不可覆盖；回放响应与原始 receipt 精确一致。 |
 | PG-MM-005 | source event Outbox → memory Inbox duplicate/gap/outage | receiver commit 前不 ACK；幂等、gap recovery、generation fence 和 restart 后可重放；unknown 状态不解封 index。 |
@@ -75,7 +75,7 @@
 
 | Test ID | 场景 | 通过条件 |
 |---|---|---|
-| E2E-MM-001 | 经真实登录在 Backlog Task Card、Canvas、Worktree、Lane、Project、个人 user-global UI 执行 read/propose/approve/reject/forget。 | 各 owner 身份/授权精确匹配；错误 scope 未调用；未接入 owner 时所有读写关闭且显示准确状态。 |
+| E2E-MM-001 | 经真实登录在 Backlog Task Card、Canvas、Worktree、Lane、Project、个人 user-global UI 执行 read/propose/approve/reject/forget；选择 team tenant 后验证 actor-global anchor 不变。 | 各 owner 身份/授权精确匹配；home tenant 锚点来自 Identity owner；team membership 不替代 actor authorization；错误 scope 未调用；未接入 owner 时所有读写关闭且显示准确状态。 |
 | E2E-MM-002 | Task Card 与 Canvas sibling、不同 Branch/Worktree/Project、GLOBAL chat 切换与 localStorage 数据残留攻击。 | 无数据跨越，客户端/seed/localStorage 不能伪造 owner memory 或 ACL。 |
 | E2E-MM-003 | source message edit/recall、Project/Run member revoke、Canvas archive、Worktree detach/delete。 | Source owner durable fact 触发 Memory/Run owner inbox；新 retrieval 立即被 fence，Run cancel/drain receipt 闭合后报告完整/部分状态。 |
 | E2E-MM-004 | 多 owner 请求超时发生在不同 commit 点后恢复。 | 每个 owner 以原 request ID 查询事实，不跨 owner 补写；任何 unknown 阻断安全继续。 |
@@ -102,3 +102,4 @@
 |---|---|---|---|
 | v0.1 | 2026-12-04 | 建立 FR/AC/WBS 到 UT/owner/PG/RLS/E2E/性能目标门的测试映射，列明真实依赖、通过证据和 NOT_RUN 规则。 | 架构师 (Mavis 接手 agent per DEC-008) — 待主代理独立复核 |
 | v0.2 | 2026-12-04 | 标明历史审计与当前路由证据的基线边界；按 WBS 修正 10.4、10.6 的完整 FR/AC 覆盖映射；全部测试仍 NOT_RUN。 | Phase 10 独立复核修正 |
+| v0.3 | 2026-12-04 | 为 user-global home-tenant RLS anchor 增加 actor mismatch、team context、current authorization receipt 的单元/PG/E2E 验收；全部仍 NOT_RUN。 | 用户明确选择；Mavis 接手审核 |

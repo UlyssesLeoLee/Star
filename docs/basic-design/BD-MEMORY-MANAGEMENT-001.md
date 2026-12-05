@@ -1,6 +1,6 @@
 # BD-MEMORY-MANAGEMENT-001 — 记忆范围与生命周期基本设计
 
-> 版本：v0.4，2026-12-04；状态：Draft / 目标设计，全部验收 NOT_RUN。本设计不表示 Memory Owner、数据库、索引或 provider 已实现。
+> 版本：v0.6，2026-12-04；状态：Draft / 目标设计，实施已获用户授权且仍进行中；全部验收 NOT_RUN。本设计不表示 Memory Owner、数据库、索引或 provider 已实现。
 > 上游：[记忆范围与生命周期要件](../requirements/SRS-MEMORY-MANAGEMENT-001.md)；下游：[记忆管理详细设计](../detailed-design/DD-MEMORY-MANAGEMENT-001.md)、[记忆管理测试设计](../test-design/TD-MEMORY-MANAGEMENT-001.md)；关联：[聊天撤回与上下文控制要件](../requirements/SRS-CHAT-CONTEXT-CONTROL-001.md)、[聊天上下文控制基本设计](BD-CHAT-CONTEXT-CONTROL-001.md)、[Agent Runtime §13 MemoryRef](../requirements/SRS-STAR-AGENT-RUNTIME-001.md#13-ecs-component-memoryref-req-ecs-005)、[Agent Runtime §41 Memory Store](../requirements/SRS-STAR-AGENT-RUNTIME-001.md#41-memory-store-req-mem-001)、[仓库协作边界](../../AGENTS.md)。
 
 ## §0 目标、边界与复用
@@ -20,12 +20,14 @@
 | Worktree | 当前本地 checkout identity | 只作为本地 Worktree scope；本地 checkout ref/state 不冒充远端 Branch 身份。 |
 | Lane | Lane identity | 独立 Lane scope；每次读取向对应 owner 复验当前 actor 和资源授权。 |
 | Project | Project identity | Project scope；成员及能力以 Project owner 当前事实为准，不用 UI 快照代替。 |
-| user-global | actor identity | 仅该 actor 私有；默认只含经其明确确认的通用偏好，不含项目、客户、源消息或共享工作内容。 |
+| user-global | actor identity | 仅该 actor 私有；默认只含经其明确确认的通用偏好，不含项目、客户、源消息或共享工作内容。物理 RLS `tenant_id` 锚定 Identity owner 提供的不可变 personal/home tenant；team tenant、membership 与 JWT claim 不得更改锚点或单独授予访问。 |
 | Run/Agent snapshot | Run/Agent 与一次 snapshot identity | 执行时选择的固定引用集合；不作为共享、继承或自动晋升的持久 scope。 |
 
 继承只表示可作为读取候选的上层资源关系，不代表读权限。默认检索仅当前 scope；调用者必须携带有限的显式 scope allowlist。读取 Task Card、Canvas、Worktree、Lane 或 Project 的上层记忆前，先解析确切资源 identity，再由对应 owner 当前授权。Canvas 到 Worktree 的关系必须是可核对的显式 binding。task card 和 Canvas 互不读取，卡片之间互不读取。user-global 不经显式批准进入任一工作 scope。
 
 GLOBAL chat 是聊天上下文选项；user-global memory 是 actor 私有偏好存储。两者没有隐式授权或自动数据同步关系。
+
+**user-global 存储锚点**：scope 身份和逻辑 owner 保持 actor；Memory Owner 的物理 `tenant_id` 从 Identity owner 的不可变 personal/home tenant mapping 获取。切换到 team tenant 不迁移或重锚个人记忆；在 team context 中访问仍需每次取得 actor-specific、capability-specific current authorization receipt。home-tenant anchor 只用于 RLS 分区，不是读、写、审批或 forget 授权。Identity owner mapping resolver 已有源码，focused tests 7/7；但迁移仅完成静态预检、尚未应用到目标数据库，因此线上 mapping/generation/catalog 约束与 RLS 未验证。Memory Owner 的可信 per-request authorization receipt/verifier 仍未实现；Memory endpoint 必须保持关闭。
 
 ### 1.2 Kind identity
 
@@ -164,3 +166,5 @@ Run 创建时由 Run owner 固定 actor、task/context identity、当前 policy 
 | v0.2 | 2026-12-03 | 将 Memory Owner 明确为记忆派生数据 owner 边界；加入授权/currentness owner receipt、提议/审批/commit actor 区分、固定 MemoryRef 与 RunMemorySnapshot、user-global/provenance UI 以及 Worktree 晋升；列出 G04 状态对账依赖。 | 2026-12-03 独立设计审查与跨文档一致性修订 |
 | v0.3 | 2026-12-04 | 明确共享 scope 禁止自批与 user-global 人工确认默认；为忘记定义先 tombstone/index suppression、W/T/M 与密钥擦除边界；链接详细设计和测试设计。FR/AC、真实 owners 与目标环境验收保持未完成。 | 2026-12-04 Phase 10 详细设计与测试设计 |
 | v0.4 | 2026-12-04 | 将源码审计标为 `dev@e18d9138` 历史基线，补记 `dev@e92ed619` Memory CRUD 路由未挂载及 GET/POST 404 断言，并限定其不能证明 durable capability 或部署路由安全。 | Phase 10 独立复核修正 |
+| v0.5 | 2026-12-04 | 记录用户选择的 user-global actor scope 与不可变 personal/home tenant RLS 锚点；强调锚点不是授权、team tenant context 必须逐次 actor 复验，并将实现状态订正为已授权/进行中但 AC 未验收。 | 用户明确选择；Mavis 接手审核 |
+| v0.6 | 2026-12-04 | 按当前源码订正 Identity owner mapping resolver 已实现且 focused tests 7/7；区分未应用 migration/未验证数据库约束，与仍未实现的 Memory Owner authorization receipt/verifier；AC 仍 NOT_RUN。 | dev@e3204e55 源码与测试证据同步 |

@@ -1,6 +1,6 @@
 # DD-MEMORY-MANAGEMENT-001 — 记忆范围与生命周期详细设计
 
-> 版本：v0.3，2026-12-04；状态：设计基线候选（独立复核与整改完成） / 实现仍关闭、尚未授权 / AC-MM-01..08 NOT_RUN。
+> 版本：v0.4，2026-12-04；状态：设计基线候选（独立复核与整改完成）；实施已获授权且仍进行中；AC-MM-01..08 与部署门尚未通过（OPEN / NOT_RUN）。
 > 本文定义可实现的逻辑合同，不表示相关 owner API、数据库、索引、Memory Runtime、UI 或 provider 已接入。
 > 上游：[SRS-MEMORY-MANAGEMENT-001](../requirements/SRS-MEMORY-MANAGEMENT-001.md)、[BD-MEMORY-MANAGEMENT-001](../basic-design/BD-MEMORY-MANAGEMENT-001.md)、[TD-MEMORY-MANAGEMENT-001](../test-design/TD-MEMORY-MANAGEMENT-001.md)。
 
@@ -99,6 +99,45 @@ Transaction/Master 不物理删除；Work 必须有有限 TTL 并在时限到期
 - expiry worker：仅 Work candidate/cache 的 `expires_at`；
 - receipt/dedupe lookup：owner identity + idempotency identity；
 - Run snapshot lookup：`run_id + snapshot_id + generation`，限 Run owner。
+
+### 3.3 user-global 人工通用偏好首片：物理模型提案（OPEN）
+
+本节只提出待评审的 Memory Owner 物理数据模型，不是 SQL migration、已选数据库/部署拓扑或已接入能力。下列 `memory.*` 是建议表名；PostgreSQL schema 名、目标数据库版本、owner service identity、grants 和实际 migration 顺序均为 OPEN。首片只处理 actor 本人亲自输入并逐项确认的通用偏好；不接收 Agent 生成内容、消息/客户/项目事实，也不将偏好送入 Agent/模型上下文。user-global 的逻辑 identity 仍是 `actor_id`；物理行的 `tenant_id` 必须由 Identity Owner 的不可变 personal/home-tenant mapping receipt 解析为该 actor 的 home tenant。mapping receipt 只证明 actor→home-tenant 绑定，不授予读取或写入权限。每次 retrieve/propose/approve_promote（绑定逐项人工确认）/revise/reject/forget 均另取 capability-specific actor authorization receipt；在 team tenant context 下也逐次核验，team context 只作请求上下文记录，绝不作物理 anchor。缺少或无法复验任一 receipt 时拒绝操作。
+
+Memory Owner 只调用 Identity Owner 的版本化操作并保存外部 receipt ID/digest/fence；不跨 owner 读写 `star_identity` 表、不建跨 owner FK，也不复制 ACL。状态变更由 Memory Owner 本地事务提交候选结果、revision 与本 owner operation/commit receipt；retrieve 同样逐请求核验 actor capability 并生成只读 receipt。客户端不得指定 `tenant_id`；事务 RLS 上下文只能来自已核验 mapping receipt。actor 级 scope 与 physical tenant anchor 是两个不同字段/事实。
+
+下表分类遵循 [W/T/M 横展规则](../data-design/ipa-detail/00-CLASSIFICATION-RULES.md) 与 [W/T/M 索引设计标准](../data-design/ipa-detail/00-CLASSIFICATION-W-T-M.md)：W 有明确有限 retention 与物理清理；T 事实/回执 append-only、可审计且不物理删除；M lookup/policy 版本化、SCD Type 2 且不物理删除。表名、字段和键是建议，不代表 migration 已批准。
+
+| 建议表（实际 schema 名 OPEN） | W/T/M 与主键/关系 | 行内容、生命周期、审计与删除边界 | RLS / 索引建议 |
+|---|---|---|---|
+| `memory.user_global_candidate` | **W**；PK `(tenant_id, candidate_id)`。`actor_id` 是 logical owner。`memory_kind_id` 弱引用独立 lookup；不 FK 到 Identity Owner。 | 仅 pending 的人工输入候选；typed columns：`payload_reference`、`content_digest`、`payload_bytes`、`retention_period`、`expires_at`、`created_by`、`created_at`。无 mutable status 列：候选存在即 pending；确认前必须先得到 T revision 可达的 Memory-owned immutable payload ref 和 commit receipt，未知结果不得删除唯一 payload。确认/拒绝后由 Memory Owner 记录结果并安排清理，过期由其受控 TTL cleanup physical delete。TTL、最大 bytes、cleanup cadence 均 **OPEN**，缺有限值时关闭写入。 | `tenant_id` 必须是 home tenant，另按 `actor_id` fence；`ENABLE + FORCE ROW LEVEL SECURITY`。建议 BTREE `(tenant_id, actor_id, expires_at)`；候选 id 在同 tenant 唯一。跨 owner 身份无 FK。 |
+| `memory.user_global_preference_revision` | **T**；PK `(tenant_id, actor_id, memory_id, revision)`；同 memory 的 revision 单调递增，写入使用 `expected_revision` CAS。`commit_request_id` FK 到本 owner operation receipt；kind/policy FK 到本 owner M 表，均 `ON DELETE RESTRICT`。 | 只保存已确认的 `UserGlobal` / `User` revision：`content_digest`、Memory Owner 加密 payload reference、来源 candidate ID（弱引用）、policy version、`created_by`、`created_at`。revision append-only；当前有效状态由对应 operation/lifecycle receipts 推导，不原地覆盖、不物理删除、不存原文 JSONB/`bytea`。payload 位置、KMS 与密钥策略 **OPEN**。 | `tenant_id` + `actor_id` 双 fence，`ENABLE + FORCE RLS`。建议 BTREE `(tenant_id, actor_id, memory_id, revision DESC)` 与 actor 最近 revision 查询索引。对本地 receipt/lookup FK 使用 `RESTRICT`；不连 Identity 表。 |
+| `memory.user_global_operation_receipt` | **T**；PK `(tenant_id, receipt_id)`；`UNIQUE (tenant_id, request_id)`；revision 可按 `(tenant_id, commit_request_id)` 引用。 | Append-only，记录 `request_id/digest`、operation code、actor、expected/result revision、result digest、`home_tenant_mapping_receipt_id/digest/generation`、该请求的 actor authorization receipt ID/digest/generation、可空 `context_tenant_id`、policy version/digest、时间；confirm 还绑定被确认的 candidate ID、payload digest、actor 与确认时间。相同 request+digest 回放原 receipt；同 key 异 digest 返回 conflict。只存外部 receipt 引用，不存 ACL/候选正文。T retention/审计保留期 **OPEN**；无批准 retention 前不物理删除。 | `tenant_id` + `actor_id` 双 fence，`ENABLE + FORCE RLS`。唯一幂等键索引及 BTREE `(tenant_id, actor_id, created_at DESC)`。不允许跨 owner FK；所有本地 FK `ON DELETE RESTRICT`。 |
+| `memory.user_global_policy_version` | **M**；建议键 `(policy_id, version)`；若按 tenant 分区则键含 `tenant_id`。 | 只存显式确认、允许 kind、候选有限 TTL/bytes、保留与读取策略的 typed versioned fields；`valid_from`、`valid_to`、`is_current`、`created_by/created_at/updated_by/updated_at`。SCD Type 2；物理删除禁止。对本地引用 `ON DELETE RESTRICT`。每项数值、owner、平台级或 per-home-tenant scope **OPEN**，不放入自由 JSONB。 | **OPEN**：若配置按个人 tenant 作用，`tenant_id = home tenant` 且 `ENABLE + FORCE RLS`；若是平台级公开 policy master，须由 policy/security owner 单独定 scope/grants，不混入用户数据表。未定前不得据此启用 Memory。 |
+| `memory.lookup_memory_kind` | **M**；建议键 `(kind_code, version)`，当前值用受控 current index。 | 独立版本化 kind lookup（首片仅允许 `User`）；SCD Type 2、变更审计、物理删除禁止；revision FK `ON DELETE RESTRICT`。不使用 PostgreSQL ENUM。 | 仅在确认是无 actor 内容的全局 lookup 后可不设 tenant RLS；若改为 tenant-specific 必须带 home-tenant anchor 并启用/强制 RLS。范围仍待 schema review。 |
+| `memory.lookup_user_global_operation` | **M**；建议键 `(operation_code, version)`。 | 独立的 user-global 操作词典（propose/retrieve/approve_promote/reject/revise/forget）；SCD Type 2、`valid_from/valid_to/is_current`、变更审计、物理删除禁止；operation receipt FK `ON DELETE RESTRICT`。不与其他模块共用通用 event/policy 表，不使用 PostgreSQL ENUM。 | 仅全局非用户数据 lookup 可免 tenant RLS；确认该假设及最小读取 grants 为 OPEN。若按 tenant 配置，使用 home-tenant anchor + `ENABLE + FORCE RLS`。 |
+
+**RLS 与 13 类对象覆盖审查。** 候选、revision、operation receipt 三张用户数据表均须同时绑定 `tenant_id = Identity receipt 的 home_tenant_id` 与已认证 `actor_id`；建议 policy 的 `USING`、`WITH CHECK` 同时匹配两者并 `ENABLE + FORCE ROW LEVEL SECURITY`。team `claims.tenant_id` 或 team membership 不得进入此 predicate。RLS GUC 名、owner/app/cleanup role 的名称与 grants 未定；任何运行 role 不得有 `BYPASSRLS`，cleanup 只能通过 Memory Owner 的限范围路径物理删除到期 Work。RLS 只提供行隔离，不验证 Identity receipt；服务端必须先验证 mapping 与每请求 capability receipt。按 [basic-design.md §6.1](../basic-design.md) 的 13 类必带 tenant_id 对象清单，本首片逐项审查如下；它们均不是此人工偏好首片的实体，因此不建立对应资源绑定。该结论不免除本节 Memory 表的 home-tenant RLS：
+
+| # | 13 类对象 | 本首片是否持久化 | 范围说明 |
+|---|---|---|---|
+| 1 | Repository Credential | 否 | 不保存连接器凭据。 |
+| 2 | Local Runtime | 否 | 不保存 runtime 或执行资源状态。 |
+| 3 | Worktree | 否 | 不绑定 Worktree。 |
+| 4 | AgentSession | 否 | 不接收 Agent 来源或 session 内容。 |
+| 5 | ContextPacket | 否 | 不消费/保存 Context packet。 |
+| 6 | Feedback | 否 | 不保存反馈资源。 |
+| 7 | AI Prompt | 否 | 不存模型 prompt；首片只保存人工偏好。 |
+| 8 | AI Response | 否 | 不存模型输出或 Agent 生成候选。 |
+| 9 | Diff | 否 | 不存差异/代码内容。 |
+| 10 | Build Log | 否 | 不存 build log。 |
+| 11 | Test Log | 否 | 不存 test log。 |
+| 12 | PR Content | 否 | 不存 PR 内容。 |
+| 13 | Symbol Index | 否 | 不建代码索引。 |
+
+RLS 之外仍须完成各表的低权限 grants、transaction-local home-anchor 注入/清理、拒绝缺失/伪造 actor 与 cross-tenant 请求的真实 PostgreSQL 测试。候选 Work 的有限 TTL、精确 retention 列表示与 cleanup receipt 需由 Policy/Memory Owner 定值；T 事实要求 append-only、审计、无物理删除，M 需 SCD2/变更审计/`ON DELETE RESTRICT`。无候选原文落日志、无跨 owner transaction；超大时序表的分区阈值按容量评审，当前不推定分区。只提出 BTREE 逻辑访问路径，不指定 vector engine、扩展或索引类型；首片未设计向量索引。
+
+**未决/实施门。** Identity Owner 的 home-tenant mapping receipt 与 generation/fence 是一项独立身份事实，不等于 per-request read/write/review/forget capability receipt；后者及可验证格式/新鲜度尚待 Owner contract。candidate TTL/bytes、profile owner/version/digest、Memory Owner adapter、schema owner/目标 PostgreSQL 或 Neon、migration/grants/RLS、KMS/key erase/backup、cleanup worker 身份、policy scope、vector engine 和外部 owner 连接全部 **OPEN/需决策**。当前 Codebase Memory graph transport unavailable、CodeGraph 搜索宽泛，本节仅以直接读取 SRS/BD/DD/TD、W/T/M 规则、Memory contracts 与 Identity owner brief/source 作范围内核对；W/T/M 索引 [D14.2](../data-design/ipa-detail/00-CLASSIFICATION-W-T-M.md) 明确其 100 表设计宇宙不代表生产表覆盖。本段不声称任一 owner adapter、DDL、RLS、grant、KMS、DB 或验收已经实现；实施虽已授权且进行中，AC-MM-01..08 与部署/安全门仍 OPEN/NOT_RUN。
 
 ## §4 审批、提交与冲突状态机
 
@@ -235,3 +274,4 @@ Run snapshot 最小状态为 `assembling → pinned → consuming → cancel_req
 | v0.1 | 2026-12-04 | 首次建立逻辑 owner API/receipt、数据分类、状态机、idempotency、auth-first retrieval、forget、Run snapshot、错误恢复与实施门；审批策略采用保守默认，未声称用户既有裁决。 | 架构师 (Mavis 接手 agent per DEC-008) — 待主代理独立复核 |
 | v0.2 | 2026-12-04 | 明确历史源码审计与当前路由证据的时点边界；将 durable Outbox、consumer checkpoint/waterline 与 gap ledger 明确列为 Transaction 并补充 owner-local commit/ACK 语义；实现保持关闭且未授权。 | Phase 10 独立复核修正 |
 | v0.3 | 2026-12-04 | 记录父代理与独立 agent 完成 P1/P2 复核并接受本 DD 作为设计基线候选。canonical owner/API、物理 schema/RLS、profile/KMS、Runtime/UI、目标 DB/部署与 AC-MM-01..08 仍 OPEN/NOT_RUN；不授权产品实现。 | 父代理及独立 agent 复核 |
+| v0.4 | 2026-12-04 | 记录实施已授权且进行中；新增 user-global 人工通用偏好首片的 W/T/M 物理模型提案、13 类对象覆盖审查、home-tenant RLS fence、幂等/receipt/索引/生命周期约束与 OPEN 决策。未新增 DDL，也未关闭任何 AC/部署门。 | Phase 10.7.2 physical schema review |

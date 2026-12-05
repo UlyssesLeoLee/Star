@@ -1,6 +1,6 @@
 # SRS-MEMORY-MANAGEMENT-001 — 记忆范围与生命周期要件
 
-> 版本：v0.3，2026-12-04；状态：Draft / requirement baseline candidate；全部验收 NOT_RUN。本文件定义目标行为，不证明实现、存储接入或生产验收。
+> 版本：v0.4，2026-12-04；状态：Draft / requirement baseline candidate；用户已授权实施，当前仍进行中；全部验收 NOT_RUN。本文件定义目标行为，不证明实现、存储接入或生产验收。
 > 设计：[记忆范围与生命周期基本设计](../basic-design/BD-MEMORY-MANAGEMENT-001.md)、[详细设计](../detailed-design/DD-MEMORY-MANAGEMENT-001.md)、[测试设计](../test-design/TD-MEMORY-MANAGEMENT-001.md)。关联：[聊天撤回与上下文控制](SRS-CHAT-CONTEXT-CONTROL-001.md)、[Agent Runtime §13 MemoryRef](SRS-STAR-AGENT-RUNTIME-001.md#13-ecs-component-memoryref-req-ecs-005)、[Agent Runtime §41 Memory Store](SRS-STAR-AGENT-RUNTIME-001.md#41-memory-store-req-mem-001)。
 
 ## §0 目的与适用边界
@@ -20,7 +20,7 @@
 | Worktree | 当前获授权的本地 checkout identity。 | 当前 Worktree 内的记忆；其他 Worktree 需要单独显式许可。 |
 | Lane | Lane identity。 | 当前 Lane 内的记忆；成员权限由相应资源 owner 当前核验。 |
 | Project | Project identity。 | 当前 Project 内的记忆；使用 Project owner 的当前授权事实。 |
-| user-global | 单一 actor identity。 | 仅该 actor 的通用偏好。不得默认写入或读取项目、客户、源消息或共享工作事实。 |
+| user-global | 单一 actor identity。 | 仅该 actor 的通用偏好。持久化 `tenant_id` 使用 Identity owner 提供的不可变 personal/home tenant 作为 RLS 分区锚点；逻辑 scope 仍是 actor。团队 tenant、当前 membership 或 JWT tenant claim 不得改变此锚点或单独授权访问；在 team context 中每次操作仍需校验 actor-specific capability/currentness receipt。不得默认写入或读取项目、客户、源消息或共享工作事实。 |
 | Run/Agent 快照 | Run/Agent 与本次 context snapshot identity。 | 仅本次执行的固定消费集合；是派生快照，不是可共享或自动继承的持久 scope。 |
 
 Task Card 与 Canvas 是同一 Lane 工作空间里的兄弟资源，不互相包含。Canvas 的可选 Worktree 绑定只提供显式、可复验的上下文候选，不将 Canvas 变成 Worktree 子资源。Project、Lane、Worktree、Task Card 与 Canvas 之间的父子关系只用于解析可能的目标资源；不能取代相应 owner 的当前授权核验。Run/Agent 是执行消费者，不增加共享持久化层级。
@@ -33,8 +33,8 @@ Task Card 与 Canvas 是同一 Lane 工作空间里的兄弟资源，不互相�
 
 | ID | 要件 | 优先级 | 状态 |
 |---|---|---|---|
-| FR-MM-001 | 系统必须支持 Task Card、Canvas、Worktree、Lane、Project 与 user-global 六种持久 scope，并将 Run/Agent 使用表示为一次执行的固定快照。每项 scope 必须有可验证的资源身份；Task Card 是 Branch 子项，Canvas 属于 Lane 且可选绑定明确 Worktree。 | P0 | Draft |
-| FR-MM-002 | Task Card 与 Canvas 必须彼此隔离；Task Card 不自动读取兄弟卡。上层 Worktree/Lane/Project 记忆只可在显式允许的 scope 集合中读取，并逐次经相应 owner 当前授权过滤。user-global 只属于其 actor；不得默认为项目或共享上下文。 | P0 | Draft |
+| FR-MM-001 | 系统必须支持 Task Card、Canvas、Worktree、Lane、Project 与 user-global 六种持久 scope，并将 Run/Agent 使用表示为一次执行的固定快照。每项 scope 必须有可验证的资源身份；Task Card 是 Branch 子项，Canvas 属于 Lane 且可选绑定明确 Worktree。user-global 的逻辑 owner 是 actor，物理 tenant 锚点必须由 Identity owner 解析为不可变 personal/home tenant。 | P0 | Draft |
+| FR-MM-002 | Task Card 与 Canvas 必须彼此隔离；Task Card 不自动读取兄弟卡。上层 Worktree/Lane/Project 记忆只可在显式允许的 scope 集合中读取，并逐次经相应 owner 当前授权过滤。user-global 只属于其 actor；团队 tenant membership 与 JWT tenant claim 不能替代每次 actor authorization，也不能改变 home-tenant 存储锚点；不得默认为项目或共享上下文。 | P0 | Draft |
 | FR-MM-003 | scope 与 Semantic/Episodic/User/Workflow/Knowledge Reference kind 必须独立表达。记忆不得成为授权凭据或权威当前事实；检测到源事实修订、过期或互相冲突时标为 stale/conflict 并要求核对，不以最新写入覆盖冲突。 | P0 | Draft |
 | FR-MM-004 | Agent 只能提出带来源范围的候选记忆，不能批准或自行将其写成 durable memory。共享 Task Card、Canvas、Worktree、Lane、Project scope 的 candidate 必须由不同于提议者的具名 actor 审批；user-global 仅允许该 actor 对本人亲自输入或逐项审阅的通用偏好作显式确认，Agent 生成内容仍须逐项由该 actor 确认。目标 owner 另行核验授权并提交 owner receipt，owner 服务提交本身不构成 actor 审批。 | P0 | Draft |
 | FR-MM-005 | 晋升必须由具名、有权 actor 显式选择目标 scope（Task Card、Canvas、Worktree、Lane、Project 或 user-global）；目标 owner 按当前授权校验写入。保留来源血缘并检查敏感内容。禁止自动晋升；任何授权不得因复制、摘要、kind 转换或 Agent 调用而扩大。 | P0 | Draft |
@@ -105,3 +105,4 @@ Task Card 与 Canvas 是同一 Lane 工作空间里的兄弟资源，不互相�
 | v0.1 | 2026-12-03 | 建立记忆 scope/kind 双轴、授权、候选晋升、lineage、失效、Run snapshot 与验收追踪。 | memory-scope-20261203 brief |
 | v0.2 | 2026-12-03 | 明确 Memory Owner 与源资源/Context/Run owner 的责任分界及 receipt 语义；澄清审批 actor 与 owner commit 的区别；将 Worktree 晋升、provenance/UI 与固定 MemoryRef snapshot 纳入追踪。所有 FR 仍为 Draft，所有 AC 仍 NOT_RUN。 | 2026-12-03 独立设计审查与跨文档一致性修订 |
 | v0.3 | 2026-12-04 | 增加共享 scope 禁止自批、user-global 显式人工确认默认；补充完整请求摘要/receipt、source durable event、forget 范围与 FR→DD→TD 映射。文档设计被细化不改变 FR Draft、AC NOT_RUN 或实施关闭状态。 | 2026-12-04 Phase 10 详细设计与测试设计 |
+| v0.4 | 2026-12-04 | 记录用户确认的 user-global actor scope + 不可变 personal/home tenant RLS anchor；明确 team context 不授予读取权且每次操作需 actor currentness receipt；实施已授权进行中，全部 FR 仍 Draft、AC 仍 NOT_RUN。 | 用户明确选择；Mavis 接手审核 |
