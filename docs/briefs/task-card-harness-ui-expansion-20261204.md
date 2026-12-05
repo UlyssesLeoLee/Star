@@ -68,6 +68,7 @@ Commit only accepted Task Card UI source/test/brief changes as Ulysses <ulysses@
 ## Independent review remediation — 2026-12-04
 
 - The verifier found incomplete tab keyboard/ARIA relationships. Added roving focus with Left/Right/Home/End navigation, one tab stop, stable `aria-controls`/`aria-labelledby` links, and tabpanel roles for view-mode panels. New-task details does not claim a tab relationship when its tab bar is absent.
+- Follow-up review found inactive panels were unmounted, leaving some `aria-controls` targets absent. Added hidden tabpanel anchors for inactive tabs and assertions that all tab targets always resolve.
 - The verifier found that Worktree chat used the globally selected branch even when it differed from the Task Card binding. Worktree chat now requires the selected Project and Worktree to match the Task Card and derives the topic branch from the Task Card's bound `branch_name`; mismatches show an alert and do not post.
 - Added focused coverage for keyboard selection, ARIA linkage, task-branch routing, and mismatched Worktree rejection.
 

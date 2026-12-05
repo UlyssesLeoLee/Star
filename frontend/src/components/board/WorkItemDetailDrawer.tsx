@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=b0df02cbeca012672dd382209a22cb20b436c0a6920224bf73ab4515fec22755
+@cypher schema=1 source_sha256=5c88f3cca3a5714a0c6b838e8b1a41a4cda8b5ef127fbdcd7b085bbbdc857f5d
 MERGE (self:File {path:"frontend/src/components/board/WorkItemDetailDrawer.tsx"})
 MERGE (agentTypes:File {path:"frontend/src/lib/agent/types.ts"})
 MERGE (agentKindDisplayLabel:Function {name:"agentKindDisplayLabel", language:"typescript", visibility:"public"})
@@ -659,6 +659,28 @@ export function WorkItemDetailDrawer({
 
         {/* === Body (scrollable) === */}
         {/* === Body (scrollable) === */}
+        {!isNew && (
+          <>
+            {activeTab !== "details" && (
+              <div id="work-item-drawer-panel-details" role="tabpanel" aria-labelledby="work-item-drawer-tab-details" hidden />
+            )}
+            {activeTab !== "cli" && (
+              <div id="work-item-drawer-panel-cli" role="tabpanel" aria-labelledby="work-item-drawer-tab-cli" hidden />
+            )}
+            {activeTab !== "agent-gui" && (
+              <div id="work-item-drawer-panel-agent-gui" role="tabpanel" aria-labelledby="work-item-drawer-tab-agent-gui" hidden />
+            )}
+            {activeTab !== "shared-memory" && (
+              <div id="work-item-drawer-panel-shared-memory" role="tabpanel" aria-labelledby="work-item-drawer-tab-shared-memory" hidden />
+            )}
+            {activeTab !== "comments" && (
+              <div id="work-item-drawer-panel-comments" role="tabpanel" aria-labelledby="work-item-drawer-tab-comments" hidden />
+            )}
+            {activeTab !== "history" && (
+              <div id="work-item-drawer-panel-history" role="tabpanel" aria-labelledby="work-item-drawer-tab-history" hidden />
+            )}
+          </>
+        )}
         {activeTab === "details" && (
           <div
             id="work-item-drawer-panel-details"

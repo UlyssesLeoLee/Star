@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=d84cddfc2ca7a7cc64248e6816ca51c9fe4b1f56688995ed3d97013207dd691a
+@cypher schema=1 source_sha256=387f2c25d1d36406e82c2538594b5bff6e594ca761d1d45dfe4a61ca245b610c
 MERGE (self:File {path:"frontend/src/components/board/WorkItemDetailDrawer.test.tsx"})
 MERGE (drawer:File {path:"frontend/src/components/board/WorkItemDetailDrawer.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/components/board/WorkItemDetailDrawer.test.tsx::task CLI entry",kind:"test_suite"})
@@ -232,6 +232,11 @@ describe("task CLI entry", () => {
       "aria-controls",
       "work-item-drawer-panel-agent-gui",
     );
+    for (const tabId of ["details", "cli", "agent-gui", "shared-memory", "comments", "history"]) {
+      const tab = screen.getByTestId(`work-item-drawer-tab-${tabId}`);
+      expect(document.getElementById(tab.getAttribute("aria-controls")!)).toBeInTheDocument();
+    }
+    expect(document.getElementById("work-item-drawer-panel-cli")).toHaveAttribute("hidden");
 
     fireEvent.click(screen.getByRole("tab", { name: "Agent GUI" }));
     expect(screen.getByRole("tab", { name: "Agent GUI" })).toHaveAttribute("aria-selected", "true");
