@@ -1,15 +1,23 @@
 /*
-@cypher schema=1 source_sha256=47d613032f867dc2362ce150d472689780774a8c9b0be7a4919253f19eb34641
+@cypher schema=1 source_sha256=2a2e1792182653e20e8f20857df0f7ef1629db49085f262649765b1bace75325
 MERGE (self:File {path:"frontend/src/components/board/WorkItemDetailDrawer.tsx"})
 MERGE (agentTypes:File {path:"frontend/src/lib/agent/types.ts"})
 MERGE (agentKindDisplayLabel:Function {name:"agentKindDisplayLabel", language:"typescript", visibility:"public"})
 MERGE (workItemDetailDrawer:Function {name:"WorkItemDetailDrawer", language:"typescript", visibility:"public"})
 MERGE (self)-[:IMPORTS]->(agentTypes)
 MERGE (workItemDetailDrawer)-[:CALLS]->(agentKindDisplayLabel)
-MERGE (terminalHookFile:File {path:"frontend/src/hooks/useTerminalStackWs.ts"})
-MERGE (useTerminalStackWs:Function {name:"useTerminalStackWs", language:"typescript", visibility:"public"})
-MERGE (terminalHookFile)-[:DEFINES]->(useTerminalStackWs)
-MERGE (workItemDetailDrawer)-[:CALLS]->(useTerminalStackWs)
+MERGE (commandFile:File {path:"frontend/src/components/board/TaskCardCommand.tsx"})
+MERGE (command:Symbol {id:"frontend/src/components/board/TaskCardCommand.tsx::TaskCardCommand",kind:"component"})
+MERGE (navFile:File {path:"frontend/src/lib/nav/navStore.ts"})
+MERGE (nav:Symbol {id:"frontend/src/lib/nav/navStore.ts::useNavStore",kind:"hook"})
+MERGE (groupPage:File {path:"frontend/src/app/worktree/[id]/group/page.tsx"})
+MERGE (nextLink:ExternalService {name:"next/link"})
+MERGE (self)-[:IMPORTS]->(commandFile)
+MERGE (self)-[:IMPORTS]->(navFile)
+MERGE (self)-[:IMPORTS]->(nextLink)
+MERGE (workItemDetailDrawer)-[:CALLS]->(command)
+MERGE (workItemDetailDrawer)-[:CALLS]->(nav)
+MERGE (workItemDetailDrawer)-[:DEPENDS_ON]->(groupPage)
 @endcypher
 */
 "use client";
@@ -52,6 +60,7 @@ MERGE (workItemDetailDrawer)-[:CALLS]->(useTerminalStackWs)
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { TaskCardCommand, type TaskCardSendTarget } from "@/components/board/TaskCardCommand";
 import { useNavStore } from "@/lib/nav/navStore";
 import { useChatStore } from "@/lib/chat/chatStore";
@@ -59,13 +68,12 @@ import { clsx } from "clsx";
 import {
   X, Trash2, Plus, Flag, Hash, Tag, FileText, User, Bot, Users,
   GitBranch, AlertTriangle, Save, ChevronDown, ListTodo, Workflow,
-  Terminal, ArrowRightLeft, MessageSquare, Clock,
+  Terminal, ArrowRightLeft, MessageSquare, Clock, Monitor, Brain,
 } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { useStore } from "@/lib/store";
 import { agentKindDisplayLabel } from "@/lib/agent/types";
 import { openWorkItemDocument, DOCUMENT_KIND_META } from "@/lib/documents";
-import { useTerminalStackWs } from "@/hooks/useTerminalStackWs";
 import { searchIpaSkills } from "@/lib/ipa-skills/search";
 import { IPA_SKILL_BY_ID } from "@/lib/ipa-skills/catalog";
 import { useWorktreeGroupApi } from "@/lib/group/groupProjection";
@@ -92,6 +100,8 @@ export type WorkItemCreateCommand = {
   worktree_id: string | undefined;
   branch_name: string | null;
 };
+
+type WorkItemDrawerTab = "details" | "cli" | "agent-gui" | "shared-memory" | "comments" | "history";
 
 // ---- Mode discriminator ----
 export type WorkItemDrawerMode =
@@ -129,10 +139,6 @@ const STATUSES: WorkItemStatus[] = [
 const PRIORITIES: WorkItemPriority[] = ["p0", "p1", "p2", "p3"];
 const KINDS: WorkItemKind[] = ["story", "task", "bug", "spike", "epic"];
 
-// ---- Drawer width (自适应窗口) ----
-// per 用户发令: 任务卡整体自适应主窗口区域，展开/收缩随窗口变化
-// 不再硬编码固定宽度，由 CSS min(95vw, 1200px) 自动决定
-
 export function WorkItemDetailDrawer({
   open, onClose, projectId, projectKey, tenantId, reporterId, onOpenChildTask,
   defaultKind, lockKind, onCreate,
@@ -142,6 +148,9 @@ export function WorkItemDetailDrawer({
   const identities = useStore((s) => s.identities);
   const agentSessions = useStore((s) => s.agentSessions);
   const worktrees = useStore((s) => s.worktrees);
+  const selectedProjectId = useNavStore((s) => s.selectedProjectId);
+  const selectedLaneId = useNavStore((s) => s.selectedLaneId);
+  const selectedWorktreeId = useNavStore((s) => s.selectedWorktreeId);
   const comments = useStore((s) => s.comments);
   const addWorkItem = useStore((s) => s.addWorkItem);
   const updateWorkItemField = useStore((s) => s.updateWorkItemField);
@@ -161,7 +170,9 @@ export function WorkItemDetailDrawer({
   const [newFileSubTaskTitle, setNewFileSubTaskTitle] = useState("");
   const [newFileSubTaskPath, setNewFileSubTaskPath] = useState("");
   const [ipaQuery, setIpaQuery] = useState("");
-    const [activeTab, setActiveTab] = useState<"details" | "cli" | "comments" | "history">("details");
+  const [activeTab, setActiveTab] = useState<WorkItemDrawerTab>("details");
+  const drawerIdentity = open?.kind === "view" ? open.workItemId : open?.kind ?? null;
+  useEffect(() => { setActiveTab("details"); }, [drawerIdentity]);
 
     // ---- 跨 branch 显式互传 (handoff) — per 2026-11-21 用户发令: 每个 branch 独立一套数据,
   // 不传时各自独立; 互传必须用户手动指定目标 branch。服务端走 SCD2 + 审计 + 幂等。 ----
@@ -173,11 +184,6 @@ export function WorkItemDetailDrawer({
   const [handoffError, setHandoffError] = useState<string | null>(null);
   const [handoffDone, setHandoffDone] = useState<string | null>(null);
   const [handoffBranches, setHandoffBranches] = useState<CloudBranch[]>([]);
-
-  // ---- CLI 面板接真实 terminal REST (per 2026-11-16 用户发令: star-api-rest pane 接线) ----
-  // sessionId=null → 由 REST createPane 建 pane; 后端不可达自动回退 preview (mode 标注),
-  // 只加调用不重构: 命令文本经 writeLine append 到终端滚动缓冲。
-  const { writeLine } = useTerminalStackWs({ sessionId: null });
 
   // ---- view 模式: 当前 workItem ----
   const currentWi = useMemo<WorkItem | null>(() => {
@@ -500,6 +506,16 @@ export function WorkItemDetailDrawer({
 
   const isNew = open.kind === "new";
   const modeBadge = isNew ? "NEW" : currentWi?.key ?? "VIEW";
+  const taskCliBlocked = !currentWi?.worktree_id
+    ? "先为任务绑定 Worktree"
+    : !selectedProjectId || !selectedLaneId || !selectedWorktreeId
+      ? "先在项目导航中选择 Lane 和 Worktree"
+      : selectedProjectId !== currentWi.project_id || selectedWorktreeId !== currentWi.worktree_id
+        ? "任务不属于当前 Project 或 Worktree，请切换后重试"
+        : null;
+  const taskCliHref = currentWi?.worktree_id && !taskCliBlocked
+    ? `/worktree/${encodeURIComponent(currentWi.worktree_id)}/group?${new URLSearchParams({ app: "backlog", work_item_id: currentWi.id, scope: "WORKTREE", cli: "1" })}`
+    : null;
   // per G-13 / DD §3.2.3: kind 锁定 (缺陷创建窗口 lockKind=true) — 只读文本, 不可切换
   const kindLocked = isNew && (lockKind === true || open.lockKind === true);
 
@@ -509,6 +525,7 @@ export function WorkItemDetailDrawer({
         className="fixed inset-0 z-50 flex items-center justify-center p-3"
         role="dialog"
         aria-modal="true"
+        aria-label={isNew ? "新建任务卡" : "任务卡详情"}
       >
         {/* 背景: click 关闭 */}
         <div
@@ -520,8 +537,8 @@ export function WorkItemDetailDrawer({
         {/* 子窗口本体: 居中弹出 (per 2026-11-15 用户发令: 不要右侧弹出) */}
         <div
           data-testid="work-item-drawer-panel"
-          className="relative h-[92vh] max-h-[min(92vh,900px)] bg-bg-card border-2 border-[var(--cel-ink)] shadow-soft rounded-xl flex flex-col animate-in zoom-in-95 duration-150 overflow-hidden"
-                    style={{ width: "min(95vw, 1200px)", maxWidth: "min(95vw, 1200px)" }}
+          className="relative bg-bg-card border-2 border-[var(--cel-ink)] shadow-soft rounded-xl flex flex-col animate-in zoom-in-95 duration-150 overflow-hidden"
+          style={{ width: "calc(100vw - 1.5rem)", height: "calc(100dvh - 1.5rem)" }}
           onClick={(e) => e.stopPropagation()}
         >
           {/* === Header with Tabs === */}
@@ -555,13 +572,15 @@ export function WorkItemDetailDrawer({
             {/* Tab bar */}
             {!isNew && (
               <div
-                className="flex gap-1 px-2 pb-2 border-b border-line/50"
+                className="flex min-w-0 gap-1 overflow-x-auto px-2 pb-2 border-b border-line/50"
                 data-testid="work-item-drawer-tabs"
                 role="tablist"
               >
                 {[
                   { id: "details", label: "详情", icon: FileText },
                   { id: "cli", label: "CLI", icon: Terminal },
+                  { id: "agent-gui", label: "Agent GUI", icon: Monitor },
+                  { id: "shared-memory", label: "共享记忆", icon: Brain },
                   { id: "comments", label: "评论", icon: MessageSquare },
                   { id: "history", label: "历史", icon: Clock },
                 ].map(({ id, label, icon: Icon }) => (
@@ -570,9 +589,9 @@ export function WorkItemDetailDrawer({
                     type="button"
                     role="tab"
                     aria-selected={activeTab === id}
-                    onClick={() => setActiveTab(id as typeof activeTab)}
+                    onClick={() => setActiveTab(id as WorkItemDrawerTab)}
                     className={clsx(
-                      "flex items-center gap-1 px-3 py-1.5 text-[10px] font-mono rounded-t transition-colors",
+                      "flex shrink-0 items-center gap-1 whitespace-nowrap px-3 py-1.5 text-[10px] font-mono rounded-t transition-colors",
                       activeTab === id
                         ? "border-b-2 border-accent text-accent bg-accent/10"
                         : "text-ink-mute hover:text-ink hover:bg-bg-soft/50",
@@ -923,7 +942,7 @@ export function WorkItemDetailDrawer({
           </div>
           )}
           {activeTab === "cli" && (
-          <div data-testid="work-item-cli-panel" className="h-full flex flex-col">
+          <div data-testid="work-item-cli-panel" className="flex min-h-0 flex-1 flex-col bg-[#0b0d10]">
             <div className="flex items-center gap-2 px-3 py-1.5 border-b border-white/10 bg-[#0b0d10] shrink-0">
               <Terminal size={11} className="text-[#79c0ff]" />
               <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-[#8b949e]">CLI</span>
@@ -931,12 +950,23 @@ export function WorkItemDetailDrawer({
                 {currentWi?.worktree_id ? `worktree ${currentWi.worktree_id}` : "—"}
               </span>
             </div>
-            <div className="flex-1 overflow-hidden">
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
+              <div data-testid="work-item-cli-surface" className="flex min-h-64 flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-white/20 p-6 text-center text-sm text-white/80">
+                <Terminal size={28} aria-hidden="true" />
+                <h3 className="text-base font-semibold">任务 CLI</h3>
+                <p className="max-w-xl text-xs leading-relaxed text-white/65">此入口跳转到 Star 的 Worktree Task CLI。服务端会校验任务、Worktree 和运行权限；只有收到匹配当前任务与 Worktree 的授权 Session 和单次连接 ticket 后才连接终端。Provider/Runtime 是否可用以服务端结果为准，本抽屉不会直接执行命令。</p>
+                {taskCliHref ? (
+                  <Link href={taskCliHref} className="btn-primary" data-testid="work-item-cli-open">打开任务 CLI</Link>
+                ) : (
+                  <button type="button" disabled className="btn-primary opacity-50" data-testid="work-item-cli-open">{taskCliBlocked}</button>
+                )}
+              </div>
+              <details className="mt-3 shrink-0" data-testid="work-item-local-command-notes">
+                <summary className="cursor-pointer text-xs text-white/70">本地记录与聊天（不会执行命令）</summary>
               <TaskCardCommand
                 taskId={currentWi?.id ?? ""}
                 taskKey={currentWi?.key ?? ""}
                 onSubmitCommand={(cmd, target: TaskCardSendTarget) => {
-                  void writeLine(cmd);
                   if (target === "card") return;
                   const chat = useChatStore.getState();
                   if (target === "worktree") {
@@ -952,14 +982,69 @@ export function WorkItemDetailDrawer({
                     chat.reply(topicId, "Ulysses", "human", `[任务卡 ${currentWi?.key ?? ""}] ${cmd}`);
                   }
                 }}
-                onHandoff={(target) => {
-                  const branch = useNavStore.getState().selectedBranch;
-                  const refId = branch ? `${currentWi?.id ?? ""}@${branch}` : (currentWi?.id ?? "");
-                  const topicId = useChatStore.getState().openTopicForTask(refId, currentWi?.title ?? "");
-                  useChatStore.getState().reply(topicId, "Ulysses", "human", `[交接] 任务 ${currentWi?.key} 交接给 ${target}${branch ? ` (branch: ${branch})` : ""}`);
-                }}
               />
+              </details>
             </div>
+          </div>
+          )}
+          {activeTab === "agent-gui" && (
+          <div
+            role="tabpanel"
+            aria-label="Agent GUI"
+            data-testid="work-item-agent-gui-panel"
+            className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-4"
+          >
+            <section className="w-full max-w-2xl space-y-4 rounded-xl border border-line bg-bg-card p-6 text-center">
+              <Monitor size={30} className="mx-auto text-ink-mute" aria-hidden="true" />
+              <div className="space-y-2">
+                <h3 className="text-base font-semibold">Agent GUI 暂不可用</h3>
+                <p className="text-sm leading-relaxed text-ink-dim">当前没有已接通且经验证的 Provider GUI capability。Provider adapter 尚未接通，平台支持和当前 Task/Worktree 授权也未确认，因此此页不会打开 GUI。</p>
+                <p className="text-xs text-ink-mute">不会接受任意 URL、嵌入未授权页面或复用浏览器 Cookie。</p>
+              </div>
+              <button
+                type="button"
+                disabled
+                data-testid="work-item-agent-gui-open"
+                className="btn-primary opacity-50"
+              >
+                打开 Agent GUI（未接通）
+              </button>
+            </section>
+          </div>
+          )}
+          {activeTab === "shared-memory" && (
+          <div
+            role="tabpanel"
+            aria-label="共享记忆"
+            data-testid="work-item-shared-memory-panel"
+            className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-4"
+          >
+            <section className="w-full max-w-2xl space-y-4 rounded-xl border border-line bg-bg-card p-6 text-center">
+              <Brain size={30} className="mx-auto text-ink-mute" aria-hidden="true" />
+              <div className="space-y-2">
+                <h3 className="text-base font-semibold">共享记忆暂不可用</h3>
+                <p className="text-sm leading-relaxed text-ink-dim">Memory Owner 当前未接通，无法验证此 Task Card scope 的读取授权、版本或回执；本页不会读取、预填或写入任何记忆。</p>
+                <p className="text-xs text-ink-mute">任务卡与 Canvas 是独立 scope，不会相互继承；不会自动读取 user-global 记忆。写入须由 Memory Owner 接收候选并提供授权回执。</p>
+              </div>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  disabled
+                  data-testid="work-item-shared-memory-read"
+                  className="btn opacity-50"
+                >
+                  读取记忆（未接通）
+                </button>
+                <button
+                  type="button"
+                  disabled
+                  data-testid="work-item-shared-memory-write"
+                  className="btn opacity-50"
+                >
+                  提交记忆候选（未接通）
+                </button>
+              </div>
+            </section>
           </div>
           )}
           {activeTab === "comments" && (
@@ -1095,55 +1180,6 @@ export function WorkItemDetailDrawer({
           </div>
         </div>
 
-        {/* === CLI 面板 (per 2026-11-15 用户发令: 任务卡子窗口带 CLI) === */}
-        {!isNew && (
-          <div
-            data-testid="work-item-cli-panel"
-            className="flex-1 border-t-2 border-[var(--cel-ink)] bg-[#0b0d10] flex flex-col"
-          >
-            <div className="flex items-center gap-2 px-3 py-1.5 border-b border-white/10">
-              <Terminal size={11} className="text-[#79c0ff]" />
-              <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-[#8b949e]">CLI</span>
-              <span className="text-[8px] font-mono text-[#8b949e]">
-                {currentWi?.worktree_id ? `worktree ${currentWi.worktree_id}` : "—"}
-              </span>
-            </div>
-            <TaskCardCommand
-              taskId={currentWi?.id ?? ""}
-              taskKey={currentWi?.key ?? ""}
-              onSubmitCommand={(cmd, target: TaskCardSendTarget) => {
-                // 命令文本 append 到 CLI 终端滚动缓冲 (star-api-rest writeLine;
-                // 失败自动回退 preview, mode='error' 诚实标注 — 只加调用不重构)
-                void writeLine(cmd);
-                // per 2026-11-21 用户发令: 默认仅保留任务卡; 只有手动指定
-                // Worktree/Global 才写入聊天话题 (branch 级隔离: 话题 refId
-                // 带 branch 维度, 不同 branch 各自独立, 互传需显式交接)。
-                if (target === "card") return;
-                const chat = useChatStore.getState();
-                if (target === "worktree") {
-                  const branch = useNavStore.getState().selectedBranch;
-                  const refId = branch ? `${currentWi?.id ?? ""}@${branch}` : (currentWi?.id ?? "");
-                  const topicId = chat.openTopicForTask(refId, currentWi?.title ?? "");
-                  chat.setChatScope("WORKTREE");
-                  chat.reply(topicId, "Ulysses", "human", cmd);
-                } else {
-                  // Global: 复用全局会话通道; 未选会话时开一个以任务卡命名的会话
-                  const sessionId = chat.globalSessions[0]?.id ?? chat.createSession(`任务 ${currentWi?.key ?? ""} 讨论`);
-                  const topicId = chat.openTopicForSession(sessionId);
-                  chat.setChatScope("GLOBAL");
-                  chat.reply(topicId, "Ulysses", "human", `[任务卡 ${currentWi?.key ?? ""}] ${cmd}`);
-                }
-              }}
-              onHandoff={(target) => {
-                // 交接 = 显式跨 branch 互传通道 (per 2026-11-21: 不传时各自独立)
-                const branch = useNavStore.getState().selectedBranch;
-                const refId = branch ? `${currentWi?.id ?? ""}@${branch}` : (currentWi?.id ?? "");
-                const topicId = useChatStore.getState().openTopicForTask(refId, currentWi?.title ?? "");
-                useChatStore.getState().reply(topicId, "Ulysses", "human", `[交接] 任务 ${currentWi?.key} 交接给 ${target}${branch ? ` (branch: ${branch})` : ""}`);
-              }}
-            />
-          </div>
-        )}
       </div>
     </div>
   );

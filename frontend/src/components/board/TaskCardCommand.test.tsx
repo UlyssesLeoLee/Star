@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=c1d16d026a6f4d266d7b79fd9b69cbca968751f11522eb4005ea3feacd5efcd1
+@cypher schema=1 source_sha256=278868e3a72c8c7cf31e14d5c60954db7cef21769e276cf87f1909ee5ba975c8
 MERGE (self:File {path:"frontend/src/components/board/TaskCardCommand.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/components/board/TaskCardCommand.test.tsx::TaskCardCommand suite",kind:"test_suite"})
 MERGE (self)-[:DEFINES]->(suite)
@@ -62,11 +62,8 @@ describe("TaskCardCommand", () => {
     renderCommand();
     expect(screen.getByTestId("tcc-input")).toBeInTheDocument();
     expect(screen.getByTestId("tcc-send")).toBeInTheDocument();
-    expect(screen.getByTestId("tcc-honest")).toHaveTextContent(
-      "命令执行未接入 — 内容同步至聊天话题, 宿主 agent 网关接入后真实执行",
-    );
-    // 交接区默认目标 = Ulysses
-    expect(screen.getByTestId("tcc-handoff-target")).toHaveValue("Ulysses");
+    expect(screen.getByTestId("tcc-honest")).toHaveTextContent("不会执行命令");
+    expect(screen.queryByTestId("tcc-handoff-target")).not.toBeInTheDocument();
   });
 
   // ---- 2. Enter 发送 ----
@@ -82,7 +79,7 @@ describe("TaskCardCommand", () => {
     expect(onSubmitCommand).toHaveBeenCalledWith("star run", "card");
     expect(input).toHaveValue("");
     expect(screen.getByTestId("tcc-sent-hint")).toHaveTextContent(
-      "已保留在任务卡 (未发送到聊天)",
+      "未发送到聊天；本地存储可用时会保留历史",
     );
     // 历史立即渲染, 最新一条在最上
     expect(screen.getByTestId("tcc-history-0")).toHaveTextContent("star run");
@@ -210,10 +207,9 @@ describe("TaskCardCommand", () => {
     expect(localStorage.getItem(`star-tcc-draft-${TASK_ID}`)).toBeNull();
   });
 
-  it("handoff without onHandoff prop does not throw", () => {
-    renderCommand(); // onHandoff 未传
-    fireEvent.click(screen.getByTestId("tcc-handoff-btn"));
-    expect(screen.getByTestId("tcc-input")).toHaveValue("");
+  it("hides handoff when no handler is available", () => {
+    renderCommand();
+    expect(screen.queryByTestId("tcc-handoff-btn")).not.toBeInTheDocument();
   });
 
   // ---- 8. 提示自动隐藏 ----

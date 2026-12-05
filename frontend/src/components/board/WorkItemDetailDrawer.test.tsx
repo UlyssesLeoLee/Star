@@ -1,3 +1,12 @@
+/*
+@cypher schema=1 source_sha256=600bf52a01ae318b16b37629bc29a0777d1e8e06c3738851cb29992877b3b7ce
+MERGE (self:File {path:"frontend/src/components/board/WorkItemDetailDrawer.test.tsx"})
+MERGE (drawer:File {path:"frontend/src/components/board/WorkItemDetailDrawer.tsx"})
+MERGE (suite:Symbol {id:"frontend/src/components/board/WorkItemDetailDrawer.test.tsx::task CLI entry",kind:"test_suite"})
+MERGE (self)-[:DEFINES]->(suite)
+MERGE (suite)-[:TESTS]->(drawer)
+@endcypher
+*/
 // =====================================================================
 // WorkItemDetailDrawer Test — kind 锁定 (per G-13 / DD §3.2.3)
 //
@@ -8,12 +17,14 @@
 //   - prop 级 defaultKind 优先于 mode 级
 // =====================================================================
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { WorkItemDetailDrawer, type WorkItemDetailDrawerProps } from "./WorkItemDetailDrawer";
 import { I18nProvider } from "@/lib/i18n";
 import { useStore } from "@/lib/store";
+import { useNavStore } from "@/lib/nav/navStore";
+import type { WorkItem } from "@/types/ids";
 
 function renderDrawer(overrides: Partial<WorkItemDetailDrawerProps> = {}) {
   return render(
@@ -42,11 +53,13 @@ beforeEach(() => {
     worktrees: [],
     comments: [],
   });
+  useNavStore.setState({ selectedProjectId: "prj-1", selectedLaneId: "lane-1", selectedWorktreeId: "wt /one" });
 });
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("WorkItemDetailDrawer kind 锁定 (G-13)", () => {
@@ -114,5 +127,121 @@ describe("WorkItemDetailDrawer kind 锁定 (G-13)", () => {
 
     expect(screen.getByTestId("work-item-drawer-kind-locked")).toHaveTextContent("bug");
     expect(screen.queryByTestId("work-item-drawer-kind")).not.toBeInTheDocument();
+  });
+});
+
+describe("task CLI entry", () => {
+  const task: WorkItem = {
+    id: "task /one", tenant_id: "tenant-1", project_id: "prj-1", key: "P-1", title: "测试任务",
+    description: "", kind: "task", status: "in_progress", priority: "p2", reporter_id: "usr-1",
+    labels: [], created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+    worktree_id: "wt /one",
+  };
+
+  it("uses an almost full-screen dialog and opens the bound task through its Worktree", () => {
+    useStore.setState({ workItems: [task] });
+    renderDrawer({ open: { kind: "view", workItemId: task.id } });
+    const dialog = screen.getByRole("dialog", { name: "任务卡详情" });
+    expect(dialog).toBeInTheDocument();
+    const panelStyle = getComputedStyle(screen.getByTestId("work-item-drawer-panel"));
+    expect(parseFloat(panelStyle.width)).toBeGreaterThan(window.innerWidth * 0.95);
+    expect(parseFloat(panelStyle.height)).toBeGreaterThan(window.innerHeight * 0.95);
+    expect(screen.getByTestId("work-item-drawer-panel").style.maxWidth).toBe("");
+    expect(screen.queryByTestId("work-item-cli-panel")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("work-item-drawer-tab-cli"));
+    expect(screen.getAllByTestId("work-item-cli-panel")).toHaveLength(1);
+    expect(screen.getByTestId("work-item-cli-surface")).toHaveTextContent("服务端会校验");
+    const href = screen.getByTestId("work-item-cli-open").getAttribute("href");
+    const url = new URL(href!, "http://localhost");
+    expect(url.pathname).toBe("/worktree/wt%20%2Fone/group");
+    expect(url.searchParams.get("work_item_id")).toBe(task.id);
+    expect(url.searchParams.get("scope")).toBe("WORKTREE");
+    expect(url.searchParams.get("cli")).toBe("1");
+  });
+
+  it("does not offer a CLI session without a bound Worktree", () => {
+    useStore.setState({ workItems: [{ ...task, worktree_id: undefined }] });
+    renderDrawer({ open: { kind: "view", workItemId: task.id } });
+    fireEvent.click(screen.getByTestId("work-item-drawer-tab-cli"));
+    expect(screen.getByTestId("work-item-cli-open")).toBeDisabled();
+    expect(screen.getByText("先为任务绑定 Worktree")).toBeInTheDocument();
+  });
+
+  it("blocks CLI when a different Worktree is focused", () => {
+    useStore.setState({ workItems: [task] });
+    useNavStore.setState({ selectedWorktreeId: "another-worktree" });
+    renderDrawer({ open: { kind: "view", workItemId: task.id } });
+    fireEvent.click(screen.getByTestId("work-item-drawer-tab-cli"));
+    expect(screen.getByTestId("work-item-cli-open")).toBeDisabled();
+    expect(screen.getByText(/任务不属于当前 Project 或 Worktree/)).toBeInTheDocument();
+  });
+
+  it("requires an explicit Lane and Worktree focus", () => {
+    useStore.setState({ workItems: [task] });
+    useNavStore.setState({ selectedLaneId: "", selectedWorktreeId: "" });
+    renderDrawer({ open: { kind: "view", workItemId: task.id } });
+    fireEvent.click(screen.getByTestId("work-item-drawer-tab-cli"));
+    expect(screen.getByTestId("work-item-cli-open")).toBeDisabled();
+    expect(screen.getByText("先在项目导航中选择 Lane 和 Worktree")).toBeInTheDocument();
+  });
+
+  it("keeps local notes from creating an unbound terminal pane", () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    useStore.setState({ workItems: [task] });
+    renderDrawer({ open: { kind: "view", workItemId: task.id } });
+    fireEvent.click(screen.getByTestId("work-item-drawer-tab-cli"));
+    fireEvent.click(screen.getByText("本地记录与聊天（不会执行命令）"));
+    fireEvent.change(screen.getByTestId("tcc-input"), { target: { value: "hermes" } });
+    fireEvent.click(screen.getByTestId("tcc-send"));
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("shows separate CLI, Agent GUI, and Shared Memory tabs", () => {
+    useStore.setState({ workItems: [task] });
+    renderDrawer({ open: { kind: "view", workItemId: task.id } });
+
+    expect(screen.getByRole("tab", { name: "CLI" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Agent GUI" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "共享记忆" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Agent GUI" }));
+    expect(screen.getByRole("tab", { name: "Agent GUI" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("work-item-agent-gui-panel")).toBeInTheDocument();
+    expect(screen.queryByTestId("work-item-cli-panel")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "共享记忆" }));
+    expect(screen.getByRole("tab", { name: "共享记忆" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("work-item-shared-memory-panel")).toBeInTheDocument();
+    expect(screen.queryByTestId("work-item-agent-gui-panel")).not.toBeInTheDocument();
+  });
+
+  it("keeps Agent GUI unavailable without a provider capability", () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    useStore.setState({ workItems: [task] });
+    renderDrawer({ open: { kind: "view", workItemId: task.id } });
+    fireEvent.click(screen.getByRole("tab", { name: "Agent GUI" }));
+
+    expect(screen.getByTestId("work-item-agent-gui-panel")).toHaveTextContent("Provider adapter 尚未接通");
+    expect(screen.getByTestId("work-item-agent-gui-open")).toBeDisabled();
+    expect(screen.queryByRole("iframe")).not.toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("keeps Shared Memory fail-closed until Memory Owner authorizes the current scope", () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    useStore.setState({ workItems: [task] });
+    renderDrawer({ open: { kind: "view", workItemId: task.id } });
+    fireEvent.click(screen.getByRole("tab", { name: "共享记忆" }));
+
+    const panel = screen.getByTestId("work-item-shared-memory-panel");
+    expect(panel).toHaveTextContent("Memory Owner 当前未接通");
+    expect(panel).toHaveTextContent("任务卡与 Canvas 是独立 scope");
+    expect(panel).toHaveTextContent("不会自动读取 user-global 记忆");
+    expect(screen.getByTestId("work-item-shared-memory-read")).toBeDisabled();
+    expect(screen.getByTestId("work-item-shared-memory-write")).toBeDisabled();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

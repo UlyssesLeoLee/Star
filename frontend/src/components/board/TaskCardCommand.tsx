@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=bce09ed8f4b45a4e6df9497fdce9ada0a4ab78f92b80dc975c0deef0e6f7bbb9
+@cypher schema=1 source_sha256=11bdbb15c7522b0baaec5659af716e34f3ce358c782aedcfb4bcca680736dd68
 MERGE (self:File {path:"frontend/src/components/board/TaskCardCommand.tsx"})
 MERGE (comp:Symbol {id:"frontend/src/components/board/TaskCardCommand.tsx::TaskCardCommand",kind:"component"})
 MERGE (saveH:Symbol {id:"frontend/src/components/board/TaskCardCommand.tsx::saveCommandHistory",kind:"function"})
@@ -65,8 +65,8 @@ import { History, Send, UserRound } from "lucide-react";
 export type TaskCardSendTarget = "card" | "worktree" | "global";
 export const SEND_TARGETS: ReadonlyArray<{ value: TaskCardSendTarget; label: string }> = [
   { value: "card", label: "仅任务卡 (默认)" },
-  { value: "worktree", label: "Worktree 聊天" },
-  { value: "global", label: "Global 聊天" },
+  { value: "worktree", label: "本地 Worktree 聊天" },
+  { value: "global", label: "本地 Global 聊天" },
 ];
 
 export interface TaskCardCommandProps {
@@ -269,7 +269,7 @@ export function TaskCardCommand({
       {/* 标题行: 任务卡标识 */}
       <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-ink-mute">
         <UserRound className="h-3.5 w-3.5" aria-hidden />
-        <span>任务卡 {taskKey} · 命令下达</span>
+        <span>任务卡 {taskKey} · 本地记录与聊天</span>
       </div>
 
       {/* ① 命令输入行 */}
@@ -333,10 +333,10 @@ export function TaskCardCommand({
           className="mt-1.5 inline-block rounded bg-warn/15 px-2 py-0.5 text-xs text-warn"
         >
           {sentHint === "card"
-            ? "已保留在任务卡 (未发送到聊天)"
+            ? "未发送到聊天；本地存储可用时会保留历史"
             : sentHint === "worktree"
-              ? "已发送到 Worktree 聊天"
-              : "已发送到 Global 聊天"}
+              ? "已写入本地 Worktree 聊天"
+              : "已写入本地 Global 聊天"}
         </div>
       )}
 
@@ -367,7 +367,7 @@ export function TaskCardCommand({
       )}
 
       {/* ④ 交接区 */}
-      <div className="mt-3 flex items-center gap-2 border-t border-line pt-2.5">
+      {onHandoff && <div className="mt-3 flex items-center gap-2 border-t border-line pt-2.5">
         <label htmlFor={`tcc-handoff-${taskId}`} className="shrink-0 text-xs text-ink-mute">
           交接给
         </label>
@@ -392,14 +392,14 @@ export function TaskCardCommand({
         >
           交接
         </button>
-      </div>
+      </div>}
 
       {/* ⑥ 诚实徽标 */}
       <div
         data-testid="tcc-honest"
         className="mt-2 rounded border border-warn/30 bg-warn/10 px-2 py-1 text-xs leading-relaxed text-warn"
       >
-        命令执行未接入 — 内容同步至聊天话题, 宿主 agent 网关接入后真实执行
+        此处只保存在本设备或写入本地聊天，不会执行命令。任务 CLI 需通过 Worktree 的授权入口打开。
       </div>
     </div>
   );
