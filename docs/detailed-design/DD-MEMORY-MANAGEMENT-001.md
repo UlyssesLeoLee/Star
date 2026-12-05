@@ -1,12 +1,12 @@
 # DD-MEMORY-MANAGEMENT-001 — 记忆范围与生命周期详细设计
 
-> 版本：v0.4，2026-12-04；状态：设计基线候选（独立复核与整改完成）；实施已获授权且仍进行中；AC-MM-01..08 与部署门尚未通过（OPEN / NOT_RUN）。
+> 版本：v0.6，2026-12-05；状态：设计基线候选（本次多来源设计须独立复核）；实施已获授权且仍进行中；AC-MM-01..12 与部署门尚未通过（OPEN / NOT_RUN）。
 > 本文定义可实现的逻辑合同，不表示相关 owner API、数据库、索引、Memory Runtime、UI 或 provider 已接入。
 > 上游：[SRS-MEMORY-MANAGEMENT-001](../requirements/SRS-MEMORY-MANAGEMENT-001.md)、[BD-MEMORY-MANAGEMENT-001](../basic-design/BD-MEMORY-MANAGEMENT-001.md)、[TD-MEMORY-MANAGEMENT-001](../test-design/TD-MEMORY-MANAGEMENT-001.md)。
 
 ## §0 目的、范围与证据边界
 
-本文将记忆管理的 scope、owner、授权、新鲜度、晋升、lineage、失效、forget、索引、Run snapshot、UI 与错误处理细化为版本化逻辑接口和 owner-local 状态机。它不规定现存 API 路由或迁移文件，不把旧 `/api/v1/memory`、`MemorySettingsPanel` 的本地存储、Agent ECS `MemoryRef` 或 in-memory Store 当作此设计的实现。历史源码审计的基线为 `dev@e18d9138`（2026-12-03）；当前核对快照 `dev@e92ed619`（含 `437d700c`）已从 legacy 与 production router assembly 排除 Memory CRUD，且 `production_router` 源码含 GET/POST 404 回归断言。该代码证据只覆盖被测试的路由组装，不证明 scoped durable Memory capability 或部署 ingress/proxy 安全已验收；历史审计中 handler 的不安全特征只表示重新挂载时的潜在风险，不表示当前有可达端点。测试执行仍为 NOT_RUN。
+本文将记忆管理的 scope、source origin、owner、授权/consent、新鲜度、晋升、lineage、失效、forget、索引、Run snapshot、UI 与错误处理细化为版本化逻辑接口和 owner-local 状态机。Memory Manager 是来源 registry/adapter、ingestion、index projection/search、quality/performance orchestration 与管理 UI 模块；Memory Owner 是授权/consent receipt、持久内容/修订、RLS、commit/forget 与 owner-local receipts 的唯一 canonical owner。Memory Manager 不建立第二份权威 store 或自己的 authorization/RLS 决策；不直接写 Memory Owner 表，须通过 Memory Owner versioned API。旧 `/api/v1/memory`、`MemorySettingsPanel` 本地存储和 G.6 in-memory Store 均不是该模块实现。`ShortTermMemory` 目前是进程内 ring buffer、`LongTermMemory` 是进程内 HashMap；`routes/memory.rs` 仍构造 in-memory `MemoryStore` 并注明等待 PostgreSQL 接入。正式 router 对旧 `/api/v1/memory` 有 404 回归断言，旧路由不得接入 Memory Manager。现有 contracts 已定义 `MemoryKind`、`MemorySourceRefV1`、`MemoryRefV1`、candidate/revision/receipt/retrieval-bound/Run snapshot DTO；source adapter origin 只新增正交 metadata，必须复用 owner lineage/ref。当前 Memory Owner Postgres adapter 是窄的 actor-confirmed user-global append seam，迁移未应用，不代表一般 scope/source ingestion/retrieval 已实现。上述源代码证据不证明生产能力，测试执行仍为 NOT_RUN。
 
 当 Project、Task Card、Canvas、Lane、Worktree、Context、Run 任一 canonical owner 无法提供本设计所需的身份、授权或 revision/fence 事实时，调用链必须返回 blocked/unknown 并关闭 memory read/write；适配器不能自行读取别的 owner 表补齐，也不能把 JWT/UI 快照转换成当前授权回执。
 
@@ -45,7 +45,26 @@
 
 ### 1.3 MemoryRef 与 RunMemorySnapshot
 
-`MemoryRef` 固定 `memory_id + memory_revision + content_digest + scope/resource identity + kind + lineage_reference`，不含正文、ACL 或授权能力。`RunMemorySnapshot` 由 Run owner 保存，至少固定 `snapshot_id, run_id, actor_id, task_context_identity, scope_allowlist, exact_memory_refs, owner_receipt_refs/fences, profile_id/version/digest, context_budget, retrieval_bounds, generation, created_at, consumed_refs, cancellation_receipt`。同一 snapshot 不得供另一 Run 复用。
+复用 `MemoryRefV1`，其字段固定 `memory_id + memory_revision + content_digest + scope + kind + lineage_digest`；它不含正文、ACL 或授权能力。复用 `MemorySourceRefV1` 保存 source owner/resource/revision/generation/digest/owner receipt，不在 adapter-origin DTO 中重复 source owner lineage。复用 `MemoryKind`、`MemoryCandidateV1`、`MemoryRevisionV1`、`MemoryOperationReceiptV1`、`MemoryRetrievalBoundsV1` 与 `RunMemorySnapshotV1`（以当前 `contracts.rs` 精确字段为准）；任何扩展须演进既有版本化 contract，不得创建互斥 `MemoryRef`/kind/scope DTO。`MemoryOperation` 当前枚举没有 capture-consent grant/revoke 操作；实施前须通过版本化 Owner API 合同新增 Memory Owner consent commands/receipts，不能借用读取授权、审批或 adapter 配置冒充 consent。`RunMemorySnapshot` 由 Run owner 保存，固定 exact memory refs、allowlist、owner receipts/fences、profile/digest/budget、generation 和 consumption/cancellation receipts。同一 snapshot 不得供另一 Run 复用。
+
+### 1.4 Adapter source-origin metadata（新增正交合同）
+
+`MemorySourceAdapterV1` 与 `MemorySourceRefV1` 是互补而非替代：前者说明“由哪个已登记 adapter、在什么 origin/session 下产生的输入以及其 cursor/consent”；后者说明“哪个 source owner 的什么 resource revision 由哪张 receipt 证明”。建议 source-origin record 至少固定：
+
+| 字段 | 约束 |
+|---|---|
+| `contract_version`, `source_id` | source id 稳定 opaque；不能从显示名称/文件路径推导 ACL。 |
+| `source_kind` | user input / Project document / Task Card / CLI / GUI / Runtime / connector 等有限 catalog。 |
+| `provider_id`, `adapter_id`, `adapter_version`, `adapter_digest` | 精确固定实现与配置；升级通过新版本和 review 记录。 |
+| `host_resource_id`, `host_generation`, `session_id`, `session_generation` | 对 host/runtime/session 来源按需提供；host/session identity 必须由当前 owner 解析，不能仅凭客户端声明授权。 |
+| `run_id`, `worktree_id`, `task_card_id` | 对 CLI/GUI/Runtime 事件可作为 origin context。每次 ingest 仍重核 Run/Worktree/Task binding 与 owner authorization，bindings 只是来源事实而不是 ACL。 |
+| `visibility`, `sensitivity`, `capture_field_allowlist`, `capture_policy_version/digest` | 明确可以采集的最小字段与敏感策略；缺失时拒绝。 |
+| `consent_receipt_id`, `consent_generation`, `authorization_receipt_id` | 指向 Memory Owner 的 capture/sync consent receipt 和 source owner 当前授权 receipt；首 capture 与持续 sync 使用不同 consent。 |
+| `cursor_generation`, `opaque_cursor`, `last_source_revision` | 游标只用于 adapter resume/reconcile；不得替代 `MemorySourceRefV1` 的 owner source revision/generation/receipt。 |
+
+不要把 CLI stdout、GUI screenshot/DOM、Runtime event stream 或 provider session dump 整体作为 source payload。Adapter 返回有限 typed observation/fact/candidate 和 lineage ref；默认排除 transcript、环境、secret、provider-private memory 与 hidden reasoning。origin record 不写入 `MemoryRefV1` scope，也不扩大检索权限。
+
+每个候选/已采纳 revision 还须保存 versioned source-origin sidecar ref，建议定义 `MemorySourceOriginRefV1 { source_origin_id, origin_digest, source_ref_digest }`，供 provenance/撤权/adapter-version 审计；Memory Owner 只保存引用和摘要，不复制 Manager registry 或 source owner ACL。`MemorySourceRefV1` v1 字段不变；现有 `MemoryCandidateV1`/`MemoryRevisionV1` 尚无 origin metadata 字段，需以兼容版 v2 candidate/revision 扩展 `source_origin_refs`，同时保持 v1 reader 对历史数据兼容。未带 origin ref 的 legacy V1 可显示 origin unavailable，但新 CLI/GUI/Runtime/connector source ingest 在 v2 owner contract 落地前不得启用。
 
 ## §2 Owner 接口与责任边界
 
@@ -54,19 +73,21 @@
 | Owner | 最小逻辑 operations | owner-local 权威事实 |
 |---|---|---|
 | Resource Owner | `resolve_scope_v1`, `authorize_v1`, `read_revision_v1`, `subscribe_changes_v1`, `get_receipt_v1` | resource identity、当前 ACL/capability、source revision、archive/delete/revoke 状态与该 owner 的 durable event/receipt。Project/Task Card/Canvas/Lane/Worktree 当前服务是否满足尚未证明。 |
-| Memory Owner | `propose_v1`, `read_candidates_v1`, `approve_promote_v1`, `reject_v1`, `retrieve_v1`, `revise_v1`, `forget_v1`, `apply_source_event_v1`, `get_operation_receipt_v1` | candidate、memory revisions、lineage、授权过滤后的 retrieval projection、invalidation/forget 和 Memory Owner receipt。 |
+| Memory Owner | `authorize_v1`, `grant_capture_consent_v1`, `grant_sync_consent_v1`, `revoke_capture_consent_v1`, `get_consent_receipt_v1`, `propose_v1`, `read_candidates_v1`, `approve_promote_v1`, `reject_v1`, `retrieve_v1`, `revise_v1`, `forget_v1`, `apply_source_event_v1`, `get_operation_receipt_v1` | 当前授权与 consent receipt、candidate/review/approval、memory revisions/payload、lineage、canonical retrieval partition/fence、RLS、最终 ref/content resolution、invalidation/forget 和 Owner receipt。Owner 可为确定授权分区签发有界、短时 query capability，并在返回前复验 refs；新增 consent operations 是目标契约，不表示当前 API 已存在。 |
 | Run Owner | `pin_memory_snapshot_v1`, `record_consumption_v1`, `cancel_memory_use_v1`, `get_snapshot_receipt_v1` | 本次 Run 的不可变 refs/profile/budget/fence、实际消费和 cancel/drain 结果。Engineering Run 与执行 Run 必须映射到唯一且明确的 canonical owner。 |
 | Context Owner | `resolve_context_fence_v1`, `exclude_source_v1`, `get_context_receipt_v1` | 当前 chat/context revision、排除规则和撤回状态；不代替 Memory Owner 或源消息 owner。 |
+| Memory Manager | `register_source_adapter_v1`, `disable_source_v1`, `capture_once_v1`, `sync_source_v1`, `reconcile_source_v1`, `search_v1`, `get_source_health_v1`, `get_profile_metrics_v1` | 版本化 adapter/catalog config、管理 UI 状态、opaque cursor/checkpoint/reconcile 账本、ingest/retrieval 编排与可重建物理 projection/index 操作；只根据 Memory Owner 提供的有界 query capability 检索，并把候选 refs 交还 Owner 复验。不拥有 source ACL、Memory consent、candidate/review/approval facts、memory content/revision、授权/RLS 决定、commit/forget 或 Run snapshot。 |
 
 各 Source Owner 的 durable Outbox event/envelope，以及各 consumer owner 的 Inbox dedupe、checkpoint/waterline 与 gap ledger 均为 Transaction，详见 §3 对应行。生产者在自身事实事务内提交 Outbox；消费者在自己的 owner-local 事务内原子提交业务效果、去重事实、checkpoint 与 receipt，仅在提交后确认事件。checkpoint 不构成当前授权证明。
 
 ### 2.1 跨 owner 调用顺序
 
-1. 入口验证调用者身份与 Run/Worktree/task 绑定；授权事实不从客户端 payload 取值。
-2. 调用者解析实际 scope identity，并把请求限制在本次显式 allowlist 与目的中。
-3. 每个 Resource Owner 对相关 source/target scope 独立返回当前 authorization/resource receipt；任何 owner 缺失、超时、拒绝、receipt 过期或无法证明 freshness 时 fail closed。
-4. Memory Owner 只在自己的事务内执行状态变更；它校验 receipt 引用与 owner generation，但不跨 owner 写入。
-5. 其他 owner 通过其 own Outbox/Inbox 接收通知，并各自在自己的事务内完成操作和 receipt。调用方汇总 owner-local receipts，不构造共享事务。
+1. 入口验证调用者身份与 Run/Worktree/Task binding；绑定只能由其 canonical owner 解析，不能从客户端 payload 取授权。
+2. 调用者解析实际 scope identity，并把请求限制在本次显式 allowlist 与 purpose 中；source origin 与 memory target scope 分开解析。
+3. Memory Owner 对本次 actor/source/target/scope 操作验证当前能力与 capture/sync consent receipt；每个 Source Owner 对 source read/capture 另行验证当前 ACL、resource revision/generation。缺失或失效任一事实即停止。
+4. Memory Manager 核对 registry 中精确 adapter version/digest/capability、source generation 与 Run/session binding，按 allowlist 最小采集并写入本地 cursor/attempt facts；在校验前不得调用 adapter 拉取正文。
+5. Memory Owner 只在自己的事务内记录 candidate/revision/consent/authorization/RLS facts；Memory Manager 只能通过版本化 Owner APIs 提交建议/请求与 receipt references，不能直写表。
+6. 其他 owner 通过其 own Outbox/Inbox 接收通知，并各自在自己的事务内完成操作和 receipt。调用方汇总 owner-local receipts，不构造共享事务。
 
 ## §3 逻辑数据模型与 W/T/M
 
@@ -79,12 +100,19 @@
 | lineage edge 与 source reference | Transaction | Memory Owner | `memory_revision + source_owner/resource/revision/digest`；保存最小必要引用，不以未授权正文副本替代 source link。 |
 | proposal/approval/commit/reject/forget receipt | Transaction | 各自事实的 owner | 显式 actor/service identity 与 request digest；owner-local、append-only 或版本化；服务 receipt 不伪造人类审批。 |
 | Source Owner durable Outbox event/envelope；consumer Inbox dedupe/checkpoint/waterline/gap ledger | Transaction | Source Owner、Memory Owner、Run Owner 各自持有自己的事实 | Outbox 与源事实同一 owner-local 事务提交；Inbox 去重、已应用 checkpoint/waterline、gap ledger、业务效果和 receipt 在 consumer owner-local 事务中保持幂等且可恢复；仅事务提交后确认；持久保留并按 owner generation 对账。 |
-| retrieval/embedding/index projection | Transaction | Memory Owner | 按 scope/tenant partition 和 generation fence；每行固定 source lineage/index revision/digest；仅当前 generation 可检索。 |
+| canonical retrieval authorization partition/fence、active memory ref/candidate/revision/content 与最终 ref resolution | Transaction | Memory Owner | Owner 在自己的事务中决定当前可读分区/代际并持有最终事实；向 Manager 签发的有界 query capability 只代表该次精确 partition 查询许可，不转让 ACL、RLS 或内容所有权。 |
 | RunMemorySnapshot、消费、cancel/drain receipt | Transaction | Run Owner | `run_id + snapshot_id + generation`；不可变 exact refs/profile/allowlist；不授权后续 Run。 |
 | lifecycle/security/audit facts | Transaction | 写事实的 owner | Append-only、可归因；禁止普通日志写入源正文或 secrets。 |
 | scope/kind catalog、状态机与可用 scope 关系 | Master | Policy Owner | 版本化、SCD Type 2；历史版本不可物理删除；使用者固定实际 policy version/digest。 |
 | retention、敏感检查与晋升 policy/profile | Master | Policy Owner | policy revision/version/digest；候选 TTL、预算、cache limit 缺值时能力不可启用。 |
 | query cache、worker lease、rebuild staging 与 retry buffer | Work | Memory/Run Owner | 明确容量、TTL、取消、drain 与物理清理；失效后立即从查询面屏蔽。 |
+| `MemorySourceAdapterV1` provider/adapter catalog、version/digest、capabilities、source kind schema、origin visibility/sensitivity catalog 与 retrieval/index profile | Master | Memory Manager / profile-policy owner | 版本化且保留可追溯历史；不包含用户采集同意或 source authorization。 |
+| source registry binding、`origin_ref_id/digest` 与 memory candidate/revision association | Transaction | Memory Manager 保存 registry/origin facts；Memory Owner revision 只保存 opaque origin ref/digest 与 `MemorySourceRefV1`，各写各 owner-local receipt | stable identity、adapter/session generation、resource origin 与 consent generation 可审计；不把 adapter identity 当授权事实。 |
+| capture-once consent / ongoing-sync consent grant/revoke 和 Memory Owner receipt | Transaction | Memory Owner | 每个 purpose/source/actor/field allowlist 独立 generation；Manager 只缓存 owner receipt ID/status，不得直接写 owner table。 |
+| Memory Manager opaque cursor/checkpoint/waterline/reconcile/idempotency records、adapter enable/disable/connection status | Transaction | Memory Manager | Owner-local cursor 只支持 resume/reconcile；source currentness 由 Source Owner receipt证明；每次 disable/revoke 都可 fence。 |
+| 单次 adapter poll、field projection/extraction buffer、review preview、query candidates、rerank buffer、bounded async queue | Work | Memory Manager | 最大字节/项目/并发/TTL；owner 未接纳前不可成为 active memory，且到期物理清理。 |
+| persisted lexical/vector/typed-link features and physical search projection | Work | Memory Manager | 仅为可重建的派生索引，行含精确 owner/scope partition、generation、source/revision digests 与 opaque `MemoryRef`；不得保存可独立呈现的 canonical memory 正文、candidate/review/approval、ACL/consent 或 owner receipt。短 TTL/容量有界，重建后可淘汰；revoke/forget 先立即 fence，再按 owner receipt 对账并物理清理。仅以 Memory Owner 当前签发的 bounded query capability 访问指定 partition；Owner 最终解析 ref、复验 fence/授权并读取 canonical content。Manager 通过消费 Owner Outbox 与自身事务写索引，不跨 owner 写表。 |
+| bounded aggregate source health/retrieval quality/performance/benchmark and index-generation receipts | Transaction | Memory Manager | 只记录 opaque IDs、version/digest、metrics、watermark 与 outcome；不存 source正文、secret、完整 prompt 或物理特征；不声称 source authorization/currentness；具体 retention/profile OPEN。 |
 
 ### 3.1 持久与临时内容处理
 
@@ -177,9 +205,9 @@ stateDiagram-v2
 
 1. Run owner 解析当前 actor、Run 绑定、source context identity、purpose、profile/version/digest、预算与显式 scope allowlist；scope 未声明时只用当前 scope。
 2. 每个 allowlist scope 向其 canonical Resource Owner 核验当前 read capability 与资源 generation；user-global 仅查认证 actor 自己的 owner。读 Canvas 不隐式读 Worktree；读 Task Card 不隐式读兄弟卡、Canvas 或 Branch-wide memory。
-3. Memory Owner 根据已授权的精确 resource identities 形成分区集合，再做检索。无 receipt / 无 owner currentness / generation mismatch 时不执行检索。
+3. Memory Owner 根据已授权的精确 resource identities 形成 allowlist 分区并签发短时、有界、绑定 actor/Run/profile/generation 的 query capability；Memory Manager 只用它查询对应物理派生索引 partition，不得先跨 partition 搜索再过滤，也不得自行推导 ACL。无 receipt/currentness、capability 过期或 generation mismatch 时不执行检索。索引存储的 partition/generation 检查是纵深保护，不是新的授权事实或 Memory Owner RLS 替代品。
 4. 过滤 active、未过期且 source revision/fence current 的 revisions；检查 lineage/expiry/index generation。存在 conflict、stale、revoked、unknown 时从模型结果中排除。
-5. 向 Run owner 返回有界、只读的 MemoryRef 与相关 owner receipt refs；不回传无权 scope 的 hit count 或缓存差异。
+5. Manager 只返回有界 `MemoryRefV1` 候选及 citation/source-origin provenance、索引代际与 completeness；Memory Owner 再对每个 ref 复验当前 ACL/consent/source lineage/fence，并从 canonical owner 内容中读取最终结果。Manager 不向 Run 提供可绕过 Owner 的正文副本。不得回传无权 scope 的 hit count/cache 差异。
 6. Run owner 在单一 owner 事务中 pin exact refs 到不可变 snapshot。首次模型调用前复验 snapshot generation 和 source authorization currentness；任何错误则不派发模型请求。
 
 ### 5.2 Capture、Approval 与 Promotion
@@ -188,7 +216,17 @@ stateDiagram-v2
 2. UI 展示精确内容、来源/范围、潜在敏感项、目标 scope、继承范围、期限和当前审批者 capability；不能只有摘要/自动勾选。
 3. 人类 approver 明确接受/拒绝并选择精确目标 scope；target owner 与 source owner 分别出具当前 receipt。跨 scope 要求 source read 与 target write 的独立授权，不因有 source read 自动获得 target write。
 4. Memory Owner 验证 approver identity/policy、candidate 尚未过期、source receipts freshness、target owner receipt、expected revision 与幂等摘要；同一 Memory Owner owner-local 事务写新 revision、provenance、commit receipt 和 durable Outbox。
-5. 刷新或发布检索 projection 作为显式 owner-local work；在可证明当前 generation 完成前，不向 retrieval 返回 revision。任何 projection 失败都将状态保留为 pending/partial，不回滚/伪造其他 owner 的事务。
+5. Memory Owner 在自身事务提交 canonical revision、receipt 与 durable Outbox；Memory Manager 在自己的 consumer 事务中消费该事件并刷新可重建 projection。projection 的完成/失败由 Manager 的 generation/watermark 记录；Owner 仅在必要时通过版本化 API 接受其摘要状态，不共享事务。Owner fence 尚未授权当前代际或 projection 无法证明覆盖已确认的 source waterline 时，search 返回 pending/partial，不把 revision 提供给模型，也不回滚/伪造其他 owner 的事务。
+
+### 5.3 多来源 Capture、Index 与 Search Orchestration
+
+1. 用户选择 source 后，Memory Manager 先查询来源注册表和 source owner 的 canonical binding，不以“已连接”推断可采集。Memory Owner 分别保存 `capture_once` 与 `ongoing_sync` consent grant/revoke operation 和 owner-local receipt；二者均绑定 actor、source/origin ID、scope/Run binding、purpose、field allowlist、visibility/sensitivity、adapter digest、policy version/digest 与 generation。Source Owner 每次另外签发当前 read/capture authorization receipt。
+2. CLI/GUI/Runtime adapter 调用必须带有 Host/Worktree/Run/Task Card/session generation。每次 capture 前分别复验 owner authorization、consent generation、session currentness、策略/profile digest 与 budget；能力缺失时 fail closed。Adapter 只返回受控 typed observation、revision/cursor 和原 source owner receipts，不得提供任意 shell、hidden reasoning、cookie、secret、完整 transcript、屏幕全量录制或 provider-private memory。
+3. 归一化/提取在 Memory Manager bounded Work buffer 内运行。自动抽取只形成 candidate；每条候选带现有 `MemorySourceRefV1` 列表和 source-origin sidecar ref/digest、内容 digest、敏感分类与短 TTL。dedupe/entity-link 只生成候选关系；不能自动把多个来源并为一个已批准事实。
+4. Memory Owner 持久保存 candidate/revision 与既有 source-ref lineage；contract 升级后同时保存 source-origin sidecar reference/digest。旧来源撤回、cursor gap、adapter version drift 或授权 revoke 时，Memory Manager 停止采集并 fence 自身队列/derived query state，向 Memory Owner 提交事件/失效/reconcile request；Owner receipt 未闭合时仅返回 partial/unknown。
+5. Memory Manager 以 versioned profile 编排 lexical/exact、semantic/vector 与可选 typed-relationship retrieval，并可选受限 rerank/synthesis；方法、数据量、provider/model/embedding/digest、scope generation、bounds 与 rank decisions 都写入 search receipt。Source label/weight 只能在 Owner 已授权且有效候选内调序。查询缺证据、完整性不确定、结果重复超限或预算耗尽时，返回显式 partial/unknown，不生成无来源回答。
+6. 搜索返回 `MemoryRefV1`、citation/source-origin metadata 和 completeness envelope；Owner 在向模型交付正文前再核对 `MemoryRefV1` revision/state/ACL/consent/source lineage 与 profile budget。citation 固定 exact revision/digest/lineage；如果无法建立源引用、索引正在重建或 source cursor 不完整，空结果不能转译为“无记忆”。
+7. Scheduled index upkeep 可以整理和重建 Memory Manager 所有的 derived index，不能延迟 Source Owner revoke/Memory Owner forget fence、替代 Outbox/Inbox 或重写 Memory Owner revision。index rebuild 由 Owner 授权的 generation 和 source waterline 驱动，有限分片、可取消、可重放；Manager 保存 before/after digest、watermark 与 completeness receipt，Owner receipt 仍只由 Owner API 签发。
 
 ## §6 Source invalidation、forget 与运行中撤权
 
@@ -223,6 +261,10 @@ Run snapshot 最小状态为 `assembling → pinned → consuming → cancel_req
 | Worktree/Lane/Project | 当前资源 ID、scope、显式 allowlist、可见来源与审批/失效状态。 | owner currentness 未证明时不触发 retrieval 或写入。 |
 | 个人 Preferences | actor 私有 user-global 项。 | 账户 owner/API 未接入时 disabled；不可把 `GLOBAL` chat 当作入口授权。 |
 | Run details | pinned snapshot ID、exact ref 摘要、profile/digest/budget、消费/cancel receipt。 | 不显示“使用了 memory”或“已遗忘”等未经 owner 证明的成功状态。 |
+| Memory Manager / sources | 从左侧导航右缘可配置全局 App 导航进入，跨 Project 但需 scope selector 逐次重授权；不占 Lane tabs，也不以 Task Card 作为全局 registry owner。显示 source/provider/adapter/version、连接状态、Owner ACL 与首次/ongoing consent 分离、范围/sensitivity、host/session generation、cursor/freshness/health、最近成功写入、索引代际与故障状态；可 pause/disable/reconnect/re-authorize/disconnect。 | Owner consent/currentness 或 adapter contract 未接入时明确未接入并关闭 capture/sync；不显示 connected=authorized。 |
+| Task Card / Canvas Shared Memory | Backlog Task Card 子窗口和当前 Canvas 可链接当前 scope 的 memory consumer view。 | 只显示当前 resource owner 已授权的引用/候选/receipt，不管理跨 scope source registry 或其他 actor 的 user-global 记忆。 |
+| Review / history | candidate/duplicate/entity/conflict 队列显示双方 exact source refs/revisions/digests、writer/source/date provenance、可选差异、当前 owner receipts 与 Keep-new/Keep-old/Both/Merge/Keep-both/Reject 等受权选择。source-ingest consent 仅授权来源采集；promotion review 另行选择 target scope、显示目标 owner 并验证 Memory Owner review + target Owner write receipt。读取历史并恢复旧 revision 时展示即将恢复内容，提交 CAS 新 revision，保留现有/旧版本历史；source concurrently changed 时拒绝并要求重新选择。 | 不允许自动 settle/LWW；每项 explicit actor review 和 Owner receipt。 |
+| Search profile / metrics | retrieval profile version/digest、lexical/semantic/relationship/rerank steps、budget、citation/completeness、per-workload quality and p50/p95/p99, throughput/index lag, queue, CPU/RSS/bytes/provider cost、fence/cancel/rebuild status；可将获授权结果显式 Send to another scope。 | 未有 Star benchmark baseline 时只显示 `OPEN / NOT_RUN`，不填入参考项目分数；跨 scope 发送重新由 source/target owners 授权。 |
 
 所有状态更新采用 owner receipt；pending/unknown 不使用 optimistic success。来源正文的查看也要重新授权，失权后只呈现允许泄漏的最小状态。日志/遥测只记录 opaque IDs、revision/digest、状态与 timing，不记录源正文、候选全文、access tokens 或 secret。
 
@@ -231,6 +273,8 @@ Run snapshot 最小状态为 `assembling → pinned → consuming → cancel_req
 每个版本化 profile 必须定义且 Run 固定：最大 scope 数、最大 retrieved refs、单项/总 context bytes 或 tokens、最大 retrieval 并发、缓存容量/TTL、candidate TTL/字节上限、队列容量、deadline、重试上限、cancel/drain 行为。数值由已选部署拓扑和 owner capacity baseline 定义；profile 缺任一上限、版本或 digest 时 fail closed，本文不编造性能指标。
 
 所有 queue/cache/connection/retry/invalidation backlog 有界；支持背压、取消和 owner restart 后 durable replay。不得用进程内广播替代 Outbox/Inbox。Tenant、scope owner 与 Run 三层分别核算容量和 fairness；单一 Project/Run 的 flood 不得耗尽其他 tenant 的保留预算。RLS/授权需要在每一个映射 T/M 表审查，Work 临时表也不得变成跨租户共享 query cache。
+
+Star retrieval/answerability/performance evaluation 必须固定 and publish corpus/fixtures 和 hashes、question/answerability/qrels、source/scope/ACL cases、adapter/index/profile/version/digest、provider/model/embedding/reranker、hardware/runtime/DB, concurrency, cache, seed, timeout and token/byte/cost budget。检索排序指标 (recall@k/precision@k/MRR/nDCG, paired query gains/losses) 与 answerability/abstention、citation correctness/completeness、write-back fidelity、cross-session continuity、source isolation 负向和 performance/resource gates 分离。记录每次实际执行的 feature/fallback/receipt，跳过、缺失 receipt、unknown source gap、provider fallback 不能通过。测量 p50/p95/p99、ingest throughput/index lag、queue/backpressure/cancel/recovery、CPU/RSS/disk/network/provider bytes/cost、quality/citation/auth failures。基线和批准目标未建立前，只能报告测量与开放差距，相关 AC 与 Star SLO 均 OPEN/NOT_RUN；不得从 GBrain 公开成绩、不同 corpus 或不同 runner 推导数值门槛。
 
 ## §9 错误与恢复合同
 
@@ -247,18 +291,23 @@ Run snapshot 最小状态为 `assembling → pinned → consuming → cancel_req
 
 ## §10 FR/AC 到详细设计追踪
 
-| SRS FR | AC | 本 DD | 核心实施对象 | 状态 |
-|---|---|---|---|---|
-| FR-MM-001 | AC-MM-01 | §1、§2.1、§1.3 | ScopeRef、canonical owner resolver、snapshot | Design specified; implementation OPEN |
-| FR-MM-002 | AC-MM-01/02 | §1、§2.1、§5.1 | OwnerAuthorizationReceipt、scope allowlist | Implementation OPEN |
-| FR-MM-003 | AC-MM-03 | §3、§4、§6 | kind catalog、source revision/fence、conflict state | Implementation OPEN |
-| FR-MM-004 | AC-MM-04 | §4、§5.2 | candidate/review actor/CAS command | Implementation OPEN |
-| FR-MM-005 | AC-MM-05 | §2、§5.2 | per-source/target receipts、memory revision/outbox | Implementation OPEN |
-| FR-MM-006 | AC-MM-06 | §1.2、§3 | lineage/receipt/audit objects, W/T/M | Implementation OPEN |
-| FR-MM-007 | AC-MM-02/03 | §5.1、§9 | auth-first partitioned retrieval | Implementation OPEN |
-| FR-MM-008 | AC-MM-07 | §6.1、§6.2 | owner outbox/inbox/gap/fence receipts | Implementation OPEN |
-| FR-MM-009 | AC-MM-05/07 | §6.2、§7 | forget request/tombstone/UI impact state | Implementation OPEN |
-| FR-MM-010 | AC-MM-08 | §1.3、§6.3、§8 | RunMemorySnapshot/profile/live authorization | Implementation OPEN |
+| SRS FR | AC | WBS | 本 DD | 核心实施对象 | 状态 |
+|---|---|---|---|---|---|
+| FR-MM-001 | AC-MM-01 | 6.7.1、6.7.8 | §1、§2.1、§1.3 | canonical scope resolver、snapshot 与 owner fence | OPEN |
+| FR-MM-002 | AC-MM-01/02 | 6.7.1、6.7.5 | §1、§2.1、§5.1 | OwnerAuthorizationReceipt、scope allowlist | OPEN |
+| FR-MM-003 | AC-MM-03 | 6.7.8 | §3、§4、§6 | 复用 MemoryKind、source revision/fence、conflict state | OPEN |
+| FR-MM-004 | AC-MM-04 | 6.7.7、6.7.8 | §4、§5.2 | candidate/review actor/CAS command | OPEN |
+| FR-MM-005 | AC-MM-05 | 6.7.1、6.7.8 | §2、§5.2 | per-source/target receipts、memory revision/outbox | OPEN |
+| FR-MM-006 | AC-MM-06 | 6.7.1、6.7.3、6.7.4、6.7.8 | §1.2、§3 | lineage/receipt/audit objects, W/T/M | OPEN |
+| FR-MM-007 | AC-MM-02/03 | 6.7.1、6.7.5 | §5.1、§9 | owner auth-first partitioned retrieval | OPEN |
+| FR-MM-008 | AC-MM-07 | 6.7.4、6.7.8 | §6.1、§6.2 | owner outbox/inbox/gap/fence receipts | OPEN |
+| FR-MM-009 | AC-MM-05/07 | 6.7.7、6.7.8 | §6.2、§7 | forget request/tombstone/UI impact state | OPEN |
+| FR-MM-010 | AC-MM-08 | 6.7.1、6.7.8 | §1.3、§6.3、§8 | RunMemorySnapshot/profile/live authorization | OPEN |
+| FR-MM-011 | AC-MM-09 | 6.7.2、6.7.3 | §1.3、§1.4、§2、§3、§5.3 | MemorySourceAdapterV1 plus orthogonal source-origin metadata; reuse MemorySourceRefV1/MemoryRefV1/MemoryKind | OPEN |
+| FR-MM-012 | AC-MM-09/10 | 6.7.1、6.7.4、6.7.8 | §1.4、§2、§5.3、§6 | Memory Owner capture/sync consent receipt + Source Owner current ACL, minimized capture | OPEN |
+| FR-MM-013 | AC-MM-10 | 6.7.4、6.7.8 | §1.4、§3、§5.3、§6、§9 | bounded cursor/replay/reconcile/fence and exact-revision human conflict resolution | OPEN |
+| FR-MM-014 | AC-MM-11 | 6.7.5、6.7.6 | §3.2、§5.1、§5.3、§8、§9 | auth-first owner-controlled lexical/semantic/typed retrieval with citations and completeness | OPEN |
+| FR-MM-015 | AC-MM-12 | 6.7.2、6.7.6、6.7.7; consumers 7.8/9.16 | §7、§8、§11 | source/history/review UI, bounded operations and reproducible workload benchmark; targets OPEN | OPEN |
 
 ## §11 未关闭的实施门
 
@@ -267,7 +316,7 @@ Run snapshot 最小状态为 `assembling → pinned → consuming → cancel_req
 3. 物理 schema、索引/向量实现、完整 W/T/M 逐表分类、每表 RLS/grants、目标 PostgreSQL/Neon migration 与 RLS 验收仍需独立 DD/data review；本逻辑数据模型不是实际迁移证明。
 4. 选择/接入授权 profile owner、每项预算值、有限 TTL、加密/KMS/备份与不可逆 erase 证明；未配置时关闭 memory。
 5. 将 RunMemorySnapshot 与 Agent Runtime、模型 provider、工具提交 owner 和 durable cancellation 贯通；UI 只在真实授权 API 接入后启用。
-6. 按 [TD-MEMORY-MANAGEMENT-001](../test-design/TD-MEMORY-MANAGEMENT-001.md) 执行所有 AC 与目标环境 gates。AC-MM-01..08 当前仍 NOT_RUN；无 PG/Neon、E2E、性能、生产或 provider forgetting 验收证据。
+6. 由 WBS 6.7.1–6.7.8 实施 Memory Owner authorization/capture-consent/source adapters/index/retrieval/quality gates/UI and lifecycle closure；同 Phase 10 existing 10.1–10.7 测试追踪对齐。Memory Manager and Task Card/CLI/GUI/Runtime consumers link WBS 7.8 and 9.16。按 [TD-MEMORY-MANAGEMENT-001](../test-design/TD-MEMORY-MANAGEMENT-001.md) 执行 AC-MM-01..12 与目标环境 gates。所有这些验收仍 NOT_RUN；无已核验 PG/Neon、多来源 E2E、Star performance/quality baseline、production 或 provider-forgetting 验收证据。具体 Star quality/latency/throughput SLO 目标保持 OPEN，需先固定 workload 并完成实测/批准。
 
 | 版本 | 日期 | 修订内容 | 审核 |
 |---|---|---|---|
@@ -275,3 +324,5 @@ Run snapshot 最小状态为 `assembling → pinned → consuming → cancel_req
 | v0.2 | 2026-12-04 | 明确历史源码审计与当前路由证据的时点边界；将 durable Outbox、consumer checkpoint/waterline 与 gap ledger 明确列为 Transaction 并补充 owner-local commit/ACK 语义；实现保持关闭且未授权。 | Phase 10 独立复核修正 |
 | v0.3 | 2026-12-04 | 记录父代理与独立 agent 完成 P1/P2 复核并接受本 DD 作为设计基线候选。canonical owner/API、物理 schema/RLS、profile/KMS、Runtime/UI、目标 DB/部署与 AC-MM-01..08 仍 OPEN/NOT_RUN；不授权产品实现。 | 父代理及独立 agent 复核 |
 | v0.4 | 2026-12-04 | 记录实施已授权且进行中；新增 user-global 人工通用偏好首片的 W/T/M 物理模型提案、13 类对象覆盖审查、home-tenant RLS fence、幂等/receipt/索引/生命周期约束与 OPEN 决策。未新增 DDL，也未关闭任何 AC/部署门。 | Phase 10.7.2 physical schema review |
+| v0.5 | 2026-12-05 | 新增 Memory Manager/Memory Owner 边界、多来源 adapter-origin contract、source consent/cursor/idempotency/reconcile/fence、auth-first index/retrieval/citation/completeness、history/conflict/rollback 与管理 UI/metrics；复用现有 MemoryKind/MemorySourceRefV1/MemoryRefV1/candidate/revision/RetrievalBounds/Run snapshot DTO，明确旧 `/api/v1/memory` 404 与内存态实现不可复用；FR-MM-011..015 / AC-MM-09..12 映射 WBS 6.7.1..8 和 consumers 7.8/9.16。未新增 DDL/API/test execution；AC 与 Star benchmark targets 仍 OPEN/NOT_RUN。 | 多来源 Memory 管理研究与需求更新 |
+| v0.6 | 2026-12-05 | 明确 W/T/M 中的责任拆分：Memory Owner 独占 canonical 授权分区/fence、candidate/review、内容/修订与最终 ref 校验；Memory Manager 独占可重建物理派生索引/检索流水线，其有 TTL 的索引特征属 Work，事务表仅保留不含特征正文的 generation/watermark/metrics receipt。Manager 仅消费 Owner Outbox 并按短时 bounded query capability 搜索，不跨 owner 写表或形成第二份事实。 | 父代理一致性审查 |
