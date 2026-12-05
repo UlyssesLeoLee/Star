@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=8f7f6e45effba756e63f36b6b2180edd696771185813f23fef6ba0563fa209b0
+@cypher schema=1 source_sha256=9e37f409ad1834b997857fe1bcafbf89efd397bb7a4c0d4a85b46d1766857795
 MERGE (self:File {path:"crates/star-memory/src/contracts.rs"})
 MERGE (scope_kind:Type {id:"crates/star-memory/src/contracts.rs::MemoryScopeKind"})
 MERGE (scope_kind_all:Variable {id:"crates/star-memory/src/contracts.rs::MemoryScopeKind::ALL"})
@@ -18,12 +18,14 @@ MERGE (candidate_state:Type {id:"crates/star-memory/src/contracts.rs::MemoryCand
 MERGE (candidate:Type {id:"crates/star-memory/src/contracts.rs::MemoryCandidateV1"})
 MERGE (record_state:Type {id:"crates/star-memory/src/contracts.rs::MemoryRecordState"})
 MERGE (revision:Type {id:"crates/star-memory/src/contracts.rs::MemoryRevisionV1"})
+MERGE (revision_shape:Symbol {id:"crates/star-memory/src/contracts.rs::MemoryRevisionV1.validates_user_global_preference_shape",kind:"method"})
 MERGE (operation:Type {id:"crates/star-memory/src/contracts.rs::MemoryOperation"})
 MERGE (operation_receipt:Type {id:"crates/star-memory/src/contracts.rs::MemoryOperationReceiptV1"})
 MERGE (profile_pin:Type {id:"crates/star-memory/src/contracts.rs::ExecutionProfilePinV1"})
 MERGE (bounds:Type {id:"crates/star-memory/src/contracts.rs::MemoryRetrievalBoundsV1"})
 MERGE (snapshot_state:Type {id:"crates/star-memory/src/contracts.rs::RunMemorySnapshotState"})
 MERGE (snapshot:Type {id:"crates/star-memory/src/contracts.rs::RunMemorySnapshotV1"})
+MERGE (test_user_global_shape:Symbol {id:"crates/star-memory/src/contracts.rs::tests::user_global_preference_shape_is_actor_scoped_and_receipt_free",kind:"test"})
 MERGE (self)-[:DEFINES]->(scope_kind)
 MERGE (self)-[:DEFINES]->(scope)
 MERGE (self)-[:DEFINES]->(home_tenant_anchor)
@@ -39,12 +41,17 @@ MERGE (self)-[:DEFINES]->(candidate_state)
 MERGE (self)-[:DEFINES]->(candidate)
 MERGE (self)-[:DEFINES]->(record_state)
 MERGE (self)-[:DEFINES]->(revision)
+MERGE (self)-[:DEFINES]->(revision_shape)
 MERGE (self)-[:DEFINES]->(operation)
 MERGE (self)-[:DEFINES]->(operation_receipt)
 MERGE (self)-[:DEFINES]->(profile_pin)
 MERGE (self)-[:DEFINES]->(bounds)
 MERGE (self)-[:DEFINES]->(snapshot_state)
 MERGE (self)-[:DEFINES]->(snapshot)
+MERGE (revision_shape)-[:USES_TYPE]->(scope)
+MERGE (revision_shape)-[:USES_TYPE]->(memory_kind)
+MERGE (revision_shape)-[:USES_TYPE]->(record_state)
+MERGE (test_user_global_shape)-[:TESTS]->(revision_shape)
 MERGE (scope_kind)-[:CONTAINS]->(scope_kind_all)
 MERGE (test_scope:Symbol {id:"crates/star-memory/src/contracts.rs::tests::persistent_scope_axis_has_exactly_six_values",kind:"test"})
 MERGE (test_kind:Symbol {id:"crates/star-memory/src/contracts.rs::tests::memory_kind_uses_stable_snake_case",kind:"test"})
@@ -138,7 +145,10 @@ pub struct IdentityHomeTenantAnchorV1 {
 }
 
 impl IdentityHomeTenantAnchorV1 {
-    /// Confirm that this owner-provided anchor belongs to the requested actor scope.
+    /// Check that the anchor fields match the requested actor-global scope.
+    ///
+    /// This checks shape and actor equality only. It does not authenticate the
+    /// anchor's source, prove current session identity, or grant authorization.
     pub fn validates_user_global_scope(
         &self,
         scope: &PersistentMemoryScope,
@@ -203,7 +213,10 @@ pub enum AuthorizationDecision {
     Deny,
 }
 
-/// Versioned reference to an owner-local authorization and currentness decision.
+/// Data shape for a versioned owner-local authorization/currentness receipt.
+///
+/// Deserializing or matching these fields does not prove owner origin or
+/// currentness. Consumers must verify the owner-provided receipt independently.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct OwnerAuthorizationReceiptV1 {
     pub contract_version: u16,
@@ -307,6 +320,34 @@ pub struct MemoryRevisionV1 {
     pub created_at_ms: i64,
 }
 
+impl MemoryRevisionV1 {
+    /// Check the shape of the first actor-global generic-preference slice.
+    ///
+    /// This does not prove human origin, Identity-owner provenance, or current
+    /// authorization. Callers must obtain and verify those facts separately.
+    pub fn validates_user_global_preference_shape(&self, actor_id: Uuid) -> bool {
+        !actor_id.is_nil()
+            && self.contract_version == 1
+            && !self.memory_id.is_nil()
+            && self.revision > 0
+            && self.kind == MemoryKind::User
+            && self.state == MemoryRecordState::Active
+            && self.proposer_id == actor_id
+            && self.approver_id == actor_id
+            && self.source_refs.is_empty()
+            && self.owner_receipt_ids.is_empty()
+            && self.expires_at_ms.is_none()
+            && !self.payload_reference.trim().is_empty()
+            && !self.policy_version.trim().is_empty()
+            && self.created_at_ms > 0
+            && matches!(
+                &self.scope,
+                PersistentMemoryScope::UserGlobal { actor_id: scope_actor }
+                    if *scope_actor == actor_id
+            )
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryOperation {
@@ -388,7 +429,10 @@ pub struct RunMemorySnapshotV1 {
 
 #[cfg(test)]
 mod tests {
-    use super::{IdentityHomeTenantAnchorV1, MemoryKind, MemoryScopeKind, PersistentMemoryScope};
+    use super::{
+        IdentityHomeTenantAnchorV1, MemoryKind, MemoryRecordState, MemoryRevisionV1,
+        MemoryScopeKind, PersistentMemoryScope,
+    };
     use uuid::Uuid;
 
     #[test]
@@ -459,20 +503,90 @@ mod tests {
         assert!(!anchor.validates_user_global_scope(&other_actor_scope, actor_id));
         assert!(!anchor.validates_user_global_scope(&shared_scope, actor_id));
         assert!(!anchor.validates_user_global_scope(&own_scope, Uuid::nil()));
-        assert!(!IdentityHomeTenantAnchorV1 {
-            home_tenant_id: Uuid::nil(),
-            ..anchor.clone()
+        assert!(
+            !IdentityHomeTenantAnchorV1 {
+                home_tenant_id: Uuid::nil(),
+                ..anchor.clone()
+            }
+            .validates_user_global_scope(&own_scope, actor_id)
+        );
+        assert!(
+            !IdentityHomeTenantAnchorV1 {
+                generation: 0,
+                ..anchor.clone()
+            }
+            .validates_user_global_scope(&own_scope, actor_id)
+        );
+        assert!(
+            !IdentityHomeTenantAnchorV1 {
+                contract_version: 2,
+                ..anchor
+            }
+            .validates_user_global_scope(&own_scope, actor_id)
+        );
+    }
+
+    fn user_global_preference_revision(actor_id: Uuid) -> MemoryRevisionV1 {
+        MemoryRevisionV1 {
+            contract_version: 1,
+            memory_id: Uuid::from_u128(21),
+            revision: 1,
+            scope: PersistentMemoryScope::UserGlobal { actor_id },
+            kind: MemoryKind::User,
+            state: MemoryRecordState::Active,
+            payload_reference: "opaque://memory-payload/1".to_string(),
+            content_digest: [7; 32],
+            source_refs: Vec::new(),
+            policy_version: "user-global-v1".to_string(),
+            expires_at_ms: None,
+            proposer_id: actor_id,
+            approver_id: actor_id,
+            owner_receipt_ids: Vec::new(),
+            created_at_ms: 1,
         }
-        .validates_user_global_scope(&own_scope, actor_id));
-        assert!(!IdentityHomeTenantAnchorV1 {
-            generation: 0,
-            ..anchor.clone()
-        }
-        .validates_user_global_scope(&own_scope, actor_id));
-        assert!(!IdentityHomeTenantAnchorV1 {
-            contract_version: 2,
-            ..anchor
-        }
-        .validates_user_global_scope(&own_scope, actor_id));
+    }
+
+    #[test]
+    fn user_global_preference_shape_is_actor_scoped_and_receipt_free() {
+        let actor_id = Uuid::from_u128(22);
+        let revision = user_global_preference_revision(actor_id);
+
+        assert!(revision.validates_user_global_preference_shape(actor_id));
+        assert!(!revision.validates_user_global_preference_shape(Uuid::from_u128(23)));
+        assert!(!revision.validates_user_global_preference_shape(Uuid::nil()));
+
+        let mut invalid = revision.clone();
+        invalid.scope = PersistentMemoryScope::Project {
+            project_id: Uuid::from_u128(24),
+        };
+        assert!(!invalid.validates_user_global_preference_shape(actor_id));
+
+        let mut invalid = revision.clone();
+        invalid.kind = MemoryKind::Semantic;
+        assert!(!invalid.validates_user_global_preference_shape(actor_id));
+
+        let mut invalid = revision.clone();
+        invalid.proposer_id = Uuid::from_u128(25);
+        assert!(!invalid.validates_user_global_preference_shape(actor_id));
+
+        let mut invalid = revision.clone();
+        invalid.expires_at_ms = Some(2);
+        assert!(!invalid.validates_user_global_preference_shape(actor_id));
+
+        let mut invalid = revision.clone();
+        invalid.owner_receipt_ids.push(Uuid::from_u128(26));
+        assert!(!invalid.validates_user_global_preference_shape(actor_id));
+
+        let mut invalid = revision;
+        invalid.source_refs.push(super::MemorySourceRefV1 {
+            owner_kind: super::ResourceOwnerKind::Project,
+            owner_id: Uuid::from_u128(27),
+            resource_id: Uuid::from_u128(28),
+            source_revision: 1,
+            source_generation: 1,
+            source_digest: [8; 32],
+            owner_receipt_id: Uuid::from_u128(29),
+        });
+        assert!(!invalid.validates_user_global_preference_shape(actor_id));
     }
 }

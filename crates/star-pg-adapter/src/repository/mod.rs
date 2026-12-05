@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=c4e06ca4e083d1357bb129256042c0a1dcec39540f99d3ed196bbefd0b59cd0c
+@cypher schema=1 source_sha256=35058d5332f73381bf8a29fabd8c89ca8743c872643987290193cd07f7ae211f
 MERGE (self:File {path:"crates/star-pg-adapter/src/repository/mod.rs"})
 MERGE (schedule_module:File {path:"crates/star-pg-adapter/src/repository/automation_schedule.rs"})
 MERGE (terminal:Type {id:"crates/star-pg-adapter/src/repository/automation_schedule.rs::OccurrenceTerminalOutcome"})
@@ -22,6 +22,7 @@ MERGE (device_bindings_module:File {path:"crates/star-pg-adapter/src/repository/
 MERGE (device_binding:Type {id:"crates/star-pg-adapter/src/repository/device_bindings.rs::DeviceBinding",kind:"struct"})
 MERGE (device_repository:Type {id:"crates/star-pg-adapter/src/repository/device_bindings.rs::DeviceBindingRepository",kind:"trait"})
 MERGE (device_repository_impl:Type {id:"crates/star-pg-adapter/src/repository/device_bindings.rs::PgDeviceBindingRepository",kind:"struct"})
+MERGE (memory_owner_module:File {path:"crates/star-pg-adapter/src/repository/memory_owner.rs"})
 MERGE (self)-[:IMPORTS]->(scm_repository_master_module)
 MERGE (self)-[:EXPOSES]->(scm_repository_master_module)
 MERGE (self)-[:EXPOSES]->(scm_repository_master)
@@ -31,6 +32,7 @@ MERGE (self)-[:IMPORTS]->(device_bindings_module)
 MERGE (self)-[:EXPOSES]->(device_binding)
 MERGE (self)-[:EXPOSES]->(device_repository)
 MERGE (self)-[:EXPOSES]->(device_repository_impl)
+MERGE (self)-[:IMPORTS]->(memory_owner_module)
 @endcypher
 */
 //! Repository 索引 (per WBS §14.10.4 缺口 #4 6 ops Repository + 4 OAuth Repository)
@@ -42,6 +44,10 @@ mod admission_receive;
 pub mod automation_schedule;
 pub mod device_bindings;
 pub mod google_tenant_auth;
+// The storage seam is intentionally crate-private until an authoritative
+// per-operation actor authorization verifier can construct its opaque token.
+#[allow(dead_code)]
+pub(crate) mod memory_owner;
 pub mod ops_cluster_action_log;
 pub mod ops_helm_release_state;
 pub mod ops_log_analysis;
