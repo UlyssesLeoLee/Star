@@ -17,7 +17,7 @@
 | 1.2.4 | PreToolUse 守门与 Sandbox SRS（2 份） | Ulysses |  |  | 2026-09-10 |  | 100 | 已完成 |
 | 1.2.5 | CLI / 运维 / Vercel 部署 SRS（3 份） | Ulysses |  |  | 2026-11-05 |  | 100 | 已完成 |
 | 1.2.6 | Schedule API / Workflow 模板 / W16 载荷安全 / WLD-1 仓库边界 SRS（4 份） | Ulysses |  |  | 2026-11-09 |  | 100 | 已完成 |
-| 1.2.7 | Memory Phase 10 SRS（v0.3 Draft 候选；FR/AC 尚未验收） | Ulysses |  |  | 2026-12-04 |  | 100 | 文档产物完成；产品要件批准 OPEN |
+| 1.2.7 | Memory Phase 10 SRS（v0.4 Draft 候选；FR/AC 尚未验收） | Ulysses |  |  | 2026-12-04 |  | 100 | 文档产物完成；产品要件批准 OPEN |
 | 1.2.8 | Google 登录、多租户与成员授权 SRS（v0.2 实施需求基线；AC-GTA-01..13 尚未运行） | Ulysses |  |  |  |  | 100 | 要件文档与 AC 追踪已建立；实现/环境验收 OPEN |
 | 1.3 | 需求追溯模型与 Requirement ID 体系 | Ulysses |  |  | 2026-08-25 |  | 100 | 已完成 |
 | 2 | 基本设计 | Ulysses |  |  | 2026-11-08 |  | 100 | 已完成 |
@@ -30,7 +30,7 @@
 | 2.2.2 | Multica / Agent 系 BD | Ulysses |  |  | 2026-10-18 |  | 100 | 已完成 |
 | 2.2.3 | 守门 / CLI / Schedule API / W16 载荷安全 / Workflow 模板 BD | Ulysses |  |  | 2026-11-07 |  | 100 | 已完成 |
 | 2.2.4 | 运维 / Sandbox / WLD-1 仓库边界 BD | Ulysses |  |  | 2026-11-05 |  | 100 | 已完成 |
-| 2.2.5 | Memory Phase 10 基本设计（BD v0.4 Draft；目标设计候选） | Ulysses |  |  | 2026-12-04 |  | 100 | 文档产物完成；不代表产品要件批准或实现验收 |
+| 2.2.5 | Memory Phase 10 基本设计（BD v0.6 Draft；目标设计候选） | Ulysses |  |  | 2026-12-04 |  | 100 | 文档产物完成；不代表产品要件批准或实现验收 |
 | 2.2.6 | Google 登录、多租户与成员授权基本设计（BD v0.2） | Ulysses |  |  |  |  | 100 | 设计产物已建立；Project owner 与目标环境验收仍 OPEN |
 | 2.3 | 架构决策与架构视图 | Ulysses |  |  | 2026-10-25 |  | 100 | 已完成 |
 | 2.3.1 | ADR 基线（0021–0054 等） | Ulysses |  |  | 2026-10-13 |  | 100 | 已完成 |

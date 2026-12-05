@@ -14,6 +14,7 @@ Update the canonical project-level `docs/WBS.md` and this lane brief to reflect 
 - Verification recorded by the parent: `cargo test -p star-memory --all-targets -j 4` 10/10; home-tenant anchor focused tests 7/7; `star-pg-adapter --all-targets` 42 unit tests plus 1 non-DB integration passed, 9 DB tests ignored; adapter focused `cargo check` passed. The migration has not been applied to a target DB.
 - The generated `Cargo.lock` adapter dependency update remains unintegrated due to a MAGOS lane conflict; state this explicitly and do not claim a complete lockfile update.
 - The user-global mapping contract helper is now integrated in dev. It checks actor/scope/home-anchor mapping only; the anchor is not an authorization grant and Memory still needs a trusted per-operation actor authorization check.
+- The current Phase 10 design lane draft versions are SRS v0.4, BD v0.6, DD v0.4 and TD v0.3. The Google Phase 11 SRS, BD, DD and TD title versions are all v0.2; WBS rows 1.2.8 and 2.2.6 match, and row 4.7 links the test design without a conflicting version literal.
 - Phase 10 requirements/design/doc indexes have pending changes in a different isolated lane and are not integrated. Do not invent their version/status as already committed.
 - Phase 11 Google OIDC implementation is in dev, but Project canonical owner currentness integration is still under review; DB/RLS/grants, real OAuth/browser/integration and AC-GTA-01..13 remain OPEN/NOT_RUN.
 - User-selected onboarding: first Google login creates a personal tenant; joining a team is by invitation.
