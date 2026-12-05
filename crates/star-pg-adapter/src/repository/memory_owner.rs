@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=eca5d2e9676e44f4f06a339b4b32160954cae240a4dc1a08761669dd3c618a8c
+@cypher schema=1 source_sha256=feb1fd97fbf4d68bec34d811c2f42f3c53e2bd94ee905271852da2867978bcab
 MERGE (self:File {path:"crates/star-pg-adapter/src/repository/memory_owner.rs"})
 MERGE (repository:Type {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::PgMemoryOwnerRepository",kind:"struct"})
 MERGE (authorization:Type {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::VerifiedUserGlobalAuthorization",kind:"struct"})
@@ -7,6 +7,8 @@ MERGE (confirmation:Type {id:"crates/star-pg-adapter/src/repository/memory_owner
 MERGE (append:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::PgMemoryOwnerRepository.append_confirmed_preference",kind:"method"})
 MERGE (validate:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::VerifiedUserGlobalAuthorization.validates_confirmation",kind:"method"})
 MERGE (findReplay:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::find_replay",kind:"function"})
+MERGE (findRejectedReplay:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::find_candidate_reuse_replay",kind:"function"})
+MERGE (recordCandidateReuse:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::record_candidate_reuse",kind:"function"})
 MERGE (setScope:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::set_memory_owner_scope",kind:"function"})
 MERGE (userGlobalShape:Symbol {id:"crates/star-memory/src/contracts.rs::MemoryRevisionV1.validates_user_global_preference_shape",kind:"method"})
 MERGE (rlsContext:Config {id:"postgres.app.actor_id/app.tenant_id",kind:"transaction_local_session_context"})
@@ -24,11 +26,17 @@ MERGE (append)-[:WRITES]->(receipt)
 MERGE (append)-[:WRITES]->(revision)
 MERGE (append)-[:READS]->(kindCatalog:Table {id:"memory.lookup_memory_kind"})
 MERGE (append)-[:READS]->(operationCatalog:Table {id:"memory.lookup_user_global_operation"})
+MERGE (append)-[:READS]->(rejectionAudit:Table {id:"memory.user_global_operation_rejection_audit"})
+MERGE (append)-[:WRITES]->(rejectionAudit)
 MERGE (append)-[:CALLS]->(validate)
 MERGE (append)-[:CALLS]->(findReplay)
+MERGE (append)-[:CALLS]->(findRejectedReplay)
+MERGE (append)-[:CALLS]->(recordCandidateReuse)
 MERGE (append)-[:CALLS]->(setScope)
 MERGE (validate)-[:CALLS]->(userGlobalShape)
 MERGE (findReplay)-[:READS]->(receipt)
+MERGE (findRejectedReplay)-[:READS]->(rejectionAudit)
+MERGE (recordCandidateReuse)-[:WRITES]->(rejectionAudit)
 MERGE (setScope)-[:WRITES]->(rlsContext)
 MERGE (append)-[:USES_TYPE]->(memoryRevision:Type {id:"crates/star-memory/src/contracts.rs::MemoryRevisionV1",kind:"struct"})
 MERGE (self)-[:IMPORTS]->(memoryContracts:File {path:"crates/star-memory/src/contracts.rs"})
@@ -44,7 +52,7 @@ MERGE (self)-[:IMPORTS]->(pgPool:ExternalService {id:"sqlx.PgPool",kind:"type"})
 //! star-memory receipt DTOs are deliberately not accepted as proof.
 
 use chrono::Utc;
-use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
+use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
 use star_memory::contracts::{
     AuthorizationDecision, MemoryActorKind, MemoryOperation, MemoryOperationReceiptV1,
     MemoryRevisionV1, OwnerCapability, ResourceOwnerKind,
@@ -63,6 +71,8 @@ pub(crate) enum MemoryOwnerStorageError {
     InvalidPreference,
     #[error("user-global preference candidate is unavailable")]
     CandidateUnavailable,
+    #[error("user-global preference candidate was already consumed")]
+    CandidateAlreadyConsumed,
     #[error("user-global preference revision conflict")]
     RevisionConflict,
     #[error("memory owner stored receipt is invalid")]
@@ -100,7 +110,7 @@ pub(crate) struct VerifiedUserGlobalAuthorization {
     policy_version: String,
     policy_digest: [u8; 32],
     issued_at_ms: i64,
-    valid_until_ms: Option<i64>,
+    valid_until_ms: i64,
 }
 
 /// Opaque proof that this actor explicitly reviewed this exact candidate.
@@ -144,8 +154,10 @@ impl VerifiedUserGlobalAuthorization {
             && self.resource_id == self.actor_id
             && self.policy_version == revision.policy_version
             && !self.policy_version.trim().is_empty()
+            && self.issued_at_ms > 0
             && self.issued_at_ms <= now_ms
-            && self.valid_until_ms.is_none_or(|deadline| deadline > now_ms)
+            && self.valid_until_ms > self.issued_at_ms
+            && self.valid_until_ms > now_ms
             && revision.validates_user_global_preference_shape(self.actor_id)
     }
 }
@@ -190,32 +202,31 @@ impl PgMemoryOwnerRepository {
             .execute(&mut *transaction)
             .await?;
 
+        // Expiry is rechecked after waiting for the request lock. This does
+        // not replace live owner-currentness verification; no trusted verifier
+        // or public call path is connected to this storage seam yet.
+        let locked_at_ms = Utc::now().timestamp_millis();
+        if !authorization.validates_confirmation(confirmation, revision, locked_at_ms) {
+            return Err(MemoryOwnerStorageError::AuthorizationUnavailable);
+        }
+
         if let Some(receipt) = find_replay(&mut transaction, authorization, revision).await? {
+            let commit_at_ms = Utc::now().timestamp_millis();
+            if !authorization.validates_confirmation(confirmation, revision, commit_at_ms) {
+                return Err(MemoryOwnerStorageError::AuthorizationUnavailable);
+            }
             transaction.commit().await?;
             return Ok(receipt);
         }
 
-        let kind_catalog = sqlx::query(
-            "SELECT version,generation FROM memory.lookup_memory_kind \
-             WHERE kind_code=$1 AND is_current",
-        )
-        .bind(USER_MEMORY_KIND_CODE)
-        .fetch_optional(&mut *transaction)
-        .await?
-        .ok_or(MemoryOwnerStorageError::InvalidPreference)?;
-        let memory_kind_version: i64 = kind_catalog.try_get("version")?;
-        let memory_kind_generation: i64 = kind_catalog.try_get("generation")?;
-
-        let operation_catalog = sqlx::query(
-            "SELECT version,generation FROM memory.lookup_user_global_operation \
-             WHERE operation_code=$1 AND is_current",
-        )
-        .bind(APPROVE_PROMOTE_OPERATION_CODE)
-        .fetch_optional(&mut *transaction)
-        .await?
-        .ok_or(MemoryOwnerStorageError::InvalidPreference)?;
-        let operation_version: i64 = operation_catalog.try_get("version")?;
-        let operation_generation: i64 = operation_catalog.try_get("generation")?;
+        if find_candidate_reuse_replay(&mut transaction, authorization, confirmation).await? {
+            let commit_at_ms = Utc::now().timestamp_millis();
+            if !authorization.validates_confirmation(confirmation, revision, commit_at_ms) {
+                return Err(MemoryOwnerStorageError::AuthorizationUnavailable);
+            }
+            transaction.commit().await?;
+            return Err(MemoryOwnerStorageError::CandidateAlreadyConsumed);
+        }
 
         let candidate = sqlx::query(
             "SELECT content_digest,payload_reference,payload_bytes,expires_at_ms,created_by, \
@@ -230,6 +241,61 @@ impl PgMemoryOwnerRepository {
         .fetch_optional(&mut *transaction)
         .await?
         .ok_or(MemoryOwnerStorageError::CandidateUnavailable)?;
+        let candidate_locked_at_ms = Utc::now().timestamp_millis();
+        if !authorization.validates_confirmation(confirmation, revision, candidate_locked_at_ms) {
+            return Err(MemoryOwnerStorageError::AuthorizationUnavailable);
+        }
+        // Check consumption before candidate expiry/catalog validation so a
+        // later retry cannot hide an already-consumed candidate from audit.
+        let consumed = sqlx::query(
+            "SELECT revision.commit_request_id,receipt.confirmed_candidate_id, \
+                    receipt.operation_version,receipt.operation_generation \
+             FROM memory.user_global_preference_revision AS revision \
+             JOIN memory.user_global_operation_receipt AS receipt \
+               ON receipt.tenant_id=revision.tenant_id \
+              AND receipt.actor_id=revision.actor_id \
+              AND receipt.request_id=revision.commit_request_id \
+             WHERE revision.tenant_id=$1 AND revision.actor_id=$2 \
+               AND revision.source_candidate_id=$3 \
+             FOR KEY SHARE OF revision,receipt",
+        )
+        .bind(authorization.home_tenant_id)
+        .bind(authorization.actor_id)
+        .bind(authorization.candidate_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if let Some(consumed) = consumed {
+            let consumed_request_id: Uuid = consumed.try_get("commit_request_id")?;
+            let consumed_candidate_id: Uuid = consumed.try_get("confirmed_candidate_id")?;
+            let consumed_operation_version: i64 = consumed.try_get("operation_version")?;
+            let consumed_operation_generation: i64 = consumed.try_get("operation_generation")?;
+            if consumed_request_id == authorization.request_id
+                || consumed_candidate_id != authorization.candidate_id
+            {
+                return Err(MemoryOwnerStorageError::InvalidStoredReceipt);
+            }
+            let rejected_at_ms = Utc::now().timestamp_millis();
+            if !authorization.validates_confirmation(confirmation, revision, rejected_at_ms) {
+                return Err(MemoryOwnerStorageError::AuthorizationUnavailable);
+            }
+            record_candidate_reuse(
+                &mut transaction,
+                authorization,
+                confirmation,
+                consumed_request_id,
+                consumed_operation_version,
+                consumed_operation_generation,
+                rejected_at_ms,
+            )
+            .await?;
+            let commit_at_ms = Utc::now().timestamp_millis();
+            if !authorization.validates_confirmation(confirmation, revision, commit_at_ms) {
+                return Err(MemoryOwnerStorageError::AuthorizationUnavailable);
+            }
+            transaction.commit().await?;
+            return Err(MemoryOwnerStorageError::CandidateAlreadyConsumed);
+        }
+
         let candidate_digest: Vec<u8> = candidate.try_get("content_digest")?;
         let candidate_payload_reference: String = candidate.try_get("payload_reference")?;
         let candidate_payload_bytes: i32 = candidate.try_get("payload_bytes")?;
@@ -242,14 +308,39 @@ impl PgMemoryOwnerRepository {
             || candidate_payload_reference != revision.payload_reference
             || candidate_digest.as_slice() != revision.content_digest
             || candidate_payload_bytes <= 0
-            || candidate_expires_at_ms <= now_ms
+            || candidate_expires_at_ms <= candidate_locked_at_ms
             || candidate_created_by != authorization.actor_id
             || candidate_kind != USER_MEMORY_KIND_CODE
-            || candidate_kind_version != memory_kind_version
+        {
+            return Err(MemoryOwnerStorageError::CandidateUnavailable);
+        }
+
+        let kind_catalog = sqlx::query(
+            "SELECT version,generation FROM memory.lookup_memory_kind \
+             WHERE kind_code=$1 AND is_current",
+        )
+        .bind(USER_MEMORY_KIND_CODE)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(MemoryOwnerStorageError::InvalidPreference)?;
+        let memory_kind_version: i64 = kind_catalog.try_get("version")?;
+        let memory_kind_generation: i64 = kind_catalog.try_get("generation")?;
+        if candidate_kind_version != memory_kind_version
             || candidate_kind_generation != memory_kind_generation
         {
             return Err(MemoryOwnerStorageError::CandidateUnavailable);
         }
+
+        let operation_catalog = sqlx::query(
+            "SELECT version,generation FROM memory.lookup_user_global_operation \
+             WHERE operation_code=$1 AND is_current",
+        )
+        .bind(APPROVE_PROMOTE_OPERATION_CODE)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(MemoryOwnerStorageError::InvalidPreference)?;
+        let operation_version: i64 = operation_catalog.try_get("version")?;
+        let operation_generation: i64 = operation_catalog.try_get("generation")?;
 
         let memory_lock = format!(
             "memory-user-global-revision:{}:{}:{}",
@@ -259,6 +350,10 @@ impl PgMemoryOwnerRepository {
             .bind(memory_lock)
             .execute(&mut *transaction)
             .await?;
+        let revision_locked_at_ms = Utc::now().timestamp_millis();
+        if !authorization.validates_confirmation(confirmation, revision, revision_locked_at_ms) {
+            return Err(MemoryOwnerStorageError::AuthorizationUnavailable);
+        }
         let current_revision: i64 = sqlx::query_scalar(
             "SELECT COALESCE(MAX(revision),0) \
              FROM memory.user_global_preference_revision \
@@ -271,6 +366,11 @@ impl PgMemoryOwnerRepository {
         .await?;
         if current_revision != expected_revision || revision_number != expected_revision + 1 {
             return Err(MemoryOwnerStorageError::RevisionConflict);
+        }
+
+        let now_ms = Utc::now().timestamp_millis();
+        if !authorization.validates_confirmation(confirmation, revision, now_ms) {
+            return Err(MemoryOwnerStorageError::AuthorizationUnavailable);
         }
 
         let receipt_id = Uuid::new_v4();
@@ -343,6 +443,12 @@ impl PgMemoryOwnerRepository {
         .execute(&mut *transaction)
         .await?;
 
+        // Final application-time expiry check immediately before COMMIT. This
+        // bounds token lifetime but is not an atomic live-currentness fence.
+        let commit_at_ms = Utc::now().timestamp_millis();
+        if !authorization.validates_confirmation(confirmation, revision, commit_at_ms) {
+            return Err(MemoryOwnerStorageError::AuthorizationUnavailable);
+        }
         transaction.commit().await?;
         Ok(MemoryOperationReceiptV1 {
             contract_version: 1,
@@ -355,6 +461,127 @@ impl PgMemoryOwnerRepository {
             committed_at_ms: now_ms,
         })
     }
+}
+
+async fn find_candidate_reuse_replay(
+    transaction: &mut Transaction<'_, Postgres>,
+    authorization: &VerifiedUserGlobalAuthorization,
+    confirmation: &VerifiedHumanPreferenceConfirmation,
+) -> Result<bool, MemoryOwnerStorageError> {
+    let row = sqlx::query(
+        "SELECT request_digest,candidate_id,candidate_digest,consumed_request_id, \
+                operation_code,actor_authorization_receipt_id,actor_authorization_digest, \
+                actor_authorization_generation,home_tenant_mapping_receipt_id, \
+                home_tenant_mapping_digest,home_tenant_generation,context_tenant_id, \
+                policy_version,policy_digest,confirmed_by_actor_id,confirmed_at_ms, \
+                rejection_code \
+         FROM memory.user_global_operation_rejection_audit \
+         WHERE tenant_id=$1 AND actor_id=$2 AND request_id=$3",
+    )
+    .bind(authorization.home_tenant_id)
+    .bind(authorization.actor_id)
+    .bind(authorization.request_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    let Some(row) = row else {
+        return Ok(false);
+    };
+    let request_digest = digest_column(&row, "request_digest")?;
+    let candidate_id: Uuid = row.try_get("candidate_id")?;
+    let candidate_digest = digest_column(&row, "candidate_digest")?;
+    let consumed_request_id: Uuid = row.try_get("consumed_request_id")?;
+    let operation_code: String = row.try_get("operation_code")?;
+    let authorization_receipt_id: Uuid = row.try_get("actor_authorization_receipt_id")?;
+    let authorization_digest = digest_column(&row, "actor_authorization_digest")?;
+    let authorization_generation: i64 = row.try_get("actor_authorization_generation")?;
+    let home_receipt_id: Uuid = row.try_get("home_tenant_mapping_receipt_id")?;
+    let home_digest = digest_column(&row, "home_tenant_mapping_digest")?;
+    let home_generation: i64 = row.try_get("home_tenant_generation")?;
+    let context_tenant_id: Option<Uuid> = row.try_get("context_tenant_id")?;
+    let policy_version: String = row.try_get("policy_version")?;
+    let policy_digest = digest_column(&row, "policy_digest")?;
+    let confirmed_by_actor_id: Uuid = row.try_get("confirmed_by_actor_id")?;
+    let confirmed_at_ms: i64 = row.try_get("confirmed_at_ms")?;
+    let rejection_code: String = row.try_get("rejection_code")?;
+    if request_digest != authorization.request_digest
+        || candidate_id != authorization.candidate_id
+        || candidate_digest != authorization.candidate_digest
+        || consumed_request_id == authorization.request_id
+        || operation_code != APPROVE_PROMOTE_OPERATION_CODE
+        || authorization_receipt_id != authorization.authorization_receipt_id
+        || authorization_digest != authorization.authorization_receipt_digest
+        || authorization_generation
+            != i64::try_from(authorization.authorization_generation)
+                .map_err(|_| MemoryOwnerStorageError::InvalidStoredReceipt)?
+        || home_receipt_id != authorization.home_tenant_mapping_receipt_id
+        || home_digest != authorization.home_tenant_mapping_digest
+        || home_generation
+            != i64::try_from(authorization.home_tenant_generation)
+                .map_err(|_| MemoryOwnerStorageError::InvalidStoredReceipt)?
+        || context_tenant_id != authorization.context_tenant_id
+        || policy_version != authorization.policy_version
+        || policy_digest != authorization.policy_digest
+        || confirmed_by_actor_id != confirmation.actor_id
+        || confirmed_at_ms != confirmation.confirmed_at_ms
+        || rejection_code != "candidate_already_consumed"
+    {
+        return Err(MemoryOwnerStorageError::RevisionConflict);
+    }
+    Ok(true)
+}
+
+async fn record_candidate_reuse(
+    transaction: &mut Transaction<'_, Postgres>,
+    authorization: &VerifiedUserGlobalAuthorization,
+    confirmation: &VerifiedHumanPreferenceConfirmation,
+    consumed_request_id: Uuid,
+    operation_version: i64,
+    operation_generation: i64,
+    created_at_ms: i64,
+) -> Result<(), MemoryOwnerStorageError> {
+    sqlx::query(
+        "INSERT INTO memory.user_global_operation_rejection_audit \
+         (tenant_id,actor_id,request_id,request_digest,operation_code,operation_version, \
+          operation_generation,candidate_id,candidate_digest,consumed_request_id, \
+          home_tenant_mapping_receipt_id,home_tenant_mapping_digest,home_tenant_generation, \
+          actor_authorization_receipt_id,actor_authorization_digest, \
+          actor_authorization_generation,context_tenant_id,policy_version,policy_digest, \
+          confirmed_by_actor_id,confirmed_at_ms,rejection_code,created_at_ms) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19, \
+                 $20,$21,$22,$23)",
+    )
+    .bind(authorization.home_tenant_id)
+    .bind(authorization.actor_id)
+    .bind(authorization.request_id)
+    .bind(authorization.request_digest.to_vec())
+    .bind(APPROVE_PROMOTE_OPERATION_CODE)
+    .bind(operation_version)
+    .bind(operation_generation)
+    .bind(authorization.candidate_id)
+    .bind(authorization.candidate_digest.to_vec())
+    .bind(consumed_request_id)
+    .bind(authorization.home_tenant_mapping_receipt_id)
+    .bind(authorization.home_tenant_mapping_digest.to_vec())
+    .bind(
+        i64::try_from(authorization.home_tenant_generation)
+            .map_err(|_| MemoryOwnerStorageError::InvalidPreference)?,
+    )
+    .bind(authorization.authorization_receipt_id)
+    .bind(authorization.authorization_receipt_digest.to_vec())
+    .bind(
+        i64::try_from(authorization.authorization_generation)
+            .map_err(|_| MemoryOwnerStorageError::InvalidPreference)?,
+    )
+    .bind(authorization.context_tenant_id)
+    .bind(&authorization.policy_version)
+    .bind(authorization.policy_digest.to_vec())
+    .bind(confirmation.actor_id)
+    .bind(confirmation.confirmed_at_ms)
+    .bind("candidate_already_consumed")
+    .bind(created_at_ms)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
 }
 
 async fn find_replay(
@@ -441,4 +668,345 @@ async fn set_memory_owner_scope(
         .execute(&mut **transaction)
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::postgres::PgPoolOptions;
+    use star_memory::contracts::{MemoryKind, MemoryRecordState, PersistentMemoryScope};
+
+    struct TestCase {
+        authorization: VerifiedUserGlobalAuthorization,
+        confirmation: VerifiedHumanPreferenceConfirmation,
+        revision: MemoryRevisionV1,
+    }
+
+    fn test_case(now_ms: i64) -> TestCase {
+        let actor_id = Uuid::from_u128(1);
+        let home_tenant_id = Uuid::from_u128(2);
+        let candidate_id = Uuid::from_u128(3);
+        let content_digest = [7; 32];
+        TestCase {
+            authorization: VerifiedUserGlobalAuthorization {
+                actor_id,
+                home_tenant_id,
+                home_tenant_generation: 1,
+                home_tenant_mapping_receipt_id: Uuid::from_u128(4),
+                home_tenant_mapping_digest: [4; 32],
+                authorization_receipt_id: Uuid::from_u128(5),
+                authorization_receipt_digest: [5; 32],
+                authorization_generation: 1,
+                context_tenant_id: None,
+                request_id: Uuid::from_u128(6),
+                request_digest: [6; 32],
+                candidate_id,
+                candidate_digest: content_digest,
+                expected_revision: 0,
+                capability: OwnerCapability::Review,
+                decision: AuthorizationDecision::Allow,
+                actor_kind: MemoryActorKind::Human,
+                owner_kind: ResourceOwnerKind::Actor,
+                owner_id: actor_id,
+                resource_id: actor_id,
+                policy_version: "user-global-v1".to_string(),
+                policy_digest: [8; 32],
+                issued_at_ms: now_ms - 10,
+                valid_until_ms: now_ms + 10_000,
+            },
+            confirmation: VerifiedHumanPreferenceConfirmation {
+                actor_id,
+                candidate_id,
+                content_digest,
+                confirmed_at_ms: now_ms - 5,
+            },
+            revision: MemoryRevisionV1 {
+                contract_version: 1,
+                memory_id: Uuid::from_u128(9),
+                revision: 1,
+                scope: PersistentMemoryScope::UserGlobal { actor_id },
+                kind: MemoryKind::User,
+                state: MemoryRecordState::Active,
+                payload_reference: "opaque://memory-payload/test".to_string(),
+                content_digest,
+                source_refs: Vec::new(),
+                policy_version: "user-global-v1".to_string(),
+                expires_at_ms: None,
+                proposer_id: actor_id,
+                approver_id: actor_id,
+                owner_receipt_ids: Vec::new(),
+                created_at_ms: now_ms - 5,
+            },
+        }
+    }
+
+    #[test]
+    fn authorization_requires_a_finite_unexpired_deadline() {
+        let now_ms = 1_000;
+        let mut case = test_case(now_ms);
+        assert!(case.authorization.validates_confirmation(
+            &case.confirmation,
+            &case.revision,
+            now_ms,
+        ));
+
+        // The sealed capability stores a mandatory integer deadline, so an
+        // absent Option cannot be represented. Zero is an invalid/unset value.
+        case.authorization.valid_until_ms = 0;
+        assert!(!case.authorization.validates_confirmation(
+            &case.confirmation,
+            &case.revision,
+            now_ms,
+        ));
+
+        case.authorization.valid_until_ms = now_ms;
+        assert!(!case.authorization.validates_confirmation(
+            &case.confirmation,
+            &case.revision,
+            now_ms,
+        ));
+        case.authorization.valid_until_ms = now_ms - 1;
+        assert!(!case.authorization.validates_confirmation(
+            &case.confirmation,
+            &case.revision,
+            now_ms,
+        ));
+    }
+
+    struct PgTestCase {
+        pool: PgPool,
+        repository: PgMemoryOwnerRepository,
+        case: TestCase,
+    }
+
+    async fn pg_test_case() -> PgTestCase {
+        let database_url = std::env::var("STAR_MEMORY_OWNER_TEST_DATABASE_URL")
+            .expect("isolated migrated Memory Owner test database is required");
+        let pool = PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&database_url)
+            .await
+            .unwrap_or_else(|_| panic!("isolated Memory Owner test database connection failed"));
+        let repository = PgMemoryOwnerRepository::new(pool.clone());
+        let now_ms = Utc::now().timestamp_millis();
+        let actor_id = Uuid::new_v4();
+        let home_tenant_id = Uuid::new_v4();
+        let candidate_id = Uuid::new_v4();
+        let request_id = Uuid::new_v4();
+        let memory_id = Uuid::new_v4();
+        let content_digest = [0x73; 32];
+        let mut case = test_case(now_ms);
+        case.authorization.actor_id = actor_id;
+        case.authorization.home_tenant_id = home_tenant_id;
+        case.authorization.home_tenant_mapping_receipt_id = Uuid::new_v4();
+        case.authorization.authorization_receipt_id = Uuid::new_v4();
+        case.authorization.owner_id = actor_id;
+        case.authorization.resource_id = actor_id;
+        case.authorization.request_id = request_id;
+        case.authorization.candidate_id = candidate_id;
+        case.authorization.candidate_digest = content_digest;
+        case.authorization.request_digest = [0x61; 32];
+        case.authorization.issued_at_ms = now_ms - 100;
+        case.authorization.valid_until_ms = now_ms + 3_600_000;
+        case.confirmation.actor_id = actor_id;
+        case.confirmation.candidate_id = candidate_id;
+        case.confirmation.content_digest = content_digest;
+        case.confirmation.confirmed_at_ms = now_ms - 50;
+        case.revision.memory_id = memory_id;
+        case.revision.scope = PersistentMemoryScope::UserGlobal { actor_id };
+        case.revision.content_digest = content_digest;
+        case.revision.proposer_id = actor_id;
+        case.revision.approver_id = actor_id;
+        case.revision.created_at_ms = now_ms - 50;
+
+        let mut transaction = pool
+            .begin()
+            .await
+            .expect("isolated Memory Owner test transaction must begin");
+        set_memory_owner_scope(&mut transaction, &case.authorization)
+            .await
+            .expect("test scope should be set");
+        sqlx::query(
+            "INSERT INTO memory.user_global_candidate \
+             (tenant_id,actor_id,candidate_id,memory_kind_code,memory_kind_version, \
+              memory_kind_generation,payload_reference,content_digest,payload_bytes, \
+              retention_period_seconds,expires_at_ms,created_by,created_at_ms) \
+             VALUES ($1,$2,$3,'user',1,1,$4,$5,1,3600,$6,$2,$7)",
+        )
+        .bind(home_tenant_id)
+        .bind(actor_id)
+        .bind(candidate_id)
+        .bind(&case.revision.payload_reference)
+        .bind(content_digest.to_vec())
+        .bind(now_ms + 3_600_000)
+        .bind(now_ms - 100)
+        .execute(&mut *transaction)
+        .await
+        .expect("test candidate should be inserted");
+        transaction
+            .commit()
+            .await
+            .expect("test candidate transaction should commit");
+
+        PgTestCase {
+            pool,
+            repository,
+            case,
+        }
+    }
+
+    fn new_request_case(
+        template: &TestCase,
+        request_digest: [u8; 32],
+        authorization_digest: [u8; 32],
+    ) -> TestCase {
+        let now_ms = Utc::now().timestamp_millis();
+        TestCase {
+            authorization: VerifiedUserGlobalAuthorization {
+                actor_id: template.authorization.actor_id,
+                home_tenant_id: template.authorization.home_tenant_id,
+                home_tenant_generation: template.authorization.home_tenant_generation,
+                home_tenant_mapping_receipt_id: template
+                    .authorization
+                    .home_tenant_mapping_receipt_id,
+                home_tenant_mapping_digest: template.authorization.home_tenant_mapping_digest,
+                authorization_receipt_id: Uuid::new_v4(),
+                authorization_receipt_digest: authorization_digest,
+                authorization_generation: template.authorization.authorization_generation + 1,
+                context_tenant_id: template.authorization.context_tenant_id,
+                request_id: Uuid::new_v4(),
+                request_digest,
+                candidate_id: template.authorization.candidate_id,
+                candidate_digest: template.authorization.candidate_digest,
+                expected_revision: template.authorization.expected_revision,
+                capability: template.authorization.capability,
+                decision: template.authorization.decision,
+                actor_kind: template.authorization.actor_kind,
+                owner_kind: template.authorization.owner_kind,
+                owner_id: template.authorization.owner_id,
+                resource_id: template.authorization.resource_id,
+                policy_version: template.authorization.policy_version.clone(),
+                policy_digest: template.authorization.policy_digest,
+                issued_at_ms: now_ms - 10,
+                valid_until_ms: now_ms + 3_600_000,
+            },
+            confirmation: VerifiedHumanPreferenceConfirmation {
+                actor_id: template.confirmation.actor_id,
+                candidate_id: template.confirmation.candidate_id,
+                content_digest: template.confirmation.content_digest,
+                confirmed_at_ms: template.confirmation.confirmed_at_ms,
+            },
+            revision: template.revision.clone(),
+        }
+    }
+
+    async fn count_candidate_reuse_audits(test: &PgTestCase) -> i64 {
+        let mut transaction = test
+            .pool
+            .begin()
+            .await
+            .expect("audit count transaction should begin");
+        set_memory_owner_scope(&mut transaction, &test.case.authorization)
+            .await
+            .expect("audit count scope should be set");
+        let count = sqlx::query_scalar(
+            "SELECT count(*) FROM memory.user_global_operation_rejection_audit \
+             WHERE tenant_id=$1 AND actor_id=$2 AND candidate_id=$3",
+        )
+        .bind(test.case.authorization.home_tenant_id)
+        .bind(test.case.authorization.actor_id)
+        .bind(test.case.authorization.candidate_id)
+        .fetch_one(&mut *transaction)
+        .await
+        .expect("candidate reuse audit count should be readable");
+        transaction
+            .commit()
+            .await
+            .expect("audit count transaction should commit");
+        count
+    }
+
+    #[tokio::test]
+    #[ignore = "requires an isolated migrated PostgreSQL database via STAR_MEMORY_OWNER_TEST_DATABASE_URL"]
+    async fn promotion_replay_is_idempotent_and_reuse_is_audited_once() {
+        let test = pg_test_case().await;
+        let accepted = test
+            .repository
+            .append_confirmed_preference(
+                &test.case.authorization,
+                &test.case.confirmation,
+                &test.case.revision,
+            )
+            .await
+            .expect("first promotion should commit");
+        let replay = test
+            .repository
+            .append_confirmed_preference(
+                &test.case.authorization,
+                &test.case.confirmation,
+                &test.case.revision,
+            )
+            .await
+            .expect("the original request should replay its receipt");
+        assert_eq!(replay, accepted);
+
+        let another = new_request_case(&test.case, [0x65; 32], [0x64; 32]);
+        let rejected = test
+            .repository
+            .append_confirmed_preference(
+                &another.authorization,
+                &another.confirmation,
+                &another.revision,
+            )
+            .await;
+        assert!(matches!(
+            rejected,
+            Err(MemoryOwnerStorageError::CandidateAlreadyConsumed)
+        ));
+        let rejection_replay = test
+            .repository
+            .append_confirmed_preference(
+                &another.authorization,
+                &another.confirmation,
+                &another.revision,
+            )
+            .await;
+        assert!(matches!(
+            rejection_replay,
+            Err(MemoryOwnerStorageError::CandidateAlreadyConsumed)
+        ));
+        assert_eq!(count_candidate_reuse_audits(&test).await, 1);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires an isolated migrated PostgreSQL database via STAR_MEMORY_OWNER_TEST_DATABASE_URL"]
+    async fn concurrent_promotions_consume_a_candidate_once() {
+        let test = pg_test_case().await;
+        let first = new_request_case(&test.case, [0x71; 32], [0x72; 32]);
+        let second = new_request_case(&test.case, [0x73; 32], [0x74; 32]);
+
+        let (first_result, second_result) = tokio::join!(
+            test.repository.append_confirmed_preference(
+                &first.authorization,
+                &first.confirmation,
+                &first.revision,
+            ),
+            test.repository.append_confirmed_preference(
+                &second.authorization,
+                &second.confirmation,
+                &second.revision,
+            ),
+        );
+        assert_ne!(first_result.is_ok(), second_result.is_ok());
+        assert!(
+            matches!(
+                first_result,
+                Err(MemoryOwnerStorageError::CandidateAlreadyConsumed)
+            ) || matches!(
+                second_result,
+                Err(MemoryOwnerStorageError::CandidateAlreadyConsumed)
+            )
+        );
+        assert_eq!(count_candidate_reuse_audits(&test).await, 1);
+    }
 }

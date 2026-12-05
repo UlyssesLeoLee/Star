@@ -1,10 +1,12 @@
--- @cypher schema=1 source_sha256=ca1cf15ceadeb4e3294fab3682e4de2d7323d741c3e31e87a5ef0066d9560852
+-- @cypher schema=1 source_sha256=5f409d27c9736b397872be88d7c6ac154eddafee700d4906a30aad61114c2237
 -- MERGE (self:File {path:"db/migrations/2026-12-05-memory-owner-storage.sql"})
 -- MERGE (candidate:Table {id:"memory.user_global_candidate"})
 -- MERGE (revision:Table {id:"memory.user_global_preference_revision"})
 -- MERGE (receipt:Table {id:"memory.user_global_operation_receipt"})
+-- MERGE (rejectionAudit:Table {id:"memory.user_global_operation_rejection_audit"})
 -- MERGE (kind:Table {id:"memory.lookup_memory_kind"})
 -- MERGE (operation:Table {id:"memory.lookup_user_global_operation"})
+-- MERGE (candidateSingleUse:Config {id:"memory.user_global_preference_revision_source_candidate_once",kind:"unique_index"})
 -- MERGE (catalogGuard:Symbol {id:"memory.guard_user_global_lookup_scd2",kind:"database_function"})
 -- MERGE (reject:Symbol {id:"memory.reject_user_global_t_fact_mutation",kind:"function"})
 -- MERGE (catalogGuard)-[:READS]->(kind)
@@ -12,12 +14,16 @@
 -- MERGE (self)-[:WRITES]->(candidate)
 -- MERGE (self)-[:WRITES]->(revision)
 -- MERGE (self)-[:WRITES]->(receipt)
+-- MERGE (self)-[:WRITES]->(rejectionAudit)
 -- MERGE (self)-[:WRITES]->(kind)
 -- MERGE (self)-[:WRITES]->(operation)
 -- MERGE (candidate)-[:REFERENCES]->(kind)
 -- MERGE (revision)-[:REFERENCES]->(kind)
 -- MERGE (revision)-[:REFERENCES]->(receipt)
 -- MERGE (receipt)-[:REFERENCES]->(operation)
+-- MERGE (rejectionAudit)-[:REFERENCES]->(operation)
+-- MERGE (rejectionAudit)-[:REFERENCES]->(receipt)
+-- MERGE (self)-[:CONFIGURES]->(candidateSingleUse)
 -- MERGE (self)-[:DEFINES]->(catalogGuard)
 -- MERGE (self)-[:DEFINES]->(reject)
 -- @endcypher
@@ -334,6 +340,45 @@ CREATE TABLE IF NOT EXISTS memory.user_global_operation_receipt (
 CREATE INDEX IF NOT EXISTS user_global_receipt_actor_created
     ON memory.user_global_operation_receipt(tenant_id, actor_id, created_at_ms DESC);
 
+CREATE TABLE IF NOT EXISTS memory.user_global_operation_rejection_audit (
+    tenant_id UUID NOT NULL,
+    actor_id UUID NOT NULL,
+    request_id UUID NOT NULL,
+    request_digest BYTEA NOT NULL CHECK (octet_length(request_digest) = 32),
+    operation_code TEXT NOT NULL CHECK (operation_code = 'approve_promote'),
+    operation_version BIGINT NOT NULL CHECK (operation_version > 0),
+    operation_generation BIGINT NOT NULL CHECK (operation_generation > 0),
+    candidate_id UUID NOT NULL,
+    candidate_digest BYTEA NOT NULL CHECK (octet_length(candidate_digest) = 32),
+    consumed_request_id UUID NOT NULL,
+    home_tenant_mapping_receipt_id UUID NOT NULL,
+    home_tenant_mapping_digest BYTEA NOT NULL CHECK (octet_length(home_tenant_mapping_digest) = 32),
+    home_tenant_generation BIGINT NOT NULL CHECK (home_tenant_generation > 0),
+    actor_authorization_receipt_id UUID NOT NULL,
+    actor_authorization_digest BYTEA NOT NULL CHECK (octet_length(actor_authorization_digest) = 32),
+    actor_authorization_generation BIGINT NOT NULL CHECK (actor_authorization_generation > 0),
+    context_tenant_id UUID,
+    policy_version TEXT NOT NULL CHECK (length(btrim(policy_version)) > 0),
+    policy_digest BYTEA NOT NULL CHECK (octet_length(policy_digest) = 32),
+    confirmed_by_actor_id UUID NOT NULL,
+    confirmed_at_ms BIGINT NOT NULL CHECK (confirmed_at_ms > 0),
+    rejection_code TEXT NOT NULL CHECK (rejection_code = 'candidate_already_consumed'),
+    created_at_ms BIGINT NOT NULL CHECK (created_at_ms > 0),
+    PRIMARY KEY (tenant_id, actor_id, request_id),
+    FOREIGN KEY (operation_code, operation_version, operation_generation)
+        REFERENCES memory.lookup_user_global_operation(operation_code, version, generation)
+        ON DELETE RESTRICT,
+    FOREIGN KEY (tenant_id, actor_id, consumed_request_id)
+        REFERENCES memory.user_global_operation_receipt(tenant_id, actor_id, request_id)
+        ON DELETE RESTRICT,
+    CHECK (tenant_id <> '00000000-0000-0000-0000-000000000000'::UUID),
+    CHECK (actor_id <> '00000000-0000-0000-0000-000000000000'::UUID),
+    CHECK (request_id <> consumed_request_id),
+    CHECK (confirmed_by_actor_id = actor_id)
+);
+CREATE INDEX IF NOT EXISTS user_global_rejection_audit_actor_created
+    ON memory.user_global_operation_rejection_audit(tenant_id, actor_id, created_at_ms DESC);
+
 CREATE TABLE IF NOT EXISTS memory.user_global_preference_revision (
     tenant_id UUID NOT NULL,
     actor_id UUID NOT NULL,
@@ -364,6 +409,21 @@ CREATE TABLE IF NOT EXISTS memory.user_global_preference_revision (
 CREATE INDEX IF NOT EXISTS user_global_revision_actor_memory
     ON memory.user_global_preference_revision(tenant_id, actor_id, memory_id, revision DESC);
 
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM memory.user_global_preference_revision
+        GROUP BY tenant_id, actor_id, source_candidate_id
+        HAVING count(*) > 1
+    ) THEN
+        RAISE EXCEPTION 'duplicate user-global source candidates require owner review before single-use index';
+    END IF;
+END;
+$$;
+CREATE UNIQUE INDEX IF NOT EXISTS user_global_preference_revision_source_candidate_once
+    ON memory.user_global_preference_revision(tenant_id, actor_id, source_candidate_id);
+
 CREATE OR REPLACE FUNCTION memory.reject_user_global_t_fact_mutation()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -385,6 +445,16 @@ DROP TRIGGER IF EXISTS user_global_receipt_no_truncate
 CREATE TRIGGER user_global_receipt_no_truncate
     BEFORE TRUNCATE ON memory.user_global_operation_receipt
     FOR EACH STATEMENT EXECUTE FUNCTION memory.reject_user_global_t_fact_mutation();
+DROP TRIGGER IF EXISTS user_global_rejection_audit_no_update_delete
+    ON memory.user_global_operation_rejection_audit;
+CREATE TRIGGER user_global_rejection_audit_no_update_delete
+    BEFORE UPDATE OR DELETE ON memory.user_global_operation_rejection_audit
+    FOR EACH ROW EXECUTE FUNCTION memory.reject_user_global_t_fact_mutation();
+DROP TRIGGER IF EXISTS user_global_rejection_audit_no_truncate
+    ON memory.user_global_operation_rejection_audit;
+CREATE TRIGGER user_global_rejection_audit_no_truncate
+    BEFORE TRUNCATE ON memory.user_global_operation_rejection_audit
+    FOR EACH STATEMENT EXECUTE FUNCTION memory.reject_user_global_t_fact_mutation();
 DROP TRIGGER IF EXISTS user_global_revision_no_update_delete
     ON memory.user_global_preference_revision;
 CREATE TRIGGER user_global_revision_no_update_delete
@@ -398,6 +468,7 @@ CREATE TRIGGER user_global_revision_no_truncate
 
 REVOKE UPDATE, DELETE, TRUNCATE
     ON TABLE memory.user_global_operation_receipt,
+             memory.user_global_operation_rejection_audit,
              memory.user_global_preference_revision,
              memory.lookup_memory_kind,
              memory.lookup_user_global_operation
@@ -407,6 +478,8 @@ ALTER TABLE memory.user_global_candidate ENABLE ROW LEVEL SECURITY;
 ALTER TABLE memory.user_global_candidate FORCE ROW LEVEL SECURITY;
 ALTER TABLE memory.user_global_operation_receipt ENABLE ROW LEVEL SECURITY;
 ALTER TABLE memory.user_global_operation_receipt FORCE ROW LEVEL SECURITY;
+ALTER TABLE memory.user_global_operation_rejection_audit ENABLE ROW LEVEL SECURITY;
+ALTER TABLE memory.user_global_operation_rejection_audit FORCE ROW LEVEL SECURITY;
 ALTER TABLE memory.user_global_preference_revision ENABLE ROW LEVEL SECURITY;
 ALTER TABLE memory.user_global_preference_revision FORCE ROW LEVEL SECURITY;
 
@@ -431,6 +504,20 @@ DROP POLICY IF EXISTS user_global_receipt_actor_home_tenant
     ON memory.user_global_operation_receipt;
 CREATE POLICY user_global_receipt_actor_home_tenant
     ON memory.user_global_operation_receipt
+    FOR ALL
+    USING (
+        tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::UUID
+        AND actor_id = NULLIF(current_setting('app.actor_id', TRUE), '')::UUID
+    )
+    WITH CHECK (
+        tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::UUID
+        AND actor_id = NULLIF(current_setting('app.actor_id', TRUE), '')::UUID
+    );
+
+DROP POLICY IF EXISTS user_global_rejection_audit_actor_home_tenant
+    ON memory.user_global_operation_rejection_audit;
+CREATE POLICY user_global_rejection_audit_actor_home_tenant
+    ON memory.user_global_operation_rejection_audit
     FOR ALL
     USING (
         tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::UUID
