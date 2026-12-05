@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=bebd5350af1066eb167db042b48a69e2fcf1bebef9e9ea62f61348114c837e2a
+@cypher schema=1 source_sha256=8f7f6e45effba756e63f36b6b2180edd696771185813f23fef6ba0563fa209b0
 MERGE (self:File {path:"crates/star-memory/src/contracts.rs"})
 MERGE (scope_kind:Type {id:"crates/star-memory/src/contracts.rs::MemoryScopeKind"})
 MERGE (scope_kind_all:Variable {id:"crates/star-memory/src/contracts.rs::MemoryScopeKind::ALL"})
 MERGE (scope:Type {id:"crates/star-memory/src/contracts.rs::PersistentMemoryScope"})
+MERGE (home_tenant_anchor:Type {id:"crates/star-memory/src/contracts.rs::IdentityHomeTenantAnchorV1"})
 MERGE (memory_kind:Type {id:"crates/star-memory/src/contracts.rs::MemoryKind"})
 MERGE (owner_kind:Type {id:"crates/star-memory/src/contracts.rs::ResourceOwnerKind"})
 MERGE (actor_kind:Type {id:"crates/star-memory/src/contracts.rs::MemoryActorKind"})
@@ -25,6 +26,7 @@ MERGE (snapshot_state:Type {id:"crates/star-memory/src/contracts.rs::RunMemorySn
 MERGE (snapshot:Type {id:"crates/star-memory/src/contracts.rs::RunMemorySnapshotV1"})
 MERGE (self)-[:DEFINES]->(scope_kind)
 MERGE (self)-[:DEFINES]->(scope)
+MERGE (self)-[:DEFINES]->(home_tenant_anchor)
 MERGE (self)-[:DEFINES]->(memory_kind)
 MERGE (self)-[:DEFINES]->(owner_kind)
 MERGE (self)-[:DEFINES]->(actor_kind)
@@ -123,6 +125,32 @@ pub enum PersistentMemoryScope {
     UserGlobal {
         actor_id: Uuid,
     },
+}
+
+/// Identity-owner fact used only to anchor actor-global storage to the actor's
+/// immutable personal tenant. It is not an authorization grant.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct IdentityHomeTenantAnchorV1 {
+    pub contract_version: u16,
+    pub actor_id: Uuid,
+    pub home_tenant_id: Uuid,
+    pub generation: u64,
+}
+
+impl IdentityHomeTenantAnchorV1 {
+    /// Confirm that this owner-provided anchor belongs to the requested actor scope.
+    pub fn validates_user_global_scope(
+        &self,
+        scope: &PersistentMemoryScope,
+        actor_id: Uuid,
+    ) -> bool {
+        !actor_id.is_nil()
+            && !self.home_tenant_id.is_nil()
+            && self.contract_version == 1
+            && self.generation > 0
+            && self.actor_id == actor_id
+            && matches!(scope, PersistentMemoryScope::UserGlobal { actor_id: scope_actor } if *scope_actor == actor_id)
+    }
 }
 
 /// Memory semantics are independent from the owning scope and its ACL.
@@ -360,7 +388,7 @@ pub struct RunMemorySnapshotV1 {
 
 #[cfg(test)]
 mod tests {
-    use super::{MemoryKind, MemoryScopeKind, PersistentMemoryScope};
+    use super::{IdentityHomeTenantAnchorV1, MemoryKind, MemoryScopeKind, PersistentMemoryScope};
     use uuid::Uuid;
 
     #[test]
@@ -408,5 +436,43 @@ mod tests {
         assert_eq!(value["worktree_id"], worktree_id.to_string());
         assert_eq!(value["lane_id"], lane_id.to_string());
         assert_eq!(value["project_id"], project_id.to_string());
+    }
+
+    #[test]
+    fn home_tenant_anchor_only_validates_its_own_user_global_actor() {
+        let actor_id = Uuid::from_u128(9);
+        let anchor = IdentityHomeTenantAnchorV1 {
+            contract_version: 1,
+            actor_id,
+            home_tenant_id: Uuid::from_u128(10),
+            generation: 1,
+        };
+        let own_scope = PersistentMemoryScope::UserGlobal { actor_id };
+        let other_actor_scope = PersistentMemoryScope::UserGlobal {
+            actor_id: Uuid::from_u128(11),
+        };
+        let shared_scope = PersistentMemoryScope::Project {
+            project_id: Uuid::from_u128(12),
+        };
+
+        assert!(anchor.validates_user_global_scope(&own_scope, actor_id));
+        assert!(!anchor.validates_user_global_scope(&other_actor_scope, actor_id));
+        assert!(!anchor.validates_user_global_scope(&shared_scope, actor_id));
+        assert!(!anchor.validates_user_global_scope(&own_scope, Uuid::nil()));
+        assert!(!IdentityHomeTenantAnchorV1 {
+            home_tenant_id: Uuid::nil(),
+            ..anchor.clone()
+        }
+        .validates_user_global_scope(&own_scope, actor_id));
+        assert!(!IdentityHomeTenantAnchorV1 {
+            generation: 0,
+            ..anchor.clone()
+        }
+        .validates_user_global_scope(&own_scope, actor_id));
+        assert!(!IdentityHomeTenantAnchorV1 {
+            contract_version: 2,
+            ..anchor
+        }
+        .validates_user_global_scope(&own_scope, actor_id));
     }
 }
