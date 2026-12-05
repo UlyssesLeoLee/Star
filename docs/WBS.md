@@ -1,6 +1,6 @@
 # Star WBS
 
-> **状态核对基线：** `dev@c5e1f997`（2026-12-04）。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
+> **状态核对基线：** 本轮 Task Card Agent Harness 组合范围以 `dev@0fc846aa43f1e2c69c794eed2dd01c6352999eb2`（2026-12-04）为基线；其他范围仍按各自行内和修订记录标注的 evidence baseline 核对。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
 
 | 编号 | 任务 | 负责人 | 预定开始 | 预定结束 | 实际结束 | 工数(人日) | 进度% | 状态 |
 |---|---|---|---|---|---|---|---|---|
@@ -10,7 +10,7 @@
 | 1.1.2 | §48 Architecture Agent Graph Viewer 要件 | Ulysses |  |  | 2026-09-16 |  | 100 | 已完成 |
 | 1.1.3 | §49 Onboarding（首次启动）要件 | Ulysses |  |  | 2026-09-16 |  | 100 | 已完成 |
 | 1.1.4 | §50 Project / Engineering Run / Worktree / Branch 管理与群组体验要件 | Ulysses |  |  | 2026-11-09 |  | 100 | 已完成 |
-| 1.2 | 专项 SRS（27 份现行基线 + 1 份 Memory Draft 候选） | Ulysses |  |  | 2026-12-04 |  | 100 | 文档产物完成；Memory 要件仍为候选 |
+| 1.2 | 专项 SRS（现行基线与 Draft 候选，分别标注状态；精确目录见需求索引） | Ulysses |  |  | 2026-12-04 |  | 100 | 文档产物完成；候选要件和未验收功能按各自专项行追踪 |
 | 1.2.1 | Canvas 系 SRS（7 份） | Ulysses |  |  | 2026-10-31 |  | 100 | 已完成 |
 | 1.2.2 | Multica 系 SRS（6 份） | Ulysses |  |  | 2026-10-18 |  | 100 | 已完成 |
 | 1.2.3 | Agent 系 SRS（4 份） | Ulysses |  |  | 2026-10-02 |  | 100 | 已完成 |
@@ -19,6 +19,7 @@
 | 1.2.6 | Schedule API / Workflow 模板 / W16 载荷安全 / WLD-1 仓库边界 SRS（4 份） | Ulysses |  |  | 2026-11-09 |  | 100 | 已完成 |
 | 1.2.7 | Memory Phase 10 SRS（v0.4 Draft 候选；FR/AC 尚未验收） | Ulysses |  |  | 2026-12-04 |  | 100 | 文档产物完成；产品要件批准 OPEN |
 | 1.2.8 | Google 登录、多租户与成员授权 SRS（v0.2 实施需求基线；AC-GTA-01..13 尚未运行） | Ulysses |  |  |  |  | 100 | 要件文档与 AC 追踪已建立；实现/环境验收 OPEN |
+| 1.2.9 | Agent Harness 组合 SRS（FR-AHC-001..010、AC-AHC-01..08；候选基线） | Ulysses |  |  | 2026-12-04 |  | 100 | 用户已授权功能需求范围；SRS/AC 候选基线待文档评审，CLI/GUI/Memory 实现与全部 AC 仍 OPEN / NOT_RUN |
 | 1.3 | 需求追溯模型与 Requirement ID 体系 | Ulysses |  |  | 2026-08-25 |  | 100 | 已完成 |
 | 2 | 基本设计 | Ulysses |  |  | 2026-11-08 |  | 100 | 已完成 |
 | 2.1 | 统合基本设计书（docs/basic-design.md） | Ulysses |  |  | 2026-11-08 |  | 100 | 已完成 |
@@ -32,6 +33,7 @@
 | 2.2.4 | 运维 / Sandbox / WLD-1 仓库边界 BD | Ulysses |  |  | 2026-11-05 |  | 100 | 已完成 |
 | 2.2.5 | Memory Phase 10 基本设计（BD v0.6 Draft；目标设计候选） | Ulysses |  |  | 2026-12-04 |  | 100 | 文档产物完成；不代表产品要件批准或实现验收 |
 | 2.2.6 | Google 登录、多租户与成员授权基本设计（BD v0.2） | Ulysses |  |  |  |  | 100 | 设计产物已建立；Project owner 与目标环境验收仍 OPEN |
+| 2.2.7 | Agent Harness 组合基本设计（BD v0.1；CLI/GUI tabs 与 canonical Memory fabric） | Ulysses |  |  | 2026-12-04 |  | 100 | 候选设计产物完成；Provider adapter、Runtime、Memory Owner 与目标环境接入 OPEN / NOT_RUN |
 | 2.3 | 架构决策与架构视图 | Ulysses |  |  | 2026-10-25 |  | 100 | 已完成 |
 | 2.3.1 | ADR 基线（0021–0054 等） | Ulysses |  |  | 2026-10-13 |  | 100 | 已完成 |
 | 2.3.2 | LangGraph TMO 架构视图（要件 / 基本 / 详细 + ADR-0046） | Ulysses |  |  | 2026-09-29 |  | 100 | 已完成 |
@@ -51,6 +53,7 @@
 | 3.1.5 | 守门 / Sandbox / WLD-1 / 运维 / 9F4J 授权分类 DD | Ulysses |  |  | 2026-11-08 |  | 100 | 已完成 |
 | 3.1.6 | Memory Phase 10 详细设计与独立文档复核（候选基线；10.7.1） | Ulysses |  |  | 2026-12-04 |  | 100 | 复核完成；不代表产品批准或实现验收 |
 | 3.1.7 | Google 登录、多租户与成员授权详细设计及独立复核（Phase 11） | Ulysses |  |  |  |  | 100 | 文档/code review 范围已核对；Project owner currentness 集成与 AC 验收 OPEN |
+| 3.1.8 | Agent Harness 组合详细设计（DD v0.1；profile、authorization、CLI/GUI、Memory、lifecycle） | Ulysses |  |  | 2026-12-04 |  | 100 | 候选契约文档完成；未证明实现，数据库/RLS/OAuth/sandbox/provider 与 AC 仍 OPEN / NOT_RUN |
 | 3.2 | 数据设计 | Ulysses |  |  |  |  |  | 进行中 |
 | 3.2.1 | 数据设计总册（data-design） | Ulysses |  |  | 2026-10-18 |  | 100 | 已完成 |
 | 3.2.2 | 100 表 IPA 表定义与 Work / Transaction / Master 三类分类 | Ulysses |  |  | 2026-10-25 |  | 100 | 已完成 |
@@ -69,6 +72,7 @@
 | 4.5 | Settings 能力管理测试设计 | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
 | 4.6 | Memory Phase 10 测试设计（FR-MM → AC-MM-01、AC-MM-02、AC-MM-03、AC-MM-04、AC-MM-05、AC-MM-06、AC-MM-07、AC-MM-08 追踪） | Ulysses |  |  | 2026-12-04 |  | 100 | 计划完成；全部 AC NOT_RUN |
 | 4.7 | Google 登录、多租户与成员授权测试设计（FR-GTA → AC-GTA-01..13 追踪） | Ulysses |  |  |  |  | 100 | 测试设计已建立；AC-GTA-01..13 全部 NOT_RUN |
+| 4.8 | Agent Harness 组合测试设计（FR-AHC → AC-AHC-01..08 追踪） | Ulysses |  |  | 2026-12-04 |  | 100 | 测试设计与 contract check 完成；功能、Provider、DB/RLS、GUI、Runtime 与目标验收全部 OPEN / NOT_RUN |
 | 5 | 后端与基础服务实装 | Ulysses |  |  |  |  |  | 进行中 |
 | 5.1 | 领域层 | Ulysses |  |  |  |  |  | 进行中 |
 | 5.1.1 | 25 个 domain-* crate 骨架与领域逻辑（P3-A） | Ulysses |  |  | 2026-08-29 |  | 100 | 已完成 |
@@ -112,7 +116,14 @@
 | 7.5 | W4 跨 App owner 契约 | Ulysses |  |  |  |  |  | 进行中 |
 | 7.6 | W5 原生 Hook 与策略 UI（Rust 强制链） | Ulysses |  |  |  |  |  | 进行中 |
 | 7.7 | W6 任务管理与 Task Card 生命周期 | Ulysses |  |  |  |  |  | 进行中 |
-| 7.8 | W7 Agent CLI 执行闭环 | Ulysses |  |  |  |  |  | 进行中 |
+| 7.8 | W7 Provider-neutral Agent Harness 组合与执行闭环 | Ulysses |  |  |  |  |  | 进行中 |
+| 7.8.1 | Versioned Provider / adapter / profile / capability registry 与签名身份核验 | Ulysses |  |  |  |  |  | OPEN / NOT_RUN |
+| 7.8.2 | Task Card Agent CLI session 接入（真实 provider、Task/Worktree 绑定、Runtime/sandbox、预算、cancel/drain） | Ulysses |  |  |  |  |  | OPEN / NOT_RUN |
+| 7.8.3 | Task Card Agent GUI session 接入（provider capability、平台选择、embedded 或 companion window、授权与关闭/撤销） | Ulysses |  |  |  |  |  | OPEN / NOT_RUN |
+| 7.8.4 | Star canonical Memory fabric / Memory Owner 接入（task-card、canvas、worktree、lane、project、user-global scope 与逐 owner 授权） | Ulysses |  |  |  |  |  | OPEN / NOT_RUN |
+| 7.8.5 | CLI/GUI 跨 Provider context 与 shared memory exchange（显式 allowlist、来源/版本/freshness/visibility/lineage、写回/evidence receipt、冲突固定/解决） | Ulysses |  |  |  |  |  | OPEN / NOT_RUN |
+| 7.8.6 | 撤权隔离、cancel/drain/recovery、资源背压与独立 validator / owner result writeback | Ulysses |  |  |  |  |  | OPEN / NOT_RUN |
+| 7.8.7 | 每个受支持 Provider/version 的端到端集成和目标环境验收 | Ulysses |  |  |  |  |  | OPEN / NOT_RUN |
 | 7.9 | W8 事件传输与 owner settlement | Ulysses |  |  |  |  |  | 进行中 |
 | 7.9.1 | W8 PostgreSQL 验收（grants / RLS / 并发 / 重放 / 持久回执） | Ulysses |  |  | 2026-11-09 |  | 100 | 已完成 |
 | 7.9.2 | 9F4J 原生事件授权错误分类与 BI 接收适配器接线 | Ulysses |  |  | 2026-11-09 |  | 100 | 已完成 |
@@ -171,6 +182,9 @@
 | 8.7.4 | 开发者控制台与出站 Webhook 管理页 | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
 | 8.7.5 | 首次启动 Onboarding 前端（API Key 探测、重试、解决步骤） | Ulysses |  |  | 2026-09-16 |  | 100 | 已完成 |
 | 8.7.6 | Google 多租户界面（tenant 切换、团队邀请与成员管理） | Ulysses |  |  |  |  |  | 前端代码切片已接入；typecheck/browser/OAuth 环境验收仍 OPEN / NOT_RUN |
+| 8.7.7 | Task Card Agent CLI 选项卡 UI 与真实 session/authorization 状态 | Ulysses |  |  |  |  |  | OPEN / NOT_RUN；preview 不视为执行 |
+| 8.7.8 | Task Card Agent GUI 独立选项卡 UI（embedded/companion capability 与平台状态） | Ulysses |  |  |  |  |  | OPEN / NOT_RUN；tab 不等于 Provider 接通 |
+| 8.7.9 | Task Card Shared Memory 选项卡 UI（scope allowlist、lineage/freshness/visibility、candidate/conflict/receipt） | Ulysses |  |  |  |  |  | OPEN / NOT_RUN；不以 UI 冒充 Memory Owner |
 | 8.8 | 桌面应用（Tauri） | Ulysses |  |  |  |  |  | 进行中 |
 | 8.8.1 | Tauri 桌面 PoC（前端、Rust IPC、三平台构建、签名 / 公证 / 自动更新代码） | Ulysses |  |  | 2026-10-01 |  | 100 | 已完成 |
 | 8.8.2 | 稳定版桌面打包与 SBOM / attestation | Ulysses |  |  |  |  |  | 进行中 |
@@ -189,6 +203,7 @@
 | 9.11 | guardian 测试覆盖率达到 85% 并清零 pyflakes 告警 (实达 87%) | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 9.12 | Memory AC-MM-01..08 owner / PostgreSQL-RLS / Runtime / UI / E2E 验收执行 | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN |
 | 9.13 | Google AC-GTA-01..13 PostgreSQL-RLS / OAuth / 撤权 / Project owner / browser 验收执行 | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN |
+| 9.14 | Agent Harness AC-AHC-01..08：真实 CLI/GUI、各 scope Memory、冲突/revoke、目标 DB/RLS 与 owner evidence 验收 | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN |
 | 10 | CI/CD 与发布 | Ulysses |  |  |  |  |  | 进行中 |
 | 10.1 | CI 流水线 | Ulysses |  |  |  |  |  | 进行中 |
 | 10.1.1 | CI 基线（Rust / e2e / 跨平台 / 前端） | Ulysses |  |  | 2026-08-29 |  | 100 | 已完成 |
@@ -244,6 +259,7 @@
 | 5.3.2 REST 后端接入 | [后端补全 WBS](architecture/2026-11-14-backend-support/WBS-BACKEND-SUPPORT-001.md) | 当前路由、owner 持久化、授权与真实端到端证据 |
 | 1.2.7、2.2.5、3.1.6、4.6、6.7、9.12 Memory Phase 10 | [Lane Workspace WBS](architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md)、[Memory SRS](requirements/SRS-MEMORY-MANAGEMENT-001.md)、[Memory BD](basic-design/BD-MEMORY-MANAGEMENT-001.md)、[Memory DD](detailed-design/DD-MEMORY-MANAGEMENT-001.md)、[Memory TD](test-design/TD-MEMORY-MANAGEMENT-001.md)、[独立设计复核](reviews/MEMORY-DESIGN-REMEDIATION-REVIEW-001.md) | SRS/BD/DD/TD 文档产物与 10.7.1 独立文档复核完成；FR 仍为 Draft 候选，产品实现已授权且 PARTIAL；AC-MM-01..08 仍 NOT_RUN。不得以设计、合同或 identity anchor 完成替代 owner/API、持久化、Runtime、UI、目标环境或生产验收 |
 | 1.2.8、2.2.6、3.1.7、4.7、5.3.5、8.7.6、9.13 Google Tenant Auth Phase 11 | [Lane Workspace WBS Phase 11](architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md)、[Google Tenant Auth SRS](requirements/SRS-GOOGLE-TENANT-AUTH-001.md)、[BD](basic-design/BD-GOOGLE-TENANT-AUTH-001.md)、[DD](detailed-design/DD-GOOGLE-TENANT-AUTH-001.md)、[TD](test-design/TD-GOOGLE-TENANT-AUTH-001.md) | 首次 Google 登录创建个人 tenant；团队通过邀请加入。代码切片不等于端到端验收；Project owner currentness、目标 PostgreSQL/RLS/grants、真实 OAuth、browser/integration 与 AC-GTA-01..13 仍 OPEN / NOT_RUN。Tenant membership/JWT tenant 不授权 Project。 |
+| 1.2.9、2.2.7、3.1.8、4.8、7.8.1–7.8.7、8.7.7–8.7.9、9.14 Agent Harness Composition | [SRS](requirements/SRS-AGENT-HARNESS-COMPOSITION-001.md)、[BD](basic-design/BD-AGENT-HARNESS-COMPOSITION-001.md)、[DD](detailed-design/DD-AGENT-HARNESS-COMPOSITION-001.md)、[TD](test-design/TD-AGENT-HARNESS-COMPOSITION-001.md)、[研究](research/agent-harness-composition-20261204.md) | SRS/BD/DD/TD 与契约追踪仅作为候选设计产物；UI 选项卡、adapter contract 与真实 Provider/Runtime/Memory Owner 接通是不同阶段。CLI、GUI 和 canonical Memory fabric 分别跟踪；AC-AHC-01..08、目标 PostgreSQL/RLS/grants、OAuth、GUI、安全 sandbox、冲突/revoke 与 owner receipts 全部 OPEN / NOT_RUN。多 scope 组合须逐项 allowlist 和 owner currentness；Task Card/Canvas 不隐式继承。 |
 | 7.1–7.17 Worktree-first 平台 | [Worktree Group WBS](implementation-plans/WORKTREE-GROUP-NEXT-WBS-2026-10-18.md)、[Lane Workspace WBS](architecture/2026-11-15-lane-workspace/WBS-LANE-WORKSPACE-001.md)、[运行时平台 WBS](implementation-plans/WBS-PLATFORM-RUNTIME-DELTA-20261018.md)、[Run Lifecycle WBS](implementation-plans/WBS-RUN-LIFECYCLE-DELTA-20261018.md) | 逐 owner/阶段检查当前 dev；目标数据库、真实网络、恢复、授权与性能门禁不能由局部测试替代 |
 | 8.3–8.8 前端与桌面 | [UI 后续 WBS](implementation-plans/WBS-UI-PLAN-NEXT-20261022.md) | 已接入能力与预览/mock 区分；桌面发行、签名与辅助技术验收单独闭合 |
 | 10.4 稳定版发布、11 部署运维 | [稳定版发布 WBS](implementation-plans/WBS-STAR-STABLE-RELEASE-20261031.md)、[交付清理 WBS](implementation-plans/WBS-STAR-DELIVERY-CLEANUP-20261030.md) | 当前 hosted CI、SBOM/attestation、安装/升级/回滚、目标环境与最终 gate |
@@ -257,6 +273,8 @@
 
 2026-12-04 Google Tenant Auth Phase 11 核对状态（当前 WBS 基线 `dev@c5e1f997`；源码/测试证据 `dev@e3204e55`）：首次登录采用 personal tenant，team tenant 通过邀请加入。Rust/PG/frontend 代码切片已集成；home-tenant anchor migration 尚未应用。Project canonical owner currentness API 尚未接通，Google session 的项目授权不可由 tenant membership/JWT snapshot 推导。目标 PostgreSQL/RLS/grants、旧数据兼容、真实 Google OAuth、browser/integration/security tests 和 AC-GTA-01..13 全部 OPEN / NOT_RUN；Phase 11 未完成。
 
+2026-12-04 Google Project currentness 复核补充（本轮只作主 WBS 状态注记）：dirty implementation worktree 的 routes 引用了 `project_owner.rs`，但 `star-pg-adapter/Cargo.toml` 尚缺 `domain-project` 依赖，`repository/mod.rs` 尚未声明/导出 `project_owner`；当前没有编译接通证据。独立依赖 commit `3b26ab9f` 仅在另一 lane，未集成；Cargo.lock 仍脏，`--locked` adapter 检查被该 lock edge 阻断。Phase 11 implementation 保持 PARTIAL / OPEN；依赖与模块接线后须在隔离干净 lane 重新编译并复核 Project owner authorization/currentness，不能按此代码切片关闭 WBS。
+
 ## 本索引修订记录
 
 | 日期 | 核对基线 | 修订 |
@@ -265,3 +283,4 @@
 | 2026-12-04 | `dev@a12786d2` | 将 Memory Phase 10 从“实施未授权”更新为已授权/PARTIAL，记录 actor-global home-tenant 选择与已集成代码证据；将 Google multi-tenant/multi-user Phase 11 加入要件、设计、实施与验收追踪，AC-MM/AC-GTA 与目标环境门禁继续 OPEN / NOT_RUN。 |
 | 2026-12-04 | `dev@e3204e55` | 记录 `IdentityHomeTenantAnchorV1` 已集成及 10/10 contract、7/7 home-anchor 与 adapter all-targets 42 + 1 通过、9 个 DB 用例忽略；Cargo.lock 与数据库迁移仍未集成/应用，Memory Owner authorization/storage 和 Google Project owner/环境/AC 门禁继续 OPEN / NOT_RUN。 |
 | 2026-12-04 | `dev@c5e1f997` | 同步 Memory SRS v0.4、BD v0.6、DD v0.4、TD v0.3 与 Phase 10/11 证据索引；user-global anchor 不授权、Project owner currentness 及所有目标环境/AC 门禁继续 OPEN / NOT_RUN。 |
+| 2026-12-04 | `dev@0fc846aa43f1e2c69c794eed2dd01c6352999eb2` | 新增 Agent Harness Composition SRS/BD/DD/TD 与 WBS 跟踪；明确 CLI/GUI tabs、分开的 provider/runtime 接入、Star canonical Memory scope exchange、显式授权/lineage/freshness/visibility/conflict 与验收 OPEN / NOT_RUN。未修改被登记占用的 Lane Workspace WBS。 |
