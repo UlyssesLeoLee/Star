@@ -10,7 +10,7 @@
 Update the canonical project-level `docs/WBS.md` and this lane brief to reflect current Memory Phase 10 / Google multi-tenant Phase 11 implementation evidence and user decisions. Do not claim product acceptance or phase completion where gates remain OPEN/NOT_RUN.
 
 ## Current baseline and evidence
-- Current local dev evidence baseline: `e3204e55`. It includes Google identity home-tenant anchor mapping/catalog validation, the read-only preflight, adapter dependency manifest, and `IdentityHomeTenantAnchorV1` actor-scope validation.
+- Current code evidence baseline: `e3204e55`. It includes Google identity home-tenant anchor mapping/catalog validation, the read-only preflight, adapter dependency manifest, and `IdentityHomeTenantAnchorV1` actor-scope validation. Phase 10 requirements/design/test indexes were fast-forwarded afterward at `c5e1f997`; the WBS baseline reflects that latest local `dev` commit.
 - Verification recorded by the parent: `cargo test -p star-memory --all-targets -j 4` 10/10; home-tenant anchor focused tests 7/7; `star-pg-adapter --all-targets` 42 unit tests plus 1 non-DB integration passed, 9 DB tests ignored; adapter focused `cargo check` passed. The migration has not been applied to a target DB.
 - The generated `Cargo.lock` adapter dependency update remains unintegrated due to a MAGOS lane conflict; state this explicitly and do not claim a complete lockfile update.
 - The user-global mapping contract helper is now integrated in dev. It checks actor/scope/home-anchor mapping only; the anchor is not an authorization grant and Memory still needs a trusted per-operation actor authorization check.

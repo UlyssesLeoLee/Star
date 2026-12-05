@@ -1,6 +1,6 @@
 # Star WBS
 
-> **状态核对基线：** `dev@e3204e55`（2026-12-04）。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
+> **状态核对基线：** `dev@c5e1f997`（2026-12-04）。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
 
 | 编号 | 任务 | 负责人 | 预定开始 | 预定结束 | 实际结束 | 工数(人日) | 进度% | 状态 |
 |---|---|---|---|---|---|---|---|---|
@@ -253,9 +253,9 @@
 
 2026-12-04 CA-03 局部证据更新：`dev@4f8cc2c8` 已包含请求摘要绑定与缓存回执授权复核；`cargo test -p domain-defect --all-targets -j 4` 中 19 个单元测试和 18 个生命周期测试通过，4 个现有 PostgreSQL 用例因未配置 `STAR_DEFECT_TEST_DATABASE_URL` 而忽略。该证据不关闭 WBS-CA-03：请求重放/同键不同请求的 PostgreSQL 验收仍未运行，目标 PG/Neon、REST/浏览器 E2E 和生产验收仍为 NOT_RUN。旧版活动回执使用不同摘要算法且最长保留 24 小时；目标数据库中是否存在此类记录未知，发布前须调查，当前未证明迁移或向后兼容。
 
-2026-12-04 Memory Phase 10 核对状态（`dev@e3204e55`）：已授权实施并处于 PARTIAL。dev 已包含 versioned Memory contract 与 `IdentityHomeTenantAnchorV1` actor-scope validation；`star-memory` all-targets 10/10 通过。Identity home-tenant anchor focused tests 7/7 通过；`star-pg-adapter` all-targets 42 个单测和 1 个非 DB 集成测试通过，9 个 PostgreSQL 测试因缺少 DB runner 被忽略。Identity migration 仅完成静态预检，尚未应用。`Cargo.lock` 的 adapter dependency 更新因 MAGOS lane 冲突尚未集成。Memory Owner per-request authorization/currentness verifier、物理 storage/index/RLS/grants、KMS/profile、Run snapshot、Runtime/UI 接线尚未实现；AC-MM-01..08 全部 NOT_RUN。用户确认 user-global 逻辑 scope 保持 actor 级，RLS 锚点固定于该 actor 不可变的 personal/home tenant；anchor 不授予权限，team context/membership/JWT claim 不能改变锚点或授权，每次访问仍须验证 actor-specific authorization。
+2026-12-04 Memory Phase 10 核对状态（当前 WBS 基线 `dev@c5e1f997`；源码/测试证据 `dev@e3204e55`）：已授权实施并处于 PARTIAL。dev 已包含 versioned Memory contract 与 `IdentityHomeTenantAnchorV1` actor-scope validation；`star-memory` all-targets 10/10 通过。Identity home-tenant anchor focused tests 7/7 通过；`star-pg-adapter` all-targets 42 个单测和 1 个非 DB 集成测试通过，9 个 PostgreSQL 测试因缺少 DB runner 被忽略。Identity migration 仅完成静态预检，尚未应用。`Cargo.lock` 的 adapter dependency 更新因 MAGOS lane 冲突尚未集成。Memory Owner per-request authorization/currentness verifier、物理 storage/index/RLS/grants、KMS/profile、Run snapshot、Runtime/UI 接线尚未实现；AC-MM-01..08 全部 NOT_RUN。用户确认 user-global 逻辑 scope 保持 actor 级，RLS 锚点固定于该 actor 不可变的 personal/home tenant；anchor 不授予权限，team context/membership/JWT claim 不能改变锚点或授权，每次访问仍须验证 actor-specific authorization。
 
-2026-12-04 Google Tenant Auth Phase 11 核对状态（`dev@e3204e55`）：首次登录采用 personal tenant，team tenant 通过邀请加入。Rust/PG/frontend 代码切片已集成；home-tenant anchor migration 尚未应用。Project canonical owner currentness API 尚未接通，Google session 的项目授权不可由 tenant membership/JWT snapshot 推导。目标 PostgreSQL/RLS/grants、旧数据兼容、真实 Google OAuth、browser/integration/security tests 和 AC-GTA-01..13 全部 OPEN / NOT_RUN；Phase 11 未完成。
+2026-12-04 Google Tenant Auth Phase 11 核对状态（当前 WBS 基线 `dev@c5e1f997`；源码/测试证据 `dev@e3204e55`）：首次登录采用 personal tenant，team tenant 通过邀请加入。Rust/PG/frontend 代码切片已集成；home-tenant anchor migration 尚未应用。Project canonical owner currentness API 尚未接通，Google session 的项目授权不可由 tenant membership/JWT snapshot 推导。目标 PostgreSQL/RLS/grants、旧数据兼容、真实 Google OAuth、browser/integration/security tests 和 AC-GTA-01..13 全部 OPEN / NOT_RUN；Phase 11 未完成。
 
 ## 本索引修订记录
 
@@ -264,3 +264,4 @@
 | 2026-12-04 | `dev@3fd86d663e476ea27f2d155584bf5df2cb57da28` | 更新状态基线；纳入 Memory Phase 10 设计/独立复核交付，并将产品实现与 AC 执行明确保留为 OPEN / NOT_RUN。 |
 | 2026-12-04 | `dev@a12786d2` | 将 Memory Phase 10 从“实施未授权”更新为已授权/PARTIAL，记录 actor-global home-tenant 选择与已集成代码证据；将 Google multi-tenant/multi-user Phase 11 加入要件、设计、实施与验收追踪，AC-MM/AC-GTA 与目标环境门禁继续 OPEN / NOT_RUN。 |
 | 2026-12-04 | `dev@e3204e55` | 记录 `IdentityHomeTenantAnchorV1` 已集成及 10/10 contract、7/7 home-anchor 与 adapter all-targets 42 + 1 通过、9 个 DB 用例忽略；Cargo.lock 与数据库迁移仍未集成/应用，Memory Owner authorization/storage 和 Google Project owner/环境/AC 门禁继续 OPEN / NOT_RUN。 |
+| 2026-12-04 | `dev@c5e1f997` | 同步 Memory SRS v0.4、BD v0.6、DD v0.4、TD v0.3 与 Phase 10/11 证据索引；user-global anchor 不授权、Project owner currentness 及所有目标环境/AC 门禁继续 OPEN / NOT_RUN。 |
