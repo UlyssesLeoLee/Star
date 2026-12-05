@@ -1,4 +1,4 @@
-//! @cypher schema=1 source_sha256=4a347a82ebf236d314a0c9008b46a4ade60d8f5263aeea146736fa0a1ffbed8d
+//! @cypher schema=1 source_sha256=34936538d8c5279c29e1dd03398f438b4dcd56328ff45012c15817e5cecc013c
 //! Cypher structural manifest.
 //! MERGE (self:File {path:"crates/star-api-rest/src/group_api/worktrees.rs"});
 //! CREATE
@@ -55,6 +55,14 @@
 //! MATCH (m:Module {name:"worktrees",type:"module"}),(li:Function {name:"list_project_worktrees",type:"function"}),(lm:Function {name:"list_project_members",type:"function"}),(projects:Function {name:"list_authorized_projects",type:"function"}),(pl:Function {name:"create_management_plan",type:"function"}),(co:Function {name:"confirm_management_plan",type:"function"}),(authorizeLane:Function {name:"authorize_lane_project",type:"function"});
 //! CREATE (ownerCurrent:Function {name:"authorize_project_current",type:"function",language:"rust",visibility:"private"}),(ownerError:Function {name:"map_project_owner_error",type:"function",language:"rust",visibility:"private"}),(ownerRepo:Class {name:"PgProjectOwnerRepository",type:"struct",language:"rust"}),(ownerRepoAuth:Function {name:"PgProjectOwnerRepository.authorize_current",type:"function",language:"rust"}),(ownerRepoProjects:Function {name:"PgProjectOwnerRepository.list_authorized_projects",type:"function",language:"rust"}),(ownerRepoMembers:Function {name:"PgProjectOwnerRepository.list_project_members",type:"function",language:"rust"}),(ownerPort:Interface {name:"ProjectOwnerCurrentnessPort",type:"interface",language:"rust"}),(domainOwner:File {path:"crates/domain-project/src/project_owner.rs"}),(pgOwner:File {path:"crates/star-pg-adapter/src/repository/project_owner.rs"});
 //! CREATE (m)-[:CONTAINS]->(ownerCurrent),(m)-[:CONTAINS]->(ownerError),(self)-[:IMPORTS]->(domainOwner),(self)-[:IMPORTS]->(pgOwner),(li)-[:CALLS]->(ownerCurrent),(pl)-[:CALLS]->(ownerCurrent),(co)-[:CALLS]->(ownerCurrent),(ownerCurrent)-[:CALLS]->(ownerRepoAuth),(ownerCurrent)-[:CALLS]->(ownerError),(projects)-[:CALLS]->(ownerRepoProjects),(projects)-[:CALLS]->(ownerError),(lm)-[:CALLS]->(ownerRepoMembers),(lm)-[:CALLS]->(ownerError),(authorizeLane)-[:CALLS]->(ownerCurrent),(ownerRepo)-[:IMPLEMENTS]->(ownerPort);
+//! CYPHER STRUCTURAL MANIFEST ADDENDUM
+//! MATCH (m:Module {name:"worktrees",type:"module"}),(lm:Function {name:"list_project_members",type:"function"}),(ownerCurrent:Function {name:"authorize_project_current",type:"function"}),(ownerError:Function {name:"map_project_owner_error",type:"function"});
+//! CREATE (membersQuery:Class {name:"ProjectMembersQuery",type:"class",language:"rust"}),(memberCursorWire:Class {name:"ProjectMemberCursorWireV1",type:"class",language:"rust"}),(decodeMemberCursor:Function {name:"decode_project_member_cursor",type:"function",language:"rust",visibility:"private"}),(encodeMemberCursor:Function {name:"encode_project_member_cursor",type:"function",language:"rust",visibility:"private"}),(writeFence:Function {name:"project_owner_write_fence_unavailable",type:"function",language:"rust",visibility:"private"}),(memberCursorTests:Module {name:"project_member_cursor_tests",type:"module",language:"rust"}),(cursorRoundTrip:Function {name:"member_cursor_round_trips_and_is_bound_to_request_scope",type:"function",language:"rust",visibility:"private"}),(cursorRejects:Function {name:"member_cursor_rejects_wrong_version_oversized_and_malformed_values",type:"function",language:"rust",visibility:"private"}),(writeFenceTest:Function {name:"project_writes_are_unavailable_without_a_resource_owner_fence",type:"function",language:"rust",visibility:"private"}),(cursorErrorsTest:Function {name:"bootstrap_and_stale_cursor_errors_are_distinct",type:"function",language:"rust",visibility:"private"}),(domainCursor:Class {name:"ProjectOwnerMemberCursorV1",type:"class",language:"rust"}),(ownerPortError:Class {name:"ProjectOwnerPortError",type:"enum",language:"rust"});
+//! CREATE (m)-[:CONTAINS]->(membersQuery),(m)-[:CONTAINS]->(memberCursorWire),(m)-[:CONTAINS]->(decodeMemberCursor),(m)-[:CONTAINS]->(encodeMemberCursor),(m)-[:CONTAINS]->(writeFence),(m)-[:CONTAINS]->(memberCursorTests),(memberCursorTests)-[:CONTAINS]->(cursorRoundTrip),(memberCursorTests)-[:CONTAINS]->(cursorRejects),(memberCursorTests)-[:CONTAINS]->(writeFenceTest),(memberCursorTests)-[:CONTAINS]->(cursorErrorsTest),(lm)-[:USES_TYPE]->(membersQuery),(lm)-[:CALLS]->(decodeMemberCursor),(lm)-[:CALLS]->(encodeMemberCursor),(decodeMemberCursor)-[:USES_TYPE]->(memberCursorWire),(decodeMemberCursor)-[:USES_TYPE]->(domainCursor),(encodeMemberCursor)-[:USES_TYPE]->(domainCursor),(ownerCurrent)-[:CALLS]->(writeFence),(ownerError)-[:HANDLES]->(ownerPortError),(cursorRoundTrip)-[:TESTS]->(decodeMemberCursor),(cursorRoundTrip)-[:TESTS]->(encodeMemberCursor),(cursorRejects)-[:TESTS]->(decodeMemberCursor),(writeFenceTest)-[:TESTS]->(writeFence),(cursorErrorsTest)-[:TESTS]->(ownerError);
+//! CYPHER STRUCTURAL MANIFEST ADDENDUM
+//! MATCH (memberCursorTests:Module {name:"project_member_cursor_tests",type:"module"});
+//! CREATE (pageDefault:Function {name:"member_page_default_preserves_the_bounded_historical_limit",type:"function",language:"rust",visibility:"private"});
+//! CREATE (memberCursorTests)-[:CONTAINS]->(pageDefault);
 //! @endcypher
 
 use axum::{
@@ -73,9 +81,9 @@ use domain_hook::{
     RetentionLockState, evaluate as evaluate_hook,
 };
 use domain_project::project_owner::{
-    ProjectOwnerAuthorizationQueryV1, ProjectOwnerCapabilityV1, ProjectOwnerCurrentnessPort,
-    ProjectOwnerCurrentnessReceiptV1, ProjectOwnerMemberListQueryV1, ProjectOwnerPortError,
-    ProjectOwnerProjectListQueryV1,
+    PROJECT_OWNER_MAX_PAGE_SIZE_V1, ProjectOwnerAuthorizationQueryV1, ProjectOwnerCapabilityV1,
+    ProjectOwnerCurrentnessPort, ProjectOwnerCurrentnessReceiptV1, ProjectOwnerMemberCursorV1,
+    ProjectOwnerMemberListQueryV1, ProjectOwnerPortError, ProjectOwnerProjectListQueryV1,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -111,6 +119,25 @@ struct IndexQuery {
 struct AuthorizedProjectsQuery {
     limit: Option<i64>,
     cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectMembersQuery {
+    limit: Option<u16>,
+    cursor: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectMemberCursorWireV1 {
+    version: u8,
+    actor_id: Uuid,
+    tenant_id: Uuid,
+    project_id: Uuid,
+    project_revision: u64,
+    authorization_generation: u64,
+    after_actor_id: Uuid,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -435,6 +462,7 @@ async fn list_project_members(
     State(state): State<GroupApiState>,
     AuthenticatedUser(actor): AuthenticatedUser,
     Path(project_id): Path<String>,
+    Query(page_query): Query<ProjectMembersQuery>,
 ) -> Result<Json<Value>, GroupApiError> {
     validate_actor(&actor)?;
     require_scope(&actor, "project:read")?;
@@ -446,7 +474,13 @@ async fn list_project_members(
         ProjectOwnerCapabilityV1::ProjectRead,
     )
     .map_err(map_project_owner_error)?;
-    let member_query = ProjectOwnerMemberListQueryV1::new(authorization, None, 200)
+    let limit = page_query.limit.unwrap_or(PROJECT_OWNER_MAX_PAGE_SIZE_V1);
+    let cursor = page_query
+        .cursor
+        .as_deref()
+        .map(|value| decode_project_member_cursor(value, authorization))
+        .transpose()?;
+    let member_query = ProjectOwnerMemberListQueryV1::new(authorization, cursor, limit)
         .map_err(map_project_owner_error)?;
     let owner = PgProjectOwnerRepository::new(state.resolver.pool.clone());
     let page = owner
@@ -456,6 +490,10 @@ async fn list_project_members(
     if !page.receipt.authorizes(&authorization) {
         return Err(GroupApiError::forbidden());
     }
+    let next_cursor = page
+        .next_cursor
+        .map(encode_project_member_cursor)
+        .transpose()?;
 
     Ok(Json(json!({
         "project_id": project_id,
@@ -464,13 +502,62 @@ async fn list_project_members(
         "project_revision": page.receipt.project_revision(),
         "authorization_generation": page.receipt.authorization_generation(),
         "authorization_observed_at": page.receipt.observed_at(),
+        "limit": limit,
         "members": page.members.into_iter().map(|member| json!({
             "user_id": member.actor_id,
             "role": member.role.as_str(),
             "authorization_generation": member.authorization_generation,
         })).collect::<Vec<_>>(),
-        "next_cursor": page.next_cursor.map(|id| id.to_string()),
+        "next_cursor": next_cursor,
     })))
+}
+
+fn decode_project_member_cursor(
+    value: &str,
+    authorization: ProjectOwnerAuthorizationQueryV1,
+) -> Result<ProjectOwnerMemberCursorV1, GroupApiError> {
+    if value.len() > 1024 {
+        return Err(GroupApiError::invalid_request(
+            "invalid_project_member_cursor",
+        ));
+    }
+    let bytes = URL_SAFE_NO_PAD
+        .decode(value)
+        .map_err(|_| GroupApiError::invalid_request("invalid_project_member_cursor"))?;
+    let wire: ProjectMemberCursorWireV1 = serde_json::from_slice(&bytes)
+        .map_err(|_| GroupApiError::invalid_request("invalid_project_member_cursor"))?;
+    if wire.version != 1
+        || wire.actor_id != authorization.actor_id()
+        || wire.tenant_id != authorization.tenant_id()
+        || wire.project_id != authorization.project_id()
+    {
+        return Err(GroupApiError::invalid_request(
+            "invalid_project_member_cursor",
+        ));
+    }
+    ProjectOwnerMemberCursorV1::new(
+        authorization,
+        wire.project_revision,
+        wire.authorization_generation,
+        wire.after_actor_id,
+    )
+    .map_err(map_project_owner_error)
+}
+
+fn encode_project_member_cursor(
+    cursor: ProjectOwnerMemberCursorV1,
+) -> Result<String, GroupApiError> {
+    let wire = ProjectMemberCursorWireV1 {
+        version: 1,
+        actor_id: cursor.actor_id(),
+        tenant_id: cursor.tenant_id(),
+        project_id: cursor.project_id(),
+        project_revision: cursor.project_revision(),
+        authorization_generation: cursor.authorization_generation(),
+        after_actor_id: cursor.after_actor_id(),
+    };
+    let bytes = serde_json::to_vec(&wire).map_err(|_| GroupApiError::internal())?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
 async fn authorize_project_current(
@@ -479,6 +566,9 @@ async fn authorize_project_current(
     project_id: Uuid,
     capability: ProjectOwnerCapabilityV1,
 ) -> Result<ProjectOwnerCurrentnessReceiptV1, GroupApiError> {
+    if capability == ProjectOwnerCapabilityV1::ProjectWrite {
+        return Err(project_owner_write_fence_unavailable());
+    }
     let query = ProjectOwnerAuthorizationQueryV1::new(
         actor.user_id,
         actor.tenant_id,
@@ -497,6 +587,10 @@ async fn authorize_project_current(
     Ok(receipt)
 }
 
+fn project_owner_write_fence_unavailable() -> GroupApiError {
+    GroupApiError::feature_unavailable("project_owner_currentness_fence_unavailable")
+}
+
 fn map_project_owner_error(error: ProjectOwnerPortError) -> GroupApiError {
     match error {
         ProjectOwnerPortError::InvalidInput => {
@@ -504,6 +598,12 @@ fn map_project_owner_error(error: ProjectOwnerPortError) -> GroupApiError {
         }
         ProjectOwnerPortError::Unavailable | ProjectOwnerPortError::InvalidOwnerResult => {
             GroupApiError::feature_unavailable("project_owner_currentness_unavailable")
+        }
+        ProjectOwnerPortError::BootstrapRequired => {
+            GroupApiError::feature_unavailable("project_owner_bootstrap_required")
+        }
+        ProjectOwnerPortError::StaleCursor => {
+            GroupApiError::invalid_request("stale_project_member_cursor")
         }
     }
 }
@@ -2515,6 +2615,106 @@ mod authorized_projects_query_tests {
             "local_seed": true
         }));
         assert!(invalid.is_err());
+    }
+}
+
+#[cfg(test)]
+mod project_member_cursor_tests {
+    use super::*;
+
+    fn authorization() -> ProjectOwnerAuthorizationQueryV1 {
+        ProjectOwnerAuthorizationQueryV1::new(
+            Uuid::from_u128(1),
+            Uuid::from_u128(2),
+            Uuid::from_u128(3),
+            ProjectOwnerCapabilityV1::ProjectRead,
+        )
+        .expect("valid authorization")
+    }
+
+    fn cursor_wire() -> ProjectMemberCursorWireV1 {
+        ProjectMemberCursorWireV1 {
+            version: 1,
+            actor_id: Uuid::from_u128(1),
+            tenant_id: Uuid::from_u128(2),
+            project_id: Uuid::from_u128(3),
+            project_revision: 4,
+            authorization_generation: 7,
+            after_actor_id: Uuid::from_u128(8),
+        }
+    }
+
+    #[test]
+    fn member_cursor_round_trips_and_is_bound_to_request_scope() {
+        let authorization = authorization();
+        let cursor = ProjectOwnerMemberCursorV1::new(authorization, 4, 7, Uuid::from_u128(8))
+            .expect("valid cursor");
+        let encoded = encode_project_member_cursor(cursor).expect("encoded cursor");
+        let decoded = decode_project_member_cursor(&encoded, authorization).expect("decoded");
+        assert_eq!(decoded, cursor);
+
+        let other_actor = ProjectOwnerAuthorizationQueryV1::new(
+            Uuid::from_u128(9),
+            Uuid::from_u128(2),
+            Uuid::from_u128(3),
+            ProjectOwnerCapabilityV1::ProjectRead,
+        )
+        .expect("valid other actor");
+        assert!(decode_project_member_cursor(&encoded, other_actor).is_err());
+
+        let other_tenant = ProjectOwnerAuthorizationQueryV1::new(
+            Uuid::from_u128(1),
+            Uuid::from_u128(9),
+            Uuid::from_u128(3),
+            ProjectOwnerCapabilityV1::ProjectRead,
+        )
+        .expect("valid other tenant");
+        assert!(decode_project_member_cursor(&encoded, other_tenant).is_err());
+
+        let other_project = ProjectOwnerAuthorizationQueryV1::new(
+            Uuid::from_u128(1),
+            Uuid::from_u128(2),
+            Uuid::from_u128(9),
+            ProjectOwnerCapabilityV1::ProjectRead,
+        )
+        .expect("valid other Project");
+        assert!(decode_project_member_cursor(&encoded, other_project).is_err());
+    }
+
+    #[test]
+    fn member_cursor_rejects_wrong_version_oversized_and_malformed_values() {
+        let mut wire = cursor_wire();
+        wire.version = 2;
+        let encoded = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&wire).unwrap());
+        assert!(decode_project_member_cursor(&encoded, authorization()).is_err());
+        assert!(decode_project_member_cursor(&"x".repeat(1025), authorization()).is_err());
+        assert!(decode_project_member_cursor("not-base64-json", authorization()).is_err());
+    }
+
+    #[test]
+    fn member_page_default_preserves_the_bounded_historical_limit() {
+        let query: ProjectMembersQuery = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(
+            query.limit.unwrap_or(PROJECT_OWNER_MAX_PAGE_SIZE_V1),
+            PROJECT_OWNER_MAX_PAGE_SIZE_V1,
+        );
+    }
+
+    #[test]
+    fn project_writes_are_unavailable_without_a_resource_owner_fence() {
+        let error = project_owner_write_fence_unavailable();
+        assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error.code, "project_owner_currentness_fence_unavailable");
+    }
+
+    #[test]
+    fn bootstrap_and_stale_cursor_errors_are_distinct() {
+        let bootstrap = map_project_owner_error(ProjectOwnerPortError::BootstrapRequired);
+        let stale_cursor = map_project_owner_error(ProjectOwnerPortError::StaleCursor);
+        assert_eq!(bootstrap.code, "project_owner_bootstrap_required");
+        assert_eq!(stale_cursor.code, "stale_project_member_cursor");
+        assert_eq!(bootstrap.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(stale_cursor.status, StatusCode::UNPROCESSABLE_ENTITY);
     }
 }
 

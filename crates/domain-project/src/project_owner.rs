@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=84712fa57761e9c283d5b3816de276c75288234b5b5cef15ec27d60716ff0c3d
+@cypher schema=1 source_sha256=7f3df872400265e0d8caa287c0125b1b569a04bbd02ff0a9405515b926893861
 MERGE (self:File {path:"crates/domain-project/src/project_owner.rs"})
 MERGE (query:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerAuthorizationQueryV1",kind:"struct"})
 MERGE (receipt:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerCurrentnessReceiptV1",kind:"struct"})
@@ -9,6 +9,10 @@ MERGE (query_new:Symbol {id:"crates/domain-project/src/project_owner.rs::Project
 MERGE (receipt_authorizes:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerCurrentnessReceiptV1.authorizes",kind:"method"})
 MERGE (list_query:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerProjectListQueryV1",kind:"struct"})
 MERGE (members_query:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberListQueryV1",kind:"struct"})
+MERGE (member_cursor:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberCursorV1",kind:"struct"})
+MERGE (member_cursor_new:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberCursorV1.new",kind:"method"})
+MERGE (member_cursor_current:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberCursorV1.matches_current",kind:"method"})
+MERGE (member_query_new:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberListQueryV1.new",kind:"method"})
 MERGE (page:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerProjectPageV1",kind:"struct"})
 MERGE (members_page:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberPageV1",kind:"struct"})
 MERGE (port:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerCurrentnessPort",kind:"trait"})
@@ -18,23 +22,35 @@ MERGE (test_incomplete:Symbol {id:"crates/domain-project/src/project_owner.rs::t
 MERGE (test_revoked:Symbol {id:"crates/domain-project/src/project_owner.rs::tests.revoked_or_future_owner_facts_do_not_authorize",kind:"function"})
 MERGE (test_roles:Symbol {id:"crates/domain-project/src/project_owner.rs::tests.tenant_and_platform_roles_are_not_project_owner_roles",kind:"function"})
 MERGE (test_query:Symbol {id:"crates/domain-project/src/project_owner.rs::tests.project_owner_query_rejects_nil_subjects_and_out_of_range_limit",kind:"function"})
+MERGE (test_member_cursor:Symbol {id:"crates/domain-project/src/project_owner.rs::tests.member_cursor_is_bound_to_actor_tenant_project_and_owner_revisions",kind:"function"})
+MERGE (test_member_list:Symbol {id:"crates/domain-project/src/project_owner.rs::tests.member_list_rejects_cross_scope_cursor_write_scope_and_unbounded_page",kind:"function"})
 MERGE (self)-[:DEFINES]->(query)
 MERGE (self)-[:DEFINES]->(receipt)
 MERGE (self)-[:DEFINES]->(capability)
 MERGE (self)-[:DEFINES]->(role)
 MERGE (self)-[:DEFINES]->(list_query)
 MERGE (self)-[:DEFINES]->(members_query)
+MERGE (self)-[:DEFINES]->(member_cursor)
 MERGE (self)-[:DEFINES]->(page)
 MERGE (self)-[:DEFINES]->(members_page)
 MERGE (self)-[:DEFINES]->(port)
 MERGE (self)-[:DEFINES]->(tests)
 MERGE (query)-[:HAS_METHOD]->(query_new)
+MERGE (member_cursor)-[:HAS_METHOD]->(member_cursor_new)
+MERGE (member_cursor)-[:HAS_METHOD]->(member_cursor_current)
+MERGE (members_query)-[:HAS_METHOD]->(member_query_new)
+MERGE (members_query)-[:USES_TYPE]->(member_cursor)
+MERGE (members_page)-[:USES_TYPE]->(member_cursor)
 MERGE (receipt)-[:HAS_METHOD]->(receipt_authorizes)
 MERGE (tests)-[:DEFINES]->(test_binding)
 MERGE (tests)-[:DEFINES]->(test_incomplete)
 MERGE (tests)-[:DEFINES]->(test_revoked)
 MERGE (tests)-[:DEFINES]->(test_roles)
 MERGE (tests)-[:DEFINES]->(test_query)
+MERGE (tests)-[:DEFINES]->(test_member_cursor)
+MERGE (tests)-[:DEFINES]->(test_member_list)
+MERGE (test_member_cursor)-[:TESTS]->(member_cursor_current)
+MERGE (test_member_list)-[:TESTS]->(member_query_new)
 @endcypher
 */
 //! Project Owner currentness contracts. Receipts are ephemeral Rust results issued
@@ -295,26 +311,124 @@ impl ProjectOwnerProjectListQueryV1 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProjectOwnerMemberListQueryV1 {
     authorization: ProjectOwnerAuthorizationQueryV1,
-    after_actor_id: Option<Uuid>,
+    cursor: Option<ProjectOwnerMemberCursorV1>,
     limit: u16,
+}
+
+/// Opaque-page binding for one Project member-list authorization generation.
+/// A cursor is only a position hint; the owner must compare every binding with
+/// current facts in the same transaction that reads the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProjectOwnerMemberCursorV1 {
+    actor_id: Uuid,
+    tenant_id: Uuid,
+    project_id: Uuid,
+    project_revision: u64,
+    authorization_generation: u64,
+    after_actor_id: Uuid,
+}
+
+impl ProjectOwnerMemberCursorV1 {
+    /// Construct a cursor bound to the exact Project-read query and owner revisions.
+    pub fn new(
+        authorization: ProjectOwnerAuthorizationQueryV1,
+        project_revision: u64,
+        authorization_generation: u64,
+        after_actor_id: Uuid,
+    ) -> Result<Self, ProjectOwnerPortError> {
+        if authorization.capability() != ProjectOwnerCapabilityV1::ProjectRead
+            || project_revision == 0
+            || authorization_generation == 0
+            || after_actor_id.is_nil()
+        {
+            return Err(ProjectOwnerPortError::InvalidInput);
+        }
+        Ok(Self {
+            actor_id: authorization.actor_id(),
+            tenant_id: authorization.tenant_id(),
+            project_id: authorization.project_id(),
+            project_revision,
+            authorization_generation,
+            after_actor_id,
+        })
+    }
+
+    /// Actor bound to this page position.
+    pub const fn actor_id(self) -> Uuid {
+        self.actor_id
+    }
+
+    /// Tenant bound to this page position.
+    pub const fn tenant_id(self) -> Uuid {
+        self.tenant_id
+    }
+
+    /// Project bound to this page position.
+    pub const fn project_id(self) -> Uuid {
+        self.project_id
+    }
+
+    /// Project identity revision observed for this page position.
+    pub const fn project_revision(self) -> u64 {
+        self.project_revision
+    }
+
+    /// Actor authorization generation observed for this page position.
+    pub const fn authorization_generation(self) -> u64 {
+        self.authorization_generation
+    }
+
+    /// Last actor ID returned before this exclusive position.
+    pub const fn after_actor_id(self) -> Uuid {
+        self.after_actor_id
+    }
+
+    /// Whether this cursor is bound to the exact current read authorization.
+    pub fn matches_current(
+        self,
+        authorization: &ProjectOwnerAuthorizationQueryV1,
+        receipt: &ProjectOwnerCurrentnessReceiptV1,
+    ) -> bool {
+        authorization.capability() == ProjectOwnerCapabilityV1::ProjectRead
+            && self.actor_id == authorization.actor_id()
+            && self.tenant_id == authorization.tenant_id()
+            && self.project_id == authorization.project_id()
+            && receipt.authorizes(authorization)
+            && receipt.project_revision() == Some(self.project_revision)
+            && receipt.authorization_generation() == Some(self.authorization_generation)
+    }
+
+    fn matches_query(self, authorization: ProjectOwnerAuthorizationQueryV1) -> bool {
+        self.actor_id == authorization.actor_id()
+            && self.tenant_id == authorization.tenant_id()
+            && self.project_id == authorization.project_id()
+            && authorization.capability() == ProjectOwnerCapabilityV1::ProjectRead
+    }
 }
 
 impl ProjectOwnerMemberListQueryV1 {
     /// Build a bounded member-list query bound to the caller's Project-read request.
     pub fn new(
         authorization: ProjectOwnerAuthorizationQueryV1,
-        after_actor_id: Option<Uuid>,
+        cursor: Option<ProjectOwnerMemberCursorV1>,
         limit: u16,
     ) -> Result<Self, ProjectOwnerPortError> {
-        if after_actor_id.is_some_and(|value| value.is_nil())
+        if authorization.capability() != ProjectOwnerCapabilityV1::ProjectRead
+            || cursor.is_some_and(|value| !value.matches_query(authorization))
             || limit == 0
             || limit > PROJECT_OWNER_MAX_PAGE_SIZE_V1
         {
-            return Err(ProjectOwnerPortError::InvalidInput);
+            return Err(
+                if cursor.is_some_and(|value| !value.matches_query(authorization)) {
+                    ProjectOwnerPortError::StaleCursor
+                } else {
+                    ProjectOwnerPortError::InvalidInput
+                },
+            );
         }
         Ok(Self {
             authorization,
-            after_actor_id,
+            cursor,
             limit,
         })
     }
@@ -326,7 +440,15 @@ impl ProjectOwnerMemberListQueryV1 {
 
     /// Exclusive actor pagination cursor.
     pub const fn after_actor_id(self) -> Option<Uuid> {
-        self.after_actor_id
+        match self.cursor {
+            Some(cursor) => Some(cursor.after_actor_id()),
+            None => None,
+        }
+    }
+
+    /// Full authorization-bound cursor, when this is a continuation page.
+    pub const fn cursor(self) -> Option<ProjectOwnerMemberCursorV1> {
+        self.cursor
     }
 
     /// Requested page size.
@@ -380,7 +502,7 @@ pub struct ProjectOwnerMemberPageV1 {
     /// Bounded current member summaries.
     pub members: Vec<ProjectOwnerMemberSummaryV1>,
     /// Exclusive cursor for the next page, when more results exist.
-    pub next_cursor: Option<Uuid>,
+    pub next_cursor: Option<ProjectOwnerMemberCursorV1>,
 }
 
 /// Stable fail-closed errors from the Project Owner port.
@@ -395,6 +517,12 @@ pub enum ProjectOwnerPortError {
     #[error("Project Owner returned malformed currentness facts")]
     /// Owner data did not satisfy the versioned contract.
     InvalidOwnerResult,
+    #[error("Project Owner bootstrap is required")]
+    /// Canonical owner tables exist but have not been initialized from a trusted source.
+    BootstrapRequired,
+    #[error("Project member cursor is stale or bound to another authorization")]
+    /// Cursor bindings do not match the requesting actor or current owner revisions.
+    StaleCursor,
 }
 
 /// Versioned canonical Project Owner currentness API.
@@ -569,6 +697,104 @@ mod tests {
             ProjectOwnerProjectListQueryV1::new(
                 Uuid::new_v4(),
                 tenant_id,
+                None,
+                PROJECT_OWNER_MAX_PAGE_SIZE_V1 + 1,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn member_cursor_is_bound_to_actor_tenant_project_and_owner_revisions() {
+        let authorization = query(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            ProjectOwnerCapabilityV1::ProjectRead,
+        );
+        let cursor = ProjectOwnerMemberCursorV1::new(authorization, 4, 7, Uuid::new_v4())
+            .expect("valid cursor");
+        let receipt = allowed_receipt(&authorization);
+
+        assert!(cursor.matches_current(&authorization, &receipt));
+        let mut stale_project = receipt.clone();
+        stale_project.project_revision = Some(5);
+        assert!(!cursor.matches_current(&authorization, &stale_project));
+        let mut stale_authorization = receipt.clone();
+        stale_authorization.authorization_generation = Some(8);
+        assert!(!cursor.matches_current(&authorization, &stale_authorization));
+        assert!(!cursor.matches_current(
+            &query(
+                Uuid::new_v4(),
+                authorization.tenant_id(),
+                authorization.project_id(),
+                ProjectOwnerCapabilityV1::ProjectRead,
+            ),
+            &receipt,
+        ));
+        assert!(!cursor.matches_current(
+            &query(
+                authorization.actor_id(),
+                Uuid::new_v4(),
+                authorization.project_id(),
+                ProjectOwnerCapabilityV1::ProjectRead,
+            ),
+            &receipt,
+        ));
+        assert!(!cursor.matches_current(
+            &query(
+                authorization.actor_id(),
+                authorization.tenant_id(),
+                Uuid::new_v4(),
+                ProjectOwnerCapabilityV1::ProjectRead,
+            ),
+            &receipt,
+        ));
+    }
+
+    #[test]
+    fn member_list_rejects_cross_scope_cursor_write_scope_and_unbounded_page() {
+        let authorization = query(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            ProjectOwnerCapabilityV1::ProjectRead,
+        );
+        let cursor = ProjectOwnerMemberCursorV1::new(authorization, 1, 1, Uuid::new_v4())
+            .expect("valid cursor");
+        let cross_tenant = query(
+            authorization.actor_id(),
+            Uuid::new_v4(),
+            authorization.project_id(),
+            ProjectOwnerCapabilityV1::ProjectRead,
+        );
+        assert_eq!(
+            ProjectOwnerMemberListQueryV1::new(cross_tenant, Some(cursor), 10),
+            Err(ProjectOwnerPortError::StaleCursor),
+        );
+        assert!(
+            ProjectOwnerMemberListQueryV1::new(
+                query(
+                    authorization.actor_id(),
+                    authorization.tenant_id(),
+                    authorization.project_id(),
+                    ProjectOwnerCapabilityV1::ProjectWrite,
+                ),
+                None,
+                10,
+            )
+            .is_err()
+        );
+        assert!(ProjectOwnerMemberListQueryV1::new(authorization, None, 0,).is_err());
+        assert!(ProjectOwnerMemberListQueryV1::new(
+            authorization,
+            None,
+            PROJECT_OWNER_MAX_PAGE_SIZE_V1,
+        )
+        .is_ok());
+        assert!(
+            ProjectOwnerMemberListQueryV1::new(
+                authorization,
                 None,
                 PROJECT_OWNER_MAX_PAGE_SIZE_V1 + 1,
             )

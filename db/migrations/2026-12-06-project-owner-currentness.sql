@@ -6,12 +6,30 @@
 -- role assignments remain OPEN pending the target database contract.
 --
 -- W/T/M classification:
---   M: project_identity_key, project_identity_revision,
+--   M: owner_bootstrap_state, project_identity_key, project_identity_revision,
 --      project_authorization_revision, repository_association_revision (SCD2).
 --   T: project_audit_event (append-only audit fact).
 --   W: none; no short-lived operational/work table is introduced.
 
 CREATE SCHEMA IF NOT EXISTS project_owner;
+
+-- Bootstrap is intentionally pending because no trusted legacy Project inventory
+-- or authorization source has been selected. Empty owner tables are not proof that
+-- the canonical owner has been initialized.
+CREATE TABLE project_owner.owner_bootstrap_state (
+    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton IS TRUE),
+    status TEXT NOT NULL CHECK (status IN ('bootstrap_required', 'ready')),
+    source_revision TEXT,
+    completed_at TIMESTAMPTZ,
+    CHECK (
+        (status = 'bootstrap_required' AND source_revision IS NULL AND completed_at IS NULL)
+        OR (status = 'ready' AND source_revision IS NOT NULL AND completed_at IS NOT NULL)
+    )
+);
+
+INSERT INTO project_owner.owner_bootstrap_state (singleton, status)
+VALUES (TRUE, 'bootstrap_required')
+ON CONFLICT (singleton) DO NOTHING;
 
 CREATE TABLE project_owner.project_identity_key (
     tenant_id UUID NOT NULL CHECK (tenant_id <> '00000000-0000-0000-0000-000000000000'),
@@ -173,6 +191,15 @@ BEGIN
 END;
 $$;
 
+-- Runtime may observe the global readiness bit but receives no mutation policy.
+-- A future trusted bootstrap operation must be designed and reviewed separately.
+ALTER TABLE project_owner.owner_bootstrap_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE project_owner.owner_bootstrap_state FORCE ROW LEVEL SECURITY;
+CREATE POLICY owner_bootstrap_state_read
+    ON project_owner.owner_bootstrap_state
+    FOR SELECT
+    USING (singleton IS TRUE);
+
 COMMENT ON TABLE project_owner.project_identity_key IS
     'M: immutable canonical Project identity key owned by Project Owner; no backfill is inferred from legacy membership.';
 COMMENT ON TABLE project_owner.project_identity_revision IS
@@ -187,3 +214,5 @@ COMMENT ON COLUMN project_owner.project_authorization_revision.authorization_gen
     'Monotonic per actor/Project currentness generation; a new grant/revocation must close the old row and append a greater generation.';
 COMMENT ON COLUMN project_owner.repository_association_revision.is_default IS
     'Optional UI selection metadata only; never an ACL or implicit Run binding.';
+COMMENT ON TABLE project_owner.owner_bootstrap_state IS
+    'M/bootstrap control: starts bootstrap_required; missing or pending state fails all Project Owner reads closed until a trusted inventory/backfill protocol exists.';

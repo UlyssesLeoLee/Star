@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=856b52e048ae5598771aea9c20a95e2a33bd38c3007c2ce93eb5b2664264f819
+@cypher schema=1 source_sha256=de6f9301cb3eacd8bae3614aa28cb65e3a52f96dc55bb5d4a6c647482c717dce
 MERGE (self:File {path:"crates/star-api-rest/src/routes/defects.rs"})
 MERGE (owner_domain:File {path:"crates/domain-project/src/project_owner.rs"})
 MERGE (owner_adapter:File {path:"crates/star-pg-adapter/src/repository/project_owner.rs"})
@@ -15,12 +15,16 @@ MERGE (session_actor:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::act
 MERGE (scope:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::require_project_scope",kind:"function"})
 MERGE (mapper:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::map_project_owner_error",kind:"function"})
 MERGE (unavailable:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::project_owner_unavailable",kind:"function"})
+MERGE (write_fence:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::project_owner_write_fence_unavailable",kind:"function"})
+MERGE (owner_error:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerPortError",kind:"enum"})
 MERGE (owner_method:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::PgProjectOwnerRepository.authorize_current",kind:"method"})
 MERGE (project_id:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::DefectService.project_id_for_defect",kind:"method"})
 MERGE (owner_factory:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::DefectService.project_owner",kind:"method"})
 MERGE (tests:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::project_owner_error_tests",kind:"module"})
 MERGE (unavailable_test:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::project_owner_error_tests.unavailable_owner_facts_fail_closed_as_retryable_service_unavailability",kind:"function"})
 MERGE (invalid_test:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::project_owner_error_tests.invalid_owner_facts_fail_closed_as_service_unavailability",kind:"function"})
+MERGE (bootstrap_test:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::project_owner_error_tests.bootstrap_required_is_distinct_and_fail_closed",kind:"function"})
+MERGE (write_fence_test:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::project_owner_error_tests.defect_writes_fail_closed_without_a_resource_owner_fence",kind:"function"})
 MERGE (self)-[:IMPORTS]->(owner_domain)
 MERGE (self)-[:IMPORTS]->(owner_adapter)
 MERGE (self)-[:DEFINES]->(create)
@@ -34,11 +38,14 @@ MERGE (self)-[:DEFINES]->(session_actor)
 MERGE (self)-[:DEFINES]->(scope)
 MERGE (self)-[:DEFINES]->(mapper)
 MERGE (self)-[:DEFINES]->(unavailable)
+MERGE (self)-[:DEFINES]->(write_fence)
 MERGE (self)-[:DEFINES]->(project_id)
 MERGE (self)-[:DEFINES]->(owner_factory)
 MERGE (self)-[:DEFINES]->(tests)
 MERGE (tests)-[:DEFINES]->(unavailable_test)
 MERGE (tests)-[:DEFINES]->(invalid_test)
+MERGE (tests)-[:DEFINES]->(bootstrap_test)
+MERGE (tests)-[:DEFINES]->(write_fence_test)
 MERGE (create)-[:CALLS]->(actor)
 MERGE (get)-[:CALLS]->(project_id)
 MERGE (get)-[:CALLS]->(actor)
@@ -54,9 +61,13 @@ MERGE (actor)-[:CALLS]->(scope)
 MERGE (actor)-[:CALLS]->(owner_factory)
 MERGE (actor)-[:CALLS]->(owner_method)
 MERGE (actor)-[:CALLS]->(mapper)
+MERGE (actor)-[:CALLS]->(write_fence)
 MERGE (mapper)-[:CALLS]->(unavailable)
+MERGE (mapper)-[:HANDLES]->(owner_error)
 MERGE (unavailable_test)-[:TESTS]->(mapper)
 MERGE (invalid_test)-[:TESTS]->(mapper)
+MERGE (bootstrap_test)-[:TESTS]->(mapper)
+MERGE (write_fence_test)-[:TESTS]->(write_fence)
 @endcypher
 */
 //! 缺陷管理 REST 路由 (per Phase C: defects.rs 接入 star-api-rest)
@@ -429,6 +440,9 @@ async fn actor_for_current_project(
 ) -> Result<ActorContext, RestError> {
     let mut actor = actor_from_session(user)?;
     require_project_scope(user, capability)?;
+    if capability == ProjectOwnerCapabilityV1::ProjectWrite {
+        return Err(project_owner_write_fence_unavailable());
+    }
     let query =
         ProjectOwnerAuthorizationQueryV1::new(user.user_id, user.tenant_id, project_id, capability)
             .map_err(|_| {
@@ -479,6 +493,14 @@ fn map_project_owner_error(error: ProjectOwnerPortError) -> RestError {
         ProjectOwnerPortError::Unavailable | ProjectOwnerPortError::InvalidOwnerResult => {
             project_owner_unavailable()
         }
+        ProjectOwnerPortError::BootstrapRequired => RestError::service_unavailable(
+            "Project Owner bootstrap is required",
+            "A trusted Project inventory and authorization initialization has not been completed",
+        ),
+        ProjectOwnerPortError::StaleCursor => RestError::validation(
+            "stale Project Owner cursor",
+            "Restart member pagination after current authorization is verified",
+        ),
     }
 }
 
@@ -486,6 +508,13 @@ fn project_owner_unavailable() -> RestError {
     RestError::service_unavailable(
         "Project Owner currentness is unavailable",
         "Retry after the canonical Project Owner read boundary is available",
+    )
+}
+
+fn project_owner_write_fence_unavailable() -> RestError {
+    RestError::service_unavailable(
+        "Project Owner currentness fence is unavailable",
+        "The Project authorization read cannot be serialized with this defect write",
     )
 }
 
@@ -719,7 +748,9 @@ pub fn router_with_service_for_test(service: DefectService) -> axum::Router {
 
 #[cfg(test)]
 mod project_owner_error_tests {
-    use super::{ProjectOwnerPortError, map_project_owner_error};
+    use super::{
+        ProjectOwnerPortError, map_project_owner_error, project_owner_write_fence_unavailable,
+    };
 
     #[test]
     fn unavailable_owner_facts_fail_closed_as_retryable_service_unavailability() {
@@ -735,5 +766,23 @@ mod project_owner_error_tests {
 
         assert_eq!(error.code, "SERVICE_UNAVAILABLE");
         assert!(error.retriable);
+    }
+
+    #[test]
+    fn bootstrap_required_is_distinct_and_fail_closed() {
+        let error = map_project_owner_error(ProjectOwnerPortError::BootstrapRequired);
+
+        assert_eq!(error.code, "SERVICE_UNAVAILABLE");
+        assert!(error.retriable);
+        assert!(error.message.contains("bootstrap"));
+    }
+
+    #[test]
+    fn defect_writes_fail_closed_without_a_resource_owner_fence() {
+        let error = project_owner_write_fence_unavailable();
+
+        assert_eq!(error.code, "SERVICE_UNAVAILABLE");
+        assert!(error.retriable);
+        assert!(error.message.contains("fence"));
     }
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=c4ac8aa96b0ffb2a6339f5e71d54576d09a289516f377b16c73dc1e93801c15a
+@cypher schema=1 source_sha256=42a355ec55901a4cf3c7922d2692473508c5df8a927e024eb309ae80597e936b
 MERGE (self:File {path:"crates/star-pg-adapter/src/repository/project_owner.rs"})
 MERGE (domain_owner:File {path:"crates/domain-project/src/project_owner.rs"})
 MERGE (repo:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::PgProjectOwnerRepository",kind:"struct"})
@@ -11,9 +11,17 @@ MERGE (projects:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.
 MERGE (members:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::PgProjectOwnerRepository.list_project_members",kind:"method"})
 MERGE (scope:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::set_project_owner_scope",kind:"function"})
 MERGE (owner_tx:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::authorize_in_transaction",kind:"function"})
+MERGE (bootstrap_check:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::ensure_bootstrap_ready",kind:"function"})
+MERGE (bootstrap_status:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::require_bootstrap_ready",kind:"function"})
 MERGE (positive:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::positive_u64",kind:"function"})
+MERGE (cursor:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberCursorV1",kind:"struct"})
+MERGE (cursor_new:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberCursorV1.new",kind:"method"})
+MERGE (cursor_current:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberCursorV1.matches_current",kind:"method"})
+MERGE (bootstrap_table:Table {id:"project_owner.owner_bootstrap_state"})
 MERGE (identity:Table {id:"project_owner.project_identity_revision"})
 MERGE (authorization:Table {id:"project_owner.project_authorization_revision"})
+MERGE (tests:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::tests",kind:"module"})
+MERGE (bootstrap_test:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::tests.missing_or_pending_bootstrap_is_not_a_verified_empty_owner",kind:"function"})
 MERGE (self)-[:DEFINES]->(repo)
 MERGE (self)-[:IMPORTS]->(domain_owner)
 MERGE (repo)-[:HAS_METHOD]->(constructor)
@@ -21,6 +29,10 @@ MERGE (self)-[:DEFINES]->(authorize)
 MERGE (self)-[:DEFINES]->(projects)
 MERGE (self)-[:DEFINES]->(members)
 MERGE (self)-[:DEFINES]->(scope)
+MERGE (self)-[:DEFINES]->(bootstrap_check)
+MERGE (self)-[:DEFINES]->(bootstrap_status)
+MERGE (self)-[:DEFINES]->(tests)
+MERGE (tests)-[:DEFINES]->(bootstrap_test)
 MERGE (repo)-[:IMPLEMENTS]->(port)
 MERGE (authorize)-[:CALLS]->(scope)
 MERGE (authorize)-[:CALLS]->(owner_tx)
@@ -28,6 +40,15 @@ MERGE (projects)-[:CALLS]->(scope)
 MERGE (projects)-[:CALLS]->(positive)
 MERGE (members)-[:CALLS]->(scope)
 MERGE (members)-[:CALLS]->(owner_tx)
+MERGE (authorize)-[:CALLS]->(bootstrap_check)
+MERGE (projects)-[:CALLS]->(bootstrap_check)
+MERGE (members)-[:CALLS]->(bootstrap_check)
+MERGE (bootstrap_check)-[:CALLS]->(bootstrap_status)
+MERGE (bootstrap_check)-[:READS]->(bootstrap_table)
+MERGE (members)-[:USES_TYPE]->(cursor)
+MERGE (members)-[:CALLS]->(cursor_new)
+MERGE (members)-[:CALLS]->(cursor_current)
+MERGE (bootstrap_test)-[:TESTS]->(bootstrap_status)
 MERGE (owner_tx)-[:CALLS]->(positive)
 MERGE (owner_tx)-[:READS]->(identity)
 MERGE (owner_tx)-[:READS]->(authorization)
@@ -46,9 +67,10 @@ MERGE (members)-[:READS]->(authorization)
 use chrono::{DateTime, Utc};
 use domain_project::project_owner::{
     PROJECT_OWNER_API_VERSION_V1, ProjectOwnerAuthorizationQueryV1, ProjectOwnerCurrentnessPort,
-    ProjectOwnerCurrentnessReceiptV1, ProjectOwnerMemberListQueryV1, ProjectOwnerMemberPageV1,
-    ProjectOwnerMemberSummaryV1, ProjectOwnerPortError, ProjectOwnerProjectListQueryV1,
-    ProjectOwnerProjectPageV1, ProjectOwnerProjectSummaryV1, ProjectOwnerRoleV1,
+    ProjectOwnerCurrentnessReceiptV1, ProjectOwnerMemberCursorV1, ProjectOwnerMemberListQueryV1,
+    ProjectOwnerMemberPageV1, ProjectOwnerMemberSummaryV1, ProjectOwnerPortError,
+    ProjectOwnerProjectListQueryV1, ProjectOwnerProjectPageV1, ProjectOwnerProjectSummaryV1,
+    ProjectOwnerRoleV1,
 };
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -107,6 +129,7 @@ impl ProjectOwnerCurrentnessPort for PgProjectOwnerRepository {
             .await
             .map_err(|_| ProjectOwnerPortError::Unavailable)?;
         set_project_owner_scope(&mut tx, query.tenant_id(), query.actor_id()).await?;
+        ensure_bootstrap_ready(&mut tx).await?;
         let receipt = authorize_in_transaction(&mut tx, query).await?;
         tx.commit()
             .await
@@ -124,6 +147,7 @@ impl ProjectOwnerCurrentnessPort for PgProjectOwnerRepository {
             .await
             .map_err(|_| ProjectOwnerPortError::Unavailable)?;
         set_project_owner_scope(&mut tx, query.tenant_id(), query.actor_id()).await?;
+        ensure_bootstrap_ready(&mut tx).await?;
         let observed_at = sqlx::query_scalar::<_, DateTime<Utc>>("SELECT transaction_timestamp()")
             .fetch_one(&mut *tx)
             .await
@@ -198,6 +222,7 @@ impl ProjectOwnerCurrentnessPort for PgProjectOwnerRepository {
             .map_err(|_| ProjectOwnerPortError::Unavailable)?;
         set_project_owner_scope(&mut tx, authorization.tenant_id(), authorization.actor_id())
             .await?;
+        ensure_bootstrap_ready(&mut tx).await?;
         let receipt = authorize_in_transaction(&mut tx, authorization).await?;
         if !receipt.authorizes(&authorization) {
             tx.commit()
@@ -208,6 +233,12 @@ impl ProjectOwnerCurrentnessPort for PgProjectOwnerRepository {
                 members: Vec::new(),
                 next_cursor: None,
             });
+        }
+        if query
+            .cursor()
+            .is_some_and(|cursor| !cursor.matches_current(&authorization, &receipt))
+        {
+            return Err(ProjectOwnerPortError::StaleCursor);
         }
         let mut rows = sqlx::query_as::<_, MemberListRow>(
             r#"
@@ -233,9 +264,24 @@ impl ProjectOwnerCurrentnessPort for PgProjectOwnerRepository {
         if has_more {
             rows.pop();
         }
-        let next_cursor = has_more
-            .then(|| rows.last().map(|row| row.actor_id))
-            .flatten();
+        let next_cursor = if has_more {
+            rows.last()
+                .map(|row| {
+                    ProjectOwnerMemberCursorV1::new(
+                        authorization,
+                        receipt
+                            .project_revision()
+                            .ok_or(ProjectOwnerPortError::InvalidOwnerResult)?,
+                        receipt
+                            .authorization_generation()
+                            .ok_or(ProjectOwnerPortError::InvalidOwnerResult)?,
+                        row.actor_id,
+                    )
+                })
+                .transpose()?
+        } else {
+            None
+        };
         let members = rows
             .into_iter()
             .map(|row| {
@@ -342,6 +388,26 @@ async fn authorize_in_transaction(
     Ok(receipt)
 }
 
+async fn ensure_bootstrap_ready(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<(), ProjectOwnerPortError> {
+    let status = sqlx::query_scalar::<_, String>(
+        "SELECT status FROM project_owner.owner_bootstrap_state WHERE singleton = TRUE",
+    )
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| ProjectOwnerPortError::Unavailable)?;
+    require_bootstrap_ready(status.as_deref())
+}
+
+fn require_bootstrap_ready(status: Option<&str>) -> Result<(), ProjectOwnerPortError> {
+    match status {
+        Some("ready") => Ok(()),
+        Some("bootstrap_required") | None => Err(ProjectOwnerPortError::BootstrapRequired),
+        Some(_) => Err(ProjectOwnerPortError::InvalidOwnerResult),
+    }
+}
+
 async fn set_project_owner_scope(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: Uuid,
@@ -374,4 +440,26 @@ fn positive_u64(value: i64) -> Result<u64, ProjectOwnerPortError> {
         .ok()
         .filter(|value| *value > 0)
         .ok_or(ProjectOwnerPortError::InvalidOwnerResult)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ProjectOwnerPortError, require_bootstrap_ready};
+
+    #[test]
+    fn missing_or_pending_bootstrap_is_not_a_verified_empty_owner() {
+        assert_eq!(
+            require_bootstrap_ready(None),
+            Err(ProjectOwnerPortError::BootstrapRequired),
+        );
+        assert_eq!(
+            require_bootstrap_ready(Some("bootstrap_required")),
+            Err(ProjectOwnerPortError::BootstrapRequired),
+        );
+        assert_eq!(require_bootstrap_ready(Some("ready")), Ok(()));
+        assert_eq!(
+            require_bootstrap_ready(Some("unexpected")),
+            Err(ProjectOwnerPortError::InvalidOwnerResult),
+        );
+    }
 }
