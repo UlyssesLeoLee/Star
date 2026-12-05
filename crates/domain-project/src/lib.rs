@@ -1,3 +1,10 @@
+/*
+@cypher schema=1 source_sha256=927c38ad6536541f3943dcd4f3f0c9b7b75ba7361bc6af0d4d5aa1cc4dca09a9
+MERGE (self:File {path:"crates/domain-project/src/lib.rs"})
+MERGE (owner_module:File {path:"crates/domain-project/src/project_owner.rs"})
+MERGE (self)-[:IMPORTS]->(owner_module)
+@endcypher
+*/
 //! domain-project crate
 //!
 //! 详细 spec: docs/specs/domain-project-spec.md
@@ -29,10 +36,11 @@ use thiserror::Error;
 use uuid::Uuid;
 
 pub mod lane;
+pub mod project_owner;
 pub use lane::{
-    validate_lane_description, validate_lane_name, CreateLaneCommand, DeleteLaneCommand,
-    GetLaneQuery, InMemoryLaneRepository, InMemoryLaneService, Lane, LaneCommandPort, LaneError,
-    LaneId, LaneQueryPort, LaneRepository, ListLanesQuery, UpdateLaneCommand,
+    CreateLaneCommand, DeleteLaneCommand, GetLaneQuery, InMemoryLaneRepository,
+    InMemoryLaneService, Lane, LaneCommandPort, LaneError, LaneId, LaneQueryPort, LaneRepository,
+    ListLanesQuery, UpdateLaneCommand, validate_lane_description, validate_lane_name,
 };
 
 // =====================================================================

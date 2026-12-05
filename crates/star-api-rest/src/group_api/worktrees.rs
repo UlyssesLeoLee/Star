@@ -1,4 +1,4 @@
-//! @cypher schema=1 source_sha256=588b1721c9263967c35cf7b44007910c139839fba115c4aae5e17cdc5ec15d23
+//! @cypher schema=1 source_sha256=4a347a82ebf236d314a0c9008b46a4ade60d8f5263aeea146736fa0a1ffbed8d
 //! Cypher structural manifest.
 //! MERGE (self:File {path:"crates/star-api-rest/src/group_api/worktrees.rs"});
 //! CREATE
@@ -6,14 +6,14 @@
 //!   (q:Class {name:"IndexQuery",type:"class"}),(c:Class {name:"IndexCursor",type:"class"}),(p:Class {name:"ManagementPlanBody",type:"class"}),(w:Class {name:"ManageWorktreeRow",type:"class"}),(i:Class {name:"PlanIdempotency",type:"class"}),(mp:Class {name:"ManagementPlanRow",type:"class"}),
 //!   (rt:Function {name:"router",type:"function"}),(li:Function {name:"list_project_worktrees",type:"function"}),(lm:Function {name:"list_project_members",type:"function"}),(pl:Function {name:"create_management_plan",type:"function"}),(co:Function {name:"confirm_management_plan",type:"function"}),(au:Function {name:"authorize_worktree",type:"function"}),(cu:Function {name:"decode_cursor",type:"function"}),(ec:Function {name:"encode_cursor",type:"function"}),(rh:Function {name:"request_hash",type:"function"}),(val:Function {name:"validate_plan",type:"function"}),(rm:Function {name:"require_manager_role",type:"function"}),
 //!   (self)-[:CONTAINS]->(m),(m)-[:CONTAINS]->(q),(m)-[:CONTAINS]->(c),(m)-[:CONTAINS]->(p),(m)-[:CONTAINS]->(w),(m)-[:CONTAINS]->(i),(m)-[:CONTAINS]->(mp),(m)-[:CONTAINS]->(rt),(m)-[:CONTAINS]->(li),(m)-[:CONTAINS]->(lm),(m)-[:CONTAINS]->(pl),(m)-[:CONTAINS]->(co),(m)-[:CONTAINS]->(au),(m)-[:CONTAINS]->(cu),(m)-[:CONTAINS]->(ec),(m)-[:CONTAINS]->(rh),(m)-[:CONTAINS]->(val),(m)-[:CONTAINS]->(rm),
-//!   (rt)-[:CALLS]->(li),(rt)-[:CALLS]->(lm),(rt)-[:CALLS]->(pl),(rt)-[:CALLS]->(co),(li)-[:CALLS]->(au),(li)-[:CALLS]->(cu),(li)-[:CALLS]->(ec),(lm)-[:CALLS]->(au),(pl)-[:CALLS]->(au),(pl)-[:CALLS]->(val),(pl)-[:CALLS]->(rh),(pl)-[:CALLS]->(rm),(co)-[:CALLS]->(au),(co)-[:CALLS]->(rm);
+//!   (rt)-[:CALLS]->(li),(rt)-[:CALLS]->(lm),(rt)-[:CALLS]->(pl),(rt)-[:CALLS]->(co),(li)-[:CALLS]->(cu),(li)-[:CALLS]->(ec),(pl)-[:CALLS]->(au),(pl)-[:CALLS]->(val),(pl)-[:CALLS]->(rh),(pl)-[:CALLS]->(rm),(co)-[:CALLS]->(au),(co)-[:CALLS]->(rm);
 //! MATCH (lm:Function {name:"list_project_members"})
 //! CREATE (va:Function {name:"validate_actor",type:"function"}),(rs:Function {name:"require_scope",type:"function"}),(st:Function {name:"set_tenant",type:"function"}),(ab:Function {name:"active_binding",type:"function"}),
-//!        (lm)-[:CALLS]->(va),(lm)-[:CALLS]->(rs),(lm)-[:CALLS]->(st),(lm)-[:CALLS]->(ab);
+//!        (lm)-[:CALLS]->(va),(lm)-[:CALLS]->(rs);
 //! CYPHER STRUCTURE MANIFEST ADDENDUM
 //! MATCH (m:Module {name:"worktrees",type:"module"}),(rt:Function {name:"router",type:"function"});
 //! CREATE (projects:Function {name:"list_authorized_projects",type:"function",language:"rust",visibility:"private",complexity:"moderate"}),(projectsQuery:Class {name:"AuthorizedProjectsQuery",type:"class",language:"rust"});
-//! CREATE (m)-[:CONTAINS]->(projects),(m)-[:CONTAINS]->(projectsQuery),(rt)-[:CALLS]->(projects),(projects)-[:CALLS]->(validate_actor),(projects)-[:CALLS]->(require_scope),(projects)-[:CALLS]->(set_tenant);
+//! CREATE (m)-[:CONTAINS]->(projects),(m)-[:CONTAINS]->(projectsQuery),(rt)-[:CALLS]->(projects),(projects)-[:CALLS]->(validate_actor),(projects)-[:CALLS]->(require_scope);
 //! CYPHER STRUCTURAL MANIFEST ADDENDUM
 //! MATCH (m:Module {name:"worktrees",type:"module"}),(li:Function {name:"list_project_worktrees",type:"function"}),(wp:Function {name:"worktree_projection",type:"function"}),(observerTrait:Interface {name:"WorktreeGitLockObserver",type:"interface"});
 //! CREATE (observations:Function {name:"observe_git_locks",type:"function",language:"rust",visibility:"private",complexity:"moderate"}),(observe:Function {name:"observe_git_lock",type:"function",language:"rust",visibility:"private",complexity:"simple"}),(bounded:Function {name:"observe_git_lock_with_timeout",type:"function",language:"rust",visibility:"private",complexity:"moderate"}),(testModule:Module {name:"git_lock_observation_tests",type:"module",language:"rust"}),(test:Class {name:"TestGitLockObserver",type:"class",language:"rust"}),(testObserve:Function {name:"TestGitLockObserver::observe",type:"function",language:"rust"}),(query:Function {name:"query",type:"function",language:"rust",visibility:"private"}),(missing:Function {name:"missing_provider_or_runtime_returns_unknown",type:"function",language:"rust",visibility:"private"}),(unavailable:Function {name:"unavailable_provider_returns_unknown",type:"function",language:"rust",visibility:"private"}),(stale:Function {name:"stale_or_unstamped_provider_result_is_unknown",type:"function",language:"rust",visibility:"private"}),(fresh:Function {name:"fresh_provider_result_preserves_git_lock_state",type:"function",language:"rust",visibility:"private"}),(timeoutTest:Function {name:"slow_provider_times_out_to_unknown",type:"function",language:"rust",visibility:"private"}),(batchTest:Function {name:"batch_observations_preserve_order_and_unknown_missing_runtime",type:"function",language:"rust",visibility:"private"});
@@ -51,6 +51,10 @@
 //! CREATE (createLane)-[:CALLS]->(authorizeLane),(listLanes)-[:CALLS]->(authorizeLane),(getLane)-[:CALLS]->(authorizeLane),(updateLane)-[:CALLS]->(authorizeLane),(deleteLane)-[:CALLS]->(authorizeLane),(attachWt)-[:CALLS]->(authorizeLane),(listLaneWt)-[:CALLS]->(authorizeLane),(authorizeLane)-[:CALLS]->(set_tenant);
 //! CREATE (createLane)-[:CALLS]->(laneProjection),(listLanes)-[:CALLS]->(laneProjection),(getLane)-[:CALLS]->(laneProjection),(updateLane)-[:CALLS]->(laneProjection),(listLaneWt)-[:CALLS]->(laneWtProjection);
 //! CREATE (createLane)-[:WRITES]->(laneTable),(updateLane)-[:WRITES]->(laneTable),(deleteLane)-[:WRITES]->(laneTable),(attachWt)-[:WRITES]->(bindingTable),(attachWt)-[:WRITES]->(laneTable),(listLaneWt)-[:READS]->(bindingTable),(listLanes)-[:READS]->(laneTable);
+//! CYPHER STRUCTURAL MANIFEST ADDENDUM (Project Owner currentness)
+//! MATCH (m:Module {name:"worktrees",type:"module"}),(li:Function {name:"list_project_worktrees",type:"function"}),(lm:Function {name:"list_project_members",type:"function"}),(projects:Function {name:"list_authorized_projects",type:"function"}),(pl:Function {name:"create_management_plan",type:"function"}),(co:Function {name:"confirm_management_plan",type:"function"}),(authorizeLane:Function {name:"authorize_lane_project",type:"function"});
+//! CREATE (ownerCurrent:Function {name:"authorize_project_current",type:"function",language:"rust",visibility:"private"}),(ownerError:Function {name:"map_project_owner_error",type:"function",language:"rust",visibility:"private"}),(ownerRepo:Class {name:"PgProjectOwnerRepository",type:"struct",language:"rust"}),(ownerRepoAuth:Function {name:"PgProjectOwnerRepository.authorize_current",type:"function",language:"rust"}),(ownerRepoProjects:Function {name:"PgProjectOwnerRepository.list_authorized_projects",type:"function",language:"rust"}),(ownerRepoMembers:Function {name:"PgProjectOwnerRepository.list_project_members",type:"function",language:"rust"}),(ownerPort:Interface {name:"ProjectOwnerCurrentnessPort",type:"interface",language:"rust"}),(domainOwner:File {path:"crates/domain-project/src/project_owner.rs"}),(pgOwner:File {path:"crates/star-pg-adapter/src/repository/project_owner.rs"});
+//! CREATE (m)-[:CONTAINS]->(ownerCurrent),(m)-[:CONTAINS]->(ownerError),(self)-[:IMPORTS]->(domainOwner),(self)-[:IMPORTS]->(pgOwner),(li)-[:CALLS]->(ownerCurrent),(pl)-[:CALLS]->(ownerCurrent),(co)-[:CALLS]->(ownerCurrent),(ownerCurrent)-[:CALLS]->(ownerRepoAuth),(ownerCurrent)-[:CALLS]->(ownerError),(projects)-[:CALLS]->(ownerRepoProjects),(projects)-[:CALLS]->(ownerError),(lm)-[:CALLS]->(ownerRepoMembers),(lm)-[:CALLS]->(ownerError),(authorizeLane)-[:CALLS]->(ownerCurrent),(ownerRepo)-[:IMPLEMENTS]->(ownerPort);
 //! @endcypher
 
 use axum::{
@@ -68,10 +72,15 @@ use domain_hook::{
     EVENT_SCHEMA_VERSION, HookDecision, HookEventEnvelope, HookPhase, HookScope,
     RetentionLockState, evaluate as evaluate_hook,
 };
+use domain_project::project_owner::{
+    ProjectOwnerAuthorizationQueryV1, ProjectOwnerCapabilityV1, ProjectOwnerCurrentnessPort,
+    ProjectOwnerCurrentnessReceiptV1, ProjectOwnerMemberListQueryV1, ProjectOwnerPortError,
+    ProjectOwnerProjectListQueryV1,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::{FromRow, Transaction};
+use sqlx::{FromRow, PgPool, Transaction};
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -85,6 +94,7 @@ use super::{
     require_scope, set_tenant, validate_actor, worktree_projection,
 };
 use star_git_core::{checkout_branch, create_branch, list_branches, validate_branch_name};
+use star_pg_adapter::repository::project_owner::PgProjectOwnerRepository;
 use std::path::Path as StdPath;
 
 #[derive(Debug, Deserialize)]
@@ -270,51 +280,31 @@ async fn list_authorized_projects(
         .map(Uuid::parse_str)
         .transpose()
         .map_err(|_| GroupApiError::invalid_request("invalid_project_cursor"))?;
-    let mut tx = state
-        .resolver
-        .pool
-        .begin()
-        .await
-        .map_err(|_| GroupApiError::internal())?;
-    set_tenant(&mut tx, actor.tenant_id).await?;
-    let mut projects = sqlx::query_as::<_, (Uuid, String)>(
-        r#"
-        SELECT project_id, role
-        FROM permission.project_role_binding
-        WHERE tenant_id = $1 AND user_id = $2 AND valid_from <= now() AND valid_to IS NULL
-          AND ($3::UUID IS NULL OR project_id > $3)
-        ORDER BY project_id
-        LIMIT $4
-        "#,
+    let owner = PgProjectOwnerRepository::new(state.resolver.pool.clone());
+    let owner_query = ProjectOwnerProjectListQueryV1::new(
+        actor.user_id,
+        actor.tenant_id,
+        cursor,
+        u16::try_from(limit).map_err(|_| GroupApiError::bad_request())?,
     )
-    .bind(actor.tenant_id)
-    .bind(actor.user_id)
-    .bind(cursor)
-    .bind(limit + 1)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(|_| GroupApiError::internal())?;
-    tx.commit().await.map_err(|_| GroupApiError::internal())?;
-    let has_more = projects.len() > limit as usize;
-    if has_more {
-        projects.pop();
-    }
-    let next_cursor = if has_more {
-        projects
-            .last()
-            .map(|(project_id, _)| project_id.to_string())
-    } else {
-        None
-    };
+    .map_err(map_project_owner_error)?;
+    let page = owner
+        .list_authorized_projects(owner_query)
+        .await
+        .map_err(map_project_owner_error)?;
     Ok((
         [(CACHE_CONTROL, "no-store"), (VARY, "Authorization")],
         Json(json!({
-            "projects": projects.into_iter().map(|(project_id, role)| json!({
-                "project_id": project_id,
-                "role": role,
+            "owner_api_version": page.owner_api_version,
+            "observed_at": page.observed_at,
+            "projects": page.projects.into_iter().map(|project| json!({
+                "project_id": project.project_id,
+                "role": project.role.as_str(),
+                "project_revision": project.project_revision,
+                "authorization_generation": project.authorization_generation,
             })).collect::<Vec<_>>(),
             "limit": limit,
-            "next_cursor": next_cursor,
+            "next_cursor": page.next_cursor.map(|id| id.to_string()),
         })),
     ))
 }
@@ -346,6 +336,15 @@ async fn list_project_worktrees(
         return Err(GroupApiError::invalid_request("cursor_filter_mismatch"));
     }
 
+    let receipt = authorize_project_current(
+        &state.resolver.pool,
+        &actor,
+        project_id,
+        ProjectOwnerCapabilityV1::ProjectRead,
+    )
+    .await?;
+    let role = receipt.role().ok_or_else(GroupApiError::forbidden)?;
+
     let mut tx = state
         .resolver
         .pool
@@ -353,7 +352,6 @@ async fn list_project_worktrees(
         .await
         .map_err(|_| GroupApiError::internal())?;
     set_tenant(&mut tx, actor.tenant_id).await?;
-    let binding = active_binding(&mut tx, &actor, project_id).await?;
     let mut rows = sqlx::query_as::<_, WorktreeIndexRow>(
         r#"
         SELECT w.id, w.name, w.repo_id, w.workspace_id, p.project_id, w.parent_id,
@@ -422,8 +420,11 @@ async fn list_project_worktrees(
         .collect::<Vec<_>>();
     Ok(Json(json!({
         "project_id": project_id,
-        "role": binding.role,
-        "permission_snapshot_ref": format!("{}:v{}", binding.id, binding.version),
+        "role": role.as_str(),
+        "owner_api_version": 1,
+        "project_revision": receipt.project_revision(),
+        "authorization_generation": receipt.authorization_generation(),
+        "authorization_observed_at": receipt.observed_at(),
         "limit": limit,
         "next_cursor": next_cursor,
         "worktrees": worktrees,
@@ -438,38 +439,73 @@ async fn list_project_members(
     validate_actor(&actor)?;
     require_scope(&actor, "project:read")?;
     let project_id = Uuid::parse_str(&project_id).map_err(|_| GroupApiError::bad_request())?;
-    let mut tx = state
-        .resolver
-        .pool
-        .begin()
-        .await
-        .map_err(|_| GroupApiError::internal())?;
-    set_tenant(&mut tx, actor.tenant_id).await?;
-    let binding = active_binding(&mut tx, &actor, project_id).await?;
-    let members = sqlx::query_as::<_, (Uuid, String)>(
-        r#"
-        SELECT user_id, role
-        FROM permission.project_role_binding
-        WHERE tenant_id = $1 AND project_id = $2 AND valid_to IS NULL
-        ORDER BY user_id
-        "#,
+    let authorization = ProjectOwnerAuthorizationQueryV1::new(
+        actor.user_id,
+        actor.tenant_id,
+        project_id,
+        ProjectOwnerCapabilityV1::ProjectRead,
     )
-    .bind(actor.tenant_id)
-    .bind(project_id)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(|_| GroupApiError::internal())?;
-    tx.commit().await.map_err(|_| GroupApiError::internal())?;
+    .map_err(map_project_owner_error)?;
+    let member_query = ProjectOwnerMemberListQueryV1::new(authorization, None, 200)
+        .map_err(map_project_owner_error)?;
+    let owner = PgProjectOwnerRepository::new(state.resolver.pool.clone());
+    let page = owner
+        .list_project_members(member_query)
+        .await
+        .map_err(map_project_owner_error)?;
+    if !page.receipt.authorizes(&authorization) {
+        return Err(GroupApiError::forbidden());
+    }
 
     Ok(Json(json!({
         "project_id": project_id,
-        "role": binding.role,
-        "permission_snapshot_ref": format!("{}:v{}", binding.id, binding.version),
-        "members": members.into_iter().map(|(user_id, role)| json!({
-            "user_id": user_id,
-            "role": role,
+        "role": page.receipt.role().map(|role| role.as_str()),
+        "owner_api_version": 1,
+        "project_revision": page.receipt.project_revision(),
+        "authorization_generation": page.receipt.authorization_generation(),
+        "authorization_observed_at": page.receipt.observed_at(),
+        "members": page.members.into_iter().map(|member| json!({
+            "user_id": member.actor_id,
+            "role": member.role.as_str(),
+            "authorization_generation": member.authorization_generation,
         })).collect::<Vec<_>>(),
+        "next_cursor": page.next_cursor.map(|id| id.to_string()),
     })))
+}
+
+async fn authorize_project_current(
+    pool: &PgPool,
+    actor: &super::AuthUser,
+    project_id: Uuid,
+    capability: ProjectOwnerCapabilityV1,
+) -> Result<ProjectOwnerCurrentnessReceiptV1, GroupApiError> {
+    let query = ProjectOwnerAuthorizationQueryV1::new(
+        actor.user_id,
+        actor.tenant_id,
+        project_id,
+        capability,
+    )
+    .map_err(map_project_owner_error)?;
+    let owner = PgProjectOwnerRepository::new(pool.clone());
+    let receipt = owner
+        .authorize_current(query)
+        .await
+        .map_err(map_project_owner_error)?;
+    if !receipt.authorizes(&query) {
+        return Err(GroupApiError::forbidden());
+    }
+    Ok(receipt)
+}
+
+fn map_project_owner_error(error: ProjectOwnerPortError) -> GroupApiError {
+    match error {
+        ProjectOwnerPortError::InvalidInput => {
+            GroupApiError::invalid_request("invalid_project_owner_query")
+        }
+        ProjectOwnerPortError::Unavailable | ProjectOwnerPortError::InvalidOwnerResult => {
+            GroupApiError::feature_unavailable("project_owner_currentness_unavailable")
+        }
+    }
 }
 
 async fn create_management_plan(
@@ -497,7 +533,14 @@ async fn create_management_plan(
         .begin()
         .await
         .map_err(|_| GroupApiError::internal())?;
-    let worktree = authorize_worktree(&mut tx, &actor, worktree_id).await?;
+    let worktree = authorize_worktree(&mut tx, &actor, worktree_id, &state.resolver.pool).await?;
+    authorize_project_current(
+        &state.resolver.pool,
+        &actor,
+        worktree.project_id,
+        ProjectOwnerCapabilityV1::ProjectWrite,
+    )
+    .await?;
     let binding = active_binding(&mut tx, &actor, worktree.project_id).await?;
     require_manager_role(&binding.role)?;
     // Serialize requests sharing this actor-scoped key before lookup. A hash collision only
@@ -635,18 +678,25 @@ async fn confirm_management_plan(
         .begin()
         .await
         .map_err(|_| GroupApiError::internal())?;
-    let mut context =
-        match lock_management_confirmation_context(&mut tx, &actor, worktree_id, plan_id).await? {
-            ManagementConfirmationState::Confirmed(result) => {
-                tx.commit().await.map_err(|_| GroupApiError::internal())?;
-                return Ok(Json(result));
-            }
-            ManagementConfirmationState::Expired => {
-                tx.commit().await.map_err(|_| GroupApiError::internal())?;
-                return Err(GroupApiError::conflict("management_plan_expired"));
-            }
-            ManagementConfirmationState::Pending(context) => *context,
-        };
+    let mut context = match lock_management_confirmation_context(
+        &mut tx,
+        &actor,
+        worktree_id,
+        plan_id,
+        &state.resolver.pool,
+    )
+    .await?
+    {
+        ManagementConfirmationState::Confirmed(result) => {
+            tx.commit().await.map_err(|_| GroupApiError::internal())?;
+            return Ok(Json(result));
+        }
+        ManagementConfirmationState::Expired => {
+            tx.commit().await.map_err(|_| GroupApiError::internal())?;
+            return Err(GroupApiError::conflict("management_plan_expired"));
+        }
+        ManagementConfirmationState::Pending(context) => *context,
+    };
 
     // Host Runtime calls can take up to two seconds. Release the Worktree and plan row locks
     // before asking the host to drain, then reacquire and reauthorize before applying anything.
@@ -678,8 +728,14 @@ async fn confirm_management_plan(
             .begin()
             .await
             .map_err(|_| GroupApiError::internal())?;
-        context = match lock_management_confirmation_context(&mut tx, &actor, worktree_id, plan_id)
-            .await?
+        context = match lock_management_confirmation_context(
+            &mut tx,
+            &actor,
+            worktree_id,
+            plan_id,
+            &state.resolver.pool,
+        )
+        .await?
         {
             ManagementConfirmationState::Confirmed(result) => {
                 tx.commit().await.map_err(|_| GroupApiError::internal())?;
@@ -826,7 +882,15 @@ async fn confirm_management_plan(
     }
 
     if let Some(outcome) = archive_hook.as_ref() {
-        let rechecked = authorize_worktree(&mut tx, &actor, worktree_id).await?;
+        let rechecked =
+            authorize_worktree(&mut tx, &actor, worktree_id, &state.resolver.pool).await?;
+        authorize_project_current(
+            &state.resolver.pool,
+            &actor,
+            rechecked.project_id,
+            ProjectOwnerCapabilityV1::ProjectWrite,
+        )
+        .await?;
         let rechecked_binding = active_binding(&mut tx, &actor, rechecked.project_id).await?;
         require_manager_role(&rechecked_binding.role)?;
         if rechecked.project_id != worktree.project_id
@@ -1022,8 +1086,16 @@ async fn lock_management_confirmation_context(
     actor: &super::AuthUser,
     worktree_id: Uuid,
     plan_id: Uuid,
+    pool: &PgPool,
 ) -> Result<ManagementConfirmationState, GroupApiError> {
-    let worktree = authorize_worktree(tx, actor, worktree_id).await?;
+    let worktree = authorize_worktree(tx, actor, worktree_id, pool).await?;
+    authorize_project_current(
+        pool,
+        actor,
+        worktree.project_id,
+        ProjectOwnerCapabilityV1::ProjectWrite,
+    )
+    .await?;
     let binding = active_binding(tx, actor, worktree.project_id).await?;
     require_manager_role(&binding.role)?;
     let current = sqlx::query_as::<_, ManageWorktreeRow>(
@@ -1505,31 +1577,21 @@ fn validate_lane_description(value: &Option<String>) -> Result<(), GroupApiError
     }
 }
 
-/// Lane 授权: 项目成员可读 (tenant + active project_role_binding)。
-/// 与 `active_binding` 不同, 无绑定时返回 403 (P0-lane 验收: 跨租户/非成员 403, fail-closed)。
+/// Lane 授权通过 canonical Project Owner 校验对应 capability；tenant membership
+/// 仅设置目标事务上下文，不授予 Project 能力。
 async fn authorize_lane_project(
     tx: &mut Transaction<'_, sqlx::Postgres>,
     actor: &super::AuthUser,
     project_id: Uuid,
-) -> Result<(Uuid, String, i32), GroupApiError> {
+    capability: ProjectOwnerCapabilityV1,
+    pool: &PgPool,
+) -> Result<String, GroupApiError> {
+    let receipt = authorize_project_current(pool, actor, project_id, capability).await?;
     set_tenant(tx, actor.tenant_id).await?;
-    let binding = sqlx::query_as::<_, (Uuid, String, i32)>(
-        r#"
-        SELECT id, role, version
-        FROM permission.project_role_binding
-        WHERE tenant_id = $1 AND project_id = $2 AND user_id = $3
-          AND valid_from <= now() AND valid_to IS NULL
-        FOR SHARE
-        "#,
-    )
-    .bind(actor.tenant_id)
-    .bind(project_id)
-    .bind(actor.user_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(|_| GroupApiError::internal())?
-    .ok_or_else(GroupApiError::forbidden)?;
-    Ok(binding)
+    receipt
+        .role()
+        .map(|role| role.as_str().to_owned())
+        .ok_or_else(GroupApiError::forbidden)
 }
 
 fn decode_lane_cursor(value: &str) -> Result<LaneCursor, GroupApiError> {
@@ -1561,7 +1623,14 @@ async fn create_lane(
         .begin()
         .await
         .map_err(|_| GroupApiError::internal())?;
-    let (_binding_id, role, _version) = authorize_lane_project(&mut tx, &actor, project_id).await?;
+    let role = authorize_lane_project(
+        &mut tx,
+        &actor,
+        project_id,
+        ProjectOwnerCapabilityV1::ProjectWrite,
+        &state.resolver.pool,
+    )
+    .await?;
     require_manager_role(&role)?;
     let lane_id = Uuid::new_v4();
     // P0 验收第一条: 无远端仓库/分支关联也能创建 (lane 表根本没有远端列)。
@@ -1627,7 +1696,14 @@ async fn list_project_lanes(
         .begin()
         .await
         .map_err(|_| GroupApiError::internal())?;
-    authorize_lane_project(&mut tx, &actor, project_id).await?;
+    authorize_lane_project(
+        &mut tx,
+        &actor,
+        project_id,
+        ProjectOwnerCapabilityV1::ProjectRead,
+        &state.resolver.pool,
+    )
+    .await?;
     let mut rows = sqlx::query_as::<_, LaneRow>(
         r#"
         SELECT id, tenant_id, project_id, name, description, created_by,
@@ -1686,7 +1762,14 @@ async fn get_lane(
         .begin()
         .await
         .map_err(|_| GroupApiError::internal())?;
-    authorize_lane_project(&mut tx, &actor, project_id).await?;
+    authorize_lane_project(
+        &mut tx,
+        &actor,
+        project_id,
+        ProjectOwnerCapabilityV1::ProjectRead,
+        &state.resolver.pool,
+    )
+    .await?;
     let row = sqlx::query_as::<_, LaneRow>(
         r#"
         SELECT id, tenant_id, project_id, name, description, created_by,
@@ -1729,7 +1812,14 @@ async fn update_lane(
         .begin()
         .await
         .map_err(|_| GroupApiError::internal())?;
-    let (_binding_id, role, _version) = authorize_lane_project(&mut tx, &actor, project_id).await?;
+    let role = authorize_lane_project(
+        &mut tx,
+        &actor,
+        project_id,
+        ProjectOwnerCapabilityV1::ProjectWrite,
+        &state.resolver.pool,
+    )
+    .await?;
     require_manager_role(&role)?;
     // 名称未传时保留现值 (乐观锁更新, 版本不匹配 → 409)
     let updated = sqlx::query_as::<_, LaneRow>(
@@ -1796,7 +1886,14 @@ async fn delete_lane(
         .begin()
         .await
         .map_err(|_| GroupApiError::internal())?;
-    let (_binding_id, role, _version) = authorize_lane_project(&mut tx, &actor, project_id).await?;
+    let role = authorize_lane_project(
+        &mut tx,
+        &actor,
+        project_id,
+        ProjectOwnerCapabilityV1::ProjectWrite,
+        &state.resolver.pool,
+    )
+    .await?;
     require_manager_role(&role)?;
     // 绑定行经 FK ON DELETE CASCADE 级联清理 (worktree_lane_binding → lane)
     let deleted: Option<Uuid> = sqlx::query_scalar(
@@ -1833,7 +1930,14 @@ async fn attach_worktree_to_lane(
         .begin()
         .await
         .map_err(|_| GroupApiError::internal())?;
-    let (_binding_id, role, _version) = authorize_lane_project(&mut tx, &actor, project_id).await?;
+    let role = authorize_lane_project(
+        &mut tx,
+        &actor,
+        project_id,
+        ProjectOwnerCapabilityV1::ProjectWrite,
+        &state.resolver.pool,
+    )
+    .await?;
     require_manager_role(&role)?;
     // Lane 必须存在于该项目
     let lane_exists: Option<Uuid> = sqlx::query_scalar(
@@ -1925,7 +2029,14 @@ async fn list_lane_worktrees(
         .begin()
         .await
         .map_err(|_| GroupApiError::internal())?;
-    authorize_lane_project(&mut tx, &actor, project_id).await?;
+    authorize_lane_project(
+        &mut tx,
+        &actor,
+        project_id,
+        ProjectOwnerCapabilityV1::ProjectRead,
+        &state.resolver.pool,
+    )
+    .await?;
     let lane_exists: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM lane WHERE tenant_id = $1 AND project_id = $2 AND id = $3",
     )
@@ -1990,7 +2101,7 @@ async fn list_worktree_branches(
         .begin()
         .await
         .map_err(|_| GroupApiError::internal())?;
-    let _scope = authorize_worktree(&mut tx, &actor, worktree_id).await?;
+    let _scope = authorize_worktree(&mut tx, &actor, worktree_id, &state.resolver.pool).await?;
     tx.commit().await.map_err(|_| GroupApiError::internal())?;
 
     // Get the worktree's local path from the canvas worktree table
@@ -2053,7 +2164,14 @@ async fn create_worktree_branch(
         .begin()
         .await
         .map_err(|_| GroupApiError::internal())?;
-    let _scope = authorize_worktree(&mut tx, &actor, worktree_id).await?;
+    let _scope = authorize_worktree(&mut tx, &actor, worktree_id, &state.resolver.pool).await?;
+    authorize_project_current(
+        &state.resolver.pool,
+        &actor,
+        _scope.project_id,
+        ProjectOwnerCapabilityV1::ProjectWrite,
+    )
+    .await?;
     tx.commit().await.map_err(|_| GroupApiError::internal())?;
 
     let worktree_path = sqlx::query_scalar::<_, String>(
@@ -2115,6 +2233,7 @@ async fn authorize_worktree(
     tx: &mut Transaction<'_, sqlx::Postgres>,
     actor: &super::AuthUser,
     worktree_id: Uuid,
+    pool: &PgPool,
 ) -> Result<ManageWorktreeRow, GroupApiError> {
     set_tenant(tx, actor.tenant_id).await?;
     let worktree = sqlx::query_as::<_, ManageWorktreeRow>(
@@ -2133,6 +2252,13 @@ async fn authorize_worktree(
     .await
     .map_err(|_| GroupApiError::internal())?
     .ok_or_else(GroupApiError::not_found)?;
+    authorize_project_current(
+        pool,
+        actor,
+        worktree.project_id,
+        ProjectOwnerCapabilityV1::ProjectRead,
+    )
+    .await?;
     Ok(worktree)
 }
 
