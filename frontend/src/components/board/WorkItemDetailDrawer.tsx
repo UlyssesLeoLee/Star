@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=2a2e1792182653e20e8f20857df0f7ef1629db49085f262649765b1bace75325
+@cypher schema=1 source_sha256=b0df02cbeca012672dd382209a22cb20b436c0a6920224bf73ab4515fec22755
 MERGE (self:File {path:"frontend/src/components/board/WorkItemDetailDrawer.tsx"})
 MERGE (agentTypes:File {path:"frontend/src/lib/agent/types.ts"})
 MERGE (agentKindDisplayLabel:Function {name:"agentKindDisplayLabel", language:"typescript", visibility:"public"})
@@ -171,8 +171,12 @@ export function WorkItemDetailDrawer({
   const [newFileSubTaskPath, setNewFileSubTaskPath] = useState("");
   const [ipaQuery, setIpaQuery] = useState("");
   const [activeTab, setActiveTab] = useState<WorkItemDrawerTab>("details");
+  const [taskChatError, setTaskChatError] = useState<string | null>(null);
   const drawerIdentity = open?.kind === "view" ? open.workItemId : open?.kind ?? null;
-  useEffect(() => { setActiveTab("details"); }, [drawerIdentity]);
+  useEffect(() => {
+    setActiveTab("details");
+    setTaskChatError(null);
+  }, [drawerIdentity]);
 
     // ---- 跨 branch 显式互传 (handoff) — per 2026-11-21 用户发令: 每个 branch 独立一套数据,
   // 不传时各自独立; 互传必须用户手动指定目标 branch。服务端走 SCD2 + 审计 + 幂等。 ----
@@ -575,6 +579,25 @@ export function WorkItemDetailDrawer({
                 className="flex min-w-0 gap-1 overflow-x-auto px-2 pb-2 border-b border-line/50"
                 data-testid="work-item-drawer-tabs"
                 role="tablist"
+                aria-label="任务卡详情页"
+                onKeyDown={(event) => {
+                  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[role='tab']"));
+                  const currentTab = (event.target as HTMLElement).closest<HTMLButtonElement>("[role='tab']");
+                  const currentIndex = currentTab ? tabs.indexOf(currentTab) : -1;
+                  if (currentIndex < 0 || tabs.length === 0) return;
+
+                  let nextIndex: number | null = null;
+                  if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % tabs.length;
+                  if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+                  if (event.key === "Home") nextIndex = 0;
+                  if (event.key === "End") nextIndex = tabs.length - 1;
+                  if (nextIndex === null) return;
+
+                  event.preventDefault();
+                  const nextTab = tabs[nextIndex];
+                  nextTab.focus();
+                  setActiveTab(nextTab.dataset.tab as WorkItemDrawerTab);
+                }}
               >
                 {[
                   { id: "details", label: "详情", icon: FileText },
@@ -588,7 +611,11 @@ export function WorkItemDetailDrawer({
                     key={id}
                     type="button"
                     role="tab"
+                    id={`work-item-drawer-tab-${id}`}
+                    data-tab={id}
                     aria-selected={activeTab === id}
+                    aria-controls={`work-item-drawer-panel-${id}`}
+                    tabIndex={activeTab === id ? 0 : -1}
                     onClick={() => setActiveTab(id as WorkItemDrawerTab)}
                     className={clsx(
                       "flex shrink-0 items-center gap-1 whitespace-nowrap px-3 py-1.5 text-[10px] font-mono rounded-t transition-colors",
@@ -633,7 +660,13 @@ export function WorkItemDetailDrawer({
         {/* === Body (scrollable) === */}
         {/* === Body (scrollable) === */}
         {activeTab === "details" && (
-          <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          <div
+            id="work-item-drawer-panel-details"
+            role={isNew ? undefined : "tabpanel"}
+            aria-labelledby={isNew ? undefined : "work-item-drawer-tab-details"}
+            tabIndex={isNew ? undefined : 0}
+            className="flex-1 overflow-y-auto px-5 py-4 space-y-4"
+          >
           {/* 1. Title */}
           <div>
             <label className="text-[10px] font-mono uppercase tracking-wider text-ink-dim block mb-1">
@@ -942,7 +975,14 @@ export function WorkItemDetailDrawer({
           </div>
           )}
           {activeTab === "cli" && (
-          <div data-testid="work-item-cli-panel" className="flex min-h-0 flex-1 flex-col bg-[#0b0d10]">
+          <div
+            id="work-item-drawer-panel-cli"
+            role="tabpanel"
+            aria-labelledby="work-item-drawer-tab-cli"
+            tabIndex={0}
+            data-testid="work-item-cli-panel"
+            className="flex min-h-0 flex-1 flex-col bg-[#0b0d10]"
+          >
             <div className="flex items-center gap-2 px-3 py-1.5 border-b border-white/10 bg-[#0b0d10] shrink-0">
               <Terminal size={11} className="text-[#79c0ff]" />
               <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-[#8b949e]">CLI</span>
@@ -970,12 +1010,22 @@ export function WorkItemDetailDrawer({
                   if (target === "card") return;
                   const chat = useChatStore.getState();
                   if (target === "worktree") {
-                    const branch = useNavStore.getState().selectedBranch;
-                    const refId = branch ? `${currentWi?.id ?? ""}@${branch}` : (currentWi?.id ?? "");
-                    const topicId = chat.openTopicForTask(refId, currentWi?.title ?? "");
+                    if (!currentWi?.worktree_id) {
+                      setTaskChatError("任务卡未绑定 Worktree，不能发送到 Worktree 聊天。");
+                      return;
+                    }
+                    if (selectedProjectId !== currentWi.project_id || selectedWorktreeId !== currentWi.worktree_id) {
+                      setTaskChatError("请先选择任务卡绑定的 Project 和 Worktree，再发送到 Worktree 聊天。");
+                      return;
+                    }
+                    setTaskChatError(null);
+                    const branch = currentWi.branch_name?.trim();
+                    const refId = branch ? `${currentWi.id}@${branch}` : currentWi.id;
+                    const topicId = chat.openTopicForTask(refId, currentWi.title);
                     chat.setChatScope("WORKTREE");
                     chat.reply(topicId, "Ulysses", "human", cmd);
                   } else {
+                    setTaskChatError(null);
                     const sessionId = chat.globalSessions[0]?.id ?? chat.createSession(`任务 ${currentWi?.key ?? ""} 讨论`);
                     const topicId = chat.openTopicForSession(sessionId);
                     chat.setChatScope("GLOBAL");
@@ -983,6 +1033,11 @@ export function WorkItemDetailDrawer({
                   }
                 }}
               />
+              {taskChatError && (
+                <p role="alert" data-testid="work-item-task-chat-error" className="mt-2 text-xs text-err">
+                  {taskChatError}
+                </p>
+              )}
               </details>
             </div>
           </div>
@@ -990,7 +1045,9 @@ export function WorkItemDetailDrawer({
           {activeTab === "agent-gui" && (
           <div
             role="tabpanel"
-            aria-label="Agent GUI"
+            id="work-item-drawer-panel-agent-gui"
+            aria-labelledby="work-item-drawer-tab-agent-gui"
+            tabIndex={0}
             data-testid="work-item-agent-gui-panel"
             className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-4"
           >
@@ -1015,7 +1072,9 @@ export function WorkItemDetailDrawer({
           {activeTab === "shared-memory" && (
           <div
             role="tabpanel"
-            aria-label="共享记忆"
+            id="work-item-drawer-panel-shared-memory"
+            aria-labelledby="work-item-drawer-tab-shared-memory"
+            tabIndex={0}
             data-testid="work-item-shared-memory-panel"
             className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-4"
           >
@@ -1048,7 +1107,13 @@ export function WorkItemDetailDrawer({
           </div>
           )}
           {activeTab === "comments" && (
-          <div className="h-full flex flex-col">
+          <div
+            id="work-item-drawer-panel-comments"
+            role="tabpanel"
+            aria-labelledby="work-item-drawer-tab-comments"
+            tabIndex={0}
+            className="h-full flex flex-col"
+          >
             <div className="flex items-center gap-2 px-3 py-2 border-b border-line shrink-0">
               <MessageSquare size={12} className="text-accent" />
               <span className="text-sm font-semibold">评论</span>
@@ -1079,7 +1144,13 @@ export function WorkItemDetailDrawer({
           </div>
           )}
           {activeTab === "history" && (
-          <div className="h-full flex flex-col">
+          <div
+            id="work-item-drawer-panel-history"
+            role="tabpanel"
+            aria-labelledby="work-item-drawer-tab-history"
+            tabIndex={0}
+            className="h-full flex flex-col"
+          >
             <div className="flex items-center gap-2 px-3 py-2 border-b border-line shrink-0">
               <Clock size={12} className="text-accent" />
               <span className="text-sm font-semibold">历史</span>

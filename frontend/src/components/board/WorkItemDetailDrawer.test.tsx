@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=600bf52a01ae318b16b37629bc29a0777d1e8e06c3738851cb29992877b3b7ce
+@cypher schema=1 source_sha256=d84cddfc2ca7a7cc64248e6816ca51c9fe4b1f56688995ed3d97013207dd691a
 MERGE (self:File {path:"frontend/src/components/board/WorkItemDetailDrawer.test.tsx"})
 MERGE (drawer:File {path:"frontend/src/components/board/WorkItemDetailDrawer.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/components/board/WorkItemDetailDrawer.test.tsx::task CLI entry",kind:"test_suite"})
@@ -24,6 +24,7 @@ import { WorkItemDetailDrawer, type WorkItemDetailDrawerProps } from "./WorkItem
 import { I18nProvider } from "@/lib/i18n";
 import { useStore } from "@/lib/store";
 import { useNavStore } from "@/lib/nav/navStore";
+import { useChatStore } from "@/lib/chat/chatStore";
 import type { WorkItem } from "@/types/ids";
 
 function renderDrawer(overrides: Partial<WorkItemDetailDrawerProps> = {}) {
@@ -54,6 +55,7 @@ beforeEach(() => {
     comments: [],
   });
   useNavStore.setState({ selectedProjectId: "prj-1", selectedLaneId: "lane-1", selectedWorktreeId: "wt /one" });
+  useChatStore.setState({ topics: [], globalSessions: [] });
 });
 
 afterEach(() => {
@@ -136,6 +138,7 @@ describe("task CLI entry", () => {
     description: "", kind: "task", status: "in_progress", priority: "p2", reporter_id: "usr-1",
     labels: [], created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
     worktree_id: "wt /one",
+    branch_name: "task-branch",
   };
 
   it("uses an almost full-screen dialog and opens the bound task through its Worktree", () => {
@@ -197,6 +200,27 @@ describe("task CLI entry", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("binds Worktree chat to the task branch and refuses a mismatched Worktree focus", () => {
+    useStore.setState({ workItems: [task] });
+    useNavStore.setState({ selectedBranch: "another-branch" });
+    renderDrawer({ open: { kind: "view", workItemId: task.id } });
+    fireEvent.click(screen.getByTestId("work-item-drawer-tab-cli"));
+    fireEvent.click(screen.getByText("本地记录与聊天（不会执行命令）"));
+    fireEvent.change(screen.getByTestId("tcc-send-target"), { target: { value: "worktree" } });
+    fireEvent.change(screen.getByTestId("tcc-input"), { target: { value: "on the task branch" } });
+    fireEvent.click(screen.getByTestId("tcc-send"));
+
+    expect(useChatStore.getState().topics[0]?.refId).toBe(`${task.id}@task-branch`);
+    expect(useChatStore.getState().topics[0]?.messages.at(-1)?.text).toBe("on the task branch");
+
+    useNavStore.setState({ selectedWorktreeId: "other-worktree" });
+    fireEvent.change(screen.getByTestId("tcc-input"), { target: { value: "must not cross scopes" } });
+    fireEvent.click(screen.getByTestId("tcc-send"));
+
+    expect(useChatStore.getState().topics[0]?.messages.some((message) => message.text === "must not cross scopes")).toBe(false);
+    expect(screen.getByTestId("work-item-task-chat-error")).toHaveTextContent("选择任务卡绑定的 Project 和 Worktree");
+  });
+
   it("shows separate CLI, Agent GUI, and Shared Memory tabs", () => {
     useStore.setState({ workItems: [task] });
     renderDrawer({ open: { kind: "view", workItemId: task.id } });
@@ -204,16 +228,44 @@ describe("task CLI entry", () => {
     expect(screen.getByRole("tab", { name: "CLI" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Agent GUI" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "共享记忆" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Agent GUI" })).toHaveAttribute(
+      "aria-controls",
+      "work-item-drawer-panel-agent-gui",
+    );
 
     fireEvent.click(screen.getByRole("tab", { name: "Agent GUI" }));
     expect(screen.getByRole("tab", { name: "Agent GUI" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("work-item-agent-gui-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("work-item-agent-gui-panel")).toHaveAttribute(
+      "aria-labelledby",
+      "work-item-drawer-tab-agent-gui",
+    );
     expect(screen.queryByTestId("work-item-cli-panel")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: "共享记忆" }));
     expect(screen.getByRole("tab", { name: "共享记忆" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("work-item-shared-memory-panel")).toBeInTheDocument();
     expect(screen.queryByTestId("work-item-agent-gui-panel")).not.toBeInTheDocument();
+  });
+
+  it("supports roving focus and arrow navigation across Task Card tabs", () => {
+    useStore.setState({ workItems: [task] });
+    renderDrawer({ open: { kind: "view", workItemId: task.id } });
+    const detailsTab = screen.getByRole("tab", { name: "详情" });
+    const cliTab = screen.getByRole("tab", { name: "CLI" });
+
+    expect(detailsTab).toHaveAttribute("tabindex", "0");
+    expect(cliTab).toHaveAttribute("tabindex", "-1");
+    detailsTab.focus();
+    fireEvent.keyDown(detailsTab, { key: "ArrowRight" });
+
+    expect(cliTab).toHaveFocus();
+    expect(cliTab).toHaveAttribute("aria-selected", "true");
+    expect(cliTab).toHaveAttribute("tabindex", "0");
+    expect(screen.getByTestId("work-item-cli-panel")).toHaveAttribute(
+      "aria-labelledby",
+      "work-item-drawer-tab-cli",
+    );
   });
 
   it("keeps Agent GUI unavailable without a provider capability", () => {

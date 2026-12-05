@@ -64,3 +64,20 @@ Commit only accepted Task Card UI source/test/brief changes as Ulysses <ulysses@
 | `git diff --check` and `git diff --cached --check` | PASS; no whitespace errors. |
 
 `npm ci` caused `frontend/public/mockServiceWorker.js` to appear modified in Git status; its content diff was empty and it was restored to the clean HEAD version because it was not listed before installation. No lockfile or persistent change to that file is included. No provider install, external GUI, OAuth, migration, deployment, or target acceptance was run.
+
+## Independent review remediation — 2026-12-04
+
+- The verifier found incomplete tab keyboard/ARIA relationships. Added roving focus with Left/Right/Home/End navigation, one tab stop, stable `aria-controls`/`aria-labelledby` links, and tabpanel roles for view-mode panels. New-task details does not claim a tab relationship when its tab bar is absent.
+- The verifier found that Worktree chat used the globally selected branch even when it differed from the Task Card binding. Worktree chat now requires the selected Project and Worktree to match the Task Card and derives the topic branch from the Task Card's bound `branch_name`; mismatches show an alert and do not post.
+- Added focused coverage for keyboard selection, ARIA linkage, task-branch routing, and mismatched Worktree rejection.
+
+### Follow-up validation evidence
+
+| Command | Result |
+|---|---|
+| `npx vitest run src/components/board/WorkItemDetailDrawer.test.tsx src/components/board/TaskCardCommand.test.tsx` (from `frontend/`) | PASS; 2 files, 32 tests. |
+| `npm run typecheck` (from `frontend/`) | PASS (`tsc --noEmit`). |
+| `py -3 C:\Users\leo19\.codex\skills\CypherGraph-Guardian\skill\cypher-graph-guardian\scripts\cgg_guard.py --changed --stamp` | PASS; both changed source files. |
+| `git diff --check` | PASS; no whitespace errors. |
+
+External Provider GUI, real CLI provider/runtime, and Memory Owner remain unavailable and are not represented as connected by these UI changes.
