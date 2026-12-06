@@ -103,8 +103,6 @@ import { ProjectWorktreeLifecycleControls } from "./ProjectWorktreeLifecycleCont
 import { AuthorizedProjectSelector, type AuthorizedProjectDirectoryState } from "./AuthorizedProjectSelector";
 import { GitBindingPanel } from "./GitBindingPanel";
 import { MagosLanePanel } from "@/components/magos/MagosLanePanel";
-import { IdeFileWorkspace } from "@/components/ide/IdeFileWorkspace";
-import { useNemaStore } from "@/lib/nema/nemaStore";
 import { BranchWorkspace } from "@/components/run/BranchWorkspace";
 import { findWorktreeGitBinding, useGitBindings } from "@/lib/group/gitBindingStore";
 
@@ -966,19 +964,6 @@ function WorktreePageInner() {
                               <div className="flex items-center gap-1.5">
                                 <AlertCircle size={10} /> 状态切换会触发 NATS event `star.events.{"{tenant_id}"}.worktree.worktree.*`
                               </div>
-                            </div>
-
-                            {/* 文件打开 / IDE 1.0 工作区 + Monaco 预览 */}
-                            <div className="mt-4 pt-3 border-t border-line space-y-2">
-                              <div className="flex items-center justify-between">
-                                <div className="text-[10px] uppercase tracking-wider text-ink-mute font-semibold">
-                                  IDE 1.0 · 文件工作区
-                                </div>
-                                <div className="text-[10px] font-mono text-ink-mute">
-                                  {wt.name} · {wt.branch}
-                                </div>
-                              </div>
-                              <IdeFileWorkspace files={useNemaStore.getState().nemaTasks} />
                             </div>
 
                             {/* ULYS-98-W1.1 — Monaco editor preview.
