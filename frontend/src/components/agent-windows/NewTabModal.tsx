@@ -1,9 +1,26 @@
+/*
+@cypher schema=1 source_sha256=c47e2f2401549186b8250cb659212ec71c532514b5a72c20866f4c7b1823975b
+MERGE (self:File {path:"frontend/src/components/agent-windows/NewTabModal.tsx"})
+MERGE (component:Symbol {id:"frontend/src/components/agent-windows/NewTabModal.tsx::NewTabModal",kind:"component"})
+MERGE (portalRoot:Variable {id:"frontend/src/components/agent-windows/NewTabModal.tsx::portalRoot",kind:"state"})
+MERGE (appMain:DomBoundary {id:"data-testid=app-main",kind:"portal-host"})
+MERGE (createPortal:ExternalService {name:"react-dom/createPortal"})
+MERGE (useEffect:ExternalService {name:"react/useEffect"})
+MERGE (self)-[:DEFINES]->(component)
+MERGE (self)-[:DEFINES]->(portalRoot)
+MERGE (component)-[:CALLS]->(createPortal)
+MERGE (component)-[:CALLS]->(useEffect)
+MERGE (component)-[:READS]->(appMain)
+MERGE (component)-[:USES]->(portalRoot)
+@endcypher
+*/
 "use client";
 
 // Star Frontend — 新 Tab Modal (选 CLI profile + 命名)
 // Per 2026-08-29 04:09 JST 上轮拍板: 新建 CLI session tab
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { X, Terminal, Globe, Cpu, Sparkles, ChevronRight } from "lucide-react";
 
 interface NewTabModalProps {
@@ -34,25 +51,36 @@ export function NewTabModal({ onClose, onCreate }: NewTabModalProps) {
   const [step, setStep] = useState<"select" | "name">("select");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [label, setLabel] = useState("");
+  const [portalRoot, setPortalRoot] = useState<{ target: HTMLElement; inAppMain: boolean } | null>(null);
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setPortalRoot({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
+
 
   const selected = PROFILES.find((p) => p.id === selectedId);
 
-  return (
+  if (!portalRoot) return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 bg-black/40 flex items-center justify-center z-50"
+      data-testid="new-tab-modal-backdrop"
+      className={portalRoot.inAppMain ? "absolute inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-6" : "fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-6"}
       onClick={onClose}
-      role="dialog"
-      aria-modal="true"
     >
       <div
-        className="w-[480px] border-2 border-[var(--cel-ink)] bg-[color:var(--color-surface)] shadow-[8px_8px_0px_0px_var(--cel-ink),0_25px_50px_-12px_rgba(0,0,0,0.4)] overflow-hidden"
+        data-testid="new-tab-modal-dialog"
+        className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden border-2 border-[var(--cel-ink)] bg-[color:var(--color-surface)] shadow-[8px_8px_0px_0px_var(--cel-ink),0_25px_50px_-12px_rgba(0,0,0,0.4)]"
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-tab-modal-title"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-[color:var(--color-border)]">
           <div className="flex items-center gap-2">
             <Sparkles size={14} className="text-[color:var(--color-primary)]" />
-            <h2 className="text-sm font-semibold">{step === "select" ? "选择 CLI Agent" : "命名 Tab"}</h2>
+            <h2 id="new-tab-modal-title" className="text-sm font-semibold">{step === "select" ? "选择 CLI Agent" : "命名 Tab"}</h2>
           </div>
           <button onClick={onClose} className="opacity-60 hover:opacity-100" aria-label="close">
             <X size={14} />
@@ -61,7 +89,7 @@ export function NewTabModal({ onClose, onCreate }: NewTabModalProps) {
 
         {/* Body */}
         {step === "select" && (
-          <div className="p-3 max-h-[400px] overflow-y-auto">
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">
             {PROFILES.map((p) => {
               const Icon = KIND_ICON[p.kind];
               return (
@@ -86,7 +114,7 @@ export function NewTabModal({ onClose, onCreate }: NewTabModalProps) {
         )}
 
         {step === "name" && selected && (
-          <div className="p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
             <div className="flex items-center gap-2 mb-3 px-3 py-2 rounded bg-[color:var(--color-surface-2)]">
               {(() => { const I = KIND_ICON[selected.kind]; return <I size={14} className={KIND_COLOR[selected.kind]} />; })()}
               <div className="flex-1">
@@ -123,6 +151,7 @@ export function NewTabModal({ onClose, onCreate }: NewTabModalProps) {
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    portalRoot.target,
   );
 }
