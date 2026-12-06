@@ -1,24 +1,56 @@
 /*
-@cypher schema=1 source_sha256=feb1fd97fbf4d68bec34d811c2f42f3c53e2bd94ee905271852da2867978bcab
+@cypher schema=1 source_sha256=8a5b3de16196366d665b6001d1b992b9c33aec4dcc971357df12ee78f900623a
 MERGE (self:File {path:"crates/star-pg-adapter/src/repository/memory_owner.rs"})
+MERGE (storageError:Type {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::MemoryOwnerStorageError",kind:"enum"})
 MERGE (repository:Type {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::PgMemoryOwnerRepository",kind:"struct"})
 MERGE (authorization:Type {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::VerifiedUserGlobalAuthorization",kind:"struct"})
 MERGE (confirmation:Type {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::VerifiedHumanPreferenceConfirmation",kind:"struct"})
+MERGE (newRepository:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::PgMemoryOwnerRepository.new",kind:"method"})
 MERGE (append:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::PgMemoryOwnerRepository.append_confirmed_preference",kind:"method"})
 MERGE (validate:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::VerifiedUserGlobalAuthorization.validates_confirmation",kind:"method"})
+MERGE (validateBeforeCommit:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::validate_candidate_before_commit",kind:"function"})
 MERGE (findReplay:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::find_replay",kind:"function"})
 MERGE (findRejectedReplay:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::find_candidate_reuse_replay",kind:"function"})
 MERGE (recordCandidateReuse:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::record_candidate_reuse",kind:"function"})
+MERGE (digestColumn:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::digest_column",kind:"function"})
 MERGE (setScope:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::set_memory_owner_scope",kind:"function"})
+MERGE (tests:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::tests",kind:"module"})
+MERGE (testCase:Type {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::tests::TestCase",kind:"struct"})
+MERGE (pgTestCase:Type {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::tests::PgTestCase",kind:"struct"})
+MERGE (testCaseBuilder:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::tests::test_case",kind:"function"})
+MERGE (authorizationTest:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::tests::authorization_requires_a_finite_unexpired_deadline",kind:"test"})
+MERGE (candidateExpiryTest:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::tests::candidate_expiry_is_rechecked_at_precommit_validation",kind:"test"})
+MERGE (pgTestCaseBuilder:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::tests::pg_test_case",kind:"function"})
+MERGE (newRequestCase:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::tests::new_request_case",kind:"function"})
+MERGE (countReuseAudits:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::tests::count_candidate_reuse_audits",kind:"function"})
+MERGE (promotionReplayTest:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::tests::promotion_replay_is_idempotent_and_reuse_is_audited_once",kind:"test"})
+MERGE (concurrentPromotionTest:Symbol {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::tests::concurrent_promotions_consume_a_candidate_once",kind:"test"})
 MERGE (userGlobalShape:Symbol {id:"crates/star-memory/src/contracts.rs::MemoryRevisionV1.validates_user_global_preference_shape",kind:"method"})
 MERGE (rlsContext:Config {id:"postgres.app.actor_id/app.tenant_id",kind:"transaction_local_session_context"})
+MERGE (self)-[:DEFINES]->(storageError)
 MERGE (self)-[:DEFINES]->(repository)
 MERGE (self)-[:DEFINES]->(authorization)
 MERGE (self)-[:DEFINES]->(confirmation)
-MERGE (self)-[:DEFINES]->(append)
-MERGE (self)-[:DEFINES]->(validate)
+MERGE (repository)-[:DEFINES]->(newRepository)
+MERGE (repository)-[:DEFINES]->(append)
+MERGE (authorization)-[:DEFINES]->(validate)
+MERGE (self)-[:DEFINES]->(validateBeforeCommit)
 MERGE (self)-[:DEFINES]->(findReplay)
+MERGE (self)-[:DEFINES]->(findRejectedReplay)
+MERGE (self)-[:DEFINES]->(recordCandidateReuse)
+MERGE (self)-[:DEFINES]->(digestColumn)
 MERGE (self)-[:DEFINES]->(setScope)
+MERGE (self)-[:DEFINES]->(tests)
+MERGE (tests)-[:DEFINES]->(testCase)
+MERGE (tests)-[:DEFINES]->(pgTestCase)
+MERGE (tests)-[:DEFINES]->(testCaseBuilder)
+MERGE (tests)-[:DEFINES]->(authorizationTest)
+MERGE (tests)-[:DEFINES]->(candidateExpiryTest)
+MERGE (tests)-[:DEFINES]->(pgTestCaseBuilder)
+MERGE (tests)-[:DEFINES]->(newRequestCase)
+MERGE (tests)-[:DEFINES]->(countReuseAudits)
+MERGE (tests)-[:DEFINES]->(promotionReplayTest)
+MERGE (tests)-[:DEFINES]->(concurrentPromotionTest)
 MERGE (append)-[:READS]->(candidate:Table {id:"memory.user_global_candidate"})
 MERGE (append)-[:READS]->(receipt:Table {id:"memory.user_global_operation_receipt"})
 MERGE (append)-[:READS]->(revision:Table {id:"memory.user_global_preference_revision"})
@@ -29,6 +61,7 @@ MERGE (append)-[:READS]->(operationCatalog:Table {id:"memory.lookup_user_global_
 MERGE (append)-[:READS]->(rejectionAudit:Table {id:"memory.user_global_operation_rejection_audit"})
 MERGE (append)-[:WRITES]->(rejectionAudit)
 MERGE (append)-[:CALLS]->(validate)
+MERGE (append)-[:CALLS]->(validateBeforeCommit)
 MERGE (append)-[:CALLS]->(findReplay)
 MERGE (append)-[:CALLS]->(findRejectedReplay)
 MERGE (append)-[:CALLS]->(recordCandidateReuse)
@@ -38,6 +71,25 @@ MERGE (findReplay)-[:READS]->(receipt)
 MERGE (findRejectedReplay)-[:READS]->(rejectionAudit)
 MERGE (recordCandidateReuse)-[:WRITES]->(rejectionAudit)
 MERGE (setScope)-[:WRITES]->(rlsContext)
+MERGE (validateBeforeCommit)-[:CALLS]->(validate)
+MERGE (findReplay)-[:CALLS]->(digestColumn)
+MERGE (findRejectedReplay)-[:CALLS]->(digestColumn)
+MERGE (authorizationTest)-[:CALLS]->(testCaseBuilder)
+MERGE (authorizationTest)-[:CALLS]->(validate)
+MERGE (candidateExpiryTest)-[:CALLS]->(testCaseBuilder)
+MERGE (candidateExpiryTest)-[:CALLS]->(validateBeforeCommit)
+MERGE (pgTestCaseBuilder)-[:CALLS]->(testCaseBuilder)
+MERGE (pgTestCaseBuilder)-[:CALLS]->(newRepository)
+MERGE (pgTestCaseBuilder)-[:CALLS]->(setScope)
+MERGE (countReuseAudits)-[:CALLS]->(setScope)
+MERGE (promotionReplayTest)-[:CALLS]->(pgTestCaseBuilder)
+MERGE (promotionReplayTest)-[:CALLS]->(append)
+MERGE (promotionReplayTest)-[:CALLS]->(newRequestCase)
+MERGE (promotionReplayTest)-[:CALLS]->(countReuseAudits)
+MERGE (concurrentPromotionTest)-[:CALLS]->(pgTestCaseBuilder)
+MERGE (concurrentPromotionTest)-[:CALLS]->(append)
+MERGE (concurrentPromotionTest)-[:CALLS]->(newRequestCase)
+MERGE (concurrentPromotionTest)-[:CALLS]->(countReuseAudits)
 MERGE (append)-[:USES_TYPE]->(memoryRevision:Type {id:"crates/star-memory/src/contracts.rs::MemoryRevisionV1",kind:"struct"})
 MERGE (self)-[:IMPORTS]->(memoryContracts:File {path:"crates/star-memory/src/contracts.rs"})
 MERGE (self)-[:IMPORTS]->(pgPool:ExternalService {id:"sqlx.PgPool",kind:"type"})
@@ -446,9 +498,13 @@ impl PgMemoryOwnerRepository {
         // Final application-time expiry check immediately before COMMIT. This
         // bounds token lifetime but is not an atomic live-currentness fence.
         let commit_at_ms = Utc::now().timestamp_millis();
-        if !authorization.validates_confirmation(confirmation, revision, commit_at_ms) {
-            return Err(MemoryOwnerStorageError::AuthorizationUnavailable);
-        }
+        validate_candidate_before_commit(
+            candidate_expires_at_ms,
+            authorization,
+            confirmation,
+            revision,
+            commit_at_ms,
+        )?;
         transaction.commit().await?;
         Ok(MemoryOperationReceiptV1 {
             contract_version: 1,
@@ -461,6 +517,22 @@ impl PgMemoryOwnerRepository {
             committed_at_ms: now_ms,
         })
     }
+}
+
+fn validate_candidate_before_commit(
+    candidate_expires_at_ms: i64,
+    authorization: &VerifiedUserGlobalAuthorization,
+    confirmation: &VerifiedHumanPreferenceConfirmation,
+    revision: &MemoryRevisionV1,
+    now_ms: i64,
+) -> Result<(), MemoryOwnerStorageError> {
+    if candidate_expires_at_ms <= now_ms {
+        return Err(MemoryOwnerStorageError::CandidateUnavailable);
+    }
+    if !authorization.validates_confirmation(confirmation, revision, now_ms) {
+        return Err(MemoryOwnerStorageError::AuthorizationUnavailable);
+    }
+    Ok(())
 }
 
 async fn find_candidate_reuse_replay(
@@ -771,6 +843,32 @@ mod tests {
             &case.revision,
             now_ms,
         ));
+    }
+
+    #[test]
+    fn candidate_expiry_is_rechecked_at_precommit_validation() {
+        let now_ms = 1_000;
+        let case = test_case(now_ms);
+        for expires_at_ms in [now_ms - 1, now_ms] {
+            assert!(matches!(
+                validate_candidate_before_commit(
+                    expires_at_ms,
+                    &case.authorization,
+                    &case.confirmation,
+                    &case.revision,
+                    now_ms,
+                ),
+                Err(MemoryOwnerStorageError::CandidateUnavailable)
+            ));
+        }
+        assert!(validate_candidate_before_commit(
+            now_ms + 1,
+            &case.authorization,
+            &case.confirmation,
+            &case.revision,
+            now_ms,
+        )
+        .is_ok());
     }
 
     struct PgTestCase {
