@@ -1,6 +1,6 @@
 # BD-CONTEXT-MANAGEMENT-001 — Context 管理基本设计
 
-> 版本：v0.4，2026-12-06；状态：Draft / 目标设计；AC-CM-01..13 全部 OPEN / NOT_RUN。本文未证明 Context Manager、Context Owner durable API、Memory owner integrations、Runtime pairing 或 Canvas 变更已实现。
+> 版本：v0.5，2026-12-06；状态：Draft / 目标设计；AC-CM-01..13 全部 OPEN / NOT_RUN。本文未证明 Context Manager、Context Owner durable API、Memory owner integrations、Runtime pairing 或 Canvas 变更已实现。
 
 ## §0 目标与源码事实边界
 
@@ -125,25 +125,25 @@ All queues, caches, leases, concurrent work and transfer buffers are bounded by 
 
 Required before enabling production: versioned Context Owner repository/auth/currentness/receipt API; canonical Task/Project/Canvas owner checks; Memory Owner source/default/target binding operations; reliable owner events and recovery; Host/Runtime Broker pairing, receiver identity and target commit receipt; versioned wire contract, idempotency, cancel/drain; physical W/T/M and RLS review; integration/E2E and target environment. This baseline has not closed any gate.
 
-## §9 Trace to requirements and WBS proposal
+## §9 Trace to requirements and WBS
 
-| FR/AC | WBS proposal | This design |
+| FR/AC | WBS trace | This design |
 |---|---|---|
-| FR-CM-001 / AC-CM-01 | proposed 6.8.1 | §1, §8 |
-| FR-CM-002 / AC-CM-02 | proposed 6.8.2–6.8.3 | §2, §7 |
-| FR-CM-003 / AC-CM-03 | proposed 6.8.2 | §3 |
-| FR-CM-004 / AC-CM-04 | proposed 6.8.3–6.8.4 | §3 |
-| FR-CM-005 / AC-CM-05 | proposed 6.8.4–6.8.6; proposed linkage to existing Agent Harness rows 7.8.5–7.8.6 | §4 |
-| FR-CM-006 / AC-CM-06 | proposed 6.8.3, 6.8.5 | §2, §4 |
-| FR-CM-007 / AC-CM-07 | proposed 6.8.6; proposed linkage to existing Agent Harness row 7.8.6 | §4, §7 |
-| FR-CM-008 / AC-CM-08 | proposed 6.8.7 / 8.5.4 | §5 |
-| FR-CM-009 / AC-CM-09 | proposed 6.8.8 / new 8.7.12–8.7.13; proposed Context extension to existing Task Card Shared Memory row 8.7.9 | §6 |
-| FR-CM-010 / AC-CM-10 | proposed 6.8.8 / 9.17 (WBS owner confirmation pending) | §7–§8 |
-| FR-CM-011 / AC-CM-11 | proposed 6.8.5–6.8.6 (WBS owner confirmation pending) | §4, §8 |
-| FR-CM-012 / AC-CM-12 | proposed 6.8.2 / 6.8.6 / 6.8.8 (WBS owner confirmation pending) | §2, §7–§8 |
-| FR-CM-013 / AC-CM-13 | proposed 6.8.4–6.8.6 (WBS owner confirmation pending) | §3–§4, §8 |
+| FR-CM-001 / AC-CM-01 | 6.8.1 | §1, §8 |
+| FR-CM-002 / AC-CM-02 | 6.8.2–6.8.3 | §2, §7 |
+| FR-CM-003 / AC-CM-03 | 6.8.3 | §3 |
+| FR-CM-004 / AC-CM-04 | 6.8.4 | §3 |
+| FR-CM-005 / AC-CM-05 | 6.8.5–6.8.6; Context integration 7.8.5–7.8.6、7.8.11 | §4 |
+| FR-CM-006 / AC-CM-06 | 6.8.2、6.8.5 | §2, §4 |
+| FR-CM-007 / AC-CM-07 | 6.8.6; Harness integration 7.8.6 | §4, §7 |
+| FR-CM-008 / AC-CM-08 | 6.8.7 / 8.5.4 | §5 |
+| FR-CM-009 / AC-CM-09 | 6.8.8 / 8.7.12–8.7.13; Task Card consumer integration 8.7.9 | §6 |
+| FR-CM-010 / AC-CM-10 | 6.8.6 / 6.8.8 / 9.17 | §7–§8 |
+| FR-CM-011 / AC-CM-11 | 6.8.5–6.8.6 | §4, §8 |
+| FR-CM-012 / AC-CM-12 | 6.8.2 / 6.8.6 / 6.8.8 | §2, §7–§8 |
+| FR-CM-013 / AC-CM-13 | 6.8.4–6.8.6 / 9.17 | §3–§4, §8 |
 
-Context rows 6.8.1–6.8.8 and new consumer rows 8.5.4, 8.7.12, 8.7.13 and 9.17 are proposals absent from the current WBS. Existing Agent Harness parent 7.8 (including 7.8.5–7.8.6) and Task Card Shared Memory row 8.7.9 remain present; proposed Context linkages to existing rows still require WBS-owner synchronization. These rows and links are not implementation proof.
+The Context phase rows 6.8.1–6.8.8 and consumer rows 8.5.4, 8.7.12, 8.7.13 and 9.17 are recorded in the project WBS. Agent Harness rows 7.8.5–7.8.6 and 7.8.11 plus Task Card Shared Memory row 8.7.9 are cross-workstream integration points; they do not transfer ownership or authorization to Context Manager. These rows and links are not implementation proof.
 
 | 版本 | 日期 | 修订内容 |
 |---|---|---|
@@ -151,3 +151,4 @@ Context rows 6.8.1–6.8.8 and new consumer rows 8.5.4, 8.7.12, 8.7.13 and 9.17 
 | v0.2 | 2026-12-06 | 补充撤权线性化 fence、Project/Worktree/Run/Agent/Plugin 预算层级、Memory/Task binding saga 与物理表 W/T/M 前置门；AC-CM-01..13 全部 OPEN / NOT_RUN。 |
 | v0.3 | 2026-12-06 | 细化 target binding revision CAS、分离 durable Memory promotion；拆分 Work reservation state 与 Transaction receipts/metrics，并明确 T 无物理删除、W TTL 清理规则；AC 继续 OPEN / NOT_RUN。 |
 | v0.4 | 2026-12-06 | 增加 Context Owner 10 张候选物理表的逐表 W/T/M、retention、audit 与 RLS/grants inventory；Master 明确 SCD2/禁止删除；外部 canonical owner 表与目标库验收仍 OPEN。 |
+| v0.5 | 2026-12-06 | 将 FR-CM-001..013 / AC-CM-01..13 的 WBS trace 与 Context Owner / Harness integration 边界同步到项目 WBS；所有验收仍 OPEN / NOT_RUN。 |

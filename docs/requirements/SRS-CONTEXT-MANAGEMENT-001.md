@@ -1,6 +1,6 @@
 # SRS-CONTEXT-MANAGEMENT-001 — Context 管理与跨目标传递要件
 
-> 版本：v0.4，2026-12-06；状态：Draft / 目标要件；AC-CM-01..13 全部 OPEN / NOT_RUN。本文件不表示 Context Manager、Memory Manager、持久化 owner API、Runtime provider 或 Canvas 新能力已接入。
+> 版本：v0.5，2026-12-06；状态：Draft / 目标要件；AC-CM-01..13 全部 OPEN / NOT_RUN。本文件不表示 Context Manager、Memory Manager、持久化 owner API、Runtime provider 或 Canvas 新能力已接入。
 
 ## §0 目的与适用范围
 
@@ -76,21 +76,21 @@ Context Manager 是跨来源编排模块，不是 Project、Task Card、Canvas�
 
 ## §5 追踪、依赖与修订
 
-| FR | AC | Proposed WBS trace | 设计证据 |
+| FR | AC | WBS trace | 设计证据 |
 |---|---|---|---|
-| FR-CM-001 | AC-CM-01 | proposed 6.8.1 | Module/interface 和 owner matrix；BD §1，DD §1-§3。 |
-| FR-CM-002 | AC-CM-02 | proposed 6.8.2–6.8.3 (WBS owner confirmation pending) | profile、allowlist、provenance、budget；BD §2，DD §1.2、§2、§8。 |
-| FR-CM-003 | AC-CM-03 | proposed 6.8.2 (WBS owner confirmation pending) | actor-global 默认和 scope 负向；BD §3，DD §2–§3。 |
-| FR-CM-004 | AC-CM-04 | proposed 6.8.3–6.8.4 (WBS owner confirmation pending) | target Task Owner binding + Memory Owner follow-up；BD §3，DD §3、§5.2。 |
-| FR-CM-005 | AC-CM-05 | proposed 6.8.4–6.8.6; proposed Context linkage to existing Agent Harness rows 7.8.5–7.8.6 (WBS owner confirmation pending) | operation grant/preview with target binding revision/receiver receipt/cancel/commit fence；DD §1、§5、§7。 |
-| FR-CM-006 | AC-CM-06 | proposed 6.8.3 / 6.8.5 (WBS owner confirmation pending) | privacy labels/minimization/provenance；DD §4–§5。 |
-| FR-CM-007 | AC-CM-07 | proposed 6.8.6; proposed linkage to existing Agent Harness row 7.8.6 (WBS owner confirmation pending) | epoch/fence, source events, partial/unknown；DD §7、§9。 |
-| FR-CM-008 | AC-CM-08 | proposed 6.8.7 / 8.5.4 (WBS owner confirmation pending) | Canvas typed reference to same WorkItem, owner authorization unchanged；BD §5，DD §6。 |
-| FR-CM-009 | AC-CM-09 | proposed 6.8.8 / new rows 8.7.12–8.7.13; proposed Context extension to existing Task Card row 8.7.9 (WBS owner confirmation pending) | Global Context Manager and Task Card Context consumer UIs；BD §6，DD §1.4、§6。 |
-| FR-CM-010 | AC-CM-10 | proposed 6.8.8 / 9.17 (WBS owner confirmation pending) | workload, resource, recovery and independent validation；TD §3-§4。 |
-| FR-CM-011 | AC-CM-11 | proposed 6.8.5–6.8.6 (WBS owner confirmation pending) | source/target fence binds generation and target binding revision, revoke serialization and receiver commit point; DD §1, §5, §7, TD §3.2–3.3。 |
-| FR-CM-012 | AC-CM-12 | proposed 6.8.2 / 6.8.6 / 6.8.8 (WBS owner confirmation pending) | five-level budgets/reservations, admission, fairness, backpressure, cancel/drain; BD §7, DD §1, §8, TD §3.1–3.3。 |
-| FR-CM-013 | AC-CM-13 | proposed 6.8.4–6.8.6 (WBS owner confirmation pending) | Task/Memory reference-binding-only saga, inert preparation, exact-revision CAS compensation and idempotent recovery; durable Memory promotion remains a separately approved Memory Owner operation; BD §3–§4, DD §1, §5, TD §3.2–3.3。 |
+| FR-CM-001 | AC-CM-01 | 6.8.1 | Module/interface 和 owner matrix；BD §1，DD §1-§3。 |
+| FR-CM-002 | AC-CM-02 | 6.8.2–6.8.3 | profile、allowlist、provenance、budget；BD §2，DD §1.2、§2、§8。 |
+| FR-CM-003 | AC-CM-03 | 6.8.3 | actor-global 默认和 scope 负向；BD §3，DD §2–§3。 |
+| FR-CM-004 | AC-CM-04 | 6.8.4 | target Task Owner binding + Memory Owner follow-up；BD §3，DD §3、§5.2。 |
+| FR-CM-005 | AC-CM-05 | 6.8.5–6.8.6; Context integration 7.8.5–7.8.6、7.8.11 | operation grant/preview with target binding revision/receiver receipt/cancel/commit fence；DD §1、§5、§7。 |
+| FR-CM-006 | AC-CM-06 | 6.8.2、6.8.5 | privacy labels/minimization/provenance；DD §4–§5。 |
+| FR-CM-007 | AC-CM-07 | 6.8.6; Harness integration 7.8.6 | epoch/fence, source events, partial/unknown；DD §7、§9。 |
+| FR-CM-008 | AC-CM-08 | 6.8.7、8.5.4 | Canvas typed reference to same WorkItem, owner authorization unchanged；BD §5，DD §6。 |
+| FR-CM-009 | AC-CM-09 | 6.8.8、8.7.12–8.7.13; Task Card consumer integration 8.7.9 | Global Context Manager and Task Card Context consumer UIs；BD §6，DD §1.4、§6。 |
+| FR-CM-010 | AC-CM-10 | 6.8.6、6.8.8、9.17 | workload, resource, recovery and independent validation；TD §3-§4。 |
+| FR-CM-011 | AC-CM-11 | 6.8.5–6.8.6 | source/target fence binds generation and target binding revision, revoke serialization and receiver commit point; DD §1, §5, §7, TD §3.2–3.3。 |
+| FR-CM-012 | AC-CM-12 | 6.8.2、6.8.6、6.8.8 | five-level budgets/reservations, admission, fairness, backpressure, cancel/drain; BD §7, DD §1, §8, TD §3.1–3.3。 |
+| FR-CM-013 | AC-CM-13 | 6.8.4–6.8.6、9.17 | Task/Memory reference-binding-only saga, inert preparation, exact-revision CAS compensation and idempotent recovery; durable Memory promotion remains a separately approved Memory Owner operation; BD §3–§4, DD §1, §5, TD §3.2–3.3。 |
 
 Memory cross-document changes proposed for the Memory document owner: FR-MM-016 / AC-MM-13 for actor-global refs as an authorized Task Card default while sibling private scopes remain excluded; FR-MM-017 / AC-MM-14 for explicit target Task Card binding/transfer with source/target receipts and immutable lineage. These IDs are proposals until Memory SRS/BD/DD/TD and WBS are synchronized.
 
@@ -102,3 +102,4 @@ Implementation gates: Context Owner persistent repository/currentness API; Ident
 | v0.2 | 2026-12-06 | 补充 source/target commit fence 与撤权排序、五层资源预算、Memory/Task target binding saga 和对应 AC/验证；所有 AC 继续 OPEN / NOT_RUN。 |
 | v0.3 | 2026-12-06 | 将 target binding revision 纳入 preview/digest/invalidation；将 Memory promotion 与 Task binding saga 分离并补足精确 Task revision 补偿验收；所有 AC 继续 OPEN / NOT_RUN。 |
 | v0.4 | 2026-12-06 | 明确 FR-CM-011 同时绑定 target generation 与 target binding revision；补充 10 张 Context Owner 候选表的 W/T/M 追踪验收；所有 AC 继续 OPEN / NOT_RUN。 |
+| v0.5 | 2026-12-06 | 将 FR-CM-001..013 / AC-CM-01..13 同步到项目 WBS 6.8.1–6.8.8、8.5.4、8.7.12–8.7.13 与 9.17；所有验收仍 OPEN / NOT_RUN。 |

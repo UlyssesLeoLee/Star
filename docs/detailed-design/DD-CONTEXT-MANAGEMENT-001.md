@@ -1,6 +1,6 @@
 # DD-CONTEXT-MANAGEMENT-001 — Context 管理详细设计
 
-> 版本：v0.4，2026-12-06；状态：Draft / 逻辑合同候选。AC-CM-01..13 全部 OPEN / NOT_RUN；target owners、durable stores、Memory/Runtime integrations 和 Canvas/Task UI 均未在本 lane 验收。
+> 版本：v0.5，2026-12-06；状态：Draft / 逻辑合同候选。AC-CM-01..13 全部 OPEN / NOT_RUN；target owners、durable stores、Memory/Runtime integrations 和 Canvas/Task UI 均未在本 lane 验收。
 
 ## §0 设计依据与限制
 
@@ -200,21 +200,21 @@ Star benchmarks pin dataset/query and answerability labels, source/ACL/scopes, p
 
 | FR | AC | Planned WBS | Evidence sections | State |
 |---|---|---|---|---|
-| FR-CM-001 | AC-CM-01 | proposed 6.8.1 | §1 | OPEN |
-| FR-CM-002 | AC-CM-02 | proposed 6.8.2–6.8.3 | §1.2, §2 | OPEN |
-| FR-CM-003 | AC-CM-03 | proposed 6.8.2 | §2, §3 | OPEN |
-| FR-CM-004 | AC-CM-04 | proposed 6.8.3–6.8.4 | §3 | OPEN |
-| FR-CM-005 | AC-CM-05 | proposed 6.8.4–6.8.6; proposed linkage to existing Agent Harness rows 7.8.5–7.8.6 | §5 | OPEN |
-| FR-CM-006 | AC-CM-06 | proposed 6.8.3, 6.8.5 | §4 | OPEN |
-| FR-CM-007 | AC-CM-07 | proposed 6.8.6; proposed linkage to existing Agent Harness row 7.8.6 | §7, §9 | OPEN |
-| FR-CM-008 | AC-CM-08 | proposed 6.8.7; new 8.5.4 | §6 | OPEN |
-| FR-CM-009 | AC-CM-09 | proposed 6.8.8 and new 8.7.12, 8.7.13; proposed Context extension to existing Task Card row 8.7.9 | §6 | OPEN |
-| FR-CM-010 | AC-CM-10 | proposed 6.8.8 / 9.17 (WBS owner confirmation pending) | §8, §9 | OPEN |
-| FR-CM-011 | AC-CM-11 | proposed 6.8.5–6.8.6 (WBS owner confirmation pending) | §1, §5, §7 | OPEN |
-| FR-CM-012 | AC-CM-12 | proposed 6.8.2 / 6.8.6 / 6.8.8 (WBS owner confirmation pending) | §1, §8, §9 | OPEN |
-| FR-CM-013 | AC-CM-13 | proposed 6.8.4–6.8.6 (WBS owner confirmation pending) | §1, §5, §9 | OPEN |
+| FR-CM-001 | AC-CM-01 | 6.8.1 | §1 | OPEN |
+| FR-CM-002 | AC-CM-02 | 6.8.2–6.8.3 | §1.2, §2 | OPEN |
+| FR-CM-003 | AC-CM-03 | 6.8.3 | §2, §3 | OPEN |
+| FR-CM-004 | AC-CM-04 | 6.8.4 | §3 | OPEN |
+| FR-CM-005 | AC-CM-05 | 6.8.5–6.8.6; Context integration 7.8.5–7.8.6、7.8.11 | §5 | OPEN |
+| FR-CM-006 | AC-CM-06 | 6.8.2、6.8.5 | §4 | OPEN |
+| FR-CM-007 | AC-CM-07 | 6.8.6; Harness integration 7.8.6 | §7, §9 | OPEN |
+| FR-CM-008 | AC-CM-08 | 6.8.7; 8.5.4 | §6 | OPEN |
+| FR-CM-009 | AC-CM-09 | 6.8.8; 8.7.12–8.7.13; Task Card consumer integration 8.7.9 | §6 | OPEN |
+| FR-CM-010 | AC-CM-10 | 6.8.6 / 6.8.8 / 9.17 | §8, §9 | OPEN |
+| FR-CM-011 | AC-CM-11 | 6.8.5–6.8.6 | §1, §5, §7 | OPEN |
+| FR-CM-012 | AC-CM-12 | 6.8.2 / 6.8.6 / 6.8.8 | §1, §8, §9 | OPEN |
+| FR-CM-013 | AC-CM-13 | 6.8.4–6.8.6 / 9.17 | §1, §5, §9 | OPEN |
 
-Context phase rows 6.8.1–6.8.8 and new consumer rows 8.5.4, 8.7.12, 8.7.13 and 9.17 are proposals absent from the current base WBS. Existing Agent Harness parent 7.8 (including child 7.8.5) and Task Card Shared Memory row 8.7.9 remain present; the proposed Context Manager links/FR-AC mappings to these existing rows are unapproved pending WBS-owner confirmation. No WBS edits were made.
+The Context phase rows 6.8.1–6.8.8 and consumer rows 8.5.4, 8.7.12, 8.7.13 and 9.17 are recorded in the project WBS. Agent Harness rows 7.8.5–7.8.6 and 7.8.11 plus Task Card Shared Memory row 8.7.9 are cross-workstream integration points; they do not transfer ownership or authorization to Context Manager. All associated acceptance criteria remain OPEN / NOT_RUN.
 
 ## §11 Unresolved decisions and readiness
 
@@ -228,3 +228,4 @@ These interfaces are target contracts only. The production gate remains closed u
 | v0.2 | 2026-12-06 | 定义 generation-bound commit fence/revoke ordering、五层资源预算 reservations 与 Memory/Task binding saga；新增 AC-CM-11..13，所有验收保持 OPEN / NOT_RUN。 |
 | v0.3 | 2026-12-06 | 将 target binding revision 绑定进 preview digest、grant 与接收方 CAS；限定 Task/Memory saga 为引用绑定并定义明确失败时的精确 revision 补偿；durable Memory promotion 独立授权；验收仍 OPEN / NOT_RUN。 |
 | v0.4 | 2026-12-06 | 将 10 张 Context Owner 候选表逐表归类 W/T/M 并写明 RLS、retention、audit 与 grants 约束；外部 owner 表 reconciliation 和落库验收仍 OPEN / NOT_RUN。 |
+| v0.5 | 2026-12-06 | 将 FR-CM-001..013 / AC-CM-01..13 的 WBS trace 与 Context Owner / Harness integration 边界同步到项目 WBS；所有验收仍 OPEN / NOT_RUN。 |

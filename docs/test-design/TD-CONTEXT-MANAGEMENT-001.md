@@ -1,6 +1,6 @@
 # TD-CONTEXT-MANAGEMENT-001 — Context 管理测试设计
 
-> 版本：v0.4，2026-12-06；状态：测试计划；AC-CM-01..13 全部 OPEN / NOT_RUN。本文没有产品测试执行结果。
+> 版本：v0.5，2026-12-06；状态：测试计划；AC-CM-01..13 全部 OPEN / NOT_RUN。本文没有产品测试执行结果。
 
 ## §0 测试范围和准入
 
@@ -80,18 +80,18 @@ PERF-CM-001 fixes Star-owned corpus/query/answerability labels and hashes, sourc
 
 ## §4 WBS evidence map
 
-| Proposed Context WBS item / consumer mapping (owner confirmation pending) | FR / AC | Required evidence | State |
+| Context WBS item / consumer mapping | FR / AC | Required evidence | State |
 |---|---|---|---|
-| proposed 6.8.1 Context Manager contract | FR-CM-001 / AC-CM-01 | owner/interface matrix and cross-owner write exclusion | OPEN / NOT_RUN |
-| proposed 6.8.2 global defaults and authorization | FR-CM-002/003 / AC-CM-02/03 | actor-global, home-tenant RLS anchor, sibling/task/team negatives | OPEN / NOT_RUN |
-| proposed 6.8.3 bounded assembly/privacy | FR-CM-002/004/006 / AC-CM-02/04/06 | provenance, scope, budgets, source-currentness and minimization | OPEN / NOT_RUN |
-| proposed 6.8.4 Task Card target binding | FR-CM-004/005/013 / AC-CM-04/05/13; proposed FR-MM-017/AC-MM-14 | source/target owner receipts, CAS target revision, immutable lineage and recovery | OPEN / NOT_RUN |
-| proposed 6.8.5 Runtime/Task transfer | FR-CM-005/006/011/013 / AC-CM-05/06/11/13; existing Agent Harness rows 7.8 / 7.8.5 (Context linkage proposed) | operation grant, source/target fence, exact receiver snapshot/revision, target receipt, cancel/drain and saga recovery | OPEN / NOT_RUN |
-| proposed 6.8.6 invalidation and recovery | FR-CM-007/010/011/012/013 / AC-CM-07/10/11/12/13 | event gap/revoke fencing, partial/unknown, five-level fairness/backpressure/restart, saga compensation | OPEN / NOT_RUN |
-| proposed 6.8.7 Canvas WorkItem projection | FR-CM-008 / AC-CM-08; consumer 8.5.4 proposed | existing WorkItem link, no duplicate task, no ACL inheritance | OPEN / NOT_RUN |
-| proposed 6.8.8 UI/performance/integrated validation | FR-CM-009/010/012 / AC-CM-09/10/12; existing Task Card row 8.7.9 (Context extension proposed), new consumer rows 8.7.12, 8.7.13, 9.17 proposed | global nav, Task Card Context tab, reproducible workload, hierarchical resource limits and independent review | OPEN / NOT_RUN |
+| 6.8.1 Context Manager and Context Owner contract | FR-CM-001 / AC-CM-01 | owner/interface matrix and cross-owner write exclusion | OPEN / NOT_RUN |
+| 6.8.2 bounded assembly and privacy | FR-CM-002, FR-CM-006 / AC-CM-02, AC-CM-06 | provenance, scope, budgets, source-currentness and minimization | OPEN / NOT_RUN |
+| 6.8.3 global defaults and authorization | FR-CM-002, FR-CM-003 / AC-CM-02, AC-CM-03 | actor-global, home-tenant RLS anchor, sibling/task/team negatives | OPEN / NOT_RUN |
+| 6.8.4 Task Card target binding and saga | FR-CM-004, FR-CM-013 / AC-CM-04, AC-CM-13; proposed FR-MM-017/AC-MM-14 | source/target owner receipts, CAS target revision, immutable lineage and recovery | OPEN / NOT_RUN |
+| 6.8.5 Task/Runtime transfer and commit fences | FR-CM-005, FR-CM-006, FR-CM-011, FR-CM-013 / AC-CM-05, AC-CM-06, AC-CM-11, AC-CM-13; Context integration 7.8.5–7.8.6、7.8.11 | operation grant, source/target fence, exact receiver snapshot/revision, target receipt, cancel/drain and saga recovery | OPEN / NOT_RUN |
+| 6.8.6 invalidation, recovery and budgets | FR-CM-005, FR-CM-007, FR-CM-010, FR-CM-011, FR-CM-012, FR-CM-013 / AC-CM-05, AC-CM-07, AC-CM-10–13 | event gap/revoke fencing, partial/unknown, five-level fairness/backpressure/restart, saga compensation | OPEN / NOT_RUN |
+| 6.8.7 Canvas WorkItem projection | FR-CM-008 / AC-CM-08; consumer 8.5.4 | existing WorkItem link, no duplicate task, no ACL inheritance | OPEN / NOT_RUN |
+| 6.8.8 global UI, performance and integrated validation | FR-CM-009, FR-CM-010, FR-CM-012 / AC-CM-09, AC-CM-10, AC-CM-12; Task Card consumer integration 8.7.9、8.7.12、8.7.13; 9.17 | global nav, Task Card Context tab, reproducible workload, hierarchical resource limits and independent review | OPEN / NOT_RUN |
 
-Context phase rows 6.8.1–6.8.8 and new consumer rows 8.5.4, 8.7.12, 8.7.13 and 9.17 are proposals absent from the current source WBS. Existing parent 7.8 (Agent Harness), child 7.8.5 (cross-provider Memory exchange) and Task Card row 8.7.9 (Shared Memory tab) are present; only their Context Manager linkage/FR-AC mapping is proposed and awaits WBS-owner confirmation. This test design does not modify WBS.
+The Context phase rows 6.8.1–6.8.8 and consumer rows 8.5.4, 8.7.12, 8.7.13 and 9.17 are recorded in the project WBS. Agent Harness rows 7.8.5–7.8.6 and 7.8.11 plus Task Card Shared Memory row 8.7.9 are cross-workstream integration points; they do not transfer ownership or authorization to Context Manager. All associated acceptance criteria remain OPEN / NOT_RUN.
 
 ## §5 Execution state and gaps
 
@@ -103,3 +103,4 @@ All AC-CM-01..13, CM-UT/PG/E2E/PERF suites are OPEN / NOT_RUN. The current Conte
 | v0.2 | 2026-12-06 | 加入撤权/receiver commit 竞态、五层预算压力与 Memory/Task binding saga failure-injection；所有 AC 继续 OPEN / NOT_RUN。 |
 | v0.3 | 2026-12-06 | 增加 target binding revision-only preview invalidation 与精确 Task revision saga compensation cases；更正 7.8/8.7.9 已有行与新 WBS linkage proposal 的区别；所有 AC 继续 OPEN / NOT_RUN。 |
 | v0.4 | 2026-12-06 | 增加 10 张候选表的完整性/W/T/M/RLS/grants 验收用例，并将 AC 状态保持 OPEN / NOT_RUN。 |
+| v0.5 | 2026-12-06 | 将 FR-CM-001..013 / AC-CM-01..13 同步到项目 WBS 6.8.1–6.8.8、8.5.4、8.7.12–8.7.13 与 9.17；所有验收仍 OPEN / NOT_RUN。 |
