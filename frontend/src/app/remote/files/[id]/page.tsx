@@ -1,3 +1,14 @@
+/*
+@cypher schema=1 source_sha256=fd97965c4efcd60e7e5851637f68af936e5e90481e39d10bac2e8cdcdc2b2b19
+MERGE (self:File {path:"frontend/src/app/remote/files/[id]/page.tsx"});
+MERGE (page:Symbol {id:"frontend/src/app/remote/files/[id]/page.tsx::RemoteFilesPage",kind:"function"});
+MERGE (fileBrowserFile:File {path:"frontend/src/components/remote/FileBrowser.tsx"});
+MERGE (fileBrowser:Symbol {id:"frontend/src/components/remote/FileBrowser.tsx::FileBrowser",kind:"function"});
+MERGE (self)-[:DEFINES]->(page);
+MERGE (self)-[:IMPORTS]->(fileBrowserFile);
+MERGE (page)-[:CALLS]->(fileBrowser);
+@endcypher
+*/
 // Star Mobile Remote Files (per 2026-09-01 PHASE-MOBILE-PWA v0.2)
 "use client";
 
