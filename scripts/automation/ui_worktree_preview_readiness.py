@@ -1,26 +1,39 @@
 #!/usr/bin/env python3
-# @cypher schema=1 source_sha256=ac6b893ec1961615be34f26b5b7a4dfdaf97ea655c75c7591f631e63de79c010
+# @cypher schema=1 source_sha256=b574c915066b1fdd77bc13f051d28698cea5e20611fa8004f9b519087d674cb3
 # MERGE (self:File {path:"scripts/automation/ui_worktree_preview_readiness.py"})
 # MERGE (main:Symbol {id:"scripts/automation/ui_worktree_preview_readiness.py::main",kind:"function"})
 # MERGE (applyFiles:Symbol {id:"scripts/automation/ui_worktree_preview_readiness.py::apply_files",kind:"function"})
 # MERGE (verifyFiles:Symbol {id:"scripts/automation/ui_worktree_preview_readiness.py::verify_files",kind:"function"})
 # MERGE (transformPage:Symbol {id:"scripts/automation/ui_worktree_preview_readiness.py::transform_page",kind:"function"})
+# MERGE (pageIsCurrent:Symbol {id:"scripts/automation/ui_worktree_preview_readiness.py::page_is_current",kind:"function"})
+# MERGE (guardedBlock:Symbol {id:"scripts/automation/ui_worktree_preview_readiness.py::guarded_worktree_block",kind:"function"})
+# MERGE (expectedFiles:Symbol {id:"scripts/automation/ui_worktree_preview_readiness.py::expected_files",kind:"function"})
+# MERGE (pageTestSource:Variable {name:"PAGE_TEST_SOURCE",type:"variable",language:"python"})
 # MERGE (page:File {path:"frontend/src/app/worktree/page.tsx"})
 # MERGE (component:File {path:"frontend/src/components/worktree/WorktreePreviewUnavailable.tsx"})
 # MERGE (test:File {path:"frontend/src/components/worktree/WorktreePreviewUnavailable.test.tsx"})
+# MERGE (pageTest:File {path:"frontend/src/app/worktree/page.test.tsx"})
 # MERGE (self)-[:DEFINES]->(main)
 # MERGE (self)-[:DEFINES]->(applyFiles)
 # MERGE (self)-[:DEFINES]->(verifyFiles)
 # MERGE (self)-[:DEFINES]->(transformPage)
 # MERGE (main)-[:CALLS]->(applyFiles)
 # MERGE (main)-[:CALLS]->(verifyFiles)
+# MERGE (applyFiles)-[:CALLS]->(expectedFiles)
+# MERGE (verifyFiles)-[:CALLS]->(expectedFiles)
 # MERGE (applyFiles)-[:CALLS]->(transformPage)
+# MERGE (transformPage)-[:CALLS]->(pageIsCurrent)
+# MERGE (pageIsCurrent)-[:CALLS]->(guardedBlock)
+# MERGE (expectedFiles)-[:CALLS]->(pageIsCurrent)
+# MERGE (expectedFiles)-[:READS]->(pageTestSource)
 # MERGE (applyFiles)-[:WRITES]->(page)
 # MERGE (applyFiles)-[:WRITES]->(component)
 # MERGE (applyFiles)-[:WRITES]->(test)
+# MERGE (applyFiles)-[:WRITES]->(pageTest)
 # MERGE (verifyFiles)-[:READS]->(page)
 # MERGE (verifyFiles)-[:READS]->(component)
 # MERGE (verifyFiles)-[:READS]->(test)
+# MERGE (verifyFiles)-[:READS]->(pageTest)
 # @endcypher
 """Deterministically replace the Worktree page's local Monaco sample with an unavailable state."""
 
@@ -136,6 +149,206 @@ if TEST_SOURCE.count(TEST_ADDITIONAL_ABSENCE_ASSERTIONS) != 1:
     raise RuntimeError("expected exactly one generated preview absence assertion block")
 LEGACY_TEST_SOURCE = TEST_SOURCE.replace(TEST_ADDITIONAL_ABSENCE_ASSERTIONS, "", 1)
 
+PREVIOUS_COMPONENT_SOURCE = COMPONENT_SOURCE
+PREVIOUS_TEST_SOURCE = TEST_SOURCE
+
+PAGE_TEST_PATH = "frontend/src/app/worktree/page.test.tsx"
+FALLBACK_GUARD = "{!worktreeGroupApi && wt && ("
+FALLBACK_CLOSE = "\n                        )}"
+PREVIEW_COMPONENT = "<WorktreePreviewUnavailable worktreeName={wt.name} branch={wt.branch} />"
+
+COMPONENT_SOURCE = r'''/*
+__CGG_HEADER_START__ schema=1 source_sha256=0000000000000000000000000000000000000000000000000000000000000000
+MERGE (self:File {path:"frontend/src/components/worktree/WorktreePreviewUnavailable.tsx"})
+MERGE (component:Symbol {id:"frontend/src/components/worktree/WorktreePreviewUnavailable.tsx::WorktreePreviewUnavailable",kind:"component"})
+MERGE (copy:Variable {name:"PREVIEW_COPY",type:"variable",language:"typescript"})
+MERGE (props:Type {id:"frontend/src/components/worktree/WorktreePreviewUnavailable.tsx::WorktreePreviewUnavailableProps",kind:"interface"})
+MERGE (language:Type {id:"frontend/src/lib/i18n/config.ts::Language",kind:"type"})
+MERGE (i18nFile:File {path:"frontend/src/lib/i18n/index.ts"})
+MERGE (useTranslation:Symbol {id:"frontend/src/lib/i18n/useTranslation.ts::useTranslation",kind:"function"})
+MERGE (self)-[:DEFINES]->(component)
+MERGE (self)-[:DEFINES]->(copy)
+MERGE (self)-[:DEFINES]->(props)
+MERGE (self)-[:IMPORTS]->(i18nFile)
+MERGE (component)-[:CALLS]->(useTranslation)
+MERGE (component)-[:READS]->(copy)
+MERGE (component)-[:USES_TYPE]->(props)
+MERGE (component)-[:USES_TYPE]->(language)
+@endcypher
+*/
+"use client";
+
+import { AlertCircle } from "lucide-react";
+import { useTranslation, type Language } from "@/lib/i18n";
+
+const PREVIEW_COPY: Record<Language, {
+  title: string;
+  worktreeContext: (name: string, branch: string) => string;
+  capabilityState: string;
+  status: string;
+}> = {
+  "zh-CN": {
+    title: "Worktree 文件预览",
+    worktreeContext: (name, branch) => `当前 Worktree 记录：${name} · 分支 ${branch}`,
+    capabilityState: "checkout 文件访问尚未接入；此页没有读取 checkout 文件内容。",
+    status: "未接入",
+  },
+  en: {
+    title: "Worktree file preview",
+    worktreeContext: (name, branch) => `Worktree record: ${name} · branch ${branch}`,
+    capabilityState: "Checkout file access is not connected; no checkout content was loaded.",
+    status: "Not connected",
+  },
+  ja: {
+    title: "Worktree ファイルプレビュー",
+    worktreeContext: (name, branch) => `Worktree レコード: ${name} · ブランチ ${branch}`,
+    capabilityState: "checkout ファイルアクセスは未接続です。このページでは checkout の内容を読み込んでいません。",
+    status: "未接続",
+  },
+};
+
+interface WorktreePreviewUnavailableProps {
+  worktreeName: string;
+  branch: string;
+}
+
+export function WorktreePreviewUnavailable({
+  worktreeName,
+  branch,
+}: WorktreePreviewUnavailableProps) {
+  const { language } = useTranslation();
+  const copy = PREVIEW_COPY[language];
+
+  return (
+    <section
+      className="mt-4 border-t border-line pt-3"
+      data-testid="worktree-preview-unavailable"
+      aria-labelledby="worktree-preview-unavailable-title"
+    >
+      <h3 id="worktree-preview-unavailable-title" className="mb-1 text-xs font-semibold text-ink">
+        {copy.title}
+      </h3>
+      <p data-testid="worktree-preview-source" className="text-[10px] text-ink-mute">
+        {copy.worktreeContext(worktreeName, branch)}
+      </p>
+      <p data-testid="worktree-preview-capability" className="mt-1 text-[10px] text-ink-mute">
+        {copy.capabilityState}
+      </p>
+      <div
+        className="flex items-center gap-2 rounded border border-warning/30 bg-warning/5 p-3 text-xs text-warning"
+        role="status"
+        aria-live="polite"
+      >
+        <AlertCircle size={14} aria-hidden="true" />
+        <span>{copy.status}</span>
+      </div>
+    </section>
+  );
+}
+'''
+
+TEST_SOURCE = r'''/*
+__CGG_HEADER_START__ schema=1 source_sha256=0000000000000000000000000000000000000000000000000000000000000000
+MERGE (self:File {path:"frontend/src/components/worktree/WorktreePreviewUnavailable.test.tsx"})
+MERGE (suite:Symbol {id:"frontend/src/components/worktree/WorktreePreviewUnavailable.test.tsx::WorktreePreviewUnavailable",kind:"suite"})
+MERGE (component:Symbol {id:"frontend/src/components/worktree/WorktreePreviewUnavailable.tsx::WorktreePreviewUnavailable",kind:"component"})
+MERGE (provider:File {path:"frontend/src/lib/i18n/index.ts"})
+MERGE (self)-[:DEFINES]->(suite)
+MERGE (self)-[:IMPORTS]->(provider)
+MERGE (self)-[:TESTS]->(component)
+@endcypher
+*/
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { I18nProvider } from "@/lib/i18n";
+import { WorktreePreviewUnavailable } from "./WorktreePreviewUnavailable";
+
+afterEach(cleanup);
+
+describe("WorktreePreviewUnavailable", () => {
+  it.each([
+    {
+      language: "zh-CN",
+      title: "Worktree 文件预览",
+      source: "当前 Worktree 记录：story · 分支 feature/story",
+      capability: "checkout 文件访问尚未接入；此页没有读取 checkout 文件内容。",
+      label: "未接入",
+    },
+    {
+      language: "en",
+      title: "Worktree file preview",
+      source: "Worktree record: story · branch feature/story",
+      capability: "Checkout file access is not connected; no checkout content was loaded.",
+      label: "Not connected",
+    },
+    {
+      language: "ja",
+      title: "Worktree ファイルプレビュー",
+      source: "Worktree レコード: story · ブランチ feature/story",
+      capability: "checkout ファイルアクセスは未接続です。このページでは checkout の内容を読み込んでいません。",
+      label: "未接続",
+    },
+  ] as const)("renders localized Worktree source and capability state for $language", ({ language, title, source, capability, label }) => {
+    const { container } = render(
+      <I18nProvider initialLanguage={language}>
+        <WorktreePreviewUnavailable worktreeName="story" branch="feature/story" />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+    expect(screen.getByTestId("worktree-preview-source")).toHaveTextContent(source);
+    expect(screen.getByTestId("worktree-preview-capability")).toHaveTextContent(capability);
+    expect(screen.getByRole("status").textContent).toBe(label);
+    expect(container.textContent).not.toContain("src/lib/store.ts");
+    expect(container.textContent).not.toContain("Monaco editor stub preview");
+    expect(container.textContent).not.toContain("export interface Worktree");
+    expect(container.querySelector('[data-testid="monaco-preview"]')).toBeNull();
+  });
+});
+'''
+
+PAGE_TEST_SOURCE = r'''/*
+__CGG_HEADER_START__ schema=1 source_sha256=0000000000000000000000000000000000000000000000000000000000000000
+MERGE (self:File {path:"frontend/src/app/worktree/page.test.tsx"})
+MERGE (suite:Symbol {id:"frontend/src/app/worktree/page.test.tsx::WorktreePreviewPlacement",kind:"suite"})
+MERGE (page:File {path:"frontend/src/app/worktree/page.tsx"})
+MERGE (self)-[:DEFINES]->(suite)
+MERGE (suite)-[:TESTS]->(page)
+@endcypher
+*/
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const pageSource = readFileSync(resolve(process.cwd(), "src/app/worktree/page.tsx"), "utf8");
+const fallbackGuard = "{!worktreeGroupApi && wt && (";
+const fallbackClose = "\n                        )}";
+const previewComponent = "<WorktreePreviewUnavailable worktreeName={wt.name} branch={wt.branch} />";
+
+describe("Worktree preview placement", () => {
+  it("keeps the unavailable preview within the disconnected Worktree detail guard", () => {
+    const guardStart = pageSource.indexOf(fallbackGuard);
+    const guardEnd = pageSource.indexOf(fallbackClose, guardStart);
+    expect(guardStart).toBeGreaterThanOrEqual(0);
+    expect(pageSource.indexOf(fallbackGuard, guardStart + fallbackGuard.length)).toBe(-1);
+    expect(guardEnd).toBeGreaterThan(guardStart);
+
+    const guardedBlock = pageSource.slice(guardStart, guardEnd + fallbackClose.length);
+    expect(guardedBlock.match(/<WorktreePreviewUnavailable\b/g)).toHaveLength(1);
+    expect(guardedBlock).toContain(previewComponent);
+    expect(guardedBlock).not.toContain("nemaTasks");
+    expect(guardedBlock).not.toContain("IdeFileWorkspace");
+    expect(pageSource).not.toContain("nemaTasks");
+    expect(pageSource).not.toContain("IdeFileWorkspace");
+  });
+});
+'''
+
+for source_name in ("COMPONENT_SOURCE", "TEST_SOURCE", "PAGE_TEST_SOURCE"):
+    globals()[source_name] = globals()[source_name].replace(
+        "__CGG_HEADER_START__", HEADER_START
+    ).replace("__CGG_HEADER_END__", HEADER_END)
+
 class RemediationError(RuntimeError):
     """Raised when the current source does not match the expected change anchors."""
 
@@ -170,6 +383,20 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
 
 
 def transform_page(text: str) -> str:
+    if NEW_COMPONENT_IMPORT in text and OLD_DYNAMIC_IMPORT not in text:
+        if text.count("<WorktreePreviewUnavailable />") == 1:
+            text = replace_once(
+                text,
+                "<WorktreePreviewUnavailable />",
+                PREVIEW_COMPONENT,
+                "Worktree preview context props",
+            )
+        elif text.count(PREVIEW_COMPONENT) != 1:
+            raise RemediationError("expected one unavailable-state component for the guarded Worktree preview")
+        if not page_is_current(text):
+            raise RemediationError("unavailable-state component is not inside the guarded Worktree detail block")
+        return text
+
     text = replace_once(text, OLD_DYNAMIC_IMPORT, NEW_COMPONENT_IMPORT, "Monaco dynamic import")
 
     if text.count(DYNAMIC_MARKER) != 1:
@@ -192,7 +419,7 @@ def transform_page(text: str) -> str:
         raise RemediationError("Monaco preview end anchor occurs before its start")
     text = (
         text[:preview_start]
-        + "                            <WorktreePreviewUnavailable />\n"
+        + "                            " + PREVIEW_COMPONENT + "\n"
         + text[preview_end + len(PREVIEW_CLOSE) :]
     )
 
@@ -218,16 +445,30 @@ def transform_page(text: str) -> str:
     for stale in ("MonacoEditor", "src/lib/store.ts", "monaco-preview", "ULYS-98-W1.1"):
         if stale in text:
             raise RemediationError(f"Worktree page still contains stale preview reference: {stale}")
-    if text.count(NEW_COMPONENT_IMPORT) != 1 or text.count("<WorktreePreviewUnavailable />") != 1:
-        raise RemediationError("Worktree page must import and render one unavailable-state component")
+    if not page_is_current(text):
+        raise RemediationError("Worktree page must render the preview state with context inside the guarded details block")
     return text
 
 
+def guarded_worktree_block(text: str) -> str | None:
+    if text.count(FALLBACK_GUARD) != 1:
+        return None
+    start = text.index(FALLBACK_GUARD)
+    end = text.find(FALLBACK_CLOSE, start + len(FALLBACK_GUARD))
+    if end < 0:
+        return None
+    return text[start : end + len(FALLBACK_CLOSE)]
+
+
 def page_is_current(text: str) -> bool:
-    return (
+    fallback = guarded_worktree_block(text)
+    return fallback is not None and (
         text.count(NEW_COMPONENT_IMPORT) == 1
         and OLD_DYNAMIC_IMPORT not in text
-        and text.count("<WorktreePreviewUnavailable />") == 1
+        and text.count(PREVIEW_COMPONENT) == 1
+        and PREVIEW_COMPONENT in fallback
+        and "nemaTasks" not in text
+        and "IdeFileWorkspace" not in text
         and all(stale not in text for stale in ("MonacoEditor", "src/lib/store.ts", "monaco-preview", "ULYS-98-W1.1"))
         and '(self)-[:IMPORTS]->(previewComponent)' in text
     )
@@ -243,6 +484,7 @@ def expected_files(root: Path) -> dict[str, str]:
         PAGE_PATH: expected_page,
         COMPONENT_PATH: COMPONENT_SOURCE,
         TEST_PATH: TEST_SOURCE,
+        PAGE_TEST_PATH: PAGE_TEST_SOURCE,
     }
 
 
@@ -283,8 +525,13 @@ def write_if_missing_or_identical(
 def apply_files(root: Path) -> None:
     outputs = expected_files(root)
     # Create consumers before changing the page import.
-    for path in (COMPONENT_PATH, TEST_PATH):
-        prior = (LEGACY_TEST_SOURCE,) if path == TEST_PATH else ()
+    allowed_prior = {
+        COMPONENT_PATH: (PREVIOUS_COMPONENT_SOURCE,),
+        TEST_PATH: (PREVIOUS_TEST_SOURCE, LEGACY_TEST_SOURCE),
+        PAGE_TEST_PATH: (),
+    }
+    for path in (COMPONENT_PATH, TEST_PATH, PAGE_TEST_PATH):
+        prior = allowed_prior[path]
         write_if_missing_or_identical(root, path, outputs[path], allowed_prior=prior)
 
     page = root / PAGE_PATH

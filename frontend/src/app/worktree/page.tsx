@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=1673c5bf6727eb7f6fc7c08f690117e3b71c9aa0386d75a2364ec5390214bc26
+@cypher schema=1 source_sha256=ae03f163550905fa747b964b859dd5255e51dcd4474d4087a74617266d83927c
 CYPHER STRUCTURE MANIFEST
 MERGE (self:File {path:"frontend/src/app/worktree/page.tsx"});
 CREATE
@@ -954,7 +954,7 @@ function WorktreePageInner() {
                               </div>
                             </div>
 
-                            <WorktreePreviewUnavailable />
+                            <WorktreePreviewUnavailable worktreeName={wt.name} branch={wt.branch} />
                           </div>
                         )}
                       </div>
