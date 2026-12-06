@@ -1,6 +1,6 @@
 # Star WBS
 
-> **状态核对基线：** UI/WBS 本轮核对与集成后源码基线为本地 `dev@5792a029`（2026-12-06），核对范围限于 App Matrix 回归、Worktree/Remote 内容来源边界与本轮三个响应式弹窗；未作全仓代码或目标环境重审。Memory source-management SRS/BD/DD/TD v0.5/v0.7/v0.6/v0.4 首次集成于 `70eb4dea`；Context SRS/BD/DD/TD v0.5 集成于 `2bb32bce`。Memory Phase 10 的 42 passed / 9 ignored adapter 测试是 `dev@25fd807f` 的历史 evidence，未在本轮源码基线上重跑。本轮文档修订不代表 CLI/GUI/Host/Runtime/Memory module 的实现或产品验收；已完成的前端局部修复也不代表相关 WBS 父项或全体验收通过。其他范围按各自行内和修订记录标注的 evidence baseline 核对。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
+> **状态核对基线：** UI/WBS 本轮核对与集成后源码基线为本地 `dev@5792a029`（2026-12-06），核对范围限于 App Matrix 回归、Worktree/Remote 内容来源边界与本轮三个响应式弹窗；未作全仓代码或目标环境重审。当前文档 lane 从 `dev@879d1679` 创建。Project Owner 最新审查修订 `90c850f5` 仍只在未集成 lane，不属于当前 dev 源码基线。Memory source-management SRS/BD/DD/TD v0.5/v0.7/v0.6/v0.4 首次集成于 `70eb4dea`；Context SRS/BD/DD/TD v0.5 集成于 `2bb32bce`。Memory Phase 10 的 42 passed / 9 ignored adapter 测试是 `dev@25fd807f` 的历史 evidence，未在本轮源码基线上重跑。本轮文档修订不代表 CLI/GUI/Host/Runtime/Memory module 的实现或产品验收；已完成的前端局部修复也不代表相关 WBS 父项或全体验收通过。其他范围按各自行内和修订记录标注的 evidence baseline 核对。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
 
 | 编号 | 任务 | 负责人 | 预定开始 | 预定结束 | 实际结束 | 工数(人日) | 进度% | 状态 |
 |---|---|---|---|---|---|---|---|---|
@@ -92,7 +92,7 @@
 | 5.3.2 | REST 真实业务接入与非 mock 端到端部署 | Ulysses |  |  |  |  |  | 进行中 |
 | 5.3.3 | Google OIDC 基础登录、/auth/me 与管理员状态端点（既有范围） | Ulysses |  |  | 2026-11-11 |  | 100 | 该行范围已完成；不代表多租户/多用户 Phase 11 验收 |
 | 5.3.4 | 工作区本地文件只读桥接 API（白名单根与路径逃逸防护） | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
-| 5.3.5 | Google 多租户/多用户 Identity Owner：个人租户首次开户、邀请加入团队、membership 生命周期与请求级 currentness | Ulysses |  |  |  |  |  | PARTIAL；Project owner currentness API、数据库/RLS/grants 与 AC-GTA 门禁 OPEN |
+| 5.3.5 | Google 多租户/多用户 Identity Owner：个人租户首次开户、邀请加入团队、membership 生命周期与请求级 currentness | Ulysses |  |  |  |  |  | PARTIAL；Project Owner currentness code slice 仅在 lane-local `90c850f5`，未集成到当前 `dev@879d1679`；其 fail-closed、数据库/RLS/grants、授权写 fencing、OAuth 与 AC-GTA 门禁仍 OPEN |
 | 5.4 | Star CLI（domain-cli / star-cli） | Ulysses |  |  | 2026-08-27 |  | 100 | 已完成 |
 | 5.5 | 基础服务 | Ulysses |  |  |  |  |  | 进行中 |
 | 5.5.1 | Saga / EventBus / TaskQueue / Cache / SSE / Webhook / Quota / Telemetry 等基础服务 crate | Ulysses |  |  | 2026-09-07 |  | 100 | 已完成 |
@@ -313,6 +313,8 @@
 
 2026-12-04 Google Tenant Auth Phase 11 当前状态（基线 `dev@25fd807f`）：首次登录采用 personal tenant，team tenant 通过邀请加入；Google/Tenant Auth 的既有 Rust/PG/frontend 代码切片已在 dev。Project Owner currentness lane commit `19dca7e7` 尚未集成；独立复核发现 owner receipt 与后续 Lane/defect 事务之间无 fencing、owner 表初始化缺可信 backfill、成员分页不完整，且该 lane 的 lockfile 未随提交更新。此前 review 所述 `Cargo.lock` 脏状态是目标 lane 状态，不表示 dev 已有可锁定构建。Phase 11 仍缺 Project owner currentness 闭环、目标 PostgreSQL/RLS/grants、旧数据兼容、真实 Google OAuth、browser/integration/security tests；AC-GTA-01..13 全部 OPEN / NOT_RUN，Phase 11 未完成。
 
+2026-12-06 Project Owner lane 复审状态（dev 基线 `879d1679`，lane HEAD `90c850f5`）：Standards 发现的 W/T/M 硬项已在 lane 内修正：`owner_bootstrap_event` 与 `project_identity_key` 改为不可变 T 事实；bootstrap 无合成种子，空表继续 fail closed；事件 generation 顺序受事务级 advisory lock 约束，身份键插入同事务追加 `project_created` 审计。复审未发现本次 RLS 绕过。`domain-project` 依赖同时由 Project Owner 与活动的 `memory-adapter-contract-dependency` lane 添加到 `crates/star-pg-adapter/Cargo.toml`；Project Owner lane 的 MAGOS manifest 未声明该路径，且其 Cargo.lock 仍是 lane-local dirty 状态。当前 dev 未含 Project Owner commits；先解决 manifest owner/依赖集成，再按 MAGOS 门禁集成。Rust 1.99.1 两组聚焦单测为 7/7、4/4；Rust CGG、SQL Cypher header validation 与 diff-check 通过。SQL parser/目标 PostgreSQL migration、RLS/grants、bootstrap/backfill、owner fencing、真实 OAuth/browser 与 AC-GTA-01..13 仍 OPEN / NOT_RUN。
+
 2026-12-06 Task Card Agent Harness 当前源码证据（本轮核对基线 `dev@c51d9d2f`；Runtime shell 原始集成 commit 为 `0707c3f0`）：任务卡详情抽屉现有七个 tabs，包含独立 CLI、Agent GUI、Shared Memory 与 Runtime surfaces；CLI tab 仍是 Star Worktree Task CLI 跳转入口，并非外部 provider session。Runtime tab shell 由 `0707c3f0` 集成，Unknown/NotConnected 时禁用；GUI 与 Shared Memory 也因真实 provider capability / Memory Manager + Owner 未接入而 fail closed，不加载任意 URL、复用 Cookie 或读取未授权记忆。此前 UI lane 的两个 Vitest 文件 32 项、`npm run typecheck`、CGG 与 `git diff --check` 曾通过，本基线未重跑。UI 状态只支持 8.7.7–8.7.9、8.7.11 的 shell/partial，不关闭 7.8.1–7.8.11 或 9.14–9.17；现有 Canvas Task Card linking 仅为受限 source slice，Context Manager UI 与独立 Task Card Context tab 尚未闭环。不同 provider 的 transcript/native memory 不自动同步，Star 仅经当前授权的 canonical Memory Manager/Owner 引用与摘要交换。
 
 2026-12-06 App Matrix / Project UI 当前源码与回归证据（`dev@c51d9d2f`）：App Matrix 侧栏与顶栏目的地独立管理、分组 none/partial/all 固定状态已在 `375b74a5`、`8cad1372`、`43715d32` 集成；本轮补齐旧 Sidebar 断言后，AppMatrixDrawer、Sidebar、ProjectRunTree、WorktreePreviewUnavailable、registry integrity、Lane settings 共 6 个 Vitest 文件 32/32 通过，前端 `typecheck` 通过，回归自动化 `--apply` 两次及 `--check` 两次通过，CGG 与 `git diff --check` 通过。此次不是全量 Vitest、生产构建或 Playwright 验收。Worktree/Remote 未授权本地 `nemaTasks` 注入修复为 `c208ebb4`；响应式弹窗已有 `a0b881af`、`f5b4c4ce`、`5b17a069`、`b19cf4a2` 等局部集成，但所有子窗口占满中心主区和 Team 页面重设计仍 OPEN。Prototype 导航候选 `2302c5d4` 未进入 dev；相关 MAGOS 登记按用户指示保留，故 W13 不关闭。
@@ -337,3 +339,4 @@
 | 2026-12-06 | 核对基线 dev@2bb32bce | 集成 Context 文档 v0.5 与 WBS trace；FR-CM-001..013 / AC-CM-01..13 追踪已同步，Context Owner/Manager/Runtime/Task acceptance 仍 OPEN / NOT_RUN。更新 Harness WBS 基线及历史证据标签；FR-MM-016..017 / AC-MM-13..14 仍为 Memory 文档待批准提案。 |
 | 2026-12-06 | 核对源码基线 `dev@c51d9d2f` | 更新 AppMatrix/Sidebar 定向回归证据与 UI 子项状态；6 个聚焦 Vitest 文件 32/32、typecheck 与 CGG 通过；记录 Prototype 导航登记保留、Team 排版重设计和全视口弹窗覆盖仍 OPEN。 |
 | 2026-12-06 | 核对集成基线 `dev@5792a029` | 集成 Architecture Graph、Refactor、Waterfall 三类弹窗至 AppShell 中心主区；集成后 3 个新测试文件 9/9 通过，TypeScript typecheck 通过；9.2.1 累计 9 个聚焦文件 41/41。全体弹窗覆盖、全量 Vitest/构建/Playwright、Prototype 导航、Team 重设计与目标环境验收仍 OPEN / NOT_RUN。 |
+| 2026-12-06 | 核对 `dev@879d1679` 与 Project Owner lane `90c850f5` | 记录 W/T/M 审查修订及 7/7、4/4 聚焦单测；该 lane 尚未集成，且与活动 `memory-adapter-contract-dependency` lane 共享 manifest 依赖边，故 5.3.5/9.13 保持 PARTIAL/OPEN。目标 PostgreSQL、RLS/grants、OAuth/browser、fencing 与 AC-GTA 仍 NOT_RUN。 |
