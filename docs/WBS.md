@@ -1,6 +1,6 @@
 # Star WBS
 
-> **状态核对基线：** 本轮源码核对基线为本地 `dev@c51d9d2f`（2026-12-06；在 `2bb32bce` 后新增 App Matrix 定向回归断言）；Memory source-management SRS/BD/DD/TD v0.5/v0.7/v0.6/v0.4 首次集成于 `70eb4dea`；Context SRS/BD/DD/TD v0.5 集成于 `2bb32bce`。Memory Phase 10 的 42 passed / 9 ignored adapter 测试是 `dev@25fd807f` 的历史 evidence，未在本轮源码基线上重跑。本轮 WBS 与 Harness 文档修订仅更新设计和需求追踪，不代表 CLI/GUI/Host/Runtime/Memory module 的实现或产品验收。其他范围按各自行内和修订记录标注的 evidence baseline 核对。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
+> **状态核对基线：** UI/WBS 本轮核对与集成后源码基线为本地 `dev@5792a029`（2026-12-06），核对范围限于 App Matrix 回归、Worktree/Remote 内容来源边界与本轮三个响应式弹窗；未作全仓代码或目标环境重审。Memory source-management SRS/BD/DD/TD v0.5/v0.7/v0.6/v0.4 首次集成于 `70eb4dea`；Context SRS/BD/DD/TD v0.5 集成于 `2bb32bce`。Memory Phase 10 的 42 passed / 9 ignored adapter 测试是 `dev@25fd807f` 的历史 evidence，未在本轮源码基线上重跑。本轮文档修订不代表 CLI/GUI/Host/Runtime/Memory module 的实现或产品验收；已完成的前端局部修复也不代表相关 WBS 父项或全体验收通过。其他范围按各自行内和修订记录标注的 evidence baseline 核对。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
 
 | 编号 | 任务 | 负责人 | 预定开始 | 预定结束 | 实际结束 | 工数(人日) | 进度% | 状态 |
 |---|---|---|---|---|---|---|---|---|
@@ -188,7 +188,7 @@
 | 8.3 | Project / Run / Worktree 页面 | Ulysses |  |  |  |  |  | 进行中 |
 | 8.3.1 | Project → Run → Worktree → Branch 导航与 Run Apps 标签页 | Ulysses |  |  |  |  |  | 进行中；界面与安全边界修复按子项核对，Run owner/生产接线仍 OPEN |
 | 8.3.1.1 | Worktree 与 Remote 文件视图的 IDE 内容来源/context boundary | Ulysses |  |  |  |  |  | PARTIAL / OPEN；`c208ebb4` 移除 Worktree/Remote 页面中不带 checkout/runtime 授权上下文的全局 `nemaTasks` 注入并恢复 Remote FileBrowser 默认视图；独立 IDE 文件工作流、真实 owner/API 与浏览器验收仍须逐项验证 |
-| 8.3.1.2 | Project/Lane/App Matrix 等子窗口响应式尺寸与中心主区适配 | Ulysses |  |  |  |  |  | PARTIAL / OPEN；`a0b881af`、`f5b4c4ce`、`5b17a069`、`b19cf4a2` 已覆盖若干弹窗/抽屉；所有子窗口统一适配中心主区域、目标视口验证及剩余弹窗仍未完成 |
+| 8.3.1.2 | Project/Lane/App Matrix 等子窗口响应式尺寸与中心主区适配 | Ulysses |  |  |  |  |  | PARTIAL / OPEN；既有 `a0b881af`、`f5b4c4ce`、`5b17a069`、`b19cf4a2` 加本轮集成的 Architecture Graph `9ab04afe`、Refactor dialogs `e67e3472`、Waterfall task `5792a029` 已覆盖若干弹窗；新增 3 个聚焦测试共 9/9 通过。其余子窗口、目标视口/浏览器验收和 Team 排版仍 OPEN，不能关闭本行或父项 |
 | 8.3.2 | Git 绑定面板与 Worktree 本地目录 / 远端 branch 自动识别 | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
 | 8.3.3 | 本地文件夹桥接前端（LocalFolderBrowser） | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
 | 8.4 | IPA 技能体系与文件即任务 | Ulysses |  |  |  |  |  | 进行中 |
@@ -228,7 +228,7 @@
 | 9 | 测试实施与质量保证 | Ulysses |  |  |  |  |  | 进行中 |
 | 9.1 | Rust 单元测试（workspace --lib） | Ulysses |  |  |  |  | 99 | 进行中 |
 | 9.2 | 前端 Vitest 单元测试 | Ulysses |  |  | 2026-11-12 |  | 100 | 历史计划项完成；本轮未运行全量 Vitest，最新聚焦结果见 9.2.1 |
-| 9.2.1 | AppMatrix/Sidebar/ProjectRunTree/WorktreePreview/registry/Lane settings 聚焦回归 | Ulysses |  |  | 2026-12-06 |  | 100 | `dev@c51d9d2f` 六个 Vitest 文件 32/32 通过；TypeScript typecheck、自动化脚本 apply 两次/check 两次、CGG 与 diff-check 通过；全量 Vitest、构建与 Playwright 本轮未运行 |
+| 9.2.1 | AppMatrix/Sidebar/ProjectRunTree/WorktreePreview/registry/Lane settings 与响应式弹窗聚焦回归 | Ulysses |  |  | 2026-12-06 |  | 100 | `dev@5792a029` 包含原 6 个聚焦文件 32/32 与本轮 Architecture Graph、Refactor、Waterfall 3 个文件 9/9；本轮合计 9 个聚焦 Vitest 文件 41/41 通过，三条 lane 集成后聚焦测试及一次 TypeScript typecheck 均通过。lane 报告记录各自动化 apply/check、CGG 与 diff-check 通过；全量 Vitest、构建与 Playwright 未运行 |
 | 9.3 | Playwright E2E 与 UAT 固定数据 | Ulysses |  |  | 2026-09-07 |  | 100 | 已完成 |
 | 9.4 | star-flash-mock 回归与跨项目 mock 切换校验 | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 9.5 | 覆盖率基线（tarpaulin，advisory） | Ulysses |  |  | 2026-09-28 |  | 100 | 已完成 |
@@ -336,3 +336,4 @@
 | 2026-12-05 | 核对基线 `dev@70eb4dea` | 更新当前源码/文档状态：Memory source-management SRS/BD/DD/TD v0.5/v0.7/v0.6/v0.4 已集成，Phase 10 tests 保留为 `dev@25fd807f` 历史证据。新增 user_global 默认范围、Task Card/Canvas WorkItem 引用、transient Context 与跨 Runtime/Task Card transfer 的 FR/AC/WBS 提案；本 WBS 与 Harness 文档仍未集成，未同步的 Context UI、Owner authorization 与目标验收仍 OPEN / NOT_RUN。 |
 | 2026-12-06 | 核对基线 dev@2bb32bce | 集成 Context 文档 v0.5 与 WBS trace；FR-CM-001..013 / AC-CM-01..13 追踪已同步，Context Owner/Manager/Runtime/Task acceptance 仍 OPEN / NOT_RUN。更新 Harness WBS 基线及历史证据标签；FR-MM-016..017 / AC-MM-13..14 仍为 Memory 文档待批准提案。 |
 | 2026-12-06 | 核对源码基线 `dev@c51d9d2f` | 更新 AppMatrix/Sidebar 定向回归证据与 UI 子项状态；6 个聚焦 Vitest 文件 32/32、typecheck 与 CGG 通过；记录 Prototype 导航登记保留、Team 排版重设计和全视口弹窗覆盖仍 OPEN。 |
+| 2026-12-06 | 核对集成基线 `dev@5792a029` | 集成 Architecture Graph、Refactor、Waterfall 三类弹窗至 AppShell 中心主区；集成后 3 个新测试文件 9/9 通过，TypeScript typecheck 通过；9.2.1 累计 9 个聚焦文件 41/41。全体弹窗覆盖、全量 Vitest/构建/Playwright、Prototype 导航、Team 重设计与目标环境验收仍 OPEN / NOT_RUN。 |
