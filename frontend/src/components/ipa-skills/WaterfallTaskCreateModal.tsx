@@ -1,13 +1,16 @@
 /*
-@cypher schema=1 source_sha256=pending
+@cypher schema=1 source_sha256=f487ade5fe8c9dfcd442121d9327a9ca10effdab9f4b4fea9527f2c067b5f0de
 MERGE (self:File {path:"frontend/src/components/ipa-skills/WaterfallTaskCreateModal.tsx"})
+MERGE (reactDom:ExternalService {name:"react-dom"})
 MERGE (modal:Function {name:"WaterfallTaskCreateModal", language:"typescript", visibility:"public"})
+MERGE (self)-[:IMPORTS]->(reactDom)
 MERGE (self)-[:DEFINES]->(modal)
 @endcypher
 */
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -64,6 +67,15 @@ export function WaterfallTaskCreateModal({
   onSubmit,
 }: WaterfallTaskCreateModalProps) {
   const { t, tx, language } = useTranslation();
+
+  const [portalRoot, setPortalRoot] = useState<{
+    target: HTMLElement;
+    inAppMain: boolean;
+  } | null>(null);
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setPortalRoot({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
 
   const [title, setTitle] = useState(skill.titleJa);
   const [aiModeTouched, setAiModeTouched] = useState(false);
@@ -185,15 +197,17 @@ export function WaterfallTaskCreateModal({
     WATERFALL_AI_PROVIDER_MODELS[customAi.provider] ??
     WATERFALL_AI_PROVIDER_MODELS.custom;
 
-  return (
+  if (!portalRoot) return null;
+
+  return createPortal(
     <div
       data-testid="waterfall-create-task-modal"
       role="dialog"
       aria-modal="true"
       aria-labelledby="waterfall-create-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+      className={`${portalRoot.inAppMain ? "absolute" : "fixed"} inset-0 z-50 flex min-h-0 items-center justify-center overflow-hidden bg-black/60 p-1 backdrop-blur-xs sm:p-2`}
     >
-      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl border border-line bg-bg-card shadow-2xl">
+      <div className="flex h-full min-h-0 w-full max-w-none flex-col overflow-hidden rounded-xl border border-line bg-bg-card shadow-2xl">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div className="min-w-0">
@@ -225,7 +239,7 @@ export function WaterfallTaskCreateModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 px-5 py-4">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col space-y-4 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4">
           {/* Directory status & missing directory warning */}
           {directoryStatus.hasDirectory ? (
             <div
@@ -604,6 +618,7 @@ export function WaterfallTaskCreateModal({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    portalRoot.target,
   );
 }
