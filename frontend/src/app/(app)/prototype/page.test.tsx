@@ -1,17 +1,22 @@
 /*
-@cypher schema=1 source_sha256=9f5ec42c5fe5a5d33e9801261024c5313407e9d9258f3c3ec28de961ae73dba5
+@cypher schema=1 source_sha256=1ec5d1f7144d1e7e53ac1da09b9a1a6c1c4ab890d23f7ab6556ac807a4225fa6
 MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.test.tsx"})
 MERGE (exampleBoundary:Symbol {id:"frontend/src/app/(app)/prototype/page.test.tsx::example_boundary_and_disabled_actions",kind:"test"})
+MERGE (checkingHealth:Symbol {id:"frontend/src/app/(app)/prototype/page.test.tsx::health_check_pending_no_post",kind:"test"})
 MERGE (runPipeline:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::runPipeline",kind:"function"})
 MERGE (callGemArc:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::callGemArc",kind:"function"})
 MERGE (checkGemArcStatus:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::checkGemArcStatus",kind:"function"})
 MERGE (healthEndpoint:Endpoint {path:"/api/gemarc",method:"GET"})
 MERGE (self)-[:DEFINES]->(exampleBoundary)
+MERGE (self)-[:DEFINES]->(checkingHealth)
 MERGE (exampleBoundary)-[:TESTS]->(:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})
 MERGE (exampleBoundary)-[:TESTS]->(runPipeline)
 MERGE (exampleBoundary)-[:TESTS]->(callGemArc)
 MERGE (exampleBoundary)-[:TESTS]->(checkGemArcStatus)
 MERGE (exampleBoundary)-[:TESTS]->(healthEndpoint)
+MERGE (checkingHealth)-[:TESTS]->(:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})
+MERGE (checkingHealth)-[:TESTS]->(checkGemArcStatus)
+MERGE (checkingHealth)-[:TESTS]->(healthEndpoint)
 @endcypher
 */
 
@@ -169,4 +174,20 @@ describe("Prototype example boundary", () => {
     expect(firstRequest.params.arguments).toMatchObject({ project: "prototype-demo" });
     expect(firstRequest.params._meta.source).toBe("local");
   });
+
+  it("keeps generation disabled and issues no POST while health is checking", async () => {
+    const fetchMock = vi.fn().mockReturnValue(new Promise(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<PrototypePage />);
+
+    const generateButton = screen.getByTestId("prototype-generate");
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith("/api/gemarc", { method: "GET" });
+    });
+    expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("GemArc 检测中");
+    expect(generateButton).toBeDisabled();
+    fireEvent.click(generateButton);
+    expect(gemArcPostCalls(fetchMock)).toHaveLength(0);
+  });
+
 });

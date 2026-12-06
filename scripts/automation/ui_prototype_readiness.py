@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-# @cypher schema=1 source_sha256=2bb1e20cab9fffe935e6a4a70c0eba2d38bfaa460a592affd9578261dac84844
+# @cypher schema=1 source_sha256=3573d7c78f7ef90bf1b2be5a599fa9c3c308dfd861f6bc3f0dce285c0d90fe38
 # MERGE (self:File {path:"scripts/automation/ui_prototype_readiness.py"})
 # MERGE (main:Symbol {id:"scripts/automation/ui_prototype_readiness.py::main",kind:"function"})
 # MERGE (graph:Symbol {id:"scripts/automation/ui_prototype_readiness.py::set_page_graph",kind:"function"})
@@ -485,7 +485,7 @@ MERGE (exampleBoundary:Symbol {id:"frontend/src/app/(app)/prototype/page.test.ts
 MERGE (self)-[:DEFINES]->(exampleBoundary)
 MERGE (exampleBoundary)-[:TESTS]->(:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})"""
 
-PREVIOUS_TEST_GRAPH_BODY = """MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.test.tsx"})
+INTERMEDIATE_TEST_GRAPH_BODY = """MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.test.tsx"})
 MERGE (exampleBoundary:Symbol {id:"frontend/src/app/(app)/prototype/page.test.tsx::example_boundary_and_disabled_actions",kind:"test"})
 MERGE (runPipeline:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::runPipeline",kind:"function"})
 MERGE (callGemArc:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::callGemArc",kind:"function"})
@@ -494,7 +494,7 @@ MERGE (exampleBoundary)-[:TESTS]->(:Symbol {id:"frontend/src/app/(app)/prototype
 MERGE (exampleBoundary)-[:TESTS]->(runPipeline)
 MERGE (exampleBoundary)-[:TESTS]->(callGemArc)"""
 
-TEST_GRAPH_BODY = """MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.test.tsx"})
+PREVIOUS_TEST_GRAPH_BODY = """MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.test.tsx"})
 MERGE (exampleBoundary:Symbol {id:"frontend/src/app/(app)/prototype/page.test.tsx::example_boundary_and_disabled_actions",kind:"test"})
 MERGE (runPipeline:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::runPipeline",kind:"function"})
 MERGE (callGemArc:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::callGemArc",kind:"function"})
@@ -506,6 +506,24 @@ MERGE (exampleBoundary)-[:TESTS]->(runPipeline)
 MERGE (exampleBoundary)-[:TESTS]->(callGemArc)
 MERGE (exampleBoundary)-[:TESTS]->(checkGemArcStatus)
 MERGE (exampleBoundary)-[:TESTS]->(healthEndpoint)"""
+
+TEST_GRAPH_BODY = """MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.test.tsx"})
+MERGE (exampleBoundary:Symbol {id:"frontend/src/app/(app)/prototype/page.test.tsx::example_boundary_and_disabled_actions",kind:"test"})
+MERGE (checkingHealth:Symbol {id:"frontend/src/app/(app)/prototype/page.test.tsx::health_check_pending_no_post",kind:"test"})
+MERGE (runPipeline:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::runPipeline",kind:"function"})
+MERGE (callGemArc:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::callGemArc",kind:"function"})
+MERGE (checkGemArcStatus:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::checkGemArcStatus",kind:"function"})
+MERGE (healthEndpoint:Endpoint {path:"/api/gemarc",method:"GET"})
+MERGE (self)-[:DEFINES]->(exampleBoundary)
+MERGE (self)-[:DEFINES]->(checkingHealth)
+MERGE (exampleBoundary)-[:TESTS]->(:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})
+MERGE (exampleBoundary)-[:TESTS]->(runPipeline)
+MERGE (exampleBoundary)-[:TESTS]->(callGemArc)
+MERGE (exampleBoundary)-[:TESTS]->(checkGemArcStatus)
+MERGE (exampleBoundary)-[:TESTS]->(healthEndpoint)
+MERGE (checkingHealth)-[:TESTS]->(:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})
+MERGE (checkingHealth)-[:TESTS]->(checkGemArcStatus)
+MERGE (checkingHealth)-[:TESTS]->(healthEndpoint)"""
 
 LEGACY_TEST_END = """    expect(fetchMock).toHaveBeenCalledWith("/api/gemarc", { method: "GET" });
   });
@@ -531,6 +549,23 @@ TEST_END = """    expect(fetchMock).toHaveBeenCalledWith("/api/gemarc", { method
     expect(firstRequest.params._meta.source).toBe("remote");
   });
 });
+"""
+
+CHECKING_STATE_TEST = """  it("keeps generation disabled and issues no POST while health is checking", async () => {
+    const fetchMock = vi.fn().mockReturnValue(new Promise(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<PrototypePage />);
+
+    const generateButton = screen.getByTestId("prototype-generate");
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith("/api/gemarc", { method: "GET" });
+    });
+    expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("GemArc 检测中");
+    expect(generateButton).toBeDisabled();
+    fireEvent.click(generateButton);
+    expect(gemArcPostCalls(fetchMock)).toHaveLength(0);
+  });
+
 """
 
 PAGE_MARKERS = (
@@ -640,7 +675,7 @@ def set_test_graph(source: str) -> str:
     match, body = found
     if body == TEST_GRAPH_BODY:
         return source
-    if body not in (OLD_TEST_GRAPH_BODY, PREVIOUS_TEST_GRAPH_BODY):
+    if body not in (OLD_TEST_GRAPH_BODY, INTERMEDIATE_TEST_GRAPH_BODY, PREVIOUS_TEST_GRAPH_BODY):
         raise RuntimeError("test Cypher graph drifted from reviewed page interactions")
     updated = (
         "/*\n@" + "cypher schema=1 source_sha256="
@@ -722,6 +757,7 @@ def verify_test() -> None:
         "keeps local generation disabled when local is down and remote is healthy",
         "runs a healthy local GemArc example with local request metadata",
         'firstRequest.params._meta.source).toBe("local")',
+        "keeps generation disabled and issues no POST while health is checking",
         "function mockGemArcHealth(",
     ):
         if marker not in source:
@@ -744,6 +780,17 @@ def verify_test() -> None:
                 'name: "本地 GemArc 示例项目"',
                 'toHaveTextContent("GemArc MCP 在线")',
                 'toHaveTextContent("GemArc MCP 离线")',
+                "expect(generateButton).toBeDisabled();",
+                "fireEvent.click(generateButton);",
+                "expect(gemArcPostCalls(fetchMock)).toHaveLength(0);",
+            ),
+        ),
+        (
+            "keeps generation disabled and issues no POST while health is checking",
+            (
+                "new Promise(() => {})",
+                'fetchMock).toHaveBeenCalledWith("/api/gemarc", { method: "GET" })',
+                'prototype-gemarc-status")).toHaveTextContent("GemArc 检测中")',
                 "expect(generateButton).toBeDisabled();",
                 "fireEvent.click(generateButton);",
                 "expect(gemArcPostCalls(fetchMock)).toHaveLength(0);",
@@ -904,6 +951,20 @@ describe("Prototype example boundary", () => {""",
 """,
             "selected-source health scenarios",
         )
+    if "keeps generation disabled and issues no POST while health is checking" not in source:
+        source = replace_once(
+            source,
+            """    expect(firstRequest.params._meta.source).toBe("local");
+  });
+});
+""",
+            """    expect(firstRequest.params._meta.source).toBe("local");
+  });
+
+""" + CHECKING_STATE_TEST + """});
+""",
+            "unresolved health checking no-POST scenario",
+        )
     source = replace_once(source, "/导出.*未接入/", "/^导出（未接入）$/", "unique export action query")
     return source
 
@@ -919,6 +980,7 @@ def main() -> int:
         return 2
 
     source, newline = read_normalized(PAGE)
+    original_source = source
     if args.apply:
         try:
             for old, new, label in PATCHES:
@@ -958,7 +1020,8 @@ def main() -> int:
                 test_source = transform_test(TEST_SOURCE)
                 TEST.write_bytes(test_source.replace("\n", newline).encode("utf-8"))
                 verify_test()
-            PAGE.write_bytes(source.replace("\n", newline).encode("utf-8"))
+            if source != original_source:
+                PAGE.write_bytes(source.replace("\n", newline).encode("utf-8"))
         except (OSError, RuntimeError) as exc:
             print(f"FAIL: {exc}", file=sys.stderr)
             return 1

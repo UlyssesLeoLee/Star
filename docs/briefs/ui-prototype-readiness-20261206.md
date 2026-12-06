@@ -51,6 +51,12 @@ Codebase Memory project `STAR-D-Star`, stale fast generation `2026-11-15T15:38:2
 - Keep the existing `project=prototype-demo` and selected-source request boundary, preserve the provider proxy/API, and do not touch nav, Team, Settings, or shared i18n.
 - Update `scripts/automation/ui_prototype_readiness.py` so its `--check` verifies source-specific availability, generation gating, both endpoint cases in the focused test, and truthful footer state. Keep the change limited to this lane's page, focused test, automation script, and brief.
 - Re-run automation `--apply`/`--check`, focused Vitest, frontend typecheck, Cypher Graph Guardian, and `git diff --check`; commit as `Ulysses <ulysses@mavis.local>` with `scripts/automation/ui_prototype_readiness.py` in the message. Do not integrate until both review axes pass.
+
+## Follow-up acceptance gap — 2026-12-06
+
+- Add a focused test that leaves `/api/gemarc` health unresolved so the selected endpoint remains in `checking`; assert the status and generate control stay disabled, attempt the UI action, and explicitly assert that no POST pipeline request is issued.
+- Extend `scripts/automation/ui_prototype_readiness.py --check` to require this checking-state no-POST case, with an idempotent `--apply` transformation for the focused test.
+- Update the test's Cypher header for the additional scenario, then run the existing automation, focused Vitest, frontend typecheck, Guardian, and whitespace checks. Keep changes within the four files already owned by this lane.
 ## Independent review remediation verification — 2026-12-06
 
 - Automation apply passed twice; SHA-256 hashes for the page and focused test were unchanged by the second apply. Check passed with the selected-source readiness and footer assertions.
@@ -58,3 +64,13 @@ Codebase Memory project `STAR-D-Star`, stale fast generation `2026-11-15T15:38:2
 - Frontend typecheck passed.
 - Cypher Graph Guardian changed-file stamp passed for 3 source files.
 - Git diff whitespace check passed. GemArc health and pipeline responses are mocked; no live provider request was made.
+
+## Follow-up verification result — 2026-12-06
+
+- Two consecutive py -3 scripts/automation/ui_prototype_readiness.py --apply runs passed. The second run left the page and focused test SHA-256 hashes unchanged; page.tsx has no diff.
+- py -3 scripts/automation/ui_prototype_readiness.py --check passed.
+- Focused Vitest passed: 1 file, 5 tests. The added case leaves the health GET unresolved, verifies the checking status and disabled generation button, attempts the button action, and confirms zero POST requests.
+- pnpm run typecheck passed.
+- Cypher Graph Guardian --changed --stamp passed for 2 source files.
+- git diff --check passed with exit code 0. Git printed its CRLF normalization warning for this brief; no whitespace errors were reported.
+- The test uses an unresolved mocked health response; no live GemArc provider request was made.
