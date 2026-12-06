@@ -1,3 +1,14 @@
+/*
+@cypher schema=1 source_sha256=48c446b9b537de588043947e3f6f94d16c882e1c9fa307812125601b8442c756
+MERGE (self:File {path:"frontend/src/components/refactor/AddRefactorCardsDialog.tsx"})
+MERGE (component:Symbol {id:"frontend/src/components/refactor/AddRefactorCardsDialog.tsx::AddRefactorCardsDialog",kind:"component"})
+MERGE (createPortal:ExternalService {name:"react-dom/createPortal"})
+MERGE (appMain:Symbol {id:"frontend/src/components/AppShell.tsx::app-main",kind:"element"})
+MERGE (self)-[:DEFINES]->(component)
+MERGE (component)-[:CALLS]->(createPortal)
+MERGE (component)-[:READS]->(appMain)
+@endcypher
+*/
 "use client";
 
 // =====================================================================
@@ -8,6 +19,7 @@
 // =====================================================================
 
 import { useEffect, useRef, useState, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { clsx } from "clsx";
 import { Plus, X, Check } from "lucide-react";
 import { useTranslation, useStatusLabel } from "@/lib/i18n";
@@ -30,6 +42,11 @@ export function AddRefactorCardsDialog({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
   const ref = useRef<HTMLDivElement>(null);
+  const [portalRoot, setPortalRoot] = useState<{ target: HTMLElement; inAppMain: boolean } | null>(null);
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setPortalRoot({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
   const statusLabel = useStatusLabel("workItem", "done");
 
   // 排除已在 round
@@ -82,20 +99,32 @@ export function AddRefactorCardsDialog({
     onClose();
   };
 
-  if (!open) return null;
+  if (!open || !portalRoot) return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      className={clsx(
+        "z-50 flex min-h-0 min-w-0 bg-black/60 backdrop-blur-sm p-3 sm:p-4",
+        portalRoot.inAppMain ? "absolute inset-0" : "fixed inset-0 items-center justify-center",
+      )}
       data-testid="refactor-add-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="refactor-add-dialog-title"
     >
       <div
         ref={ref}
-        className="card w-[min(640px,90vw)] max-h-[80vh] flex flex-col border-accent/40 shadow-[0_8px_40px_rgba(0,0,0,0.5)]"
+        data-testid="refactor-add-panel"
+        className={clsx(
+          "card flex min-h-0 flex-col overflow-hidden border-accent/40 shadow-[0_8px_40px_rgba(0,0,0,0.5)]",
+          portalRoot.inAppMain
+            ? "h-full w-full max-w-none"
+            : "h-[min(88vh,860px)] w-[min(94vw,1200px)] max-w-full",
+        )}
       >
         <div className="flex items-center justify-between mb-3 pb-2 border-b border-line">
           <div>
-            <div className="text-sm font-bold">{t.refactor.addCardsTitle}</div>
+            <div id="refactor-add-dialog-title" className="text-sm font-bold">{t.refactor.addCardsTitle}</div>
             <div className="text-[10px] font-mono text-ink-mute mt-0.5">
               {available.length} available · {selected.size} selected
             </div>
@@ -120,7 +149,7 @@ export function AddRefactorCardsDialog({
         />
 
         {/* 列表 */}
-        <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 min-h-[200px] max-h-[50vh]">
+        <div data-testid="refactor-add-list" className="min-h-0 flex-1 overflow-y-auto space-y-1.5 pr-1">
           {filtered.length === 0 ? (
             <div className="text-center py-12">
               <div className="text-xs font-mono text-ink-mute">
@@ -197,6 +226,7 @@ export function AddRefactorCardsDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    portalRoot.target,
   );
 }

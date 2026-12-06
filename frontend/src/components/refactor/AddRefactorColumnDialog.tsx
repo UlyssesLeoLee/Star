@@ -1,3 +1,14 @@
+/*
+@cypher schema=1 source_sha256=0799b6e2c69a17da7f09d3b537889df25ad62bc26b851e3f4bd077c148eab896
+MERGE (self:File {path:"frontend/src/components/refactor/AddRefactorColumnDialog.tsx"})
+MERGE (component:Symbol {id:"frontend/src/components/refactor/AddRefactorColumnDialog.tsx::AddRefactorColumnDialog",kind:"component"})
+MERGE (createPortal:ExternalService {name:"react-dom/createPortal"})
+MERGE (appMain:Symbol {id:"frontend/src/components/AppShell.tsx::app-main",kind:"element"})
+MERGE (self)-[:DEFINES]->(component)
+MERGE (component)-[:CALLS]->(createPortal)
+MERGE (component)-[:READS]->(appMain)
+@endcypher
+*/
 "use client";
 
 // =====================================================================
@@ -13,6 +24,7 @@
 // =====================================================================
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { clsx } from "clsx";
 import { Plus, X, Info } from "lucide-react";
 import { useTranslation } from "@/lib/i18n";
@@ -35,6 +47,11 @@ export function AddRefactorColumnDialog({
   const [error, setError] = useState<string | null>(null);
   const statusRef = useRef<HTMLInputElement>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const [portalRoot, setPortalRoot] = useState<{ target: HTMLElement; inAppMain: boolean } | null>(null);
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setPortalRoot({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
 
   useEffect(() => {
     if (open) {
@@ -88,10 +105,13 @@ export function AddRefactorColumnDialog({
     onClose();
   };
 
-  if (!open) return null;
-  return (
+  if (!open || !portalRoot) return null;
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      className={clsx(
+        "z-50 flex min-h-0 min-w-0 bg-black/60 backdrop-blur-sm p-3 sm:p-4",
+        portalRoot.inAppMain ? "absolute inset-0" : "fixed inset-0 items-center justify-center",
+      )}
       data-testid="add-refactor-column-dialog"
       role="dialog"
       aria-modal="true"
@@ -99,7 +119,13 @@ export function AddRefactorColumnDialog({
     >
       <div
         ref={ref}
-        className="card w-[min(440px,90vw)] border-accent/40 shadow-[0_8px_40px_rgba(0,0,0,0.5)]"
+        data-testid="add-refactor-column-panel"
+        className={clsx(
+          "card min-h-0 overflow-y-auto border-accent/40 shadow-[0_8px_40px_rgba(0,0,0,0.5)]",
+          portalRoot.inAppMain
+            ? "h-full w-full max-w-none"
+            : "h-[min(88vh,860px)] w-[min(94vw,1200px)] max-w-full",
+        )}
       >
         <div className="flex items-center justify-between mb-3 pb-2 border-b border-line">
           <div className="flex items-center gap-2">
@@ -198,6 +224,7 @@ export function AddRefactorColumnDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    portalRoot.target,
   );
 }
