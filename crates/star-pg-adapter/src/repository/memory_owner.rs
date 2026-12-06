@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=8a5b3de16196366d665b6001d1b992b9c33aec4dcc971357df12ee78f900623a
+@cypher schema=1 source_sha256=b8a8d1d34a860643b159810f197fbab2e3b6d1c7f953553d4daacfb658a4bf93
 MERGE (self:File {path:"crates/star-pg-adapter/src/repository/memory_owner.rs"})
 MERGE (storageError:Type {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::MemoryOwnerStorageError",kind:"enum"})
 MERGE (repository:Type {id:"crates/star-pg-adapter/src/repository/memory_owner.rs::PgMemoryOwnerRepository",kind:"struct"})
@@ -51,6 +51,7 @@ MERGE (tests)-[:DEFINES]->(newRequestCase)
 MERGE (tests)-[:DEFINES]->(countReuseAudits)
 MERGE (tests)-[:DEFINES]->(promotionReplayTest)
 MERGE (tests)-[:DEFINES]->(concurrentPromotionTest)
+MERGE (append)-[:USES_TYPE]->(operationReceipt:Type {id:"crates/star-memory/src/contracts.rs::MemoryOperationReceiptV1",kind:"struct"})
 MERGE (append)-[:READS]->(candidate:Table {id:"memory.user_global_candidate"})
 MERGE (append)-[:READS]->(receipt:Table {id:"memory.user_global_operation_receipt"})
 MERGE (append)-[:READS]->(revision:Table {id:"memory.user_global_preference_revision"})
@@ -848,7 +849,7 @@ mod tests {
     #[test]
     fn candidate_expiry_is_rechecked_at_precommit_validation() {
         let now_ms = 1_000;
-        let case = test_case(now_ms);
+        let mut case = test_case(now_ms);
         for expires_at_ms in [now_ms - 1, now_ms] {
             assert!(matches!(
                 validate_candidate_before_commit(
@@ -869,6 +870,18 @@ mod tests {
             now_ms,
         )
         .is_ok());
+
+        case.authorization.valid_until_ms = now_ms - 1;
+        assert!(matches!(
+            validate_candidate_before_commit(
+                now_ms + 1,
+                &case.authorization,
+                &case.confirmation,
+                &case.revision,
+                now_ms,
+            ),
+            Err(MemoryOwnerStorageError::AuthorizationUnavailable)
+        ));
     }
 
     struct PgTestCase {
