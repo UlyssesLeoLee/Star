@@ -28,3 +28,17 @@ Keep the Prototype page and its real GemArc example pipeline, while making its s
 ## Review context
 
 Codebase Memory project `STAR-D-Star`, stale fast generation `2026-11-15T15:38:24Z`. `PrototypePage` search returned the route component (`has_more=false`); outbound trace found `callGemArc` by LSP at confidence 0.95. A broad GemArc route search was truncated (`has_more=true`), so the parent narrowed to exact POST/GET snippets. Coverage marks `page.tsx` and `/api/gemarc/route.ts` as `metadata_changed`; the direct sources were read. They show a real allowlisted GemArc proxy with env-only remote credentials, but the UI always sends `project: "prototype-demo"`; `branch` only selects the local GemArc endpoint. Static preview/context/version data are fixed, and several visible controls have no handler or only navigate without persisting an association.
+
+## Dispatch and verification notes
+
+- Keep the existing real GemArc proxy and example generation path intact; label fixed preview/context/version data and disable every unhandled attachment, export, share, template, or interactive-preview control.
+- The deterministic automation file is already present as an untracked partial result. Preserve and complete it; add its own valid Cypher header, keep edits idempotent, and report `--apply`/`--check` output.
+- Add/update the focused page test and reconcile source/test graph headers. Run focused Vitest, frontend typecheck, Guardian, and `git diff --check` before committing only the registered page, page test, script, and brief.
+
+## Verification result
+
+- `py -3 scripts/automation/ui_prototype_readiness.py --apply` and `--check`: PASS.
+- `pnpm exec vitest run 'src/app/(app)/prototype/page.test.tsx'`: 1 test passed. It checks the mock health endpoint, disables unconnected actions, and confirms the six generated GemArc calls keep `project=prototype-demo`.
+- `pnpm run typecheck`: PASS.
+- Cypher Graph Guardian `--changed --stamp`: PASS for the page, page test, and automation script.
+- The GemArc test uses a stubbed `/api/gemarc` response; no live remote GemArc request was made.
