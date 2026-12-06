@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=ccbd684210b3d87fab0b10457f12a8974a059f50fe48596519b2a64c39b8ebd2
+@cypher schema=1 source_sha256=7af8710973613c876710124ff48c2f993a9ee080a7f892dfd5894a69c04284ee
 MERGE (self:File {path:"frontend/src/app/worktree/[id]/group/page.tsx"})
 MERGE (page:Function {name:"GroupWorkspacePage", language:"typescript", visibility:"public"})
 MERGE (resolveTaskCliUiState:Function {name:"resolveTaskCliUiState", language:"typescript", visibility:"public"})
@@ -15,6 +15,11 @@ MERGE (resolveAppId)-[:CALLS]->(isAppId)
 MERGE (page)-[:CALLS]->(resolveAppId)
 MERGE (page)-[:CALLS]->(appHref)
 MERGE (page)-[:CALLS]->(resolveTaskCliUiState)
+MERGE (createPortal:Symbol {name:"react-dom.createPortal",kind:"function"})
+MERGE (taskSubwindowPortalTarget:Symbol {id:"frontend/src/app/worktree/[id]/group/page.tsx::GroupWorkspacePage.taskSubwindowPortalTarget",kind:"state"})
+MERGE (self)-[:IMPORTS]->(createPortal)
+MERGE (page)-[:CALLS]->(createPortal)
+MERGE (page)-[:USES]->(taskSubwindowPortalTarget)
 MERGE (page)-[:USES]->(legacyAppCanonicalization)
 MERGE (projectNav:Symbol {id:"frontend/src/components/nav/ProjectNavigation.tsx::ProjectNavigation",kind:"component"})
 MERGE (navigationState:Symbol {id:"frontend/src/lib/nav/navStore.ts::useNavStore",kind:"hook"})
@@ -439,6 +444,7 @@ CREATE (file)-[:CONTAINS]->(closeTaskCard),
 "use client";
 
 import { use as ReactUse, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -703,6 +709,13 @@ const VMODEL_STATUS_LABEL_ZH: Record<WorkItemStatus, string> = {
 
 export default function GroupWorkspacePage({ params }: PageProps) {
   const { id: worktreeId } = ReactUse(params);
+  const [taskSubwindowPortalTarget, setTaskSubwindowPortalTarget] =
+    useState<HTMLElement | null | undefined>(undefined);
+  useEffect(() => {
+    setTaskSubwindowPortalTarget(
+      document.querySelector<HTMLElement>('[data-testid="app-main"]'),
+    );
+  }, []);
   const router = useRouter();
   const searchParams = useSearchParams();
   const scope: ChatScope = searchParams.get("scope") === "GLOBAL" ? "GLOBAL" : "WORKTREE";
@@ -2901,9 +2914,13 @@ export default function GroupWorkspacePage({ params }: PageProps) {
             </div>
           )}
 
-          {selectedTask && currentWorkItemId && (
-            <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/65 p-3 backdrop-blur-sm md:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) closeTaskCard(); }}>
-            <section role="dialog" aria-modal="true" aria-labelledby="task-subwindow-title" className="max-h-[92vh] w-full max-w-[1180px] overflow-y-auto rounded-xl border border-line bg-bg p-4 shadow-2xl md:p-5" data-testid="task-card-subwindow">
+          {selectedTask && currentWorkItemId && taskSubwindowPortalTarget !== undefined && (() => {
+            const overlayClass = taskSubwindowPortalTarget
+              ? "absolute inset-0 z-[70] flex bg-black/65 backdrop-blur-sm"
+              : "fixed inset-0 z-[70] flex bg-black/65 backdrop-blur-sm";
+            const overlay = (
+              <div className={overlayClass} onMouseDown={(event) => { if (event.target === event.currentTarget) closeTaskCard(); }}>
+            <section role="dialog" aria-modal="true" aria-labelledby="task-subwindow-title" className="flex h-full w-full min-h-0 max-w-none flex-col overflow-y-auto rounded-xl border border-line bg-bg p-4 shadow-2xl md:p-5" data-testid="task-card-subwindow">
             <div className="space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div><div className="mb-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-ink-mute">任务子窗口 · 当前 Worktree 上下文</div><h2 id="task-subwindow-title" className="text-lg font-semibold">{selectedTask.key} · {selectedTask.title}</h2></div>
@@ -3099,7 +3116,11 @@ export default function GroupWorkspacePage({ params }: PageProps) {
             </div>
             </section>
             </div>
-          )}
+            );
+            return taskSubwindowPortalTarget
+              ? createPortal(overlay, taskSubwindowPortalTarget)
+              : overlay;
+          })()}
 
           {currentApp === "canvas" && (
             <div className="space-y-3">
