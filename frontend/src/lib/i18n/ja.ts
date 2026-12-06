@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=63ba19f210aef54803c34d8418734e1183d36c6acde916229349258cce99ea5c
+@cypher schema=1 source_sha256=99e7f1ef86e86fa95788247e3d2d0276d725096a47f8a3af36d3a04789fea9d1
 MERGE (self:File {path:"frontend/src/lib/i18n/ja.ts"})
 MERGE (dictionary:File {path:"frontend/src/lib/i18n/dictionary.ts"})
 MERGE (self)-[:IMPORTS]->(dictionary)
@@ -191,7 +191,7 @@ export const ja: Dictionary = {
     availabilityNote: "一部の機能は接続待ちです。利用範囲は各ページの権限と接続状態を確認してください。",
     groups: {
       tasks: { label: "プロジェクトとタスク", description: "プロジェクト · 看板 · スプリント" },
-      canvas: { label: "キャンバスとファイル", description: "キャンバス · ファイル共同作業" },
+      canvas: { label: "キャンバスとファイル", description: "キャンバス · ファイル共同作業 · プロトタイプ" },
       execution: { label: "ワークフロー", description: "フロー定義と状態遷移" },
       analytics: { label: "分析", description: "指標とレポート" },
       agents: { label: "チームと協働", description: "チーム · Agent · 受信箱" },

@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=8a8e40724c0d07f0ad938ef5af72191839a942cd44cf77f907791e1dd2190432
+@cypher schema=1 source_sha256=687159308470569a6f716c02fb0870a3fe86bf1763318daa217ec1a8e8d5d830
 MERGE (self:File {path:"frontend/src/lib/i18n/en.ts"})
 MERGE (dictionary:File {path:"frontend/src/lib/i18n/dictionary.ts"})
 MERGE (self)-[:IMPORTS]->(dictionary)
@@ -190,7 +190,7 @@ export const en: Dictionary = {
     availabilityNote: "Some capabilities still need integration; check each page for access and connection status.",
     groups: {
       tasks: { label: "Projects & Tasks", description: "Projects · Board · Sprint" },
-      canvas: { label: "Canvas & Files", description: "Canvas · File collaboration" },
+      canvas: { label: "Canvas & Files", description: "Canvas · File collaboration · Prototype" },
       execution: { label: "Workflow", description: "Flow definitions and transitions" },
       analytics: { label: "Analytics", description: "Metrics and reports" },
       agents: { label: "Teams & Collaboration", description: "Team · Agents · Inbox" },

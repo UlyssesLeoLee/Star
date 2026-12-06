@@ -1,13 +1,15 @@
 /*
-@cypher schema=1 source_sha256=1193eddb17a565f468535f3a5f2e6151e1f715de7bc84d0d02d99d5bf975ade0
+@cypher schema=1 source_sha256=fa448dee7f2d0699177ef8b76e34af93fc8a3f041fe0ff9a5be63e9019577bee
 MERGE (self:File {path:"frontend/src/lib/nav/registry.ts"})
 MERGE (allModules:Symbol {id:"frontend/src/lib/nav/registry.ts::ALL_MODULES",kind:"constant"})
 MERGE (matrixGroups:Symbol {id:"frontend/src/lib/nav/registry.ts::MODULE_GROUPS",kind:"constant"})
+MERGE (navGroups:Symbol {id:"frontend/src/lib/nav/registry.ts::NAV_GROUPS",kind:"constant"})
 MERGE (matrixIds:Symbol {id:"frontend/src/lib/nav/registry.ts::matrixModuleIds",kind:"constant"})
 MERGE (matrixModules:Symbol {id:"frontend/src/lib/nav/registry.ts::MATRIX_MODULES",kind:"constant"})
 MERGE (matrixAliases:Symbol {id:"frontend/src/lib/nav/registry.ts::MATRIX_SEARCH_ALIASES",kind:"constant"})
 MERGE (self)-[:DEFINES]->(allModules)
 MERGE (self)-[:DEFINES]->(matrixGroups)
+MERGE (self)-[:DEFINES]->(navGroups)
 MERGE (self)-[:DEFINES]->(matrixIds)
 MERGE (self)-[:DEFINES]->(matrixModules)
 MERGE (self)-[:DEFINES]->(matrixAliases)
@@ -522,7 +524,7 @@ export const NAV_GROUPS: Record<NavGroupId, string[]> = {
   // 项目与工作流类
   project: ["projects", "issues", "worktree", "review"],
   // 视图: 保留的子视图与专项看板
-  view: ["timeline", "backlog", "refactor"],
+  view: ["timeline", "backlog", "refactor", "prototype"],
   // 管理 → 组织
   "admin-org": ["team"],
   // 管理 → 集成

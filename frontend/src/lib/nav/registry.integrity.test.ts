@@ -1,25 +1,44 @@
 /*
-@cypher schema=1 source_sha256=c99eea4e2c425be64c0b6ca0d42c88f864906d1794aa91bd22330a08ae88f5c8
+@cypher schema=1 source_sha256=970e49d1cd3c5bfb8ac109cc956555093355b2b9cc327ca4551854a7fadd300c
 MERGE (self:File {path:"frontend/src/lib/nav/registry.integrity.test.ts"})
 MERGE (hrefs:Symbol {id:"frontend/src/lib/nav/registry.integrity.test.ts::every_registry_href_resolves_to_a_real_route",kind:"test"})
 MERGE (dupes:Symbol {id:"frontend/src/lib/nav/registry.integrity.test.ts::registry_has_no_duplicate_ids_or_codes",kind:"test"})
 MERGE (matrix:Symbol {id:"frontend/src/lib/nav/registry.integrity.test.ts::matrix_catalog_is_curated_and_preserves_legacy_entries",kind:"test"})
+MERGE (prototypeNavigation:Symbol {id:"frontend/src/lib/nav/registry.integrity.test.ts::prototype_has_sidebar_and_localized_matrix_coverage",kind:"test"})
 MERGE (registry:File {path:"frontend/src/lib/nav/registry.ts"})
+MERGE (english:File {path:"frontend/src/lib/i18n/en.ts"})
+MERGE (japanese:File {path:"frontend/src/lib/i18n/ja.ts"})
+MERGE (chinese:File {path:"frontend/src/lib/i18n/zh-CN.ts"})
+MERGE (navGroups:Symbol {id:"frontend/src/lib/nav/registry.ts::NAV_GROUPS",kind:"constant"})
+MERGE (matrixGroups:Symbol {id:"frontend/src/lib/nav/registry.ts::MODULE_GROUPS",kind:"constant"})
 MERGE (self)-[:DEFINES]->(hrefs)
 MERGE (self)-[:DEFINES]->(dupes)
 MERGE (self)-[:DEFINES]->(matrix)
+MERGE (self)-[:DEFINES]->(prototypeNavigation)
 MERGE (self)-[:IMPORTS]->(registry)
+MERGE (self)-[:IMPORTS]->(english)
+MERGE (self)-[:IMPORTS]->(japanese)
+MERGE (self)-[:IMPORTS]->(chinese)
 MERGE (matrix)-[:TESTS]->(registry)
+MERGE (prototypeNavigation)-[:TESTS]->(registry)
+MERGE (prototypeNavigation)-[:TESTS]->(english)
+MERGE (prototypeNavigation)-[:TESTS]->(japanese)
+MERGE (prototypeNavigation)-[:TESTS]->(chinese)
+MERGE (prototypeNavigation)-[:TESTS]->(navGroups)
+MERGE (prototypeNavigation)-[:TESTS]->(matrixGroups)
 @endcypher
 */
 // per 2026-11-12 用户发令 (导航完善): 每个导航按钮必须指向真实存在的路由。
 // 该测试 fs 扫描 src/app 下所有 page.tsx, 校验 ALL_MODULES 每个 href
 // (剥离 query; 支持 [param] 动态段) 都能解析到真实路由 — 防止再出现
 // /settings/developer 这类 404 死链。
+import { en } from "../i18n/en";
+import { ja } from "../i18n/ja";
+import { zhCN } from "../i18n/zh-CN";
 import { describe, it, expect } from "vitest";
 import { readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { ALL_MODULES, MATRIX_MODULES, MATRIX_SEARCH_ALIASES, MATRIX_SEARCH_KEYWORDS, MODULE_GROUPS, MODULE_MAP } from "./registry";
+import { ALL_MODULES, MATRIX_MODULES, MATRIX_SEARCH_ALIASES, MATRIX_SEARCH_KEYWORDS, MODULE_GROUPS, MODULE_MAP, NAV_GROUPS } from "./registry";
 
 function collectRoutes(dir: string, prefix = ""): string[] {
   const routes: string[] = [];
@@ -46,6 +65,15 @@ function routeMatches(route: string, pathname: string): boolean {
 }
 
 describe("导航 registry 完整性 (per 2026-11-12 用户发令)", () => {
+  it("prototype has sidebar and localized matrix coverage", () => {
+    const canvasGroup = MODULE_GROUPS.find((group) => group.id === "canvas");
+    expect(canvasGroup?.tabs).toContain("prototype");
+    expect(NAV_GROUPS.view).toContain("prototype");
+    expect(en.appMatrix.groups.canvas.description).toContain("Prototype");
+    expect(ja.appMatrix.groups.canvas.description).toContain("プロトタイプ");
+    expect(zhCN.appMatrix.groups.canvas.description).toContain("原型");
+  });
+
   it("every registry href resolves to a real route", () => {
     const routes = collectRoutes(join(process.cwd(), "src", "app"));
     expect(routes.length).toBeGreaterThan(20); // sanity
