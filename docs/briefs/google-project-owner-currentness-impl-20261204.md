@@ -64,3 +64,12 @@ AC-GTA-01..13 and Project Owner production acceptance remain OPEN/NOT_RUN until 
 - The migration is authored but not applied. Existing Projects are not backfilled, and no trusted provisioning/grant workflow is included here. Target PostgreSQL/Neon role grants, RLS behavior, migration execution, and concurrency/revocation evidence are NOT_RUN.
 - No local `psql` or `sqlfluff` executable is available, so migration syntax parsing was NOT_RUN; the SQL was source-reviewed only.
 - No real Google OAuth or browser E2E was run. AC-GTA-01..13 remain OPEN/NOT_RUN.
+
+## Review remediation evidence (2026-12-06)
+
+- Corrected the W/T/M finding in the migration: `owner_bootstrap_event` and `project_identity_key` are Transaction facts (T), not Master rows without SCD2. Both reject UPDATE/DELETE and are under `ENABLE + FORCE ROW LEVEL SECURITY`; `project_identity_key` insertion appends a `project_created` audit event in the same transaction.
+- Bootstrap readiness is now derived from the latest immutable event. The migration inserts no synthetic bootstrap event: an empty event table continues to map to `BootstrapRequired` and fail closed. Every persisted bootstrap event requires an actor and correlation ID; generation inserts are serialized with a transaction advisory lock and must advance by exactly one.
+- A read-only standards follow-up found no RLS bypass in the identity audit trigger: it runs with invoker permissions, so absent tenant context or audit insertion permission rolls the identity insert back. Production grants remain undefined; do not grant runtime roles unrestricted direct `INSERT` on the audit table. Target-role behavior still needs database verification.
+- Focused Rust 1.99.1 checks after the remediation: `cargo +1.99.1 test -p domain-project --lib project_owner::tests --locked -j 4` passed (7/7) and `cargo +1.99.1 test -p star-api-rest --lib project_owner_error_tests --locked -j 4` passed (4/4). Existing workspace warnings remain.
+- CypherGraph Guardian passed for the changed Rust source. The SQL Cypher header digest was recomputed and `validate_file` passed for the migration. `git diff --check` passed. These checks do not parse or execute the SQL migration.
+- No PostgreSQL/Neon database was available for migration, RLS, grant, or concurrent-generation verification. Google OAuth/browser acceptance, trusted bootstrap/backfill, owner-fenced downstream writes, and the previously reported legacy membership reads remain OPEN/NOT_RUN. CodeGraph MCP and coverage calls returned `Transport closed`, so graph coverage is UNKNOWN.

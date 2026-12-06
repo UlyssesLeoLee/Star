@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=42a355ec55901a4cf3c7922d2692473508c5df8a927e024eb309ae80597e936b
+@cypher schema=1 source_sha256=84f4fa5ff9089d463c4a94058eabfd7f6a6b4486b6b5495089bf79d12ca90836
 MERGE (self:File {path:"crates/star-pg-adapter/src/repository/project_owner.rs"})
 MERGE (domain_owner:File {path:"crates/domain-project/src/project_owner.rs"})
 MERGE (repo:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::PgProjectOwnerRepository",kind:"struct"})
@@ -17,7 +17,7 @@ MERGE (positive:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.
 MERGE (cursor:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberCursorV1",kind:"struct"})
 MERGE (cursor_new:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberCursorV1.new",kind:"method"})
 MERGE (cursor_current:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberCursorV1.matches_current",kind:"method"})
-MERGE (bootstrap_table:Table {id:"project_owner.owner_bootstrap_state"})
+MERGE (bootstrap_event:Table {id:"project_owner.owner_bootstrap_event"})
 MERGE (identity:Table {id:"project_owner.project_identity_revision"})
 MERGE (authorization:Table {id:"project_owner.project_authorization_revision"})
 MERGE (tests:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::tests",kind:"module"})
@@ -44,7 +44,7 @@ MERGE (authorize)-[:CALLS]->(bootstrap_check)
 MERGE (projects)-[:CALLS]->(bootstrap_check)
 MERGE (members)-[:CALLS]->(bootstrap_check)
 MERGE (bootstrap_check)-[:CALLS]->(bootstrap_status)
-MERGE (bootstrap_check)-[:READS]->(bootstrap_table)
+MERGE (bootstrap_check)-[:READS]->(bootstrap_event)
 MERGE (members)-[:USES_TYPE]->(cursor)
 MERGE (members)-[:CALLS]->(cursor_new)
 MERGE (members)-[:CALLS]->(cursor_current)
@@ -392,7 +392,7 @@ async fn ensure_bootstrap_ready(
     tx: &mut Transaction<'_, Postgres>,
 ) -> Result<(), ProjectOwnerPortError> {
     let status = sqlx::query_scalar::<_, String>(
-        "SELECT status FROM project_owner.owner_bootstrap_state WHERE singleton = TRUE",
+        "SELECT status FROM project_owner.owner_bootstrap_event ORDER BY generation DESC LIMIT 1",
     )
     .fetch_optional(&mut **tx)
     .await

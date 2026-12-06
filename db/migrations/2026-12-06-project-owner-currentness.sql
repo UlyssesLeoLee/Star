@@ -1,3 +1,29 @@
+-- @cypher schema=1 source_sha256=440ecc681ea6780e53e32680a50e7c43921e6c37fb51d77fabc623dfd44f2d6b
+-- MERGE (self:File {path:"db/migrations/2026-12-06-project-owner-currentness.sql"})
+-- MERGE (bootstrap:Table {id:"project_owner.owner_bootstrap_event"})
+-- MERGE (identity_key:Table {id:"project_owner.project_identity_key"})
+-- MERGE (identity_revision:Table {id:"project_owner.project_identity_revision"})
+-- MERGE (authorization_revision:Table {id:"project_owner.project_authorization_revision"})
+-- MERGE (repository_revision:Table {id:"project_owner.repository_association_revision"})
+-- MERGE (audit:Table {id:"project_owner.project_audit_event"})
+-- MERGE (immutable_guard:Symbol {id:"project_owner.reject_immutable_fact_mutation",kind:"function"})
+-- MERGE (versioned_guard:Symbol {id:"project_owner.reject_versioned_fact_mutation",kind:"function"})
+-- MERGE (identity_audit:Symbol {id:"project_owner.audit_project_identity_key_creation",kind:"function"})
+-- MERGE (bootstrap_order:Symbol {id:"project_owner.require_next_bootstrap_generation",kind:"function"})
+-- MERGE (self)-[:DEFINES]->(bootstrap)
+-- MERGE (self)-[:DEFINES]->(identity_key)
+-- MERGE (self)-[:DEFINES]->(identity_revision)
+-- MERGE (self)-[:DEFINES]->(authorization_revision)
+-- MERGE (self)-[:DEFINES]->(repository_revision)
+-- MERGE (self)-[:DEFINES]->(audit)
+-- MERGE (self)-[:DEFINES]->(immutable_guard)
+-- MERGE (self)-[:DEFINES]->(versioned_guard)
+-- MERGE (self)-[:DEFINES]->(identity_audit)
+-- MERGE (self)-[:DEFINES]->(bootstrap_order)
+-- MERGE (identity_audit)-[:WRITES]->(audit)
+-- MERGE (bootstrap_order)-[:READS]->(bootstrap)
+-- @endcypher
+
 -- Canonical Project identity and per-actor current authorization facts.
 -- This migration intentionally does not backfill permission.project_role_binding:
 -- that legacy table has no FK to a canonical Project identity and cannot establish
@@ -6,35 +32,61 @@
 -- role assignments remain OPEN pending the target database contract.
 --
 -- W/T/M classification:
---   M: owner_bootstrap_state, project_identity_key, project_identity_revision,
---      project_authorization_revision, repository_association_revision (SCD2).
---   T: project_audit_event (append-only audit fact).
+--   M: project_identity_revision, project_authorization_revision,
+--      repository_association_revision (SCD2).
+--   T: owner_bootstrap_event, project_identity_key, project_audit_event (append-only facts).
 --   W: none; no short-lived operational/work table is introduced.
 
 CREATE SCHEMA IF NOT EXISTS project_owner;
 
 -- Bootstrap is intentionally pending because no trusted legacy Project inventory
--- or authorization source has been selected. Empty owner tables are not proof that
--- the canonical owner has been initialized.
-CREATE TABLE project_owner.owner_bootstrap_state (
-    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton IS TRUE),
+-- or authorization source has been selected. No synthetic event is seeded: an
+-- empty event table is interpreted as BootstrapRequired and fails closed.
+CREATE TABLE project_owner.owner_bootstrap_event (
+    event_id UUID PRIMARY KEY DEFAULT gen_random_uuid()
+        CHECK (event_id <> '00000000-0000-0000-0000-000000000000'),
+    generation BIGINT NOT NULL UNIQUE CHECK (generation > 0),
+    actor_id UUID NOT NULL CHECK (actor_id <> '00000000-0000-0000-0000-000000000000'),
     status TEXT NOT NULL CHECK (status IN ('bootstrap_required', 'ready')),
     source_revision TEXT,
     completed_at TIMESTAMPTZ,
+    correlation_id UUID NOT NULL
+        CHECK (correlation_id <> '00000000-0000-0000-0000-000000000000'),
+    occurred_at TIMESTAMPTZ NOT NULL DEFAULT transaction_timestamp(),
     CHECK (
         (status = 'bootstrap_required' AND source_revision IS NULL AND completed_at IS NULL)
         OR (status = 'ready' AND source_revision IS NOT NULL AND completed_at IS NOT NULL)
     )
 );
 
-INSERT INTO project_owner.owner_bootstrap_state (singleton, status)
-VALUES (TRUE, 'bootstrap_required')
-ON CONFLICT (singleton) DO NOTHING;
+CREATE OR REPLACE FUNCTION project_owner.require_next_bootstrap_generation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    latest_generation BIGINT;
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtextextended('project_owner.owner_bootstrap_event', 0));
+    SELECT COALESCE(MAX(generation), 0)
+      INTO latest_generation
+      FROM project_owner.owner_bootstrap_event;
+    IF NEW.generation <> latest_generation + 1 THEN
+        RAISE EXCEPTION 'Project Owner bootstrap generation must advance by one'
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER owner_bootstrap_event_generation
+    BEFORE INSERT ON project_owner.owner_bootstrap_event
+    FOR EACH ROW EXECUTE FUNCTION project_owner.require_next_bootstrap_generation();
 
 CREATE TABLE project_owner.project_identity_key (
     tenant_id UUID NOT NULL CHECK (tenant_id <> '00000000-0000-0000-0000-000000000000'),
     project_id UUID NOT NULL CHECK (project_id <> '00000000-0000-0000-0000-000000000000'),
     created_by_actor_id UUID NOT NULL CHECK (created_by_actor_id <> '00000000-0000-0000-0000-000000000000'),
+    correlation_id UUID NOT NULL CHECK (correlation_id <> '00000000-0000-0000-0000-000000000000'),
     created_at TIMESTAMPTZ NOT NULL DEFAULT transaction_timestamp(),
     PRIMARY KEY (tenant_id, project_id)
 );
@@ -132,6 +184,22 @@ CREATE TABLE project_owner.project_audit_event (
         REFERENCES project_owner.project_identity_key (tenant_id, project_id)
 );
 
+CREATE OR REPLACE FUNCTION project_owner.audit_project_identity_key_creation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    INSERT INTO project_owner.project_audit_event (
+        event_id, tenant_id, project_id, actor_id, event_type,
+        owner_api_version, owner_revision, correlation_id, occurred_at
+    ) VALUES (
+        gen_random_uuid(), NEW.tenant_id, NEW.project_id, NEW.created_by_actor_id,
+        'project_created', 1, 1, NEW.correlation_id, NEW.created_at
+    );
+    RETURN NEW;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION project_owner.reject_versioned_fact_mutation()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -162,6 +230,12 @@ $$;
 CREATE TRIGGER project_identity_key_immutable
     BEFORE UPDATE OR DELETE ON project_owner.project_identity_key
     FOR EACH ROW EXECUTE FUNCTION project_owner.reject_immutable_fact_mutation();
+CREATE TRIGGER project_identity_key_creation_audit
+    AFTER INSERT ON project_owner.project_identity_key
+    FOR EACH ROW EXECUTE FUNCTION project_owner.audit_project_identity_key_creation();
+CREATE TRIGGER owner_bootstrap_event_immutable
+    BEFORE UPDATE OR DELETE ON project_owner.owner_bootstrap_event
+    FOR EACH ROW EXECUTE FUNCTION project_owner.reject_immutable_fact_mutation();
 CREATE TRIGGER project_identity_revision_scd2
     BEFORE UPDATE OR DELETE ON project_owner.project_identity_revision
     FOR EACH ROW EXECUTE FUNCTION project_owner.reject_versioned_fact_mutation();
@@ -191,17 +265,17 @@ BEGIN
 END;
 $$;
 
--- Runtime may observe the global readiness bit but receives no mutation policy.
+-- Runtime may observe the latest global bootstrap event but receives no mutation policy.
 -- A future trusted bootstrap operation must be designed and reviewed separately.
-ALTER TABLE project_owner.owner_bootstrap_state ENABLE ROW LEVEL SECURITY;
-ALTER TABLE project_owner.owner_bootstrap_state FORCE ROW LEVEL SECURITY;
-CREATE POLICY owner_bootstrap_state_read
-    ON project_owner.owner_bootstrap_state
+ALTER TABLE project_owner.owner_bootstrap_event ENABLE ROW LEVEL SECURITY;
+ALTER TABLE project_owner.owner_bootstrap_event FORCE ROW LEVEL SECURITY;
+CREATE POLICY owner_bootstrap_event_read
+    ON project_owner.owner_bootstrap_event
     FOR SELECT
-    USING (singleton IS TRUE);
+    USING (TRUE);
 
 COMMENT ON TABLE project_owner.project_identity_key IS
-    'M: immutable canonical Project identity key owned by Project Owner; no backfill is inferred from legacy membership.';
+    'T/append-only: immutable canonical Project identity assignment fact owned by Project Owner; each insert writes a project_created audit event; no backfill is inferred from legacy membership.';
 COMMENT ON TABLE project_owner.project_identity_revision IS
     'M/SCD2: canonical Project identity revisions. Currentness is the open valid_to row.';
 COMMENT ON TABLE project_owner.project_authorization_revision IS
@@ -210,9 +284,9 @@ COMMENT ON TABLE project_owner.repository_association_revision IS
     'M/SCD2: optional 0..N Repository associations; Repository identity remains SCM-owned; default is metadata only.';
 COMMENT ON TABLE project_owner.project_audit_event IS
     'T/append-only: canonical Project identity, authorization, and Repository association owner events.';
+COMMENT ON TABLE project_owner.owner_bootstrap_event IS
+    'T/append-only: global bootstrap readiness history; the highest generation is current and absence/pending state fails Project Owner reads closed.';
 COMMENT ON COLUMN project_owner.project_authorization_revision.authorization_generation IS
     'Monotonic per actor/Project currentness generation; a new grant/revocation must close the old row and append a greater generation.';
 COMMENT ON COLUMN project_owner.repository_association_revision.is_default IS
     'Optional UI selection metadata only; never an ACL or implicit Run binding.';
-COMMENT ON TABLE project_owner.owner_bootstrap_state IS
-    'M/bootstrap control: starts bootstrap_required; missing or pending state fails all Project Owner reads closed until a trusted inventory/backfill protocol exists.';
