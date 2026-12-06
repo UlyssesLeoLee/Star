@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=7af8710973613c876710124ff48c2f993a9ee080a7f892dfd5894a69c04284ee
+@cypher schema=1 source_sha256=831365be4a2e01d33da7a944aa28eac07f2bba362d1f61a79aff39729abf5ba4
 MERGE (self:File {path:"frontend/src/app/worktree/[id]/group/page.tsx"})
 MERGE (page:Function {name:"GroupWorkspacePage", language:"typescript", visibility:"public"})
 MERGE (resolveTaskCliUiState:Function {name:"resolveTaskCliUiState", language:"typescript", visibility:"public"})
@@ -17,9 +17,17 @@ MERGE (page)-[:CALLS]->(appHref)
 MERGE (page)-[:CALLS]->(resolveTaskCliUiState)
 MERGE (createPortal:Symbol {name:"react-dom.createPortal",kind:"function"})
 MERGE (taskSubwindowPortalTarget:Symbol {id:"frontend/src/app/worktree/[id]/group/page.tsx::GroupWorkspacePage.taskSubwindowPortalTarget",kind:"state"})
+MERGE (modalHost:Symbol {id:"frontend/src/app/worktree/[id]/group/page.tsx::GroupTaskCardModalHost",kind:"element"})
+MERGE (groupProjectionHook:Symbol {id:"frontend/src/lib/group/groupProjection.tsx::useWorktreeGroupProjection",kind:"hook"})
+MERGE (groupProjection:Symbol {id:"frontend/src/app/worktree/[id]/group/page.tsx::GroupWorkspacePage.groupProjection",kind:"variable"})
 MERGE (self)-[:IMPORTS]->(createPortal)
+MERGE (self)-[:IMPORTS]->(groupProjectionHook)
 MERGE (page)-[:CALLS]->(createPortal)
+MERGE (page)-[:CALLS]->(groupProjectionHook)
 MERGE (page)-[:USES]->(taskSubwindowPortalTarget)
+MERGE (page)-[:USES]->(groupProjection)
+MERGE (page)-[:CONTAINS]->(modalHost)
+MERGE (taskSubwindowPortalTarget)-[:USES]->(modalHost)
 MERGE (page)-[:USES]->(legacyAppCanonicalization)
 MERGE (projectNav:Symbol {id:"frontend/src/components/nav/ProjectNavigation.tsx::ProjectNavigation",kind:"component"})
 MERGE (navigationState:Symbol {id:"frontend/src/lib/nav/navStore.ts::useNavStore",kind:"hook"})
@@ -711,11 +719,6 @@ export default function GroupWorkspacePage({ params }: PageProps) {
   const { id: worktreeId } = ReactUse(params);
   const [taskSubwindowPortalTarget, setTaskSubwindowPortalTarget] =
     useState<HTMLElement | null | undefined>(undefined);
-  useEffect(() => {
-    setTaskSubwindowPortalTarget(
-      document.querySelector<HTMLElement>('[data-testid="app-main"]'),
-    );
-  }, []);
   const router = useRouter();
   const searchParams = useSearchParams();
   const scope: ChatScope = searchParams.get("scope") === "GLOBAL" ? "GLOBAL" : "WORKTREE";
@@ -1011,6 +1014,15 @@ export default function GroupWorkspacePage({ params }: PageProps) {
   const groupProjection = useWorktreeGroupProjection(worktreeId, currentApp === "canvas", projectionRefreshKey, requestedCanvasId);
   const storeWorktree = worktrees.find((item) => item.id === worktreeId);
   const worktree = groupProjection.mode === "live" ? groupProjection.worktree : storeWorktree;
+
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setTaskSubwindowPortalTarget(
+      appMain
+        ? appMain.querySelector<HTMLElement>('[data-testid="group-task-card-modal-host"]') ?? undefined
+        : null,
+    );
+  }, [groupProjection.mode, worktree?.id]);
 
   // Lane 上下文 (per 2026-11-15: 导航树显示真实 Lane; 无 lane_id 归类时取项目首个 lane)
   const lanes = useStore((s) => s.lanes);
@@ -2706,7 +2718,7 @@ export default function GroupWorkspacePage({ params }: PageProps) {
           />
         </aside>
 
-        <div className="flex min-h-0 min-w-0 flex-col">
+        <div className="relative flex min-h-0 min-w-0 flex-col" data-testid="group-task-card-modal-host">
           <nav aria-label="LANE 应用" className="flex h-11 shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-bg-card/70 px-3 scrollbar-none" data-testid="group-app-navigation">
 
             {visibleGroupApps.map((app) => {
@@ -2920,7 +2932,7 @@ export default function GroupWorkspacePage({ params }: PageProps) {
               : "fixed inset-0 z-[70] flex bg-black/65 backdrop-blur-sm";
             const overlay = (
               <div className={overlayClass} onMouseDown={(event) => { if (event.target === event.currentTarget) closeTaskCard(); }}>
-            <section role="dialog" aria-modal="true" aria-labelledby="task-subwindow-title" className="flex h-full w-full min-h-0 max-w-none flex-col overflow-y-auto rounded-xl border border-line bg-bg p-4 shadow-2xl md:p-5" data-testid="task-card-subwindow">
+            <section role="dialog" aria-modal="false" aria-labelledby="task-subwindow-title" className="flex h-full w-full min-h-0 max-w-none flex-col overflow-y-auto rounded-xl border border-line bg-bg p-4 shadow-2xl md:p-5" data-testid="task-card-subwindow">
             <div className="space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div><div className="mb-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-ink-mute">任务子窗口 · 当前 Worktree 上下文</div><h2 id="task-subwindow-title" className="text-lg font-semibold">{selectedTask.key} · {selectedTask.title}</h2></div>
