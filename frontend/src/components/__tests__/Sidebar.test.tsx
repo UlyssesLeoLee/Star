@@ -1,13 +1,13 @@
 /*
-@cypher schema=1 source_sha256=36dad95a1db6f615adc08688261a161f773236c5592067ca6800201fe4d6f754
+@cypher schema=1 source_sha256=3c070e2c3712901b401a16bb38ab764fc1cf02a68d004ab99abb3012abfa30b6
 MERGE (self:File {path:"frontend/src/components/__tests__/Sidebar.test.tsx"})
 MERGE (sidebar:Symbol {id:"frontend/src/components/Sidebar.tsx::Sidebar",kind:"component"})
 MERGE (matrix:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::AppMatrixDrawer",kind:"component"})
 MERGE (projectViews:Symbol {id:"frontend/src/components/__tests__/Sidebar.test.tsx::keeps the directory mounted and the filter shared between views",kind:"test"})
 MERGE (hover:Symbol {id:"frontend/src/components/__tests__/Sidebar.test.tsx::opens the shortcuts on hover and keeps them outside the Project panels",kind:"test"})
-MERGE (pin:Symbol {id:"frontend/src/components/__tests__/Sidebar.test.tsx::pins a module from the shared picker and removes it from the shortcut list",kind:"test"})
+MERGE (pin:Symbol {id:"frontend/src/components/__tests__/Sidebar.test.tsx::keeps a module available until both navigation destinations are pinned",kind:"test"})
 MERGE (curation:Symbol {id:"frontend/src/components/__tests__/Sidebar.test.tsx::curates the matrix while preserving existing pins",kind:"test"})
-MERGE (groupPin:Symbol {id:"frontend/src/components/__tests__/Sidebar.test.tsx::toggles the group default without confusing another pinned item",kind:"test"})
+MERGE (groupPin:Symbol {id:"frontend/src/components/__tests__/Sidebar.test.tsx::reports a partial group state and pins only missing header tabs",kind:"test"})
 MERGE (matrixLocale:Symbol {id:"frontend/src/components/__tests__/Sidebar.test.tsx::localizes curated matrix content",kind:"test"})
 MERGE (self)-[:IMPORTS]->(sidebar)
 MERGE (self)-[:IMPORTS]->(matrix)
@@ -113,7 +113,7 @@ describe("Sidebar Project navigation", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("pins a module from the shared picker, hides it from matrix, and restores it when removed", () => {
+  it("keeps a module available until both navigation destinations are pinned", () => {
     renderSidebar();
 
     const trigger = screen.getByTestId("sidebar-shortcuts-trigger");
@@ -123,8 +123,12 @@ describe("Sidebar Project navigation", () => {
     fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Prototype" } });
     fireEvent.click(within(dialog).getByTestId("pin-sidebar-prototype"));
     expect(useNavStore.getState().sidebarItemIds).toContain("prototype");
-    // 已添加的模块不再显示在 Matrix 中
-    expect(within(dialog).queryByTestId("pin-sidebar-prototype")).toBeNull();
+    // 两个导航目的地分别管理；只在两处都固定后，模块卡片才从 Matrix 消失。
+    expect(within(dialog).getByTestId("matrix-card-prototype")).toBeVisible();
+    expect(within(dialog).getByTestId("pin-header-prototype")).toBeVisible();
+    fireEvent.click(within(dialog).getByTestId("pin-header-prototype"));
+    expect(useNavStore.getState().headerTabIds).toContain("prototype");
+    expect(within(dialog).queryByTestId("matrix-card-prototype")).toBeNull();
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -133,12 +137,15 @@ describe("Sidebar Project navigation", () => {
     fireEvent.click(screen.getByTestId("sidebar-remove-prototype"));
     expect(screen.queryByTestId("sidebar-item-prototype")).toBeNull();
     expect(useNavStore.getState().sidebarItemIds).not.toContain("prototype");
+    expect(useNavStore.getState().headerTabIds).toContain("prototype");
 
-    // 从导航移除后重新回到 Matrix
+    // 解除侧栏固定后仍保留独立的顶栏固定，并重新出现在 Matrix
     fireEvent.click(screen.getByTestId("sidebar-add-shortcut"));
     const reopened = screen.getByRole("dialog");
     fireEvent.change(within(reopened).getByRole("textbox"), { target: { value: "Prototype" } });
+    expect(within(reopened).getByTestId("matrix-card-prototype")).toBeVisible();
     expect(within(reopened).getByTestId("pin-sidebar-prototype")).toBeVisible();
+    expect(within(reopened).getByTestId("pin-header-prototype")).toBeVisible();
   });
 
   it("curates the matrix while preserving existing pins", () => {
@@ -164,16 +171,18 @@ describe("Sidebar Project navigation", () => {
     expect(useNavStore.getState().headerTabIds).toContain("validation");
   });
 
-  it("toggles the group default without confusing another pinned item", () => {
+  it("reports a partial group state and pins only missing header tabs", () => {
     useNavStore.setState({ headerTabIds: ["team"] });
     renderSidebar();
     fireEvent.click(screen.getByTestId("sidebar-shortcuts-trigger"));
     fireEvent.click(screen.getByTestId("sidebar-add-shortcut"));
     const button = within(screen.getByRole("dialog")).getByTestId("matrix-group-add-agents");
     expect(screen.getByTestId("matrix-group-tab-plugins-settings")).toHaveAttribute("href", "/settings");
-    expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(button).toHaveAttribute("aria-pressed", "mixed");
+    const sidebarPinsBefore = [...useNavStore.getState().sidebarItemIds];
     fireEvent.click(button);
-    expect(useNavStore.getState().headerTabIds).toEqual(["team", "agents"]);
+    expect(useNavStore.getState().headerTabIds).toEqual(["team", "agents", "inbox"]);
+    expect(useNavStore.getState().sidebarItemIds).toEqual(sidebarPinsBefore);
   });
 
   it.each([
