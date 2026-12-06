@@ -1,7 +1,7 @@
 /*
-@cypher schema=1 source_sha256=d1abf47c908a7ca52fafba9000c6456706f8e02af63ad592d8a9ab48e8bcf5c6
+@cypher schema=1 source_sha256=d93823df73235cf39ad794a3ce701cdc13d20bab0e3932a1fa2fb4f3065c6f4e
 MERGE (self:File {path:"frontend/src/app/worktree/[id]/group/page.cli-layout.test.tsx"})
-MERGE (suite:Symbol {id:"frontend/src/app/worktree/[id]/group/page.cli-layout.test.tsx::GroupTaskSubwindowLayout",kind:"suite"})
+MERGE (suite:Symbol {id:"frontend/src/app/worktree/[id]/group/page.cli-layout.test.tsx::GroupTaskSubwindowSourceContract",kind:"suite"})
 MERGE (page:File {path:"frontend/src/app/worktree/[id]/group/page.tsx"})
 MERGE (projectNavigationStart:Symbol {id:"frontend/src/app/worktree/[id]/group/page.cli-layout.test.tsx::projectNavigationStart",kind:"variable"})
 MERGE (projectNavigationEnd:Symbol {id:"frontend/src/app/worktree/[id]/group/page.cli-layout.test.tsx::projectNavigationEnd",kind:"variable"})
@@ -69,8 +69,9 @@ const portalTargetEffect =
       );
 
 
-describe("Group Task Card subwindow layout", () => {
-  it("portals into the central content column and keeps surrounding navigation outside", () => {
+// Static source-contract assertions only; this suite does not render the route or exercise DOM lifecycle.
+describe("Group Task Card static source contract", () => {
+  it("declares a bounded central host and keeps surrounding navigation outside", () => {
     expect(pageSource).toMatch(
       /const appMain = document\.querySelector<HTMLElement>\('\[data-testid="app-main"\]'\)/,
     );
@@ -97,7 +98,7 @@ describe("Group Task Card subwindow layout", () => {
     );
   });
 
-  it("re-resolves and clears the portal target across projection loading and host changes", () => {
+  it("declares projection-aware target re-resolution and stale-target clearing", () => {
     expect(projectionHookStart).toBeGreaterThanOrEqual(0);
     expect(worktreeBindingStart).toBeGreaterThan(projectionHookStart);
     expect(portalTargetEffectStart).toBeGreaterThan(worktreeBindingStart);
@@ -108,7 +109,7 @@ describe("Group Task Card subwindow layout", () => {
     );
   });
 
-  it("fills the containing workspace and keeps scrolling inside the dialog", () => {
+  it("declares full-size workspace layout and contained scrolling", () => {
     const surfaceClass =
       taskSubwindow.match(/<section role="dialog"[^>]*className="([^"]+)"/)?.[1] ?? "";
     const classes = surfaceClass.split(/\s+/);

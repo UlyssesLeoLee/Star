@@ -1,4 +1,4 @@
-# @cypher schema=1 source_sha256=3a96bffebd3a850fd38931d6d51bb9c51c74ff9c6a4c95bda3f28672c92c5ddb
+# @cypher schema=1 source_sha256=4ea4f6269a5c40c96604f8b7cde42f767ae93290eae2c6e762ec1be7ee86e936
 # MERGE (self:File {path:"scripts/automation/ui_group_task_subwindow_layout.py"})
 # MERGE (replaceOnce:Symbol {id:"scripts/automation/ui_group_task_subwindow_layout.py::replace_exactly_once",kind:"function"})
 # MERGE (transformPage:Symbol {id:"scripts/automation/ui_group_task_subwindow_layout.py::transform_page",kind:"function"})
@@ -152,7 +152,7 @@ LAYOUT_TEST_GRAPH_HEADER = "\n".join(
     [
         "@" + "cypher schema=1 source_sha256=" + ("0" * 64),
         'MERGE (self:File {path:"frontend/src/app/worktree/[id]/group/page.cli-layout.test.tsx"})',
-        'MERGE (suite:Symbol {id:"frontend/src/app/worktree/[id]/group/page.cli-layout.test.tsx::GroupTaskSubwindowLayout",kind:"suite"})',
+        'MERGE (suite:Symbol {id:"frontend/src/app/worktree/[id]/group/page.cli-layout.test.tsx::GroupTaskSubwindowSourceContract",kind:"suite"})',
         'MERGE (page:File {path:"frontend/src/app/worktree/[id]/group/page.tsx"})',
         'MERGE (projectNavigationStart:Symbol {id:"frontend/src/app/worktree/[id]/group/page.cli-layout.test.tsx::projectNavigationStart",kind:"variable"})',
         'MERGE (projectNavigationEnd:Symbol {id:"frontend/src/app/worktree/[id]/group/page.cli-layout.test.tsx::projectNavigationEnd",kind:"variable"})',
@@ -225,8 +225,9 @@ const portalTargetEffect =
       );
 
 
-describe("Group Task Card subwindow layout", () => {
-  it("portals into the central content column and keeps surrounding navigation outside", () => {
+// Static source-contract assertions only; this suite does not render the route or exercise DOM lifecycle.
+describe("Group Task Card static source contract", () => {
+  it("declares a bounded central host and keeps surrounding navigation outside", () => {
     expect(pageSource).toMatch(
       /const appMain = document\.querySelector<HTMLElement>\('\[data-testid="app-main"\]'\)/,
     );
@@ -253,7 +254,7 @@ describe("Group Task Card subwindow layout", () => {
     );
   });
 
-  it("re-resolves and clears the portal target across projection loading and host changes", () => {
+  it("declares projection-aware target re-resolution and stale-target clearing", () => {
     expect(projectionHookStart).toBeGreaterThanOrEqual(0);
     expect(worktreeBindingStart).toBeGreaterThan(projectionHookStart);
     expect(portalTargetEffectStart).toBeGreaterThan(worktreeBindingStart);
@@ -264,7 +265,7 @@ describe("Group Task Card subwindow layout", () => {
     );
   });
 
-  it("fills the containing workspace and keeps scrolling inside the dialog", () => {
+  it("declares full-size workspace layout and contained scrolling", () => {
     const surfaceClass =
       taskSubwindow.match(/<section role="dialog"[^>]*className="([^"]+)"/)?.[1] ?? "";
     const classes = surfaceClass.split(/\s+/);
