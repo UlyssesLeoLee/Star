@@ -1,7 +1,7 @@
 "use client";
 
 /*
-@cypher schema=1 source_sha256=40e83f9a39951fc73dd2c944a9a6d6c0568963e7b208ce063c78b40d5f77b237
+@cypher schema=1 source_sha256=440625448a4b496b8b47b14114279bf01f1fbd9f8df2cbd85e0dbb6fabdd0cd6
 MERGE (self:File {path:"frontend/src/components/nav/AppMatrixDrawer.tsx"})
 MERGE (matrix:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::AppMatrixDrawer",kind:"component"})
 MERGE (guardedLink:Symbol {id:"frontend/src/components/navigation/GuardedLink.tsx::GuardedLink",kind:"component"})
@@ -175,7 +175,7 @@ export function AppMatrixDrawer() {
     <div
       className={clsx(
         "fixed z-[10001] flex items-center justify-center bg-bg-soft/65 backdrop-blur-md animate-in fade-in duration-200",
-        "inset-x-0 top-14 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] p-2 md:top-[76px] md:bottom-0 md:right-[var(--chat-rail-w,56px)] md:p-6",
+        "left-0 top-[76px] bottom-[calc(3.5rem+env(safe-area-inset-bottom))] right-[var(--chat-rail-w,56px)] p-2 md:bottom-0 md:p-6",
         sidebarFold === "collapsed" ? "md:left-16" : "md:left-64",
       )}
       onClick={(e) => {
