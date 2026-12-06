@@ -38,3 +38,9 @@ Owned verification entry point: scripts/automation/ui_app_matrix_group_controls.
 | Version | Change | Reviewer |
 | --- | --- | --- |
 | 0.1 | Added scoped behavior and acceptance criteria from the current App Matrix review. | Mavis |
+
+## Independent review remediation
+
+- Keep each group control rendered while its tabs are pinned in both the sidebar and header. A fully pinned group must remain operable so the header tabs can be unpinned without changing sidebar pins.
+- Add a focused test for the fully pinned-in-both-destinations case and verify the group control removes header pins while preserving sidebar pins.
+- Re-run focused tests, typecheck, Cypher Graph Guardian, automation verification, and `git diff --check` before integration.

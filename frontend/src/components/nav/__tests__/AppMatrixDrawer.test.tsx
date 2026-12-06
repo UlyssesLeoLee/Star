@@ -1,11 +1,12 @@
 /*
-@cypher schema=1 source_sha256=de68201829d705c518da3a5d1b9df07b67a0d15a2a646f08da9cbea5cd07dd59
+@cypher schema=1 source_sha256=d3de54b8742848a204b1eafaf2c5dd85fb0fcbaadeedb16aec5f4610c3eae231
 MERGE (self:File {path:"frontend/src/components/nav/__tests__/AppMatrixDrawer.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/components/nav/__tests__/AppMatrixDrawer.test.tsx::AppMatrixDrawer group header controls",kind:"suite"})
 MERGE (renderMatrix:Symbol {id:"frontend/src/components/nav/__tests__/AppMatrixDrawer.test.tsx::renderMatrix",kind:"function"})
 MERGE (nonePinned:Symbol {id:"frontend/src/components/nav/__tests__/AppMatrixDrawer.test.tsx::pins every group tab when none are in the header",kind:"test"})
 MERGE (partialPinned:Symbol {id:"frontend/src/components/nav/__tests__/AppMatrixDrawer.test.tsx::shows mixed state and pins only missing group tabs",kind:"test"})
 MERGE (allPinned:Symbol {id:"frontend/src/components/nav/__tests__/AppMatrixDrawer.test.tsx::unpins all group tabs when the group is fully in the header",kind:"test"})
+MERGE (bothPinned:Symbol {id:"frontend/src/components/nav/__tests__/AppMatrixDrawer.test.tsx::keeps the group control when all group tabs are pinned in both destinations",kind:"test"})
 MERGE (component:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::AppMatrixDrawer",kind:"component"})
 MERGE (store:Symbol {id:"frontend/src/lib/nav/navStore.ts::useNavStore",kind:"variable"})
 MERGE (groups:Symbol {id:"frontend/src/lib/nav/registry.ts::MODULE_GROUPS",kind:"constant"})
@@ -14,6 +15,7 @@ MERGE (self)-[:DEFINES]->(suite)
 MERGE (suite)-[:DEFINES]->(nonePinned)
 MERGE (suite)-[:DEFINES]->(partialPinned)
 MERGE (suite)-[:DEFINES]->(allPinned)
+MERGE (suite)-[:DEFINES]->(bothPinned)
 MERGE (self)-[:DEFINES]->(renderMatrix)
 MERGE (self)-[:IMPORTS]->(component)
 MERGE (self)-[:IMPORTS]->(store)
@@ -28,6 +30,8 @@ MERGE (partialPinned)-[:READS]->(groups)
 MERGE (partialPinned)-[:USES]->(store)
 MERGE (allPinned)-[:READS]->(groups)
 MERGE (allPinned)-[:USES]->(store)
+MERGE (bothPinned)-[:READS]->(groups)
+MERGE (bothPinned)-[:USES]->(store)
 @endcypher
 */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -110,5 +114,20 @@ describe("AppMatrixDrawer group header controls", () => {
 
     expect(useNavStore.getState().headerTabIds).toEqual([]);
     expect(useNavStore.getState().sidebarItemIds).toEqual(["projects"]);
+  });
+
+  it("keeps the group control when all group tabs are pinned in both destinations", () => {
+    if (!taskGroup) throw new Error("tasks module group is missing");
+    renderMatrix(taskGroup.tabs, taskGroup.tabs);
+
+    const group = screen.getByTestId("matrix-group-tasks");
+    const control = screen.getByTestId("matrix-group-add-tasks");
+    expect(control).toHaveAttribute("aria-pressed", "true");
+    expect(group.querySelectorAll("a")).toHaveLength(0);
+
+    fireEvent.click(control);
+
+    expect(useNavStore.getState().headerTabIds).toEqual([]);
+    expect(useNavStore.getState().sidebarItemIds).toEqual(taskGroup.tabs);
   });
 });

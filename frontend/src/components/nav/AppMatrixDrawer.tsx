@@ -1,7 +1,7 @@
 "use client";
 
 /*
-@cypher schema=1 source_sha256=5992aedcf1fb9d1c95a504734698e4e37128bea6cc11c23063c0216b9e381a58
+@cypher schema=1 source_sha256=7d6e4bad480dd13e19bf939ff1d819aa1ec1c8ba839d954539f7be4d008854ba
 MERGE (self:File {path:"frontend/src/components/nav/AppMatrixDrawer.tsx"})
 MERGE (matrix:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::AppMatrixDrawer",kind:"component"})
 MERGE (guardedLink:Symbol {id:"frontend/src/components/navigation/GuardedLink.tsx::GuardedLink",kind:"component"})
@@ -326,7 +326,8 @@ export function AppMatrixDrawer() {
                   const mod = (t.modules as Dictionary["modules"])[id];
                   return [{ id, href: definition.href, label: t.appMatrix.modules[id]?.label ?? mod?.label ?? definition.label }];
                 });
-                if (tabs.length === 0) return null;
+                // Keep a fully-pinned group visible so its header control can still unpin it.
+                if (tabs.length === 0 && !allHeaderTabsPinned) return null;
                 return (
                   <div
                     key={g.id}
