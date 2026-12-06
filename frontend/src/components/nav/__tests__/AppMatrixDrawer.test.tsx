@@ -1,0 +1,114 @@
+/*
+@cypher schema=1 source_sha256=de68201829d705c518da3a5d1b9df07b67a0d15a2a646f08da9cbea5cd07dd59
+MERGE (self:File {path:"frontend/src/components/nav/__tests__/AppMatrixDrawer.test.tsx"})
+MERGE (suite:Symbol {id:"frontend/src/components/nav/__tests__/AppMatrixDrawer.test.tsx::AppMatrixDrawer group header controls",kind:"suite"})
+MERGE (renderMatrix:Symbol {id:"frontend/src/components/nav/__tests__/AppMatrixDrawer.test.tsx::renderMatrix",kind:"function"})
+MERGE (nonePinned:Symbol {id:"frontend/src/components/nav/__tests__/AppMatrixDrawer.test.tsx::pins every group tab when none are in the header",kind:"test"})
+MERGE (partialPinned:Symbol {id:"frontend/src/components/nav/__tests__/AppMatrixDrawer.test.tsx::shows mixed state and pins only missing group tabs",kind:"test"})
+MERGE (allPinned:Symbol {id:"frontend/src/components/nav/__tests__/AppMatrixDrawer.test.tsx::unpins all group tabs when the group is fully in the header",kind:"test"})
+MERGE (component:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::AppMatrixDrawer",kind:"component"})
+MERGE (store:Symbol {id:"frontend/src/lib/nav/navStore.ts::useNavStore",kind:"variable"})
+MERGE (groups:Symbol {id:"frontend/src/lib/nav/registry.ts::MODULE_GROUPS",kind:"constant"})
+MERGE (provider:File {path:"frontend/src/lib/i18n/index.ts"})
+MERGE (self)-[:DEFINES]->(suite)
+MERGE (suite)-[:DEFINES]->(nonePinned)
+MERGE (suite)-[:DEFINES]->(partialPinned)
+MERGE (suite)-[:DEFINES]->(allPinned)
+MERGE (self)-[:DEFINES]->(renderMatrix)
+MERGE (self)-[:IMPORTS]->(component)
+MERGE (self)-[:IMPORTS]->(store)
+MERGE (self)-[:IMPORTS]->(groups)
+MERGE (self)-[:IMPORTS]->(provider)
+MERGE (suite)-[:TESTS]->(component)
+MERGE (renderMatrix)-[:READS]->(store)
+MERGE (renderMatrix)-[:CALLS]->(:ExternalService {name:"@testing-library/react.render"})
+MERGE (nonePinned)-[:READS]->(groups)
+MERGE (nonePinned)-[:USES]->(store)
+MERGE (partialPinned)-[:READS]->(groups)
+MERGE (partialPinned)-[:USES]->(store)
+MERGE (allPinned)-[:READS]->(groups)
+MERGE (allPinned)-[:USES]->(store)
+@endcypher
+*/
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { AnchorHTMLAttributes, ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AppMatrixDrawer } from "../AppMatrixDrawer";
+import { I18nProvider } from "@/lib/i18n";
+import { useNavStore } from "@/lib/nav/navStore";
+import { MODULE_GROUPS } from "@/lib/nav/registry";
+
+vi.mock("next/link", () => ({
+  default: ({
+    href,
+    children,
+    ...props
+  }: AnchorHTMLAttributes<HTMLAnchorElement> & {
+    href: string;
+    children: ReactNode;
+  }) => <a href={href} {...props}>{children}</a>,
+}));
+
+const taskGroup = MODULE_GROUPS.find((group) => group.id === "tasks");
+
+function renderMatrix(headerTabIds: string[], sidebarItemIds: string[]) {
+  if (!taskGroup) throw new Error("tasks module group is missing");
+  useNavStore.getState().resetToDefault();
+  useNavStore.setState({
+    isMatrixOpen: true,
+    headerTabIds,
+    sidebarItemIds,
+  });
+
+  return render(
+    <I18nProvider initialLanguage="en">
+      <AppMatrixDrawer />
+    </I18nProvider>,
+  );
+}
+
+describe("AppMatrixDrawer group header controls", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("pins every group tab when none are in the header and leaves sidebar pins alone", () => {
+    if (!taskGroup) throw new Error("tasks module group is missing");
+    renderMatrix([], ["projects"]);
+
+    const control = screen.getByTestId("matrix-group-add-tasks");
+    expect(control).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(control);
+
+    expect(useNavStore.getState().headerTabIds).toEqual(taskGroup.tabs);
+    expect(useNavStore.getState().sidebarItemIds).toEqual(["projects"]);
+  });
+
+  it("shows mixed state and pins only missing group tabs", () => {
+    if (!taskGroup) throw new Error("tasks module group is missing");
+    renderMatrix(["projects"], ["kanban"]);
+
+    const control = screen.getByTestId("matrix-group-add-tasks");
+    expect(control).toHaveAttribute("aria-pressed", "mixed");
+    fireEvent.click(control);
+
+    expect(useNavStore.getState().headerTabIds).toEqual(taskGroup.tabs);
+    expect(useNavStore.getState().sidebarItemIds).toEqual(["kanban"]);
+  });
+
+  it("unpins all group tabs when the group is fully in the header", () => {
+    if (!taskGroup) throw new Error("tasks module group is missing");
+    renderMatrix(taskGroup.tabs, ["projects"]);
+
+    const control = screen.getByTestId("matrix-group-add-tasks");
+    expect(control).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(control);
+
+    expect(useNavStore.getState().headerTabIds).toEqual([]);
+    expect(useNavStore.getState().sidebarItemIds).toEqual(["projects"]);
+  });
+});

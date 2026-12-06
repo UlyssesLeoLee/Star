@@ -1,7 +1,7 @@
 "use client";
 
 /*
-@cypher schema=1 source_sha256=440625448a4b496b8b47b14114279bf01f1fbd9f8df2cbd85e0dbb6fabdd0cd6
+@cypher schema=1 source_sha256=5992aedcf1fb9d1c95a504734698e4e37128bea6cc11c23063c0216b9e381a58
 MERGE (self:File {path:"frontend/src/components/nav/AppMatrixDrawer.tsx"})
 MERGE (matrix:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::AppMatrixDrawer",kind:"component"})
 MERGE (guardedLink:Symbol {id:"frontend/src/components/navigation/GuardedLink.tsx::GuardedLink",kind:"component"})
@@ -15,6 +15,11 @@ MERGE (aliases:Symbol {id:"frontend/src/lib/nav/registry.ts::MATRIX_SEARCH_ALIAS
 MERGE (moduleMap:Symbol {id:"frontend/src/lib/nav/registry.ts::MODULE_MAP",kind:"constant"})
 MERGE (matrixCopy:Symbol {id:"frontend/src/lib/i18n/dictionary.ts::Dictionary.appMatrix.modules",kind:"property"})
 MERGE (card:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::MatrixCard",kind:"component"})
+MERGE (headerPinCount:Variable {name:"pinnedHeaderCount",type:"variable",language:"typescript"})
+MERGE (allHeaderPins:Variable {name:"allHeaderTabsPinned",type:"variable",language:"typescript"})
+MERGE (someHeaderPins:Variable {name:"someHeaderTabsPinned",type:"variable",language:"typescript"})
+MERGE (lucide:ExternalService {name:"lucide-react"})
+MERGE (minusIcon:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::Minus",kind:"component"})
 MERGE (self)-[:DEFINES]->(matrix)
 MERGE (self)-[:DEFINES]->(card)
 MERGE (self)-[:IMPORTS]->(guardedLink)
@@ -30,6 +35,11 @@ MERGE (matrix)-[:READS]->(groups)
 MERGE (matrix)-[:READS]->(aliases)
 MERGE (matrix)-[:READS]->(moduleMap)
 MERGE (matrix)-[:READS]->(matrixCopy)
+MERGE (matrix)-[:USES]->(headerPinCount)
+MERGE (matrix)-[:USES]->(allHeaderPins)
+MERGE (matrix)-[:USES]->(someHeaderPins)
+MERGE (self)-[:IMPORTS]->(lucide)
+MERGE (matrix)-[:USES]->(minusIcon)
 MERGE (card)-[:READS]->(matrixCopy)
 MERGE (keyboard:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::handleDialogKey",kind:"function"})
 MERGE (matrix)-[:DEFINES]->(keyboard)
@@ -44,6 +54,7 @@ import {
   X,
   Plus,
   Check,
+  Minus,
   ExternalLink,
   Sparkles,
   Layers,
@@ -304,7 +315,9 @@ export function AppMatrixDrawer() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {MODULE_GROUPS.map((g) => {
                 const Icon = GROUP_ICONS[g.id] ?? Layers;
-                const added = headerTabIds.includes(g.defaultTab);
+                const pinnedHeaderCount = g.tabs.filter((id) => headerTabIds.includes(id)).length;
+                const allHeaderTabsPinned = pinnedHeaderCount === g.tabs.length;
+                const someHeaderTabsPinned = pinnedHeaderCount > 0;
                 const groupCopy = t.appMatrix.groups[g.id];
                 const tabs = g.tabs.flatMap((id) => {
                   if (sidebarItemIds.includes(id) && headerTabIds.includes(id)) return [];
@@ -333,19 +346,33 @@ export function AppMatrixDrawer() {
                       <button
                         type="button"
                         onClick={() => {
-                          toggleHeaderTab(g.defaultTab);
+                          for (const tabId of g.tabs) {
+                            const currentlyPinned = headerTabIds.includes(tabId);
+                            const shouldToggle = allHeaderTabsPinned ? currentlyPinned : !currentlyPinned;
+                            if (shouldToggle) {
+                              toggleHeaderTab(tabId);
+                            }
+                          }
                           close();
                         }}
                         data-testid={`matrix-group-add-${g.id}`}
-                        title={`${groupCopy.label}: ${added ? t.appMatrix.unpinFromHeader : t.appMatrix.pinToHeader}`}
-                        aria-label={`${groupCopy.label}: ${added ? t.appMatrix.unpinFromHeader : t.appMatrix.pinToHeader}`}
-                        aria-pressed={added}
+                        title={`${groupCopy.label}: ${allHeaderTabsPinned ? t.appMatrix.unpinFromHeader : t.appMatrix.pinToHeader}`}
+                        aria-label={`${groupCopy.label}: ${allHeaderTabsPinned ? t.appMatrix.unpinFromHeader : t.appMatrix.pinToHeader}`}
+                        aria-pressed={allHeaderTabsPinned ? true : someHeaderTabsPinned ? "mixed" : false}
                         className={clsx(
                           "shrink-0 size-7 grid place-items-center border border-line shadow-soft transition-all active:translate-y-0.5",
-                          added ? "bg-[var(--cel-cyan, var(--accent-DEFAULT))] text-ink" : "bg-[var(--cel-crimson, var(--err-DEFAULT))] text-ink"
+                          allHeaderTabsPinned
+                            ? "bg-[var(--cel-cyan, var(--accent-DEFAULT))] text-ink"
+                            : "bg-[var(--cel-crimson, var(--err-DEFAULT))] text-ink"
                         )}
                       >
-                        {added ? <Check size={13} /> : <Plus size={13} />}
+                        {allHeaderTabsPinned ? (
+                          <Check size={13} />
+                        ) : someHeaderTabsPinned ? (
+                          <Minus size={13} />
+                        ) : (
+                          <Plus size={13} />
+                        )}
                       </button>
                     </div>
 
