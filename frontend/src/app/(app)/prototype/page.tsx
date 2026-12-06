@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=20b38e97a0c8ef4b70927973f3b32458a17d5974cbb3bd444ae59a558196b308
+@cypher schema=1 source_sha256=a63dd9a272e2733b23038ed8208afc4140f03f213c85e7674797197e77e873de
 MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})
 MERGE (runPipeline:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::runPipeline",kind:"function"})
@@ -118,31 +118,41 @@ export default function PrototypePage() {
   const [device, setDevice] = useState<"mobile" | "desktop">("mobile");
   const [dataSource, setDataSource] = useState<"remote" | "local">("remote");
   const [prompt, setPrompt] = useState("做一个手机端的关系查询界面，能切换出边、入边、环路径");
-  const [gemarcStatus, setGemarcStatus] = useState<"checking" | "up" | "down">("checking");
+  const [gemarcHealth, setGemarcHealth] = useState<{
+    source: "remote" | "local";
+    status: "checking" | "up" | "down";
+  }>({ source: "remote", status: "checking" });
+  const selectedGemarcStatus =
+    gemarcHealth.source === dataSource ? gemarcHealth.status : "checking";
   const [runningStep, setRunningStep] = useState<string | null>(null);
   const [pipelineLog, setPipelineLog] = useState<string>("");
 
-  // GemArc 健康检查 (本地 full + 远端 stateless 双通道)
+  // GemArc 健康检查：generation 与所选本地 / 远端示例端点绑定。
   const checkGemArcStatus = useCallback(() => {
+    let active = true;
+    const source = dataSource;
+    setGemarcHealth({ source, status: "checking" });
     fetch("/api/gemarc", { method: "GET" })
       .then((r) => r.json())
       .then((d: { local?: { status?: string }; remote?: { status?: string } }) => {
         const localUp = d?.local?.status === "ok";
         const remoteUp = d?.remote?.status === "ok";
-        if (localUp && dataSource === "local") setGemarcStatus("up");
-        else if (remoteUp && dataSource === "remote") setGemarcStatus("up");
-        else if (localUp || remoteUp) setGemarcStatus("up");
-        else setGemarcStatus("down");
+        const selectedUp = source === "local" ? localUp : remoteUp;
+        if (active) setGemarcHealth({ source, status: selectedUp ? "up" : "down" });
       })
-      .catch(() => setGemarcStatus("down"));
+      .catch(() => {
+        if (active) setGemarcHealth({ source, status: "down" });
+      });
+    return () => {
+      active = false;
+    };
   }, [dataSource]);
 
-  useEffect(() => {
-    checkGemArcStatus();
-  }, [checkGemArcStatus]);
+  useEffect(() => checkGemArcStatus(), [checkGemArcStatus]);
 
   // 真实流水线执行 (建模→校验→推演→构建→验证)
   const runPipeline = useCallback(async () => {
+    if (selectedGemarcStatus !== "up") return;
     setPipelineLog("");
     for (const step of GEMARC_PIPELINE) {
       setRunningStep(step.id);
@@ -160,7 +170,7 @@ export default function PrototypePage() {
       }
     }
     setRunningStep(null);
-  }, [prompt, device, dataSource]);
+  }, [prompt, device, dataSource, selectedGemarcStatus]);
 
   return (
     <div className="flex flex-col h-full bg-bg">
@@ -248,7 +258,7 @@ export default function PrototypePage() {
               <button
                 type="button"
                 onClick={() => void runPipeline()}
-                disabled={runningStep !== null || gemarcStatus !== "up"}
+                disabled={runningStep !== null || selectedGemarcStatus !== "up"}
                 data-testid="prototype-generate"
                 className="flex items-center gap-1.5 text-xs px-4 py-2 rounded-lg bg-accent text-white hover:bg-accent-soft font-semibold disabled:opacity-50"
               >
@@ -374,17 +384,26 @@ export default function PrototypePage() {
 
       {/* ============ 底栏 ============ */}
       <footer data-testid="prototype-footer" className="border-t border-line bg-bg-card px-3 py-2 flex items-center gap-2 text-xs flex-wrap">
-        <span className="flex items-center gap-1 text-ink-dim">
-          <Minus size={12} /> 80% <Plus size={12} />
-        </span>
-        <span className="flex items-center gap-1 text-ink-dim"><Settings2 size={12} /> 适配</span>
-        <span className="flex items-center gap-1 text-ink-dim"><Layers size={12} /> 图层</span>
-        <span className="flex items-center gap-1 text-ink-dim">评论</span>
-
-        <span className="mx-1 w-px h-4 bg-bg-soft" />
-
-        <span className="flex items-center gap-1 text-ink-dim"><Palette size={12} /> UI 界面 / 原型</span>
-        <span className="flex items-center gap-1 text-ink-dim"><Palette size={12} /> 主色</span>
+        <div data-testid="prototype-footer-unavailable-tools" role="group" aria-label="编辑器工具（未接入）" className="flex items-center gap-1 flex-wrap">
+          <button type="button" disabled data-testid="prototype-footer-zoom" aria-label="缩放 80%（未接入）" title="缩放尚未接入" className="flex items-center gap-1 px-1.5 text-ink-dim opacity-60 cursor-not-allowed">
+            <Minus size={12} /> 80% <Plus size={12} /> · 未接入
+          </button>
+          <button type="button" disabled data-testid="prototype-footer-fit" aria-label="适配（未接入）" title="适配尚未接入" className="flex items-center gap-1 px-1.5 text-ink-dim opacity-60 cursor-not-allowed">
+            <Settings2 size={12} /> 适配 · 未接入
+          </button>
+          <button type="button" disabled data-testid="prototype-footer-layers" aria-label="图层（未接入）" title="图层尚未接入" className="flex items-center gap-1 px-1.5 text-ink-dim opacity-60 cursor-not-allowed">
+            <Layers size={12} /> 图层 · 未接入
+          </button>
+          <button type="button" disabled data-testid="prototype-footer-comments" aria-label="评论（未接入）" title="评论尚未接入" className="flex items-center gap-1 px-1.5 text-ink-dim opacity-60 cursor-not-allowed">
+            评论 · 未接入
+          </button>
+          <button type="button" disabled data-testid="prototype-footer-ui-color" aria-label="界面类型（未接入）" title="界面类型选择尚未接入" className="flex items-center gap-1 px-1.5 text-ink-dim opacity-60 cursor-not-allowed">
+            <Palette size={12} /> UI 界面 / 原型 · 未接入
+          </button>
+          <button type="button" disabled data-testid="prototype-footer-primary-color" aria-label="主色（未接入）" title="主色选择尚未接入" className="flex items-center gap-1 px-1.5 text-ink-dim opacity-60 cursor-not-allowed">
+            <Palette size={12} /> 主色 · 未接入
+          </button>
+        </div>
 
         <span className="mx-1 w-px h-4 bg-bg-soft" />
 
@@ -416,8 +435,8 @@ export default function PrototypePage() {
           >
             <GitBranch size={11} /> 本地 GemArc 示例项目
           </button>
-          <span data-testid="prototype-gemarc-status" className={clsx("flex items-center gap-1 text-[10px] font-mono", gemarcStatus === "up" ? "text-ok" : gemarcStatus === "down" ? "text-err" : "text-ink-mute")}>
-            {gemarcStatus === "up" ? "● GemArc MCP 在线" : gemarcStatus === "down" ? "○ GemArc MCP 离线" : "… GemArc 检测中"}
+          <span data-testid="prototype-gemarc-status" className={clsx("flex items-center gap-1 text-[10px] font-mono", selectedGemarcStatus === "up" ? "text-ok" : selectedGemarcStatus === "down" ? "text-err" : "text-ink-mute")}>
+            {selectedGemarcStatus === "up" ? "● GemArc MCP 在线" : selectedGemarcStatus === "down" ? "○ GemArc MCP 离线" : "… GemArc 检测中"}
           </span>
         </span>
 

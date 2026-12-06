@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-# @cypher schema=1 source_sha256=57a16e3c84df82f61470db019b9519407622daaa6b83660b01ea3c1ec8d77572
+# @cypher schema=1 source_sha256=2bb1e20cab9fffe935e6a4a70c0eba2d38bfaa460a592affd9578261dac84844
 # MERGE (self:File {path:"scripts/automation/ui_prototype_readiness.py"})
 # MERGE (main:Symbol {id:"scripts/automation/ui_prototype_readiness.py::main",kind:"function"})
 # MERGE (graph:Symbol {id:"scripts/automation/ui_prototype_readiness.py::set_page_graph",kind:"function"})
@@ -69,6 +69,72 @@ PATCHES = [
         """const [dataSource, setDataSource] = useState<"sample" | "branch">("sample");""",
         """const [dataSource, setDataSource] = useState<"remote" | "local">("remote");""",
         "source state",
+    ),
+    (
+        """const [gemarcStatus, setGemarcStatus] = useState<"checking" | "up" | "down">("checking");""",
+        """const [gemarcHealth, setGemarcHealth] = useState<{
+    source: "remote" | "local";
+    status: "checking" | "up" | "down";
+  }>({ source: "remote", status: "checking" });
+  const selectedGemarcStatus =
+    gemarcHealth.source === dataSource ? gemarcHealth.status : "checking";""",
+        "selected GemArc source status",
+    ),
+    (
+        """  // GemArc 健康检查 (本地 full + 远端 stateless 双通道)
+  const checkGemArcStatus = useCallback(() => {
+    fetch("/api/gemarc", { method: "GET" })
+      .then((r) => r.json())
+      .then((d: { local?: { status?: string }; remote?: { status?: string } }) => {
+        const localUp = d?.local?.status === "ok";
+        const remoteUp = d?.remote?.status === "ok";
+        if (localUp && dataSource === "local") setGemarcStatus("up");
+        else if (remoteUp && dataSource === "remote") setGemarcStatus("up");
+        else if (localUp || remoteUp) setGemarcStatus("up");
+        else setGemarcStatus("down");
+      })
+      .catch(() => setGemarcStatus("down"));
+  }, [dataSource]);
+
+  useEffect(() => {
+    checkGemArcStatus();
+  }, [checkGemArcStatus]);""",
+        """  // GemArc 健康检查：generation 与所选本地 / 远端示例端点绑定。
+  const checkGemArcStatus = useCallback(() => {
+    let active = true;
+    const source = dataSource;
+    setGemarcHealth({ source, status: "checking" });
+    fetch("/api/gemarc", { method: "GET" })
+      .then((r) => r.json())
+      .then((d: { local?: { status?: string }; remote?: { status?: string } }) => {
+        const localUp = d?.local?.status === "ok";
+        const remoteUp = d?.remote?.status === "ok";
+        const selectedUp = source === "local" ? localUp : remoteUp;
+        if (active) setGemarcHealth({ source, status: selectedUp ? "up" : "down" });
+      })
+      .catch(() => {
+        if (active) setGemarcHealth({ source, status: "down" });
+      });
+    return () => {
+      active = false;
+    };
+  }, [dataSource]);
+
+  useEffect(() => checkGemArcStatus(), [checkGemArcStatus]);""",
+        "selected GemArc health check",
+    ),
+    (
+        """  const runPipeline = useCallback(async () => {
+    setPipelineLog("");""",
+        """  const runPipeline = useCallback(async () => {
+    if (selectedGemarcStatus !== "up") return;
+    setPipelineLog("");""",
+        "generation availability guard",
+    ),
+    (
+        """  }, [prompt, device, dataSource]);""",
+        """  }, [prompt, device, dataSource, selectedGemarcStatus]);""",
+        "generation availability dependency",
     ),
     (
         """    <div className="flex flex-col h-full bg-bg">
@@ -256,7 +322,64 @@ PATCHES = [
         </button>""",
         "task Canvas and export actions",
     ),
+    (
+        """                disabled={runningStep !== null || gemarcStatus !== "up"}""",
+        """                disabled={runningStep !== null || selectedGemarcStatus !== "up"}""",
+        "selected source generation button gate",
+    ),
+    (
+        """          <span data-testid="prototype-gemarc-status" className={clsx("flex items-center gap-1 text-[10px] font-mono", gemarcStatus === "up" ? "text-ok" : gemarcStatus === "down" ? "text-err" : "text-ink-mute")}>
+            {gemarcStatus === "up" ? "● GemArc MCP 在线" : gemarcStatus === "down" ? "○ GemArc MCP 离线" : "… GemArc 检测中"}
+          </span>""",
+        """          <span data-testid="prototype-gemarc-status" className={clsx("flex items-center gap-1 text-[10px] font-mono", selectedGemarcStatus === "up" ? "text-ok" : selectedGemarcStatus === "down" ? "text-err" : "text-ink-mute")}>
+            {selectedGemarcStatus === "up" ? "● GemArc MCP 在线" : selectedGemarcStatus === "down" ? "○ GemArc MCP 离线" : "… GemArc 检测中"}
+          </span>""",
+        "selected source status display",
+    ),
+    (
+        """        <span className="flex items-center gap-1 text-ink-dim">
+          <Minus size={12} /> 80% <Plus size={12} />
+        </span>
+        <span className="flex items-center gap-1 text-ink-dim"><Settings2 size={12} /> 适配</span>
+        <span className="flex items-center gap-1 text-ink-dim"><Layers size={12} /> 图层</span>
+        <span className="flex items-center gap-1 text-ink-dim">评论</span>
+
+        <span className="mx-1 w-px h-4 bg-bg-soft" />
+
+        <span className="flex items-center gap-1 text-ink-dim"><Palette size={12} /> UI 界面 / 原型</span>
+        <span className="flex items-center gap-1 text-ink-dim"><Palette size={12} /> 主色</span>""",
+        """        <div data-testid="prototype-footer-unavailable-tools" role="group" aria-label="编辑器工具（未接入）" className="flex items-center gap-1 flex-wrap">
+          <button type="button" disabled data-testid="prototype-footer-zoom" aria-label="缩放 80%（未接入）" title="缩放尚未接入" className="flex items-center gap-1 px-1.5 text-ink-dim opacity-60 cursor-not-allowed">
+            <Minus size={12} /> 80% <Plus size={12} /> · 未接入
+          </button>
+          <button type="button" disabled data-testid="prototype-footer-fit" aria-label="适配（未接入）" title="适配尚未接入" className="flex items-center gap-1 px-1.5 text-ink-dim opacity-60 cursor-not-allowed">
+            <Settings2 size={12} /> 适配 · 未接入
+          </button>
+          <button type="button" disabled data-testid="prototype-footer-layers" aria-label="图层（未接入）" title="图层尚未接入" className="flex items-center gap-1 px-1.5 text-ink-dim opacity-60 cursor-not-allowed">
+            <Layers size={12} /> 图层 · 未接入
+          </button>
+          <button type="button" disabled data-testid="prototype-footer-comments" aria-label="评论（未接入）" title="评论尚未接入" className="flex items-center gap-1 px-1.5 text-ink-dim opacity-60 cursor-not-allowed">
+            评论 · 未接入
+          </button>
+          <button type="button" disabled data-testid="prototype-footer-ui-color" aria-label="界面类型（未接入）" title="界面类型选择尚未接入" className="flex items-center gap-1 px-1.5 text-ink-dim opacity-60 cursor-not-allowed">
+            <Palette size={12} /> UI 界面 / 原型 · 未接入
+          </button>
+          <button type="button" disabled data-testid="prototype-footer-primary-color" aria-label="主色（未接入）" title="主色选择尚未接入" className="flex items-center gap-1 px-1.5 text-ink-dim opacity-60 cursor-not-allowed">
+            <Palette size={12} /> 主色 · 未接入
+          </button>
+        </div>""",
+        "sample footer tools",
+    ),
 ]
+REMEDIATION_PATCH_LABELS = {
+    "selected GemArc source status",
+    "selected GemArc health check",
+    "generation availability guard",
+    "generation availability dependency",
+    "selected source generation button gate",
+    "selected source status display",
+    "sample footer tools",
+}
 
 TEST_SOURCE = r"""/*
 __CYPHER_HEADER__
@@ -264,10 +387,14 @@ MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.test.tsx"})
 MERGE (exampleBoundary:Symbol {id:"frontend/src/app/(app)/prototype/page.test.tsx::example_boundary_and_disabled_actions",kind:"test"})
 MERGE (runPipeline:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::runPipeline",kind:"function"})
 MERGE (callGemArc:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::callGemArc",kind:"function"})
+MERGE (checkGemArcStatus:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::checkGemArcStatus",kind:"function"})
+MERGE (healthEndpoint:Endpoint {path:"/api/gemarc",method:"GET"})
 MERGE (self)-[:DEFINES]->(exampleBoundary)
 MERGE (exampleBoundary)-[:TESTS]->(:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})
 MERGE (exampleBoundary)-[:TESTS]->(runPipeline)
 MERGE (exampleBoundary)-[:TESTS]->(callGemArc)
+MERGE (exampleBoundary)-[:TESTS]->(checkGemArcStatus)
+MERGE (exampleBoundary)-[:TESTS]->(healthEndpoint)
 @endcypher
 */
 
@@ -358,7 +485,7 @@ MERGE (exampleBoundary:Symbol {id:"frontend/src/app/(app)/prototype/page.test.ts
 MERGE (self)-[:DEFINES]->(exampleBoundary)
 MERGE (exampleBoundary)-[:TESTS]->(:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})"""
 
-TEST_GRAPH_BODY = """MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.test.tsx"})
+PREVIOUS_TEST_GRAPH_BODY = """MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.test.tsx"})
 MERGE (exampleBoundary:Symbol {id:"frontend/src/app/(app)/prototype/page.test.tsx::example_boundary_and_disabled_actions",kind:"test"})
 MERGE (runPipeline:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::runPipeline",kind:"function"})
 MERGE (callGemArc:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::callGemArc",kind:"function"})
@@ -366,6 +493,19 @@ MERGE (self)-[:DEFINES]->(exampleBoundary)
 MERGE (exampleBoundary)-[:TESTS]->(:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})
 MERGE (exampleBoundary)-[:TESTS]->(runPipeline)
 MERGE (exampleBoundary)-[:TESTS]->(callGemArc)"""
+
+TEST_GRAPH_BODY = """MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.test.tsx"})
+MERGE (exampleBoundary:Symbol {id:"frontend/src/app/(app)/prototype/page.test.tsx::example_boundary_and_disabled_actions",kind:"test"})
+MERGE (runPipeline:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::runPipeline",kind:"function"})
+MERGE (callGemArc:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::callGemArc",kind:"function"})
+MERGE (checkGemArcStatus:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::checkGemArcStatus",kind:"function"})
+MERGE (healthEndpoint:Endpoint {path:"/api/gemarc",method:"GET"})
+MERGE (self)-[:DEFINES]->(exampleBoundary)
+MERGE (exampleBoundary)-[:TESTS]->(:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})
+MERGE (exampleBoundary)-[:TESTS]->(runPipeline)
+MERGE (exampleBoundary)-[:TESTS]->(callGemArc)
+MERGE (exampleBoundary)-[:TESTS]->(checkGemArcStatus)
+MERGE (exampleBoundary)-[:TESTS]->(healthEndpoint)"""
 
 LEGACY_TEST_END = """    expect(fetchMock).toHaveBeenCalledWith("/api/gemarc", { method: "GET" });
   });
@@ -408,12 +548,20 @@ PAGE_MARKERS = (
     "导出 HTML / 视频 · 未接入",
     "附加到任务卡 T-142 · 未接入",
     "放进画布白板 · 未接入",
+    "prototype-footer-unavailable-tools",
+    "80% <Plus size={12} /> · 未接入",
+    "适配 · 未接入",
+    "图层 · 未接入",
+    "评论 · 未接入",
+    "UI 界面 / 原型 · 未接入",
+    "主色 · 未接入",
 )
 FORBIDDEN_MARKERS = (
     "当前 Branch 的接口",
     "刚刚 生成 v3",
     'href="/kanban?view=',
     'href="/canvas/canvas-001"',
+    "localUp || remoteUp",
 )
 
 def read_normalized(path: pathlib.Path) -> tuple[str, str]:
@@ -433,12 +581,19 @@ def replace_once(source: str, old: str, new: str, label: str) -> str:
         f"(old={old_count}, new={new_count})"
     )
 
-def replace_all_expected(source: str, old: str, new: str, expected: int, label: str) -> str:
+def replace_all_expected(
+    source: str,
+    old: str,
+    new: str,
+    expected: int,
+    label: str,
+    stable_counts: tuple[int, ...] = (),
+) -> str:
     old_count = source.count(old)
     new_count = source.count(new)
     if old_count == expected and new_count == 0:
         return source.replace(old, new)
-    if old_count == 0 and new_count == expected:
+    if old_count == 0 and new_count in (expected, *stable_counts):
         return source
     raise RuntimeError(
         f"anchor drift for {label}: expected {expected} old or new anchors "
@@ -485,7 +640,7 @@ def set_test_graph(source: str) -> str:
     match, body = found
     if body == TEST_GRAPH_BODY:
         return source
-    if body != OLD_TEST_GRAPH_BODY:
+    if body not in (OLD_TEST_GRAPH_BODY, PREVIOUS_TEST_GRAPH_BODY):
         raise RuntimeError("test Cypher graph drifted from reviewed page interactions")
     updated = (
         "/*\n@" + "cypher schema=1 source_sha256="
@@ -515,6 +670,22 @@ def verify_page(source: str) -> None:
     ):
         if marker not in source:
             raise RuntimeError(f"unconnected action is not disabled: {marker}")
+    for marker in (
+        'const selectedUp = source === "local" ? localUp : remoteUp;',
+        'setGemarcHealth({ source, status: "checking" });',
+        'gemarcHealth.source === dataSource ? gemarcHealth.status : "checking"',
+        'useState<"remote" | "local">("remote")',
+        'if (selectedGemarcStatus !== "up") return;',
+        'disabled={runningStep !== null || selectedGemarcStatus !== "up"}',
+        'disabled data-testid="prototype-footer-zoom" aria-label="缩放 80%（未接入）"',
+        'disabled data-testid="prototype-footer-fit" aria-label="适配（未接入）"',
+        'disabled data-testid="prototype-footer-layers" aria-label="图层（未接入）"',
+        'disabled data-testid="prototype-footer-comments" aria-label="评论（未接入）"',
+        'disabled data-testid="prototype-footer-ui-color" aria-label="界面类型（未接入）"',
+        'disabled data-testid="prototype-footer-primary-color" aria-label="主色（未接入）"',
+    ):
+        if marker not in source:
+            raise RuntimeError(f"selected-source readiness marker missing: {marker}")
 
 def verify_test() -> None:
     if not TEST.is_file():
@@ -529,6 +700,7 @@ def verify_test() -> None:
         "prototype-demo",
         "fireEvent.click(screen.getByTestId(\"prototype-generate\"))",
         "expect(postCalls).toHaveLength(6)",
+        'expect(screen.getByTestId("prototype-generate")).toBeDisabled()',
         'waitFor(() => expect(screen.getByTestId("prototype-generate")).toBeEnabled())',
         "^导出（未接入）$",
         "not.toHaveTextContent(/已绑定|已附加|导出完成|分享完成/)",
@@ -540,9 +712,54 @@ def verify_test() -> None:
         "toBeDisabled()",
         "GemArc MCP 在线",
         'fetchMock).toHaveBeenCalledWith("/api/gemarc", { method: "GET" })',
+        "/缩放 80%.*未接入/",
+        "/适配.*未接入/",
+        "/图层.*未接入/",
+        "/评论.*未接入/",
+        "/界面类型.*未接入/",
+        "/主色.*未接入/",
+        "keeps remote generation disabled when remote is down and local is healthy",
+        "keeps local generation disabled when local is down and remote is healthy",
+        "runs a healthy local GemArc example with local request metadata",
+        'firstRequest.params._meta.source).toBe("local")',
+        "function mockGemArcHealth(",
     ):
         if marker not in source:
             raise RuntimeError(f"focused test anchor drifted: {marker}")
+    health_scenarios = (
+        (
+            "keeps remote generation disabled when remote is down and local is healthy",
+            (
+                'mockGemArcHealth("ok", "down")',
+                'toHaveTextContent("GemArc MCP 离线")',
+                "expect(generateButton).toBeDisabled();",
+                "fireEvent.click(generateButton);",
+                "expect(gemArcPostCalls(fetchMock)).toHaveLength(0);",
+            ),
+        ),
+        (
+            "keeps local generation disabled when local is down and remote is healthy",
+            (
+                'mockGemArcHealth("down", "ok")',
+                'name: "本地 GemArc 示例项目"',
+                'toHaveTextContent("GemArc MCP 在线")',
+                'toHaveTextContent("GemArc MCP 离线")',
+                "expect(generateButton).toBeDisabled();",
+                "fireEvent.click(generateButton);",
+                "expect(gemArcPostCalls(fetchMock)).toHaveLength(0);",
+            ),
+        ),
+    )
+    for title, markers in health_scenarios:
+        start = source.find(f'it("{title}"')
+        if start < 0:
+            raise RuntimeError(f"selected-source test case missing: {title}")
+        next_case = source.find('\n  it("', start + 1)
+        end = next_case if next_case >= 0 else source.rfind("\n});")
+        case_source = source[start:end]
+        for marker in markers:
+            if marker not in case_source:
+                raise RuntimeError(f"selected-source assertion missing from {title}: {marker}")
 
 def transform_test(source: str) -> str:
     source = set_test_graph(source)
@@ -560,6 +777,132 @@ def transform_test(source: str) -> str:
             "expect(postCalls).toHaveLength(6);\n    });",
             'expect(postCalls).toHaveLength(6);\n    });\n    await waitFor(() => expect(screen.getByTestId("prototype-generate")).toBeEnabled());',
             "settled sample pipeline assertion",
+        )
+    if "function mockGemArcHealth(" not in source:
+        source = replace_once(
+            source,
+            """afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("Prototype example boundary", () => {""",
+            """afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function mockGemArcHealth(localStatus: "ok" | "down", remoteStatus: "ok" | "down") {
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      local: { status: localStatus },
+      remote: { status: remoteStatus },
+    }),
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function gemArcPostCalls(fetchMock: ReturnType<typeof vi.fn>) {
+  return fetchMock.mock.calls.filter(([, init]) =>
+    (init as RequestInit | undefined)?.method === "POST",
+  );
+}
+
+describe("Prototype example boundary", () => {""",
+            "selected-source health test helpers",
+        )
+    if 'expect(screen.getByTestId("prototype-generate")).toBeDisabled();' not in source:
+        source = replace_once(
+            source,
+            """    render(<PrototypePage />);
+
+    expect(screen.getByTestId("prototype-scope-notice"))""",
+            """    render(<PrototypePage />);
+
+    expect(screen.getByTestId("prototype-generate")).toBeDisabled();
+    expect(screen.getByTestId("prototype-scope-notice"))""",
+            "checking-state generation assertion",
+        )
+    if "prototype-footer-zoom" not in source:
+        source = replace_once(
+            source,
+            """      /导出 HTML \\/ 视频.*未接入/,
+    ])""",
+            """      /导出 HTML \\/ 视频.*未接入/,
+      /缩放 80%.*未接入/,
+      /适配.*未接入/,
+      /图层.*未接入/,
+      /评论.*未接入/,
+      /界面类型.*未接入/,
+      /主色.*未接入/,
+    ])""",
+            "disabled footer affordance assertions",
+        )
+    if "keeps remote generation disabled when remote is down and local is healthy" not in source:
+        source = replace_once(
+            source,
+            """    expect(firstRequest.params._meta.source).toBe("remote");
+  });
+});
+""",
+            """    expect(firstRequest.params._meta.source).toBe("remote");
+  });
+
+  it("keeps remote generation disabled when remote is down and local is healthy", async () => {
+    const fetchMock = mockGemArcHealth("ok", "down");
+    render(<PrototypePage />);
+
+    const generateButton = screen.getByTestId("prototype-generate");
+    expect(generateButton).toBeDisabled();
+    await waitFor(() => {
+      expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("GemArc MCP 离线");
+    });
+    expect(generateButton).toBeDisabled();
+    fireEvent.click(generateButton);
+    expect(gemArcPostCalls(fetchMock)).toHaveLength(0);
+  });
+
+  it("keeps local generation disabled when local is down and remote is healthy", async () => {
+    const fetchMock = mockGemArcHealth("down", "ok");
+    render(<PrototypePage />);
+
+    const generateButton = screen.getByTestId("prototype-generate");
+    await waitFor(() => {
+      expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("GemArc MCP 在线");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "本地 GemArc 示例项目" }));
+    expect(generateButton).toBeDisabled();
+    await waitFor(() => {
+      expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("GemArc MCP 离线");
+    });
+    expect(generateButton).toBeDisabled();
+    fireEvent.click(generateButton);
+    expect(gemArcPostCalls(fetchMock)).toHaveLength(0);
+  });
+
+  it("runs a healthy local GemArc example with local request metadata", async () => {
+    const fetchMock = mockGemArcHealth("ok", "down");
+    render(<PrototypePage />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("GemArc MCP 离线");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "本地 GemArc 示例项目" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("GemArc MCP 在线");
+    });
+
+    fireEvent.click(screen.getByTestId("prototype-generate"));
+    await waitFor(() => expect(gemArcPostCalls(fetchMock)).toHaveLength(6));
+    await waitFor(() => expect(screen.getByTestId("prototype-generate")).toBeEnabled());
+    const firstPost = gemArcPostCalls(fetchMock)[0][1] as RequestInit;
+    const firstRequest = JSON.parse(String(firstPost.body));
+    expect(firstRequest.params.arguments).toMatchObject({ project: "prototype-demo" });
+    expect(firstRequest.params._meta.source).toBe("local");
+  });
+});
+""",
+            "selected-source health scenarios",
         )
     source = replace_once(source, "/导出.*未接入/", "/^导出（未接入）$/", "unique export action query")
     return source
@@ -579,11 +922,29 @@ def main() -> int:
     if args.apply:
         try:
             for old, new, label in PATCHES:
-                source = replace_once(source, old, new, label)
-            source = replace_all_expected(source, 'dataSource === "branch"', 'dataSource === "local"', 2, "local GemArc source")
-            source = replace_all_expected(source, 'dataSource === "sample"', 'dataSource === "remote"', 3, "remote GemArc source")
+                if label not in REMEDIATION_PATCH_LABELS:
+                    source = replace_once(source, old, new, label)
+            source = replace_all_expected(
+                source,
+                'dataSource === "branch"',
+                'dataSource === "local"',
+                2,
+                "local GemArc source",
+                stable_counts=(1,),
+            )
+            source = replace_all_expected(
+                source,
+                'dataSource === "sample"',
+                'dataSource === "remote"',
+                3,
+                "remote GemArc source",
+                stable_counts=(2,),
+            )
             source = replace_once(source, 'onClick={() => setDataSource("sample")}', 'onClick={() => setDataSource("remote")}', "remote GemArc source button")
             source = replace_once(source, 'onClick={() => setDataSource("branch")}', 'onClick={() => setDataSource("local")}', "local GemArc source button")
+            for old, new, label in PATCHES:
+                if label in REMEDIATION_PATCH_LABELS:
+                    source = replace_once(source, old, new, label)
             source = set_page_graph(source)
             verify_page(source)
 
@@ -594,7 +955,8 @@ def main() -> int:
                     TEST.write_bytes(expected_test.replace("\n", test_newline).encode("utf-8"))
                 verify_test()
             else:
-                TEST.write_bytes(TEST_SOURCE.replace("\n", newline).encode("utf-8"))
+                test_source = transform_test(TEST_SOURCE)
+                TEST.write_bytes(test_source.replace("\n", newline).encode("utf-8"))
                 verify_test()
             PAGE.write_bytes(source.replace("\n", newline).encode("utf-8"))
         except (OSError, RuntimeError) as exc:

@@ -1,13 +1,17 @@
 /*
-@cypher schema=1 source_sha256=aea30dd2c2f0856e4c6cafa7372a901fa9d20397af17db24b590c84ddcd61a4d
+@cypher schema=1 source_sha256=9f5ec42c5fe5a5d33e9801261024c5313407e9d9258f3c3ec28de961ae73dba5
 MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.test.tsx"})
 MERGE (exampleBoundary:Symbol {id:"frontend/src/app/(app)/prototype/page.test.tsx::example_boundary_and_disabled_actions",kind:"test"})
 MERGE (runPipeline:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::runPipeline",kind:"function"})
 MERGE (callGemArc:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::callGemArc",kind:"function"})
+MERGE (checkGemArcStatus:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::checkGemArcStatus",kind:"function"})
+MERGE (healthEndpoint:Endpoint {path:"/api/gemarc",method:"GET"})
 MERGE (self)-[:DEFINES]->(exampleBoundary)
 MERGE (exampleBoundary)-[:TESTS]->(:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})
 MERGE (exampleBoundary)-[:TESTS]->(runPipeline)
 MERGE (exampleBoundary)-[:TESTS]->(callGemArc)
+MERGE (exampleBoundary)-[:TESTS]->(checkGemArcStatus)
+MERGE (exampleBoundary)-[:TESTS]->(healthEndpoint)
 @endcypher
 */
 
@@ -19,6 +23,24 @@ import PrototypePage from "./page";
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+function mockGemArcHealth(localStatus: "ok" | "down", remoteStatus: "ok" | "down") {
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      local: { status: localStatus },
+      remote: { status: remoteStatus },
+    }),
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function gemArcPostCalls(fetchMock: ReturnType<typeof vi.fn>) {
+  return fetchMock.mock.calls.filter(([, init]) =>
+    (init as RequestInit | undefined)?.method === "POST",
+  );
+}
 
 describe("Prototype example boundary", () => {
   it("labels the GemArc demo scope and disables unconnected Star actions", async () => {
@@ -33,6 +55,7 @@ describe("Prototype example boundary", () => {
 
     render(<PrototypePage />);
 
+    expect(screen.getByTestId("prototype-generate")).toBeDisabled();
     expect(screen.getByTestId("prototype-scope-notice")).toHaveTextContent("未绑定 Star 项目");
     expect(screen.getByTestId("prototype-scope-notice")).toHaveTextContent("project=prototype-demo");
     expect(screen.getByTestId("prototype-example-generation-note")).toHaveTextContent("project=prototype-demo");
@@ -62,6 +85,12 @@ describe("Prototype example boundary", () => {
       /附加到任务卡 T-142.*未接入/,
       /放进画布白板.*未接入/,
       /导出 HTML \/ 视频.*未接入/,
+      /缩放 80%.*未接入/,
+      /适配.*未接入/,
+      /图层.*未接入/,
+      /评论.*未接入/,
+      /界面类型.*未接入/,
+      /主色.*未接入/,
     ]) {
       expect(screen.getByRole("button", { name })).toBeDisabled();
     }
@@ -86,5 +115,58 @@ describe("Prototype example boundary", () => {
     const firstRequest = JSON.parse(String(firstPost?.body));
     expect(firstRequest.params.arguments).toMatchObject({ project: "prototype-demo" });
     expect(firstRequest.params._meta.source).toBe("remote");
+  });
+
+  it("keeps remote generation disabled when remote is down and local is healthy", async () => {
+    const fetchMock = mockGemArcHealth("ok", "down");
+    render(<PrototypePage />);
+
+    const generateButton = screen.getByTestId("prototype-generate");
+    expect(generateButton).toBeDisabled();
+    await waitFor(() => {
+      expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("GemArc MCP 离线");
+    });
+    expect(generateButton).toBeDisabled();
+    fireEvent.click(generateButton);
+    expect(gemArcPostCalls(fetchMock)).toHaveLength(0);
+  });
+
+  it("keeps local generation disabled when local is down and remote is healthy", async () => {
+    const fetchMock = mockGemArcHealth("down", "ok");
+    render(<PrototypePage />);
+
+    const generateButton = screen.getByTestId("prototype-generate");
+    await waitFor(() => {
+      expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("GemArc MCP 在线");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "本地 GemArc 示例项目" }));
+    expect(generateButton).toBeDisabled();
+    await waitFor(() => {
+      expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("GemArc MCP 离线");
+    });
+    expect(generateButton).toBeDisabled();
+    fireEvent.click(generateButton);
+    expect(gemArcPostCalls(fetchMock)).toHaveLength(0);
+  });
+
+  it("runs a healthy local GemArc example with local request metadata", async () => {
+    const fetchMock = mockGemArcHealth("ok", "down");
+    render(<PrototypePage />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("GemArc MCP 离线");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "本地 GemArc 示例项目" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("GemArc MCP 在线");
+    });
+
+    fireEvent.click(screen.getByTestId("prototype-generate"));
+    await waitFor(() => expect(gemArcPostCalls(fetchMock)).toHaveLength(6));
+    await waitFor(() => expect(screen.getByTestId("prototype-generate")).toBeEnabled());
+    const firstPost = gemArcPostCalls(fetchMock)[0][1] as RequestInit;
+    const firstRequest = JSON.parse(String(firstPost.body));
+    expect(firstRequest.params.arguments).toMatchObject({ project: "prototype-demo" });
+    expect(firstRequest.params._meta.source).toBe("local");
   });
 });

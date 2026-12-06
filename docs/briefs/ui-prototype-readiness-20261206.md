@@ -42,3 +42,19 @@ Codebase Memory project `STAR-D-Star`, stale fast generation `2026-11-15T15:38:2
 - `pnpm run typecheck`: PASS.
 - Cypher Graph Guardian `--changed --stamp`: PASS for the page, page test, and automation script.
 - The GemArc test uses a stubbed `/api/gemarc` response; no live remote GemArc request was made.
+
+## Independent review remediation — 2026-12-06
+
+- Health state must follow only the currently selected GemArc endpoint. Remove the fallback that reports `up` when the non-selected endpoint is healthy. While the selected endpoint is checking or down, disable generation and do not issue pipeline requests.
+- Extend the focused page tests to cover remote selected/local healthy/remote down and local selected/remote healthy/local down. Verify the displayed state and that generation stays disabled with no POST to the unavailable source.
+- The zoom, fit, layers, comments, and color footer affordances have no handlers. Remove them or label them as static, unavailable examples with disabled semantics; do not leave them visually presented as working controls. Add assertions for their final state.
+- Keep the existing `project=prototype-demo` and selected-source request boundary, preserve the provider proxy/API, and do not touch nav, Team, Settings, or shared i18n.
+- Update `scripts/automation/ui_prototype_readiness.py` so its `--check` verifies source-specific availability, generation gating, both endpoint cases in the focused test, and truthful footer state. Keep the change limited to this lane's page, focused test, automation script, and brief.
+- Re-run automation `--apply`/`--check`, focused Vitest, frontend typecheck, Cypher Graph Guardian, and `git diff --check`; commit as `Ulysses <ulysses@mavis.local>` with `scripts/automation/ui_prototype_readiness.py` in the message. Do not integrate until both review axes pass.
+## Independent review remediation verification — 2026-12-06
+
+- Automation apply passed twice; SHA-256 hashes for the page and focused test were unchanged by the second apply. Check passed with the selected-source readiness and footer assertions.
+- Focused Vitest passed: 1 file, 4 tests. The tests cover remote selected/local healthy/remote down, local selected/remote healthy/local down, a healthy local request, and the existing healthy remote request.
+- Frontend typecheck passed.
+- Cypher Graph Guardian changed-file stamp passed for 3 source files.
+- Git diff whitespace check passed. GemArc health and pipeline responses are mocked; no live provider request was made.
