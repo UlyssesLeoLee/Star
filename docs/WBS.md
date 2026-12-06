@@ -1,6 +1,6 @@
 # Star WBS
 
-> **状态核对基线：** 当前本地 `dev` 文档基线为 `2bb32bce`（2026-12-06；相对 `b19cf4a2` 仅集成 Context 文档修订）；Memory source-management SRS/BD/DD/TD v0.5/v0.7/v0.6/v0.4 首次集成于 `70eb4dea`，并包含在当前基线；Context SRS/BD/DD/TD v0.5 集成于 `2bb32bce`。Memory Phase 10 的 42 passed / 9 ignored adapter 测试是 `dev@25fd807f` 的历史 evidence，未在当前代码基线上重跑。本轮 WBS 与 Harness 文档修订仅更新设计和需求追踪，不代表 CLI/GUI/Host/Runtime/Memory module 的实现或产品验收。其他范围按各自行内和修订记录标注的 evidence baseline 核对。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
+> **状态核对基线：** 本轮源码核对基线为本地 `dev@c51d9d2f`（2026-12-06；在 `2bb32bce` 后新增 App Matrix 定向回归断言）；Memory source-management SRS/BD/DD/TD v0.5/v0.7/v0.6/v0.4 首次集成于 `70eb4dea`；Context SRS/BD/DD/TD v0.5 集成于 `2bb32bce`。Memory Phase 10 的 42 passed / 9 ignored adapter 测试是 `dev@25fd807f` 的历史 evidence，未在本轮源码基线上重跑。本轮 WBS 与 Harness 文档修订仅更新设计和需求追踪，不代表 CLI/GUI/Host/Runtime/Memory module 的实现或产品验收。其他范围按各自行内和修订记录标注的 evidence baseline 核对。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
 
 | 编号 | 任务 | 负责人 | 预定开始 | 预定结束 | 实际结束 | 工数(人日) | 进度% | 状态 |
 |---|---|---|---|---|---|---|---|---|
@@ -159,6 +159,8 @@
 | 7.12 | W11 Multipass / K3s Infrastructure Manager | Ulysses |  |  |  |  |  | 进行中 |
 | 7.13 | W12 Agent 扩展能力与插件热插拔 (第一阶段: capability profile 固定 + 插件生命周期状态机; 235 tests) | Ulysses |  |  | 2026-11-14 |  | 50 | 进行中 |
 | 7.14 | W13 跨 App 导航与交互 | Ulysses |  |  |  |  |  | 进行中 |
+| 7.14.1 | App Matrix 侧栏快捷方式与顶栏标签独立固定；分组控制支持 none/partial/all 状态、partial 可访问标记与补齐缺失标签 | Ulysses |  |  | 2026-12-06 |  | 100 | 本项实现已集成：独立导航目的地 `375b74a5`、分组固定状态 `8cad1372` / `43715d32`；当前回归测试 `c51d9d2f`；6 个聚焦 Vitest 文件 32/32、TypeScript typecheck、CGG 与 diff-check 通过；不关闭 W13 整体或全量前端验收 |
+| 7.14.2 | Prototype 导航与跨 App 路由完整性 | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN；候选修复 `2302c5d4` 尚未进入 dev；`codex/context-memory-ui-20261205` MAGOS 登记按用户要求保留，本行等待该 lane 后续处理，不释放登记、不计作完成 |
 | 7.15 | W14 Rust 桌面内存与并行验收 | Ulysses |  |  |  |  |  | 进行中 |
 | 7.16 | W15 商业发布与系统验收 |  |  |  |  |  | 0 | 未开始 |
 | 7.17 | W16 低消耗实时协作、草稿与冲突闭环 | Ulysses |  |  |  |  |  | 进行中 |
@@ -184,7 +186,9 @@
 | 8.2.6 | 任务卡实色卡片与卡内终端标签页 | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
 | 8.2.7 | 项目页上下两块标签页（Tabs + FilterBar） | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
 | 8.3 | Project / Run / Worktree 页面 | Ulysses |  |  |  |  |  | 进行中 |
-| 8.3.1 | Project → Run → Worktree → Branch 导航与 Run Apps 标签页 | Ulysses |  |  |  |  |  | 进行中 |
+| 8.3.1 | Project → Run → Worktree → Branch 导航与 Run Apps 标签页 | Ulysses |  |  |  |  |  | 进行中；界面与安全边界修复按子项核对，Run owner/生产接线仍 OPEN |
+| 8.3.1.1 | Worktree 与 Remote 文件视图的 IDE 内容来源/context boundary | Ulysses |  |  |  |  |  | PARTIAL / OPEN；`c208ebb4` 移除 Worktree/Remote 页面中不带 checkout/runtime 授权上下文的全局 `nemaTasks` 注入并恢复 Remote FileBrowser 默认视图；独立 IDE 文件工作流、真实 owner/API 与浏览器验收仍须逐项验证 |
+| 8.3.1.2 | Project/Lane/App Matrix 等子窗口响应式尺寸与中心主区适配 | Ulysses |  |  |  |  |  | PARTIAL / OPEN；`a0b881af`、`f5b4c4ce`、`5b17a069`、`b19cf4a2` 已覆盖若干弹窗/抽屉；所有子窗口统一适配中心主区域、目标视口验证及剩余弹窗仍未完成 |
 | 8.3.2 | Git 绑定面板与 Worktree 本地目录 / 远端 branch 自动识别 | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
 | 8.3.3 | 本地文件夹桥接前端（LocalFolderBrowser） | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
 | 8.4 | IPA 技能体系与文件即任务 | Ulysses |  |  |  |  |  | 进行中 |
@@ -213,16 +217,18 @@
 | 8.7.8 | Task Card Agent GUI 独立选项卡 UI（embedded/companion capability 与平台状态） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；独立 Agent GUI tab 与禁用状态已实现；尚无经验证 Provider GUI capability，因此不能打开外部 GUI |
 | 8.7.9 | Task Card Shared Memory 选项卡 UI（canonical Memory Management module consumer shell：scope allowlist、lineage/freshness/visibility、candidate/conflict/receipt） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；现有 tab 只是 fail-closed consumer shell，尚未接通 Memory module/Owner 授权读取与回执；dev 的 `star-memory` G.6 ring buffer/HashMap 与 REST 默认内存 MemoryStore 不是 canonical persistent module，Owner 仅有 user-global preference append 有限写路径；`user_global` 同 actor refs 作为默认来源须逐次复验 owner auth，team scope 需显式 owner grant，exclusive narrowing 依赖新 target binding/revision、consent/review/lineage；须先完成 Phase 10 owner/currentness/RLS/API 与独立 Memory Manager；source origin 与 owner scope 正交，依赖 6.7.1–6.7.9，AC/MM/DB gates 全 NOT_RUN |
 | 8.7.10 | Task Card Host/Provider 选择与 Host Broker pairing/在线状态/授权能力 UI | Ulysses |  |  |  |  |  | OPEN / NOT_RUN；当前无经验证 Host pairing/Provider launch bridge；不得由 UI 自行拼接命令、路径、URL 或本机端点 |
-| 8.7.11 | Task Card 独立 Runtime 选项卡 UI shell（本机 Windows Sandbox 与 paired remote Runtime 的候选/版本/授权/generation/status，显式 context/memory scope 与取消/恢复） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；Runtime tab shell 的原始集成 commit 为 `0707c3f0`，当前 review baseline `dev@2bb32bce` 包含该代码；Runtime Unknown/NotConnected 时保持 disabled，尚无 Host pairing、local/remote Runtime provider/adapter、操作 grant 或执行闭环 |
+| 8.7.11 | Task Card 独立 Runtime 选项卡 UI shell（本机 Windows Sandbox 与 paired remote Runtime 的候选/版本/授权/generation/status，显式 context/memory scope 与取消/恢复） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；Runtime tab shell 的原始集成 commit 为 `0707c3f0`，该代码包含于本轮源码核对基线 `dev@c51d9d2f`；Runtime Unknown/NotConnected 时保持 disabled，尚无 Host pairing、local/remote Runtime provider/adapter、操作 grant 或执行闭环 |
 | 8.7.12 | 全局 Context Manager UI（可配置 App navigation，位于 Lane tabs 外；transient Context 与 canonical MemoryRef 管理、scope/owner 状态和 lineage/revision） | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN；当前未证明全局 Context Manager UI；不得将入口放入 Lane tabs；依赖 6.8.1–6.8.8，未授权/owner 状态未知时 fail closed |
 | 8.7.13 | Task Card Context tab（当前 scope/profile、Context 选择与 bounded visible preview、private/global 标记、Task Card/Runtime transfer 入口及 receipt） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；现有 Shared Memory tab 仅为 fail-closed consumer shell，不构成 transient Context tab；当前未接通 Context profile、source/target grants、preview/operation grant 或 transfer receipt；依赖 6.7.9、6.8.1–6.8.8、7.8.5–7.8.6、7.8.11 |
+| 8.7.14 | Team 页面排版重设计（保留顶部导航；Runtime/Daemon 与 Worker/Router 管理分区适配主区域） | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN；此前 UI 变更只保留导航/调整部分弹窗，没有完成 Team 页面结构重设计；`codex/team-collaboration-ui-20261202` 登记仍由用户要求保留，不改其文件或登记 |
 | 8.8 | 桌面应用（Tauri） | Ulysses |  |  |  |  |  | 进行中 |
 | 8.8.1 | Tauri 桌面 PoC（前端、Rust IPC、三平台构建、签名 / 公证 / 自动更新代码） | Ulysses |  |  | 2026-10-01 |  | 100 | 已完成 |
 | 8.8.2 | 稳定版桌面打包与 SBOM / attestation | Ulysses |  |  |  |  |  | 进行中 |
 | 8.8.3 | 桌面签名密钥管理与更新通道验证 | Ulysses |  |  |  |  |  | 进行中 |
 | 9 | 测试实施与质量保证 | Ulysses |  |  |  |  |  | 进行中 |
 | 9.1 | Rust 单元测试（workspace --lib） | Ulysses |  |  |  |  | 99 | 进行中 |
-| 9.2 | 前端 Vitest 单元测试 | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
+| 9.2 | 前端 Vitest 单元测试 | Ulysses |  |  | 2026-11-12 |  | 100 | 历史计划项完成；本轮未运行全量 Vitest，最新聚焦结果见 9.2.1 |
+| 9.2.1 | AppMatrix/Sidebar/ProjectRunTree/WorktreePreview/registry/Lane settings 聚焦回归 | Ulysses |  |  | 2026-12-06 |  | 100 | `dev@c51d9d2f` 六个 Vitest 文件 32/32 通过；TypeScript typecheck、自动化脚本 apply 两次/check 两次、CGG 与 diff-check 通过；全量 Vitest、构建与 Playwright 本轮未运行 |
 | 9.3 | Playwright E2E 与 UAT 固定数据 | Ulysses |  |  | 2026-09-07 |  | 100 | 已完成 |
 | 9.4 | star-flash-mock 回归与跨项目 mock 切换校验 | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 9.5 | 覆盖率基线（tarpaulin，advisory） | Ulysses |  |  | 2026-09-28 |  | 100 | 已完成 |
@@ -307,7 +313,9 @@
 
 2026-12-04 Google Tenant Auth Phase 11 当前状态（基线 `dev@25fd807f`）：首次登录采用 personal tenant，team tenant 通过邀请加入；Google/Tenant Auth 的既有 Rust/PG/frontend 代码切片已在 dev。Project Owner currentness lane commit `19dca7e7` 尚未集成；独立复核发现 owner receipt 与后续 Lane/defect 事务之间无 fencing、owner 表初始化缺可信 backfill、成员分页不完整，且该 lane 的 lockfile 未随提交更新。此前 review 所述 `Cargo.lock` 脏状态是目标 lane 状态，不表示 dev 已有可锁定构建。Phase 11 仍缺 Project owner currentness 闭环、目标 PostgreSQL/RLS/grants、旧数据兼容、真实 Google OAuth、browser/integration/security tests；AC-GTA-01..13 全部 OPEN / NOT_RUN，Phase 11 未完成。
 
-2026-12-06 Task Card Agent Harness 当前源码证据（基线 `dev@2bb32bce`；Runtime shell 原始集成 commit 为 `0707c3f0`）：任务卡详情抽屉现有七个 tabs，包含独立 CLI、Agent GUI、Shared Memory 与 Runtime surfaces；CLI tab 仍是 Star Worktree Task CLI 跳转入口，并非外部 provider session。Runtime tab shell 由 `0707c3f0` 集成，Unknown/NotConnected 时禁用；GUI 与 Shared Memory 也因真实 provider capability / Memory Manager + Owner 未接入而 fail closed，不加载任意 URL、复用 Cookie 或读取未授权记忆。此前 UI lane 的两个 Vitest 文件 32 项、`npm run typecheck`、CGG 与 `git diff --check` 曾通过，本基线未重跑。UI 状态只支持 8.7.7–8.7.9、8.7.11 的 shell/partial，不关闭 7.8.1–7.8.11 或 9.14–9.17；现有 Canvas Task Card linking 仅为受限 source slice，Context Manager UI 与独立 Task Card Context tab 尚未闭环。不同 provider 的 transcript/native memory 不自动同步，Star 仅经当前授权的 canonical Memory Manager/Owner 引用与摘要交换。
+2026-12-06 Task Card Agent Harness 当前源码证据（本轮核对基线 `dev@c51d9d2f`；Runtime shell 原始集成 commit 为 `0707c3f0`）：任务卡详情抽屉现有七个 tabs，包含独立 CLI、Agent GUI、Shared Memory 与 Runtime surfaces；CLI tab 仍是 Star Worktree Task CLI 跳转入口，并非外部 provider session。Runtime tab shell 由 `0707c3f0` 集成，Unknown/NotConnected 时禁用；GUI 与 Shared Memory 也因真实 provider capability / Memory Manager + Owner 未接入而 fail closed，不加载任意 URL、复用 Cookie 或读取未授权记忆。此前 UI lane 的两个 Vitest 文件 32 项、`npm run typecheck`、CGG 与 `git diff --check` 曾通过，本基线未重跑。UI 状态只支持 8.7.7–8.7.9、8.7.11 的 shell/partial，不关闭 7.8.1–7.8.11 或 9.14–9.17；现有 Canvas Task Card linking 仅为受限 source slice，Context Manager UI 与独立 Task Card Context tab 尚未闭环。不同 provider 的 transcript/native memory 不自动同步，Star 仅经当前授权的 canonical Memory Manager/Owner 引用与摘要交换。
+
+2026-12-06 App Matrix / Project UI 当前源码与回归证据（`dev@c51d9d2f`）：App Matrix 侧栏与顶栏目的地独立管理、分组 none/partial/all 固定状态已在 `375b74a5`、`8cad1372`、`43715d32` 集成；本轮补齐旧 Sidebar 断言后，AppMatrixDrawer、Sidebar、ProjectRunTree、WorktreePreviewUnavailable、registry integrity、Lane settings 共 6 个 Vitest 文件 32/32 通过，前端 `typecheck` 通过，回归自动化 `--apply` 两次及 `--check` 两次通过，CGG 与 `git diff --check` 通过。此次不是全量 Vitest、生产构建或 Playwright 验收。Worktree/Remote 未授权本地 `nemaTasks` 注入修复为 `c208ebb4`；响应式弹窗已有 `a0b881af`、`f5b4c4ce`、`5b17a069`、`b19cf4a2` 等局部集成，但所有子窗口占满中心主区和 Team 页面重设计仍 OPEN。Prototype 导航候选 `2302c5d4` 未进入 dev；相关 MAGOS 登记按用户指示保留，故 W13 不关闭。
 
 2026-12-05 历史源码与环境快照（源代码基线 `dev@70eb4dea`；2026-12-06 文档复核基线 `dev@2bb32bce`）：Task Card Runtime tab 在 Unknown/NotConnected 时 disabled；CLI 不是外部 Provider session，GUI/Shared Memory 为 fail-closed UI shell。Sandbox 页 `RESOURCES`/`WORKTREES_MOCK`/`OP_TASKS_MOCK` 与 fetch fallback，以及 Sandtree `ResourceNode` capability/state/last_seen 字段，不证明真实 Host pairing、Runtime adapter 或执行。本机 WSB query 曾返回 COMException、`wsb.exe`/`vmms` 未检出，状态只能记为当时 UNKNOWN；此环境探测未在本轮重跑。Windows Sandbox 的版本、网络/映射目录边界、ephemeral 生命周期和 Multipass/K3s 的独立 InfrastructureOwner 要求仍须按目标环境验收。Memory source-management 文档首次集成于 `dev@70eb4dea`；Manager/Owner/API/consumer 仍未接通。Context SRS/BD/DD/TD v0.5 已于 `dev@2bb32bce` 同步 FR-CM-001..013 / AC-CM-01..13 至 WBS；实现验收仍 OPEN。FR-MM-016..017 / AC-MM-13..14 仍为待批准 WBS 提案。GBrain 仅作能力/性能研究参考。
 
@@ -327,3 +335,4 @@
 | 2026-12-05 | `dev@c2c4e5d6` | 同步 Memory source-management SRS/BD/DD/TD 候选版本 v0.5/v0.7/v0.6/v0.4 与 FR-MM-011..015 / AC-MM-09..12 至 6.7.1–6.7.8；记录 Runtime tab shell 已集成为 PARTIAL/OPEN，并更新七-tab 当前源码快照；目标 provider、Memory Manager、Host/Runtime 与目标环境验收仍 OPEN / NOT_RUN。 |
 | 2026-12-05 | 核对基线 `dev@70eb4dea` | 更新当前源码/文档状态：Memory source-management SRS/BD/DD/TD v0.5/v0.7/v0.6/v0.4 已集成，Phase 10 tests 保留为 `dev@25fd807f` 历史证据。新增 user_global 默认范围、Task Card/Canvas WorkItem 引用、transient Context 与跨 Runtime/Task Card transfer 的 FR/AC/WBS 提案；本 WBS 与 Harness 文档仍未集成，未同步的 Context UI、Owner authorization 与目标验收仍 OPEN / NOT_RUN。 |
 | 2026-12-06 | 核对基线 dev@2bb32bce | 集成 Context 文档 v0.5 与 WBS trace；FR-CM-001..013 / AC-CM-01..13 追踪已同步，Context Owner/Manager/Runtime/Task acceptance 仍 OPEN / NOT_RUN。更新 Harness WBS 基线及历史证据标签；FR-MM-016..017 / AC-MM-13..14 仍为 Memory 文档待批准提案。 |
+| 2026-12-06 | 核对源码基线 `dev@c51d9d2f` | 更新 AppMatrix/Sidebar 定向回归证据与 UI 子项状态；6 个聚焦 Vitest 文件 32/32、typecheck 与 CGG 通过；记录 Prototype 导航登记保留、Team 排版重设计和全视口弹窗覆盖仍 OPEN。 |
