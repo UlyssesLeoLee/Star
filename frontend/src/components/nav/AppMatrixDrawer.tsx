@@ -1,10 +1,13 @@
 "use client";
 
 /*
-@cypher schema=1 source_sha256=750d5d0f2d8b648a94f1b4ef97f07209edbad301dc5feff533e1be57fc970c34
+@cypher schema=1 source_sha256=40e83f9a39951fc73dd2c944a9a6d6c0568963e7b208ce063c78b40d5f77b237
 MERGE (self:File {path:"frontend/src/components/nav/AppMatrixDrawer.tsx"})
 MERGE (matrix:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::AppMatrixDrawer",kind:"component"})
 MERGE (guardedLink:Symbol {id:"frontend/src/components/navigation/GuardedLink.tsx::GuardedLink",kind:"component"})
+MERGE (navStore:Symbol {id:"frontend/src/lib/nav/navStore.ts::useNavStore",kind:"variable"})
+MERGE (toggleSidebarItem:Symbol {id:"frontend/src/lib/nav/navStore.ts::toggleSidebarItem",kind:"function"})
+MERGE (toggleHeaderTab:Symbol {id:"frontend/src/lib/nav/navStore.ts::toggleHeaderTab",kind:"function"})
 MERGE (registry:File {path:"frontend/src/lib/nav/registry.ts"})
 MERGE (catalog:Symbol {id:"frontend/src/lib/nav/registry.ts::MATRIX_MODULES",kind:"constant"})
 MERGE (groups:Symbol {id:"frontend/src/lib/nav/registry.ts::MODULE_GROUPS",kind:"constant"})
@@ -15,8 +18,13 @@ MERGE (card:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::MatrixC
 MERGE (self)-[:DEFINES]->(matrix)
 MERGE (self)-[:DEFINES]->(card)
 MERGE (self)-[:IMPORTS]->(guardedLink)
+MERGE (self)-[:IMPORTS]->(navStore)
 MERGE (self)-[:IMPORTS]->(registry)
 MERGE (matrix)-[:CALLS]->(guardedLink)
+MERGE (matrix)-[:CALLS]->(navStore)
+MERGE (matrix)-[:CALLS]->(toggleSidebarItem)
+MERGE (matrix)-[:CALLS]->(toggleHeaderTab)
+MERGE (matrix)-[:READS]->(navStore)
 MERGE (matrix)-[:READS]->(catalog)
 MERGE (matrix)-[:READS]->(groups)
 MERGE (matrix)-[:READS]->(aliases)
@@ -73,6 +81,7 @@ export function AppMatrixDrawer() {
   const toggleSidebarItem = useNavStore((s) => s.toggleSidebarItem);
   const headerTabIds = useNavStore((s) => s.headerTabIds);
   const toggleHeaderTab = useNavStore((s) => s.toggleHeaderTab);
+  const sidebarFold = useNavStore((s) => s.sidebarFold);
   const resetToDefault = useNavStore((s) => s.resetToDefault);
 
   const [query, setQuery] = useState("");
@@ -97,15 +106,10 @@ export function AppMatrixDrawer() {
     { id: "system", label: t.appMatrix.categories.system.label, tag: t.appMatrix.categories.system.tag, cat: "system" },
   ];
 
-  const addedModuleIds = useMemo(
-    () => new Set([...sidebarItemIds, ...headerTabIds]),
-    [sidebarItemIds, headerTabIds],
-  );
-
-  // 未添加的模块池: 已添加到快捷导航或顶栏的模块不再重复显示，从导航移除后自动回归
+  // A module remains selectable until it is pinned in both independent navs.
   const availableModules = useMemo(
-    () => MATRIX_MODULES.filter((m) => !addedModuleIds.has(m.id)),
-    [addedModuleIds],
+    () => MATRIX_MODULES.filter((m) => !sidebarItemIds.includes(m.id) || !headerTabIds.includes(m.id)),
+    [sidebarItemIds, headerTabIds],
   );
 
   // Search the curated unadded entries and the names of existing merged subviews.
@@ -169,7 +173,11 @@ export function AppMatrixDrawer() {
 
   return (
     <div
-      className="fixed inset-0 z-[10001] flex items-center justify-center p-4 md:p-6 bg-bg-soft/65 backdrop-blur-md animate-in fade-in duration-200"
+      className={clsx(
+        "fixed z-[10001] flex items-center justify-center bg-bg-soft/65 backdrop-blur-md animate-in fade-in duration-200",
+        "inset-x-0 top-14 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] p-2 md:top-[76px] md:bottom-0 md:right-[var(--chat-rail-w,56px)] md:p-6",
+        sidebarFold === "collapsed" ? "md:left-16" : "md:left-64",
+      )}
       onClick={(e) => {
         if (e.target === e.currentTarget) close();
       }}
@@ -180,7 +188,7 @@ export function AppMatrixDrawer() {
         aria-modal="true"
         aria-label={t.appMatrix.title}
         onKeyDown={handleDialogKey}
-        className="w-[min(94vw,1240px)] h-[min(88vh,880px)] border border-line bg-bg-card text-[var(--cel-text-primary, var(--color-text))] shadow-soft flex flex-col overflow-hidden backdrop-blur-2xl animate-in zoom-in-95 duration-200 relative"
+        className="w-full h-full min-h-0 border border-line bg-bg-card text-[var(--cel-text-primary, var(--color-text))] shadow-soft flex flex-col overflow-hidden backdrop-blur-2xl animate-in zoom-in-95 duration-200 relative"
       >
         {/* === Header (3渲2 战术指令台顶部) === */}
         <div className="px-6 py-4 border-b border-line flex items-center justify-between bg-bg-card">
@@ -296,10 +304,10 @@ export function AppMatrixDrawer() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {MODULE_GROUPS.map((g) => {
                 const Icon = GROUP_ICONS[g.id] ?? Layers;
-                const added = addedModuleIds.has(g.defaultTab);
+                const added = headerTabIds.includes(g.defaultTab);
                 const groupCopy = t.appMatrix.groups[g.id];
                 const tabs = g.tabs.flatMap((id) => {
-                  if (addedModuleIds.has(id)) return [];
+                  if (sidebarItemIds.includes(id) && headerTabIds.includes(id)) return [];
                   const definition = MODULE_MAP.get(id);
                   if (!definition) return [];
                   const mod = (t.modules as Dictionary["modules"])[id];
