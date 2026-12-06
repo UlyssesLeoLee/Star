@@ -1,5 +1,21 @@
 "use client";
 
+/*
+@cypher schema=1 source_sha256=7068d5e1b9f71be8564c34441dd5a750a94b040b5b5e9d345e2753511fd164ca
+MERGE (self:File {path:"frontend/src/app/(app)/lane/[laneId]/settings/page.tsx"})
+MERGE (modal:Symbol {id:"frontend/src/app/(app)/lane/[laneId]/settings/page.tsx::GitOperationModal", kind:"function"})
+MERGE (page:Symbol {id:"frontend/src/app/(app)/lane/[laneId]/settings/page.tsx::LaneSettingsPage", kind:"function"})
+MERGE (props:Symbol {id:"frontend/src/app/(app)/lane/[laneId]/settings/page.tsx::GitOperationModalProps", kind:"interface"})
+MERGE (portal:Symbol {id:"frontend/src/app/(app)/lane/[laneId]/settings/page.tsx::external.react-dom.createPortal", kind:"function"})
+MERGE (self)-[:DEFINES]->(modal)
+MERGE (self)-[:DEFINES]->(page)
+MERGE (self)-[:DEFINES]->(props)
+MERGE (modal)-[:USES_TYPE]->(props)
+MERGE (modal)-[:CALLS]->(portal)
+MERGE (page)-[:CALLS]->(modal)
+@endcypher
+*/
+
 /* =====================================================================
  * LaneSettingsPage — /lane/[laneId]/settings
  * LANE 专属设置界面：
@@ -10,6 +26,7 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import { createPortal } from "react-dom";
 import {
   FolderGit2,
   Server,
@@ -287,15 +304,25 @@ interface GitOperationModalProps {
 }
 
 function GitOperationModal({ open, onClose, title, result, loading }: GitOperationModalProps) {
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" onClick={onClose}>
-      <div className="anime-panel anime-chamfer max-w-2xl w-full max-h-[70vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+  const [modalHost, setModalHost] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setModalHost(null);
+      return;
+    }
+    setModalHost(document.querySelector<HTMLElement>('[data-testid="app-main"]'));
+  }, [open]);
+
+  if (!open || !modalHost) return null;
+  return createPortal(
+    <div className="absolute inset-0 z-50 flex min-h-0 w-full bg-black/60" onClick={onClose}>
+      <div className="anime-panel anime-chamfer flex h-full min-h-0 w-full max-w-none flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b border-line">
           <h3 className="font-semibold">{title}</h3>
           <button onClick={onClose} className="text-ink-mute hover:text-ink"><XCircle size={20} /></button>
         </div>
-        <div className="flex-1 overflow-auto p-4">
+        <div className="min-h-0 flex-1 overflow-auto p-4">
           {loading ? (
             <div className="flex items-center justify-center h-32"><RefreshCw className="animate-spin text-accent" size={24} /></div>
           ) : result ? (
@@ -313,7 +340,8 @@ function GitOperationModal({ open, onClose, title, result, loading }: GitOperati
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    modalHost,
   );
 }
 
