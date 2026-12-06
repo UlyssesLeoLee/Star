@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# @cypher schema=1 source_sha256=f90ae81838aac00e878d32f50138557deab1e8a354f0b1b53ddc6271a91db35a
+# @cypher schema=1 source_sha256=6f7196550b53e446b23a377dd341832822af0a13e9802b93e0c616873115ef09
 # MERGE (self:File {path:"scripts/automation/ui_app_matrix_group_controls.py"})
 # MERGE (main:Symbol {id:"scripts/automation/ui_app_matrix_group_controls.py::main",kind:"function"})
 # MERGE (runner:ExternalService {name:"subprocess.run"})
@@ -41,4 +41,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
