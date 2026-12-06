@@ -1,3 +1,29 @@
+/*
+@cypher schema=1 source_sha256=0d2ea954a9aad385ecf385e49519dad07c75c02df5e13217db5618388b8a88e6
+MERGE (self:File {path:"frontend/src/components/board/ArchGraphModal.tsx"})
+MERGE (component:Symbol {id:"frontend/src/components/board/ArchGraphModal.tsx::ArchGraphModal",kind:"component"})
+MERGE (props:Symbol {id:"frontend/src/components/board/ArchGraphModal.tsx::ArchGraphModalProps",kind:"interface"})
+MERGE (trigger:Symbol {id:"frontend/src/components/board/ArchGraphModal.tsx::useArchGraphTrigger",kind:"hook"})
+MERGE (build_stylesheet:Symbol {id:"frontend/src/components/board/ArchGraphModal.tsx::buildStylesheet",kind:"function"})
+MERGE (build_elements:Symbol {id:"frontend/src/components/board/ArchGraphModal.tsx::buildElements",kind:"function"})
+MERGE (refresh_button:Symbol {id:"frontend/src/components/board/ArchGraphModal.tsx::RefreshButton",kind:"component"})
+MERGE (query_selector:ExternalService {name:"document.querySelector"})
+MERGE (react_portal:ExternalService {name:"react-dom.createPortal"})
+MERGE (store_hook:ExternalService {name:"useStore"})
+MERGE (app_main:Element {id:"AppShell::app-main",kind:"dom_element"})
+MERGE (self)-[:DEFINES]->(component)
+MERGE (self)-[:DEFINES]->(props)
+MERGE (self)-[:DEFINES]->(trigger)
+MERGE (self)-[:DEFINES]->(build_stylesheet)
+MERGE (self)-[:DEFINES]->(build_elements)
+MERGE (self)-[:DEFINES]->(refresh_button)
+MERGE (component)-[:CALLS]->(query_selector)
+MERGE (component)-[:CALLS]->(react_portal)
+MERGE (trigger)-[:CALLS]->(store_hook)
+MERGE (component)-[:USES]->(app_main)
+@endcypher
+*/
+
 "use client";
 
 // =====================================================================
@@ -55,11 +81,8 @@ export interface ArchGraphModalProps {
   source?: "local" | "git";
 }
 
-// ---- size (per ADR-0041 §2.3.2) ----
-const MODAL_W_RATIO = 0.8;
-const MODAL_H_RATIO = 0.8;
-const MIN_W = 800;
-const MIN_H = 600;
+// ---- portal host and viewport fallback sizing ----
+const APP_MAIN_SELECTOR = '[data-testid="app-main"]';
 
 // =====================================================================
 // Cytoscape 动态 import (避免 SSR 拉 cytoscape, per Next 14 client only)
@@ -229,6 +252,12 @@ export function ArchGraphModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // 记录已渲染的 fingerprint, 防止重复 mount
   const lastFingerprintRef = useRef<string | null>(null);
+  const [portalRoot, setPortalRoot] = useState<{ target: HTMLElement; inAppMain: boolean } | null>(null);
+
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>(APP_MAIN_SELECTOR);
+    setPortalRoot({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
 
   // 2. ensure-fresh mutation
   const ensureFresh = useMutation<
@@ -396,7 +425,7 @@ export function ArchGraphModal({
   }, [open]);
 
   // 10. 渲染
-  if (!open || typeof window === "undefined") return null;
+  if (!open || typeof window === "undefined" || !portalRoot) return null;
 
   const graph = ensureFresh.data?.status === "fresh"
     ? ensureFresh.data.graph
@@ -408,19 +437,23 @@ export function ArchGraphModal({
       aria-modal="true"
       aria-label={`Architecture graph for ${workItem.key}`}
       data-testid="arch-graph-modal"
+      data-modal-host={portalRoot.inAppMain ? "app-main" : "viewport"}
       onClick={(e) => {
         // 背景 click 关闭
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm"
+      className={clsx(portalRoot.inAppMain ? "absolute" : "fixed", "inset-0 z-50 flex min-h-0 min-w-0 items-center justify-center overflow-hidden bg-black/70 p-2 backdrop-blur-sm sm:p-3")}
     >
       <div
         data-testid="arch-graph-modal-content"
-        className="card flex flex-col shadow-2xl"
+        className="card flex min-h-0 min-w-0 flex-col overflow-hidden shadow-2xl"
         style={{
-          width: `min(${MODAL_W_RATIO * 100}vw, 1400px)`,
-          height: `min(${MODAL_H_RATIO * 100}vh, 900px)`,
-          minWidth: MIN_W, minHeight: MIN_H,
+          width: portalRoot.inAppMain ? "100%" : "min(94vw, 1400px)",
+          height: portalRoot.inAppMain ? "100%" : "min(88vh, 900px)",
+          minWidth: 0,
+          minHeight: 0,
+          maxWidth: "100%",
+          maxHeight: "100%",
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -555,7 +588,7 @@ export function ArchGraphModal({
         </div>
       </div>
     </div>,
-    document.body,
+    portalRoot.target,
   );
 }
 
