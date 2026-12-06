@@ -1,6 +1,16 @@
 /*
-@cypher schema=1 source_sha256=daee24b1c17d8d9ba5549420f653db01d98e177c6afd0d06f099b5843d5b233e
+@cypher schema=1 source_sha256=35a0c2ad1815218697c67fcb2291199b661ef81bd414f2b800e5a741ccac945d
 MERGE (self:File {path:"frontend/src/components/sprint/SprintBoardView.tsx"})
+MERGE (reactDom:ExternalService {name:"react-dom"})
+MERGE (sprintBoard:Symbol {id:"frontend/src/components/sprint/SprintBoardView.tsx::SprintBoardView",kind:"component"})
+MERGE (createSprint:Symbol {id:"frontend/src/components/sprint/SprintBoardView.tsx::CreateSprintDialog",kind:"component"})
+MERGE (completeSprint:Symbol {id:"frontend/src/components/sprint/SprintBoardView.tsx::CompleteSprintDialog",kind:"component"})
+MERGE (self)-[:IMPORTS]->(reactDom)
+MERGE (self)-[:DEFINES]->(sprintBoard)
+MERGE (self)-[:DEFINES]->(createSprint)
+MERGE (self)-[:DEFINES]->(completeSprint)
+MERGE (sprintBoard)-[:CALLS]->(createSprint)
+MERGE (sprintBoard)-[:CALLS]->(completeSprint)
 @endcypher
 */
 "use client";
@@ -19,6 +29,7 @@ MERGE (self:File {path:"frontend/src/components/sprint/SprintBoardView.tsx"})
  */
 
 import { useState, useMemo, useRef, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   DndContext,
   DragOverlay,
@@ -391,10 +402,15 @@ function CreateSprintDialog({ open, onClose, onCreate }: { open: boolean; onClos
   const [start, setStart] = useState(new Date().toISOString().slice(0, 10));
   const [end, setEnd] = useState(new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
   const [capacity, setCapacity] = useState(40);
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.6)" }} onClick={onClose}>
-      <div className="anime-panel anime-chamfer max-w-md w-full p-6" onClick={(e) => e.stopPropagation()} data-testid="sprint-create-dialog">
+  const [portalRoot, setPortalRoot] = useState<{ target: HTMLElement; inAppMain: boolean } | null>(null);
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setPortalRoot({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
+  if (!open || !portalRoot) return null;
+  return createPortal(
+    <div className={`${portalRoot.inAppMain ? "absolute" : "fixed"} inset-0 z-50 overflow-hidden`} style={{ background: "rgba(0,0,0,0.6)" }} onClick={onClose}>
+      <div className="anime-panel anime-chamfer h-full min-h-0 w-full max-w-none overflow-y-auto p-6" onClick={(e) => e.stopPropagation()} data-testid="sprint-create-dialog">
         <div className="flex items-center gap-2 mb-4">
           <Sparkles className="w-4 h-4" style={{ color: "var(--color-primary)" }} />
           <h3 className="text-title font-bold">创建新 Sprint</h3>
@@ -438,7 +454,8 @@ function CreateSprintDialog({ open, onClose, onCreate }: { open: boolean; onClos
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    portalRoot.target,
   );
 }
 
@@ -450,10 +467,15 @@ function CompleteSprintDialog({ open, sprint, onClose, onComplete }: { open: boo
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
   const [capacity, setCapacity] = useState(40);
-  if (!open || !sprint) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.6)" }} onClick={onClose}>
-      <div className="anime-panel anime-chamfer max-w-md w-full p-6" onClick={(e) => e.stopPropagation()} data-testid="sprint-complete-dialog">
+  const [portalRoot, setPortalRoot] = useState<{ target: HTMLElement; inAppMain: boolean } | null>(null);
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setPortalRoot({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
+  if (!open || !sprint || !portalRoot) return null;
+  return createPortal(
+    <div className={`${portalRoot.inAppMain ? "absolute" : "fixed"} inset-0 z-50 overflow-hidden`} style={{ background: "rgba(0,0,0,0.6)" }} onClick={onClose}>
+      <div className="anime-panel anime-chamfer h-full min-h-0 w-full max-w-none overflow-y-auto p-6" onClick={(e) => e.stopPropagation()} data-testid="sprint-complete-dialog">
         <div className="flex items-center gap-2 mb-4">
           <CheckCircle2 className="w-4 h-4" style={{ color: "var(--ok-DEFAULT)" }} />
           <h3 className="text-title font-bold">完成 Sprint: {sprint.name}</h3>
@@ -497,7 +519,8 @@ function CompleteSprintDialog({ open, sprint, onClose, onComplete }: { open: boo
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    portalRoot.target,
   );
 }
 

@@ -1,6 +1,36 @@
+/*
+@cypher schema=1 source_sha256=794f07710fd3dbf20208c56bedec94c1e678b2bc5b9005b0e41d5ae826ff3c7d
+MERGE (self:File {path:"frontend/src/components/run/ProjectHierarchyManagerModal.tsx"})
+MERGE (props:Type {id:"frontend/src/components/run/ProjectHierarchyManagerModal.tsx::ProjectHierarchyManagerModalProps",kind:"interface"})
+MERGE (tab:Type {id:"frontend/src/components/run/ProjectHierarchyManagerModal.tsx::HierarchyTab",kind:"union"})
+MERGE (modal:Symbol {id:"frontend/src/components/run/ProjectHierarchyManagerModal.tsx::ProjectHierarchyManagerModal",kind:"component"})
+MERGE (reactDom:ExternalService {name:"react-dom"})
+MERGE (react:ExternalService {name:"react"})
+MERGE (lucide:ExternalService {name:"lucide-react"})
+MERGE (toast:ExternalService {name:"react-hot-toast"})
+MERGE (store:File {path:"frontend/src/lib/store.ts"})
+MERGE (navStore:File {path:"frontend/src/lib/nav/navStore.ts"})
+MERGE (runApi:File {path:"frontend/src/lib/run/runDirectoryApi.ts"})
+MERGE (ids:File {path:"frontend/src/types/ids.ts"})
+MERGE (self)-[:DEFINES]->(props)
+MERGE (self)-[:DEFINES]->(tab)
+MERGE (self)-[:DEFINES]->(modal)
+MERGE (modal)-[:USES_TYPE]->(props)
+MERGE (self)-[:IMPORTS]->(reactDom)
+MERGE (self)-[:IMPORTS]->(react)
+MERGE (self)-[:IMPORTS]->(lucide)
+MERGE (self)-[:IMPORTS]->(toast)
+MERGE (self)-[:IMPORTS]->(store)
+MERGE (self)-[:IMPORTS]->(navStore)
+MERGE (self)-[:IMPORTS]->(runApi)
+MERGE (self)-[:IMPORTS]->(ids)
+@endcypher
+*/
+
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { FolderKanban, GitBranch, Layers, Monitor, Settings2, X } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useStore } from "@/lib/store";
@@ -37,6 +67,11 @@ export function ProjectHierarchyManagerModal({
   const [tab, setTab] = useState<HierarchyTab>(initialTab);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [portalRoot, setPortalRoot] = useState<{ target: HTMLElement; inAppMain: boolean } | null>(null);
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setPortalRoot({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
 
   const projects = useStore((s) => s.projects);
   const lanes = useStore((s) => s.lanes);
@@ -117,7 +152,7 @@ export function ProjectHierarchyManagerModal({
     }
   }, [activeWorktree?.branch]);
 
-  if (!open) return null;
+  if (!open || !portalRoot) return null;
 
   const newKey = (prefix: string) =>
     `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -276,17 +311,17 @@ export function ProjectHierarchyManagerModal({
     }
   }
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Project · Lane · Worktree · Branch 管理与设置"
       data-testid="project-hierarchy-manager-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+      className={`${portalRoot.inAppMain ? "absolute" : "fixed"} inset-0 z-50 overflow-hidden bg-black/50 backdrop-blur-sm`}
       onClick={onClose}
     >
       <div
-        className="divinity-3d-frame w-[min(94vw,1200px)] h-[min(88vh,860px)] flex flex-col bg-bg-card border-2 border-[var(--cel-ink)] rounded-xl shadow-soft overflow-hidden"
+        className="divinity-3d-frame h-full min-h-0 w-full max-w-none flex flex-col bg-bg-card border-2 border-[var(--cel-ink)] rounded-xl shadow-soft overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-line bg-bg-soft/60 px-4 py-3">
@@ -332,7 +367,7 @@ export function ProjectHierarchyManagerModal({
           })}
         </div>
 
-        <div className="p-6 space-y-4 flex-1 overflow-y-auto">
+        <div className="min-h-0 p-6 space-y-4 flex-1 overflow-y-auto">
           {realMode && !client ? (
             <div data-testid="hierarchy-manager-unavailable" role="status" className="rounded border border-warn/40 bg-warn/10 p-3 text-xs text-warn">
               当前处于真实模式且宿主目录会话未连接，无法新建或修改本地演示目录。请先完成宿主授权连接。
@@ -564,6 +599,7 @@ export function ProjectHierarchyManagerModal({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    portalRoot.target,
   );
 }

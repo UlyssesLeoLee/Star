@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=7936d8644fcc6a91d3549dd5c5f39a061c81f3e76f84aba18ab7e0d9f2a53f6a
+@cypher schema=1 source_sha256=ed68387a6cf11cef22f22f4198f88da31b5a25b15fcdc3b1db443038e4bcdce0
 MERGE (self:File {path:"frontend/src/components/agent-windows/AgentSettingsModal.tsx"})
 MERGE (agentTypes:File {path:"frontend/src/lib/agent/types.ts"})
 MERGE (agentKindDisplayLabel:Function {name:"agentKindDisplayLabel", language:"typescript", visibility:"public"})
@@ -7,6 +7,8 @@ MERGE (agentSettingsModal:Function {name:"AgentSettingsModal", language:"typescr
 MERGE (self)-[:IMPORTS]->(agentTypes)
 MERGE (self)-[:DEFINES]->(agentSettingsModal)
 MERGE (agentSettingsModal)-[:CALLS]->(agentKindDisplayLabel)
+MERGE (reactDom:ExternalService {name:"react-dom"})
+MERGE (self)-[:IMPORTS]->(reactDom)
 @endcypher
 */
 "use client";
@@ -113,6 +115,12 @@ export function AgentSettingsModal({ open, onClose, tab, tenantId = "tenant-phys
   });
   const [error, setError] = useState<string | null>(null);
   const [reveal, setReveal] = useState<Record<string, boolean>>({});
+
+  const [portalRoot, setPortalRoot] = useState<{ target: HTMLElement; inAppMain: boolean } | null>(null);
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setPortalRoot({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
 
   // ---- 1. 列已配置 keys (per agent + cli_profile 维度, 走 React Query 缓存) ----
   const keysQ = useQuery<ApiKey[]>({
@@ -234,7 +242,7 @@ export function AgentSettingsModal({ open, onClose, tab, tenantId = "tenant-phys
   }, [form, tab, addMutation]);
 
   // ---- 8. render ----
-  if (!open || typeof window === "undefined") return null;
+  if (!open || typeof window === "undefined" || !portalRoot) return null;
 
   const keys = keysQ.data || [];
   const isProviderRequired = (p: Provider) => REQUIRED_PROVIDERS.includes(p);
@@ -246,11 +254,11 @@ export function AgentSettingsModal({ open, onClose, tab, tenantId = "tenant-phys
       aria-label={`Agent settings: ${tab.label}`}
       data-testid="agent-settings-modal"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm"
+      className={`${portalRoot.inAppMain ? "absolute" : "fixed"} inset-0 z-50 overflow-hidden bg-black/70 backdrop-blur-sm`}
     >
       <div
         data-testid="agent-settings-modal-content"
-        className="card flex flex-col shadow-2xl w-[min(720px,90vw)] max-h-[min(640px,90vh)]"
+        className="card flex h-full min-h-0 w-full max-w-none flex-col overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -274,7 +282,7 @@ export function AgentSettingsModal({ open, onClose, tab, tenantId = "tenant-phys
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 space-y-4">
           {/* 4 必备提示 */}
           <div className="rounded-md border border-[color:var(--color-info)]/30 bg-[color:var(--color-info)]/5 p-3 flex items-start gap-2 text-xs">
             <ShieldCheck size={14} className="text-[color:var(--color-info)] flex-shrink-0 mt-0.5" />
@@ -558,7 +566,7 @@ export function AgentSettingsModal({ open, onClose, tab, tenantId = "tenant-phys
         </div>
       </div>
     </div>,
-    document.body,
+    portalRoot.target,
   );
 }
 
