@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=9b00b1b4f03df1c383a1dcc7df07e20ffebc9e5cfd86fd70cca1938558fb6a57
+@cypher schema=1 source_sha256=d8873afd5211cbafbdfc61d2571b60ef3cc1ee1251aaed5eccc3b7a6063ebf95
 MERGE (self:File {path:"frontend/src/components/settings/McpSettingsPanel.tsx"})
 MERGE (mcpSettingsPanel:Symbol {id:"frontend/src/components/settings/McpSettingsPanel.tsx::McpSettingsPanel",kind:"component"})
 MERGE (mcpServerFormDialog:Symbol {id:"frontend/src/components/settings/McpSettingsPanel.tsx::McpServerFormDialog",kind:"component"})
@@ -33,6 +33,8 @@ MERGE (mcpSettingsPanel)-[:CALLS]->(writeMcpServers)
 MERGE (mcpSettingsPanel)-[:CALLS]->(statusNotice)
 MERGE (mcpSettingsPanel)-[:CALLS]->(testMcpConnection)
 MERGE (mcpSettingsPanel)-[:CALLS]->(mcpServerFormDialog)
+MERGE (reactDom:ExternalService {name:"react-dom"})
+MERGE (self)-[:IMPORTS]->(reactDom)
 @endcypher
 */
 "use client";
@@ -52,6 +54,7 @@ MERGE (mcpSettingsPanel)-[:CALLS]->(mcpServerFormDialog)
 //    validateMcpServerUrl 供测试与宿主页复用。
 // =====================================================================
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { clsx } from "clsx";
 import {
   CheckCircle2,
@@ -260,6 +263,12 @@ function McpServerFormDialog({
   const [timeoutMs, setTimeoutMs] = useState(String(server?.timeoutMs ?? DEFAULT_TIMEOUT_MS));
   const [errors, setErrors] = useState<DialogErrors>({});
 
+  const [portalRoot, setPortalRoot] = useState<{ target: HTMLElement; inAppMain: boolean } | null>(null);
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setPortalRoot({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
+
   const handleSubmit = () => {
     const next: DialogErrors = {};
     const trimmedName = name.trim();
@@ -288,19 +297,21 @@ function McpServerFormDialog({
   const inputCls =
     "rounded-lg border border-line bg-bg-soft/60 px-2.5 py-1.5 text-xs text-ink outline-none placeholder:text-ink-mute focus:border-accent";
 
-  return (
+  if (!portalRoot) return null;
+
+  return createPortal(
     <div
       data-testid="mcp-form-dialog"
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3"
+      className={`${portalRoot.inAppMain ? "absolute" : "fixed"} inset-0 z-50 overflow-hidden`}
     >
       <div
         data-testid="mcp-form-backdrop"
         className="absolute inset-0 bg-black/60 backdrop-blur-sm"
         onClick={onCancel}
       />
-      <div className="popover-solid zoom-in-95 relative z-10 w-full max-w-md rounded-xl border-2 border-line p-4 shadow-soft">
+      <div className="popover-solid zoom-in-95 relative z-10 h-full min-h-0 w-full max-w-none overflow-y-auto rounded-xl border-2 border-line p-4 shadow-soft">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold text-ink">{server ? "编辑 MCP 服务器" : "新增 MCP 服务器"}</h3>
           <button
@@ -438,7 +449,8 @@ function McpServerFormDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    portalRoot.target,
   );
 }
 

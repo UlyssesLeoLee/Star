@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=d0c1d80b517b10fc1573ff2bfeaea65ab138aab82e299fa2db10c48fb77d1c3b
+@cypher schema=1 source_sha256=9092616f0bc78ef2deca25725ee92acbc5960dcb91a352e11c66ea7b78cd91cd
 MERGE (self:File {path:"frontend/src/components/settings/HooksSettingsPanel.tsx"})
 MERGE (react:ExternalService {name:"react"})
 MERGE (lucide:ExternalService {name:"lucide-react"})
@@ -28,6 +28,12 @@ MERGE (hooksSettingsPanel)-[:CALLS]->(readHooks)
 MERGE (hooksSettingsPanel)-[:CALLS]->(writeHooks)
 MERGE (hooksSettingsPanel)-[:CALLS]->(hookFormModal)
 MERGE (hooksSettingsPanel)-[:CALLS]->(hookConfigModal)
+MERGE (reactDom:ExternalService {name:"react-dom"})
+MERGE (modalShell:Symbol {id:"frontend/src/components/settings/HooksSettingsPanel.tsx::ModalShell",kind:"function"})
+MERGE (self)-[:IMPORTS]->(reactDom)
+MERGE (self)-[:DEFINES]->(modalShell)
+MERGE (hookFormModal)-[:CALLS]->(modalShell)
+MERGE (hookConfigModal)-[:CALLS]->(modalShell)
 @endcypher
 */
 "use client";
@@ -48,6 +54,7 @@ MERGE (hooksSettingsPanel)-[:CALLS]->(hookConfigModal)
 // =====================================================================
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Plus, Pencil, Trash2, Settings2, X } from "lucide-react";
 
 export const HOOKS_STORAGE_KEY = "star-hooks";
@@ -242,16 +249,24 @@ function newHookId(): string {
 // =====================================================================
 
 function ModalShell({ children, onClose }: { children: ReactNode; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4">
+  const [portalRoot, setPortalRoot] = useState<{ target: HTMLElement; inAppMain: boolean } | null>(null);
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setPortalRoot({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
+  if (!portalRoot) return null;
+
+  return createPortal(
+    <div className={`${portalRoot.inAppMain ? "absolute" : "fixed"} inset-0 z-50 overflow-hidden bg-black/40`}>
       <div
         role="dialog"
         aria-modal="true"
-        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl border border-line bg-bg-card p-4 shadow-xl"
+        className="h-full min-h-0 w-full overflow-y-auto rounded-xl border border-line bg-bg-card p-4 shadow-xl"
       >
         {children}
       </div>
-    </div>
+    </div>,
+    portalRoot.target,
   );
 }
 

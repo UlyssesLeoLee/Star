@@ -1,10 +1,12 @@
 /*
-@cypher schema=1 source_sha256=1749265d4c70f75c9bebb4a285e697f63989167cab48676a0991bc0179c06fa7
+@cypher schema=1 source_sha256=f20f4207090dc3bf6a7e0dbb6d30157d405301d61571ae726b931ff54c2beb50
 MERGE (self:File {path:"frontend/src/components/project/CreateProjectDialog.tsx"})
 MERGE (props:Type {id:"frontend/src/components/project/CreateProjectDialog.tsx::CreateProjectDialogProps",kind:"interface"})
 MERGE (dialog:Symbol {id:"frontend/src/components/project/CreateProjectDialog.tsx::CreateProjectDialog",kind:"component"})
 MERGE (self)-[:DEFINES]->(props)
 MERGE (self)-[:DEFINES]->(dialog)
+MERGE (reactDom:ExternalService {name:"react-dom"})
+MERGE (self)-[:IMPORTS]->(reactDom)
 @endcypher
 */
 "use client";
@@ -16,7 +18,8 @@ MERGE (self)-[:DEFINES]->(dialog)
 //   - 提交后调 store.addProject, 自动派生 id + key + 默认 6 列状态槽
 // =====================================================================
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useStore } from "@/lib/store";
 import type { Project, Uuid } from "@/types/ids";
 import { X, FolderPlus, ChevronDown, ChevronRight, Sparkles } from "lucide-react";
@@ -103,12 +106,18 @@ export function CreateProjectDialog({ open, onClose, onCreated }: CreateProjectD
   const [error, setError] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
+  const [portalRoot, setPortalRoot] = useState<{ target: HTMLElement; inAppMain: boolean } | null>(null);
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setPortalRoot({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
+
   const enabledPhases = useMemo(
     () => DEFAULT_PHASES.slice(0, Math.max(1, Math.min(initialPhaseCount, DEFAULT_PHASES.length))),
     [initialPhaseCount],
   );
 
-  if (!open) return null;
+  if (!open || !portalRoot) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,9 +161,9 @@ export function CreateProjectDialog({ open, onClose, onCreated }: CreateProjectD
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/50 backdrop-blur-sm"
+      className={`${portalRoot.inAppMain ? "absolute" : "fixed"} inset-0 z-50 overflow-hidden bg-black/50 backdrop-blur-sm`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-project-title"
@@ -162,7 +171,7 @@ export function CreateProjectDialog({ open, onClose, onCreated }: CreateProjectD
     >
       <form
         onSubmit={handleSubmit}
-        className="card relative w-[min(720px,92vw)] max-h-[90vh] overflow-y-auto p-6 shadow-2xl"
+        className="card h-full min-h-0 w-full max-w-none overflow-y-auto p-4 shadow-2xl sm:p-6"
         data-testid="create-project-form"
       >
         <button
@@ -431,7 +440,8 @@ export function CreateProjectDialog({ open, onClose, onCreated }: CreateProjectD
           </button>
         </footer>
       </form>
-    </div>
+    </div>,
+    portalRoot.target,
   );
 }
 

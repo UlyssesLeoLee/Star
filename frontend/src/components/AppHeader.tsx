@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=5a367ded007958085396ceb7312293280ecd5050e09fe5417948868b5e503dfd
+@cypher schema=1 source_sha256=4847499420b303aa3ec6aa8609f9317c08dbf544b348d2a2c0150bf9491f79d3
 MERGE (self:File {path:"frontend/src/components/AppHeader.tsx"})
 MERGE (guardedLink:Symbol {id:"frontend/src/components/navigation/GuardedLink.tsx::GuardedLink",kind:"component"})
 MERGE (self)-[:IMPORTS]->(guardedLink)
@@ -13,7 +13,6 @@ import { moduleHrefMatches } from "@/lib/nav/activeMatch";
 import { clsx } from "clsx";
 import { useState } from "react";
 import {
-  ChevronDown,
   Bell,
   Settings,
   Search,

@@ -1,3 +1,20 @@
+/*
+@cypher schema=1 source_sha256=76dfd9e85de6906b01c023cebfb2787a3d2f9a929ae79b72c3f44a89e7a7ecf3
+MERGE (self:File {path:"frontend/src/components/worktree-shared/StartFromPicker.tsx"})
+MERGE (props:Type {id:"frontend/src/components/worktree-shared/StartFromPicker.tsx::StartFromPickerProps",kind:"interface"})
+MERGE (picker:Symbol {id:"frontend/src/components/worktree-shared/StartFromPicker.tsx::StartFromPicker",kind:"component"})
+MERGE (reactDom:ExternalService {name:"react-dom"})
+MERGE (react:ExternalService {name:"react"})
+MERGE (pickerTypes:File {path:"frontend/src/components/worktree-shared/startFromPickerTypes.ts"})
+MERGE (self)-[:DEFINES]->(props)
+MERGE (self)-[:DEFINES]->(picker)
+MERGE (picker)-[:USES_TYPE]->(props)
+MERGE (self)-[:IMPORTS]->(reactDom)
+MERGE (self)-[:IMPORTS]->(react)
+MERGE (self)-[:IMPORTS]->(pickerTypes)
+@endcypher
+*/
+
 "use client";
 
 // SPDX-License-Identifier: MIT OR Apache-2.0
@@ -20,6 +37,7 @@
 // 取消 + 确认 双按钮底部 footer), 不引第三方 modal 库.
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { useEffect, useMemo, useState } from "react";
 import {
   type PickerCandidateDto,
@@ -94,6 +112,11 @@ export function StartFromPicker({ repoId, onSelect, onCancel }: StartFromPickerP
   const [loading, setLoading] = useState(true);
   const [kind, setKind] = useState<StartFromKind>("repo_base");
   const [pickedId, setPickedId] = useState<string>("");
+  const [portalRoot, setPortalRoot] = useState<{ target: HTMLElement; inAppMain: boolean } | null>(null);
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setPortalRoot({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
 
   // fetch candidates on mount / repoId change
   useEffect(() => {
@@ -162,7 +185,9 @@ export function StartFromPicker({ repoId, onSelect, onCancel }: StartFromPickerP
     });
   };
 
-  return (
+  if (!portalRoot) return null;
+
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -170,12 +195,12 @@ export function StartFromPicker({ repoId, onSelect, onCancel }: StartFromPickerP
       data-testid="start-from-picker-modal"
       data-repo-id={repoId}
       data-kind={kind}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      className={`${portalRoot.inAppMain ? "absolute" : "fixed"} inset-0 z-50 overflow-hidden bg-black/50`}
       onClick={onCancel}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-[28rem] max-w-[92vw] rounded-lg bg-white p-5 shadow-lg dark:bg-slate-900"
+        className="flex h-full min-h-0 w-full flex-col overflow-y-auto rounded-lg bg-white p-4 shadow-lg sm:p-6 dark:bg-slate-900"
       >
         <h3 className="mb-1 text-base font-semibold text-slate-900 dark:text-slate-100">
           Start from
@@ -229,7 +254,7 @@ export function StartFromPicker({ repoId, onSelect, onCancel }: StartFromPickerP
         <div
           data-testid="start-from-list"
           data-kind={kind}
-          className="mb-3 max-h-56 overflow-y-auto rounded border border-slate-200 dark:border-slate-700"
+          className="mb-3 min-h-0 flex-1 overflow-y-auto rounded border border-slate-200 dark:border-slate-700"
         >
           {loading ? (
             <p className="p-3 text-xs text-slate-500">Loading candidates…</p>
@@ -299,6 +324,7 @@ export function StartFromPicker({ repoId, onSelect, onCancel }: StartFromPickerP
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    portalRoot.target,
   );
 }
