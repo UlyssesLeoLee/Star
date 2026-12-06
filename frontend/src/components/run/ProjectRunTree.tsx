@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=36a9cc4959921250e472a9fc54bc0c3ebe7e86684ec4d71bfe1ab1b0ef76dc7c
+@cypher schema=1 source_sha256=c547b893c3e3173e7c6c6d2121cd15ade791d4ab2fe223ae2ddf1a1672a1b0ff
 MERGE (self:File {path:"frontend/src/components/run/ProjectRunTree.tsx"})
 MERGE (tree:Symbol {id:"frontend/src/components/run/ProjectRunTree.tsx::ProjectRunTree",kind:"component"})
 MERGE (live:Symbol {id:"frontend/src/components/run/ProjectRunTree.tsx::AuthenticatedProjectRunTree",kind:"component"})
@@ -13,6 +13,8 @@ MERGE (worktreeType:Type {id:"frontend/src/lib/run/runDirectoryApi.ts::RunWorktr
 MERGE (runHref:Symbol {id:"frontend/src/lib/run/runDirectoryApi.ts::canonicalRunHref",kind:"function"})
 MERGE (navStore:Symbol {id:"frontend/src/lib/nav/navStore.ts::useNavStore",kind:"hook"})
 MERGE (pathHook:ExternalService {name:"next/navigation usePathname"})
+MERGE (portal:ExternalService {name:"react-dom createPortal"})
+MERGE (foldState:Type {id:"frontend/src/lib/nav/navStore.ts::SidebarFoldState",kind:"type"})
 MERGE (guardedLink:Symbol {id:"frontend/src/components/navigation/GuardedLink.tsx::GuardedLink",kind:"component"})
 MERGE (selectProject:Symbol {id:"frontend/src/components/run/ProjectRunTree.tsx::selectProject",kind:"function"})
 MERGE (setSelectedProject:Symbol {id:"frontend/src/lib/nav/navStore.ts::setSelectedProjectId",kind:"action"})
@@ -30,6 +32,9 @@ MERGE (tree)-[:USES_TYPE]->(dictionary)
 MERGE (live)-[:USES_TYPE]->(dictionary)
 MERGE (self)-[:IMPORTS]->(navStore)
 MERGE (self)-[:IMPORTS]->(pathHook)
+MERGE (self)-[:IMPORTS]->(portal)
+MERGE (live)-[:CALLS]->(portal)
+MERGE (live)-[:USES_TYPE]->(foldState)
 MERGE (worktreeStatus)-[:USES_TYPE]->(worktreeType)
 MERGE (worktreeStatus)-[:USES_TYPE]->(dictionary)
 MERGE (row)-[:USES_TYPE]->(dictionary)
@@ -91,6 +96,7 @@ import { GuardedLink as Link } from "@/components/navigation/GuardedLink";
 import { usePathname } from "next/navigation";
 import { ChevronDown, ChevronRight, FolderKanban, GitBranch, Layers, Monitor, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { canonicalRunHref, canonicalRunWorktreeHref, canonicalLaneHref, canonicalLaneWorktreeHref, type RunDirectoryApiClient } from "@/lib/run/runDirectoryApi";
 import { useNavStore } from "@/lib/nav/navStore";
 import { useRunDirectory } from "@/lib/run/runDirectorySession";
@@ -488,6 +494,7 @@ function AuthenticatedProjectRunTree({ client }: { client: RunDirectoryApiClient
   const selectedWorktreeId = useNavStore((state) => state.selectedWorktreeId);
   const selectedBranch = useNavStore((state) => state.selectedBranch);
   const setLaneContext = useNavStore((state) => state.setLaneContext);
+  const sidebarFold = useNavStore((state) => state.sidebarFold);
   const lanes = useStore((s) => s.lanes);
   const model = useMemo(() => new RunDirectoryTree(client), [client]);
   const rows = useSyncExternalStore(model.subscribe, model.getSnapshot, model.getSnapshot);
@@ -616,21 +623,29 @@ function AuthenticatedProjectRunTree({ client }: { client: RunDirectoryApiClient
       </div>
     </div>
     <p className="px-2 pt-1 text-[10px] text-ink-mute">{t.sidebar.projectDirectoryHint}</p>
-    {createTarget && <div role="dialog" aria-modal="true" aria-labelledby="create-lane-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <form onSubmit={submitCreateLane} className="w-full max-w-md rounded-lg border border-line bg-bg p-5 shadow-xl">
-        <h2 id="create-lane-title" className="text-base font-semibold">{copy.newLaneTitle}</h2>
-        <p className="mt-1 break-all text-xs text-ink-mute">{t.runDirectory.projectIdLabel} {createTarget.project.entity.project_id} · {copy.laneHostIndependentHint}</p>
-        <label className="mt-4 grid gap-1 text-sm">{copy.laneName}
-          <input value={createTitle} onChange={(event) => setCreateTitle(event.target.value)} autoFocus required maxLength={128}
-            placeholder={copy.laneNamePlaceholder} className="rounded border border-line bg-bg-soft px-3 py-2" />
-        </label>
-        {createError && <p role="alert" className="mt-3 text-sm text-danger">{createError}</p>}
-        <div className="mt-4 flex justify-end gap-2">
-          <button type="button" disabled={createBusy} onClick={() => setCreateTarget(null)} className="btn cel-btn-3d !min-h-[34px] px-3 py-1.5 text-sm disabled:opacity-50">{t.runDirectory.cancel}</button>
-          <button type="submit" disabled={createBusy || !createTitle.trim()} className="btn-primary cel-btn-3d !min-h-[34px] px-3 py-1.5 text-sm disabled:opacity-50">{createBusy ? copy.creatingLane : copy.createLaneButton}</button>
-        </div>
-      </form>
-    </div>}
+    {createTarget && typeof document !== "undefined" && createPortal(
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="create-lane-title"
+        className={"fixed z-[10001] flex items-center justify-center bg-black/40 top-[76px] left-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] right-[var(--chat-rail-w,56px)] p-2 md:bottom-0 md:p-6 " + (sidebarFold === "collapsed" ? "md:left-16" : "md:left-64")}
+      >
+        <form onSubmit={submitCreateLane} className="h-full min-h-0 w-full max-w-none overflow-y-auto rounded-lg border border-line bg-bg p-5 shadow-xl">
+          <h2 id="create-lane-title" className="text-base font-semibold">{copy.newLaneTitle}</h2>
+          <p className="mt-1 break-all text-xs text-ink-mute">{t.runDirectory.projectIdLabel} {createTarget.project.entity.project_id} · {copy.laneHostIndependentHint}</p>
+          <label className="mt-4 grid gap-1 text-sm">{copy.laneName}
+            <input value={createTitle} onChange={(event) => setCreateTitle(event.target.value)} autoFocus required maxLength={128}
+              placeholder={copy.laneNamePlaceholder} className="rounded border border-line bg-bg-soft px-3 py-2" />
+          </label>
+          {createError && <p role="alert" className="mt-3 text-sm text-danger">{createError}</p>}
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" disabled={createBusy} onClick={() => setCreateTarget(null)} className="btn cel-btn-3d !min-h-[34px] px-3 py-1.5 text-sm disabled:opacity-50">{t.runDirectory.cancel}</button>
+            <button type="submit" disabled={createBusy || !createTitle.trim()} className="btn-primary cel-btn-3d !min-h-[34px] px-3 py-1.5 text-sm disabled:opacity-50">{createBusy ? copy.creatingLane : copy.createLaneButton}</button>
+          </div>
+        </form>
+      </div>,
+      document.body,
+    )}
   </>;
 }
 
