@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=a4d4c5a3698dd553409aafef0e8917f88dfe437727eda79b86c5080c612b318b
+@cypher schema=1 source_sha256=1673c5bf6727eb7f6fc7c08f690117e3b71c9aa0386d75a2364ec5390214bc26
 CYPHER STRUCTURE MANIFEST
 MERGE (self:File {path:"frontend/src/app/worktree/page.tsx"});
 CREATE
@@ -8,7 +8,7 @@ CREATE
   (authorizedSelector:Function {name:"AuthorizedProjectSelector",type:"function",language:"tsx",visibility:"public",complexity:"complex"}),
   (row:Function {name:"Row", type:"function", signature:"Row(props: { label: string; value: React.ReactNode }): JSX.Element", visibility:"private", complexity:"simple"}),
   (apps:Variable {name:"WORKTREE_GROUP_APPS", type:"variable", language:"typescript"}),
-  (editor:Variable {name:"MonacoEditor", type:"variable", language:"typescript"}),
+  (previewComponent:File {path:"frontend/src/components/worktree/WorktreePreviewUnavailable.tsx"}),
   (productionIndex:Variable {name:"AuthenticatedWorktreeIndex", type:"variable", language:"typescript"}),
   (projects:Variable {name:"projects", type:"variable", language:"typescript"}),
   (agentSessions:Variable {name:"agentSessions", type:"variable", language:"typescript"}),
@@ -43,7 +43,7 @@ CREATE
   (page)-[:CALLS]->(branchWorkspace),
   (self)-[:CONTAINS]->(row),
   (self)-[:CONTAINS]->(apps),
-  (self)-[:CONTAINS]->(editor),
+  (self)-[:IMPORTS]->(previewComponent),
   (self)-[:CONTAINS]->(productionIndex),
   (self)-[:CONTAINS]->(projectSelectionGate),
   (page)-[:USES]->(projects),
@@ -77,7 +77,7 @@ CREATE
   (syncProjectSelection)-[:USES]->(persistedProject),
   (syncProjectSelection)-[:USES]->(project),
   (page)-[:CALLS]->(row),
-  (page)-[:USES]->(apps),(page)-[:USES]->(editor),(page)-[:USES]->(productionIndex),
+  (page)-[:USES]->(apps),(page)-[:USES]->(productionIndex),
   (page)-[:CALLS]->(productionIndex);
 @endcypher
 */
@@ -98,7 +98,7 @@ import { GitBranch, GitMerge, Lock, Cpu, AlertCircle, Folder } from "lucide-reac
 import { clsx } from "clsx";
 import { useTranslation } from "@/lib/i18n";
 import { AuthenticatedWorktreeIndex } from "@/components/AuthenticatedWorktreeIndex";
-import dynamic from "next/dynamic";
+import { WorktreePreviewUnavailable } from "@/components/worktree/WorktreePreviewUnavailable";
 import { ProjectWorktreeLifecycleControls } from "./ProjectWorktreeLifecycleControls";
 import { AuthorizedProjectSelector, type AuthorizedProjectDirectoryState } from "./AuthorizedProjectSelector";
 import { GitBindingPanel } from "./GitBindingPanel";
@@ -328,18 +328,6 @@ const WORKTREE_GROUP_APPS = [
   { id: "plugins", label: "Plugins" },
 ] as const;
 
-// ULYS-98-W1.1 — Monaco editor (loaded client-side only).
-const MonacoEditor = dynamic(
-  () => import("@/components/editor/MonacoEditor"),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="flex h-32 items-center justify-center text-xs text-ink-mute">
-        Loading editor…
-      </div>
-    ),
-  },
-);
 
 // =====================================================================
 // Suspense boundary wrapper.
@@ -966,32 +954,7 @@ function WorktreePageInner() {
                               </div>
                             </div>
 
-                            {/* ULYS-98-W1.1 — Monaco editor preview.
-                                2026-10-12 用户拍板"确保至少可以替代 sakura editor":
-                                高度从 h-48 (192px, 约 12 行) 提到 h-[420px],
-                                因为 sakura 级交互 (行号/折叠/查找/多光标) 在 192px 里
-                                挤不开, 反而比没有更难用。
-                                readOnly 保持不变 — 这是 preview, 真实编辑走 FileSession。 */}
-                            <div className="mt-4 pt-3 border-t border-line">
-                              <div className="flex items-center justify-between mb-2">
-                                <div className="text-[10px] uppercase tracking-wider text-ink-mute">
-                                  Code preview
-                                </div>
-                                <div className="text-[10px] font-mono text-ink-mute">
-                                  src/lib/store.ts
-                                </div>
-                              </div>
-                              <div className="h-[420px] rounded border border-line overflow-hidden">
-                                <MonacoEditor
-                                  path="src/lib/store.ts"
-                                  value={`// ULYS-98-W1 — Monaco editor stub preview\n// (per docs/briefs/ulys-98-star-cursor-min-v1.md §"Sub-task 1.1")\n//\n// W1: read-only preview only — no AI completion, no Cmd-K, no save.\n// W2: real file-system + Cmd-K inline edit + inline AI suggestion.\n\nexport interface Worktree {\n  id: string;\n  branch: string;\n  status: WorktreeStatus;\n}\n`}
-                                  readOnly
-                                  testId="monaco-preview"
-                                  fontSize={13}
-                                  tabSize={2}
-                                />
-                              </div>
-                            </div>
+                            <WorktreePreviewUnavailable />
                           </div>
                         )}
                       </div>
