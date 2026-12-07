@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=2eca93db90600ce9b914fd7d1de689110cd8eb4baa38515645f7bcde851ec7eb
+@cypher schema=1 source_sha256=992ad0f86f52390fb3b714734cc5da5ba0c47d3612b66e756df6fc667f367e26
 MERGE (self:File {path:"frontend/src/components/auth/GoogleTenantManagement.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.test.tsx::GoogleTenantManagement",kind:"suite"})
 MERGE (component:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::GoogleTenantManagement",kind:"component"})
@@ -98,8 +98,9 @@ function deferred<T>() {
 const ok = <T,>(body: T) => ({ status: 200, body });
 
 const teamA = membership("tenant-a", "Team A", "team", "user-a", "owner-a@example.test");
+const nonManagerTeamA = { ...teamA, role: "member" as const };
+const teamB = membership("tenant-b", "Team B", "team", "user-b", "owner-b@example.test");
 const memberA = membership("tenant-a", "Team A", "team", "member-a", "member-a@example.test");
-const personalB = membership("tenant-b", "Personal B", "personal", "user-b", "user-b@example.test");
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -117,21 +118,31 @@ describe("GoogleTenantManagement session isolation", () => {
 
     vi.spyOn(authApi, "tenants")
       .mockResolvedValueOnce(ok({ items: [teamA], team_creation_enabled: true }))
-      .mockResolvedValueOnce(ok({ items: [personalB], team_creation_enabled: false }));
-    vi.spyOn(authApi, "tenantMembers").mockReturnValueOnce(membersPending.promise);
-    vi.spyOn(authApi, "invitations").mockReturnValueOnce(invitationsPending.promise);
+      .mockResolvedValueOnce(ok({ items: [teamB], team_creation_enabled: true }));
+    vi.spyOn(authApi, "tenantMembers")
+      .mockReturnValueOnce(membersPending.promise)
+      .mockResolvedValue(ok({ items: [teamB] }));
+    vi.spyOn(authApi, "invitations")
+      .mockReturnValueOnce(invitationsPending.promise)
+      .mockResolvedValue(ok({ items: [] }));
 
     expect(setSessionToken(tokenFor("user-a", "tenant-a"))).not.toBeNull();
     render(<GoogleTenantManagement />);
 
     expect(await screen.findByText("Team A · 成员与邀请")).toBeTruthy();
     await waitFor(() => expect(authApi.tenantMembers).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText("受邀成员邮箱"), {
+      target: { value: "draft@example.test" },
+    });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "admin" } });
 
     act(() => {
       setSessionToken(tokenFor("user-b", "tenant-b"));
     });
 
-    expect(await screen.findByText(/当前是个人租户/)).toBeTruthy();
+    expect(await screen.findByText("Team B · 成员与邀请")).toBeTruthy();
+    expect((screen.getByLabelText("受邀成员邮箱") as HTMLInputElement).value).toBe("");
+    expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("member");
     await act(async () => {
       membersPending.resolve(ok({ items: [memberA] }));
       invitationsPending.resolve(ok({ items: [] }));
@@ -180,6 +191,76 @@ describe("GoogleTenantManagement session isolation", () => {
 
     expect(screen.queryByLabelText("一次性邀请链接")).toBeNull();
     expect(screen.queryByText(/private-invite-token/)).toBeNull();
+  });
+
+  it("keeps a one-time invitation link on ordinary focus refresh", async () => {
+    const invitation: GoogleTenantInvitation = {
+      invitation_id: "invitation-focus",
+      tenant_id: "tenant-a",
+      email: "new-member@example.test",
+      role: "member",
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+    };
+    vi.spyOn(authApi, "tenants").mockResolvedValue(ok({ items: [teamA], team_creation_enabled: true }));
+    vi.spyOn(authApi, "tenantMembers").mockResolvedValue(ok({ items: [teamA] }));
+    vi.spyOn(authApi, "invitations").mockResolvedValue(ok({ items: [] }));
+    vi.spyOn(authApi, "createInvitation").mockResolvedValue({
+      status: 201,
+      body: { invitation, token: "private-invite-token" },
+    });
+
+    expect(setSessionToken(tokenFor("user-a", "tenant-a"))).not.toBeNull();
+    render(<GoogleTenantManagement />);
+    expect(await screen.findByText("Team A · 成员与邀请")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("受邀成员邮箱"), {
+      target: { value: "new-member@example.test" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /发送邀请/ }));
+
+    const link = await screen.findByLabelText("一次性邀请链接");
+    expect((link as HTMLInputElement).value).toContain("private-invite-token");
+    await waitFor(() => expect(authApi.tenants).toHaveBeenCalledTimes(2));
+
+    act(() => window.dispatchEvent(new Event("focus")));
+
+    await waitFor(() => expect(authApi.tenants).toHaveBeenCalledTimes(3));
+    expect((screen.getByLabelText("一次性邀请链接") as HTMLInputElement).value).toContain("private-invite-token");
+  });
+
+  it("disables member management when owner data is unavailable", async () => {
+    vi.spyOn(authApi, "tenants").mockResolvedValue(ok({ items: [teamA], team_creation_enabled: true }));
+    vi.spyOn(authApi, "tenantMembers").mockResolvedValue({
+      status: 503,
+      body: null,
+      error: "TENANT_OWNER_UNAVAILABLE",
+    });
+    vi.spyOn(authApi, "invitations").mockResolvedValue({
+      status: 503,
+      body: null,
+      error: "TENANT_OWNER_UNAVAILABLE",
+    });
+
+    expect(setSessionToken(tokenFor("user-a", "tenant-a"))).not.toBeNull();
+    render(<GoogleTenantManagement />);
+
+    expect(await screen.findByText(/成员权限读取失败/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /发送邀请/ }).hasAttribute("disabled")).toBe(true);
+    expect((screen.getByLabelText("受邀成员邮箱") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("combobox") as HTMLSelectElement).disabled).toBe(true);
+  });
+
+  it("disables member management for a non-manager membership", async () => {
+    vi.spyOn(authApi, "tenants").mockResolvedValue(ok({ items: [nonManagerTeamA], team_creation_enabled: true }));
+    vi.spyOn(authApi, "tenantMembers").mockResolvedValue(ok({ items: [teamA] }));
+    vi.spyOn(authApi, "invitations").mockResolvedValue(ok({ items: [] }));
+
+    expect(setSessionToken(tokenFor("user-a", "tenant-a"))).not.toBeNull();
+    render(<GoogleTenantManagement />);
+
+    expect(await screen.findByText("Team A · 成员与邀请")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /发送邀请/ }).hasAttribute("disabled")).toBe(true);
+    expect((screen.getByLabelText("受邀成员邮箱") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("combobox") as HTMLSelectElement).disabled).toBe(true);
   });
 
   it("clears the previous tenant view on a cross-tab token change", async () => {

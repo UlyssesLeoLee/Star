@@ -1,9 +1,10 @@
 /*
-@cypher schema=1 source_sha256=a26df8a3802e480da8231629f8fbd072aaff8a0c936eb8e65525f24701871d1d
+@cypher schema=1 source_sha256=05c6b534cdf3a3ab7acfc212a762885db43d88483bb47acfff8d5d417a7f3021
 MERGE (self:File {path:"frontend/src/components/auth/GoogleTenantManagement.tsx"})
 MERGE (component:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::GoogleTenantManagement",kind:"component"})
 MERGE (clearTenantData:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::clearTenantData",kind:"function"})
 MERGE (sessionIsCurrent:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::sessionIsCurrent",kind:"function"})
+MERGE (invalidatePendingRequests:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::invalidatePendingRequests",kind:"function"})
 MERGE (load:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::load",kind:"function"})
 MERGE (handleSessionChange:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::handleSessionChange",kind:"function"})
 MERGE (createInvitation:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::createInvitation",kind:"function"})
@@ -17,6 +18,7 @@ MERGE (authApi:Symbol {id:"frontend/src/lib/auth.ts::authApi",kind:"module"})
 MERGE (self)-[:DEFINES]->(component)
 MERGE (self)-[:DEFINES]->(clearTenantData)
 MERGE (self)-[:DEFINES]->(sessionIsCurrent)
+MERGE (self)-[:DEFINES]->(invalidatePendingRequests)
 MERGE (self)-[:DEFINES]->(load)
 MERGE (self)-[:DEFINES]->(handleSessionChange)
 MERGE (self)-[:DEFINES]->(createInvitation)
@@ -75,12 +77,13 @@ export function GoogleTenantManagement() {
   const [notice, setNotice] = useState<string | null>(null);
   const sessionGeneration = useRef(0);
   const loadGeneration = useRef(0);
+  const observedSessionToken = useRef<string | null>(null);
 
-  const clearTenantData = useCallback(() => {
+  const clearTenantData = useCallback((clearInvitationLink = true) => {
     setActive(null);
     setMembers([]);
     setInvitations([]);
-    setOneTimeLink("");
+    if (clearInvitationLink) setOneTimeLink("");
     setNotice(null);
     setError(null);
   }, []);
@@ -93,11 +96,25 @@ export function GoogleTenantManagement() {
       current.payload.tenant_id === session.payload.tenant_id;
   }, []);
 
+  const invalidatePendingRequests = useCallback(() => {
+    sessionGeneration.current += 1;
+    loadGeneration.current += 1;
+  }, []);
+
   const load = useCallback(async () => {
     const request = ++loadGeneration.current;
     const generation = sessionGeneration.current;
     const session = getSession();
-    clearTenantData();
+    const currentToken = session?.token ?? null;
+    const sessionChanged = observedSessionToken.current !== currentToken;
+    observedSessionToken.current = currentToken;
+    if (sessionChanged) {
+      clearTenantData();
+      setEmail("");
+      setInviteRole("member");
+    } else {
+      clearTenantData(false);
+    }
     if (!session || session.payload.auth_provider !== "google") {
       setError("需要有效的 Google 登录会话。");
       return;
@@ -108,16 +125,19 @@ export function GoogleTenantManagement() {
     const tenants = await authApi.tenants();
     if (!requestIsCurrent()) return;
     if (!tenants.body) {
+      setOneTimeLink("");
       setError(`租户读取失败：${tenants.error ?? tenants.status}`);
       return;
     }
     const current = tenants.body.items.find((item) => item.tenant_id === session.payload.tenant_id) ?? null;
     setActive(current);
     if (!current) {
+      setOneTimeLink("");
       setError("当前会话租户不在可访问的租户列表中。");
       return;
     }
     if (current.tenant_kind !== "team") {
+      setOneTimeLink("");
       return;
     }
     const [memberResponse, invitationResponse] = await Promise.all([
@@ -129,40 +149,53 @@ export function GoogleTenantManagement() {
       const failure = memberResponse.error ?? invitationResponse.error ?? "TENANT_ACCESS_UNAVAILABLE";
       setMembers([]);
       setInvitations([]);
+      setOneTimeLink("");
       setError(failure === "TENANT_ACTION_FORBIDDEN" ? "只有团队所有者或管理员可以管理成员。" : `成员权限读取失败：${failure}`);
       return;
     }
     setMembers(memberResponse.body.items);
     setInvitations(invitationResponse.body.items);
+    if (current.role !== "owner" && current.role !== "admin") setOneTimeLink("");
     setError(null);
   }, [clearTenantData, sessionIsCurrent]);
 
   const handleSessionChange = useCallback(() => {
-    sessionGeneration.current += 1;
-    loadGeneration.current += 1;
+    invalidatePendingRequests();
     clearTenantData();
+    setEmail("");
+    setInviteRole("member");
     setBusy(false);
     void load();
-  }, [clearTenantData, load]);
+  }, [clearTenantData, invalidatePendingRequests, load]);
 
   useEffect(() => {
     const unsubscribe = subscribeToAuthSessionChanges(handleSessionChange);
-    const onFocus = () => void load();
+    const onFocus = () => {
+      const currentToken = getSession()?.token ?? null;
+      if (currentToken !== observedSessionToken.current) {
+        handleSessionChange();
+        return;
+      }
+      void load();
+    };
     window.addEventListener("focus", onFocus);
     void load();
     return () => {
       unsubscribe();
       window.removeEventListener("focus", onFocus);
-      sessionGeneration.current += 1;
-      loadGeneration.current += 1;
+      invalidatePendingRequests();
     };
-  }, [handleSessionChange, load]);
+  }, [handleSessionChange, invalidatePendingRequests, load]);
+
+  const canManageMembers = active?.tenant_kind === "team" &&
+    (active.role === "owner" || active.role === "admin") &&
+    error === null;
 
   const createInvitation = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const session = getSession();
     const generation = sessionGeneration.current;
-    if (!session || session.payload.auth_provider !== "google" || active?.tenant_id !== session.payload.tenant_id) {
+    if (!canManageMembers || !session || session.payload.auth_provider !== "google" || active?.tenant_id !== session.payload.tenant_id) {
       clearTenantData();
       setError("登录会话已失效或租户已切换，请刷新租户状态后重试。");
       return;
@@ -186,7 +219,7 @@ export function GoogleTenantManagement() {
   const copyInvitation = async () => {
     const session = getSession();
     const generation = sessionGeneration.current;
-    if (!oneTimeLink || !session || active?.tenant_id !== session.payload.tenant_id) return;
+    if (!canManageMembers || !oneTimeLink || !session || active?.tenant_id !== session.payload.tenant_id) return;
     try {
       await navigator.clipboard.writeText(oneTimeLink);
       if (!sessionIsCurrent(session, generation)) return;
@@ -201,7 +234,7 @@ export function GoogleTenantManagement() {
     const session = getSession();
     const generation = sessionGeneration.current;
     const invitation = invitations.find((item) => item.invitation_id === invitationId);
-    if (!session || active?.tenant_id !== session.payload.tenant_id || invitation?.tenant_id !== session.payload.tenant_id) {
+    if (!canManageMembers || !session || active?.tenant_id !== session.payload.tenant_id || invitation?.tenant_id !== session.payload.tenant_id) {
       void load();
       return;
     }
@@ -217,7 +250,7 @@ export function GoogleTenantManagement() {
     const session = getSession();
     const generation = sessionGeneration.current;
     const member = members.find((item) => item.membership_id === membershipId);
-    if (!session || active?.tenant_id !== session.payload.tenant_id || member?.tenant_id !== session.payload.tenant_id || member.role === "owner") {
+    if (!canManageMembers || !session || active?.tenant_id !== session.payload.tenant_id || member?.tenant_id !== session.payload.tenant_id || member.role === "owner") {
       void load();
       return;
     }
@@ -263,20 +296,21 @@ export function GoogleTenantManagement() {
         <input
           type="email"
           required
+          disabled={!canManageMembers || busy}
           value={email}
           onChange={(event) => setEmail(event.target.value)}
           placeholder="member@example.com"
           aria-label="受邀成员邮箱"
           className="rounded-md border border-line bg-bg px-3 py-2 text-xs text-ink"
         />
-        <select value={inviteRole} onChange={(event) => setInviteRole(event.target.value as "member" | "admin")} className="rounded-md border border-line bg-bg px-2 py-2 text-xs text-ink">
+        <select disabled={!canManageMembers || busy} value={inviteRole} onChange={(event) => setInviteRole(event.target.value as "member" | "admin")} className="rounded-md border border-line bg-bg px-2 py-2 text-xs text-ink">
           <option value="member">成员</option>
           <option value="admin">团队管理员</option>
         </select>
-        <button type="submit" disabled={busy} className="btn-primary inline-flex items-center justify-center gap-1.5 text-xs"><UserPlus size={13} />发送邀请</button>
+        <button type="submit" disabled={!canManageMembers || busy} className="btn-primary inline-flex items-center justify-center gap-1.5 text-xs"><UserPlus size={13} />发送邀请</button>
       </form>
 
-      {oneTimeLink && (
+      {oneTimeLink && canManageMembers && (
         <div className="rounded-lg border border-accent/30 bg-accent/5 p-3">
           <p className="text-xs text-ink">一次性邀请链接</p>
           <div className="mt-2 flex gap-2">
@@ -297,7 +331,7 @@ export function GoogleTenantManagement() {
               </div>
               <span className="text-[10px] text-ink-dim">{member.role}</span>
               {member.role !== "owner" && (
-                <button type="button" disabled={busy} aria-label={`撤销 ${member.email}`} onClick={() => void revokeMember(member.membership_id)} className="rounded p-1.5 text-ink-mute hover:bg-err/10 hover:text-err"><UserMinus size={13} /></button>
+                <button type="button" disabled={!canManageMembers || busy} aria-label={`撤销 ${member.email}`} onClick={() => void revokeMember(member.membership_id)} className="rounded p-1.5 text-ink-mute hover:bg-err/10 hover:text-err"><UserMinus size={13} /></button>
               )}
             </li>
           ))}
@@ -313,7 +347,7 @@ export function GoogleTenantManagement() {
                 <div className="truncate text-xs text-ink">{invitation.email}</div>
                 <div className="text-[10px] text-ink-mute">{invitation.role} · 截止 {new Date(invitation.expires_at).toLocaleDateString()}</div>
               </div>
-              <button type="button" disabled={busy} onClick={() => void revokeInvitation(invitation.invitation_id)} className="text-[10px] text-err hover:underline">撤销</button>
+              <button type="button" disabled={!canManageMembers || busy} onClick={() => void revokeInvitation(invitation.invitation_id)} className="text-[10px] text-err hover:underline">撤销</button>
             </li>
           ))}
           {invitations.length === 0 && <li className="px-3 py-3 text-[11px] text-ink-mute">当前没有待接受邀请。</li>}

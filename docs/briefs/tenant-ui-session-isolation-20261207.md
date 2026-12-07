@@ -30,10 +30,10 @@ You own only:
 The lane is codex/tenant-ui-session-isolation-20261207 at C:/Users/leo19/.codex/worktrees/tenant-ui-session-isolation-20261207/Star, based on dev@6a272d119a1287d876dfab6ab9d351385ae41dd6. You are not alone in the repository: preserve all changes outside these paths and do not revert other agents' work.
 
 ## Acceptance
-1. Clear tenant/member/invitation state immediately before refresh and whenever same-tab or cross-tab auth session changes.
+1. Clear tenant/member/invitation state immediately before refresh and whenever same-tab or cross-tab auth session changes; clear tenant-specific invite form drafts on session changes, while an ordinary focus refresh under the same session preserves the one-time link.
 2. Ignore any async response whose captured session token or tenant no longer matches the current session; do not render one tenant's data under another tenant label.
-3. Keep fail-closed behavior when the session or Owner API is unavailable. Do not treat client-decoded JWT claims as authorization and do not change backend authorization.
-4. Add focused component tests for session replacement/logout during pending requests and ensure stale responses cannot restore data.
+3. Keep fail-closed behavior when the session or Owner API is unavailable: disable member-management actions when Owner reads fail or the active membership role cannot manage members. Do not treat client-decoded JWT claims as authorization and do not change backend authorization.
+4. Add focused component tests for session replacement/logout during pending requests, invite-draft reset, Owner-read failure, ordinary focus refresh, and stale responses that must not restore data.
 5. Add the registered Python automation runner with the project @cypher header; run focused Vitest, frontend typecheck, CypherGraph Guardian, and diff-check. Commit with author Ulysses and reference this brief and scripts/automation/tenant_ui_session_isolation_20261207.py in the commit message.
 6. Keep WBS status OPEN/PARTIAL until full OAuth/owner/environment acceptance exists. Do not deploy, edit root dev, or touch the dirty Project Owner lane.
 
