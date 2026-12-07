@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=0e7db93ad8e24883a1b92a3d17f14583f878477106343a5c43b8cbf6a5bc91c0
+@cypher schema=1 source_sha256=957109afcfcaab8913ecc80e7c195f70ea37b8e2953790ef39a4b10656e9b65a
 MERGE (self:File {path:"crates/star-git-core/src/repo/refs.rs"})
 MERGE (read_head:Symbol {id:"crates/star-git-core/src/repo/refs.rs::read_head",kind:"function"})
 MERGE (read_ref:Symbol {id:"crates/star-git-core/src/repo/refs.rs::read_ref",kind:"function"})
@@ -351,16 +351,23 @@ mod tests {
         crate::subprocess::run_capture("git", &["add", "README.md"], Some(&dir)).unwrap();
         let commit = crate::subprocess::run_capture("git", &["commit", "-m", "init"], Some(&dir)).unwrap();
         assert!(commit.status.success());
+        let initial = crate::subprocess::run_capture(
+            "git",
+            &["rev-parse", "--abbrev-ref", "HEAD"],
+            Some(&dir),
+        )
+        .unwrap();
+        assert!(initial.status.success());
+        let initial_branch = String::from_utf8_lossy(&initial.stdout).trim().to_string();
+        assert!(!initial_branch.is_empty());
 
         let created = create_branch(&dir, "feature/test-branch", None).unwrap();
         assert_eq!(created, "feature/test-branch");
         let checked = checkout_branch(&dir, "feature/test-branch", false).unwrap();
         assert_eq!(checked, "feature/test-branch");
 
-        // Switch back to initial branch before deleting
-        let initial = crate::subprocess::run_capture("git", &["rev-parse", "--abbrev-ref", "HEAD@{1}"], Some(&dir)).unwrap();
-        let prev = String::from_utf8_lossy(&initial.stdout).trim().to_string();
-        checkout_branch(&dir, &prev, false).unwrap();
+        // Switch back to the branch captured before creation; this does not depend on reflog settings.
+        checkout_branch(&dir, &initial_branch, false).unwrap();
         delete_branch(&dir, "feature/test-branch", false).unwrap();
     }
 
