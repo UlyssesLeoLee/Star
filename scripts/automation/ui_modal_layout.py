@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# @cypher schema=1 source_sha256=d83ddf7b7ddd333fcb8664f6e5f6f8d350cfdc6e28915c8fc8a444e1bb9f325e
+# @cypher schema=1 source_sha256=90f87964737ad716b3a8b358aecdd1636698aed12f1ded3c77d29097d5e9f649
 # MERGE (self:File {path:"scripts/automation/ui_modal_layout.py"})
 # MERGE (rewrite:Symbol {id:"scripts/automation/ui_modal_layout.py::rewrite_owned_sources",kind:"function"})
 # MERGE (main:Symbol {id:"scripts/automation/ui_modal_layout.py::main",kind:"function"})
@@ -40,7 +40,6 @@ OWNED_SOURCE_PATHS = (
     Path("frontend/src/components/project/CreateProjectDialog.tsx"),
     Path("frontend/src/components/agent-windows/AgentSettingsModal.tsx"),
     Path("frontend/src/components/settings/HooksSettingsPanel.tsx"),
-    Path("frontend/src/components/settings/McpSettingsPanel.tsx"),
     Path("frontend/src/components/sprint/SprintBoardView.tsx"),
     Path("frontend/src/components/worktree-shared/StartFromPicker.tsx"),
     Path("frontend/src/components/AppHeader.tsx"),
@@ -288,24 +287,6 @@ def rewrite_owned_sources(root: Path) -> dict[Path, bytes]:
     payload = raw[3:] if raw.startswith(b"\xef\xbb\xbf") else raw
     content = payload.decode("utf-8").replace("\r\n", "\n")
     content = _apply_file(content, path, (
-        ('import { useEffect, useState } from "react";\n', 'import { useEffect, useState } from "react";\nimport { createPortal } from "react-dom";\n', "React portal import"),
-        ('  const [errors, setErrors] = useState<DialogErrors>({});\n', '  const [errors, setErrors] = useState<DialogErrors>({});\n\n' + _portal_state(), "central portal target"),
-        ('  return (\n    <div\n      data-testid="mcp-form-dialog"', '  if (!portalRoot) return null;\n\n  return createPortal(\n    <div\n      data-testid="mcp-form-dialog"', "portal render guard"),
-        ('className="fixed inset-0 z-50 flex items-center justify-center p-3"', 'className={`' + _portal_root_class("overflow-hidden") + '`}', "central frame overlay"),
-        ('className="popover-solid zoom-in-95 relative z-10 w-full max-w-md rounded-xl border-2 border-line p-4 shadow-soft"', 'className="popover-solid zoom-in-95 relative z-10 h-full min-h-0 w-full max-w-none overflow-y-auto rounded-xl border-2 border-line p-4 shadow-soft"', "responsive MCP dialog"),
-        ('      </div>\n    </div>\n  );\n}\n\n// ── 面板', '      </div>\n    </div>,\n    portalRoot.target,\n  );\n}\n\n// ── 面板', "portal target"),
-    ))
-    content = ensure_cypher_statements(content, path, (
-        'MERGE (reactDom:ExternalService {name:"react-dom"})',
-        'MERGE (self)-[:IMPORTS]->(reactDom)',
-    ))
-    updates[path] = content
-
-    path = OWNED_SOURCE_PATHS[5]
-    raw = (root / path).read_bytes()
-    payload = raw[3:] if raw.startswith(b"\xef\xbb\xbf") else raw
-    content = payload.decode("utf-8").replace("\r\n", "\n")
-    content = _apply_file(content, path, (
         ('import { useState, useMemo, useRef, useEffect, useCallback } from "react";\n', 'import { useState, useMemo, useRef, useEffect, useCallback } from "react";\nimport { createPortal } from "react-dom";\n', "React portal import"),
         ('  const [capacity, setCapacity] = useState(40);\n  if (!open) return null;\n  return (\n    <div className="fixed inset-0 z-50 flex items-center justify-center p-4"',
          '  const [capacity, setCapacity] = useState(40);\n' + _portal_state() + '  if (!open || !portalRoot) return null;\n  return createPortal(\n    <div className={`' + _portal_root_class("overflow-hidden") + '`}', "responsive create sprint dialog"),
@@ -336,7 +317,7 @@ def rewrite_owned_sources(root: Path) -> dict[Path, bytes]:
     ))
     updates[path] = content
 
-    path = OWNED_SOURCE_PATHS[6]
+    path = OWNED_SOURCE_PATHS[5]
     raw = (root / path).read_bytes()
     payload = raw[3:] if raw.startswith(b"\xef\xbb\xbf") else raw
     content = payload.decode("utf-8").replace("\r\n", "\n")
@@ -365,7 +346,7 @@ def rewrite_owned_sources(root: Path) -> dict[Path, bytes]:
     ), create_header=True)
     updates[path] = content
 
-    path = OWNED_SOURCE_PATHS[7]
+    path = OWNED_SOURCE_PATHS[6]
     raw = (root / path).read_bytes()
     payload = raw[3:] if raw.startswith(b"\xef\xbb\xbf") else raw
     content = payload.decode("utf-8").replace("\r\n", "\n")
