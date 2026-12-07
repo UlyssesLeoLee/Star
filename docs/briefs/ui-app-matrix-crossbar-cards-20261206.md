@@ -46,3 +46,9 @@ The baseline component already treats the destinations independently: a module r
 - Automation: `py -3 scripts/automation/ui_app_matrix_crossbar_cards_20261206.py --root . --check` — passed.
 - `git diff --check` — passed.
 - Vite emitted its existing native config loader warning for `vitest.config.ts`; it did not affect the test result.
+## Review follow-up
+- Review found that the writer path could overwrite a completed brief on rerun. The automation now validates and preserves an existing complete brief, and fails closed on an incomplete one.
+- Cypher headers now include the new symmetric test cases, their component/store interactions, and the dispatch script's file relationships.
+- CodeGraph and Codebase Memory MCP were unavailable in the parent session (`Transport closed`); the review used the exact registered paths and current source/diff.
+- This lane closes card-level cross-pin regression coverage only; broader WBS and production acceptance remain outside its manifest.
+- Revalidation on 2026-12-07: focused Vitest 6/6, typecheck, brief check, repeat-run preservation, CypherGraph Guardian (2 changed source files), and diff check passed.
