@@ -40,8 +40,10 @@ Do not expand into modal redesign or unrelated navigation. No evidence-free hist
 ## Implementation status
 - Authenticated selection now keeps only the existing Lane/Worktree/Branch values whose complete Project → Lane → Worktree → Branch chain is present in the current owner-backed directory rows; missing or mismatched descendants are cleared from the deepest unproven level. Re-selecting the active Project leaves descendant context untouched.
 - Demo fallback selection uses only its explicitly badged demo records to preserve a demo hierarchy. Those records do not enter the authenticated path or grant authorization.
+- `setSelectedProjectId` clears descendant state when Project changes, so both selectors now set the Project first and then restore only the proven descendant prefix. The test mock models that clearing side effect.
+- The authenticated Project link preserves Run Directory focus only when its current Worktree matches the Worktree retained by the selected Project; tests cover matching, mismatching, and unproven focus.
 - Focused tests cover stale state clearing, a fully proven authenticated hierarchy, clearing only an unproven Branch while retaining its proven parents, same-Project selection, and demo fallback hierarchy handling.
-- `py -3 scripts/automation/project_nav_parent_selection_20261207.py` passed: focused Vitest (15 tests), frontend TypeScript typecheck, CypherGraph Guardian (3 owned source files), and `git diff --check` (exit 0). Git emitted an LF-to-CRLF advisory for the pre-existing, out-of-scope `frontend/public/mockServiceWorker.js` status entry; its worktree/index/HEAD blob hashes match, and it is excluded from this change.
+- `py -3 scripts/automation/project_nav_parent_selection_20261207.py` passed: focused Vitest (16 tests), frontend TypeScript typecheck, CypherGraph Guardian (3 owned source files), and `git diff --check` (exit 0). Git emitted an LF-to-CRLF advisory for the pre-existing, out-of-scope `frontend/public/mockServiceWorker.js` status entry; its worktree/index/HEAD blob hashes match, and it is excluded from this change.
 - WBS 7.14.3 remains OPEN/PARTIAL until its integration and wider owner/auth acceptance evidence is reviewed.
 
 ## 6. Read COMMENTS (任务卡留言, 必读, per 守门 v33)

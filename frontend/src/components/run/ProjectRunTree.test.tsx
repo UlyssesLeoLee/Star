@@ -1,11 +1,11 @@
 /*
-@cypher schema=1 source_sha256=01de0e644d55d1597be8804d6a1d8c071f48e972019f589079832453ee6e1db7
+@cypher schema=1 source_sha256=bfc2983d35a4c7fbffbfd66aab129673868f4732465146d8a0daee26e4f29b9d
 MERGE (self:File {path:"frontend/src/components/run/ProjectRunTree.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::ProjectRunTree behavior and localization",kind:"suite"})
 MERGE (selection:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::selecting a Project updates the Project context and clears Worktree focus",kind:"test"})
 MERGE (selectionClearsDescendants:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::selecting a different Project clears stale Lane Worktree and Branch context",kind:"test"})
 MERGE (sameProjectKeepsDescendants:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::selecting the active Project preserves its descendant context",kind:"test"})
-MERGE (authenticatedKeepsProvenDescendants:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::retains authenticated descendants when current Owner-backed rows prove the selected hierarchy",kind:"test"})
+MERGE (authenticatedKeepsProvenDescendants:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::retains authenticated descendants and clears focus only when its Worktree differs",kind:"test"})
 MERGE (authenticatedKeepsParentChain:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::keeps only the authenticated descendants whose parent chain is present",kind:"test"})
 MERGE (fallbackClearsDescendants:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::fallback Project selection clears stale descendant context",kind:"test"})
 MERGE (fallbackKeepsProvenDescendants:Symbol {id:"frontend/src/components/run/ProjectRunTree.test.tsx::fallback Project selection keeps only descendants proven by the demo directory",kind:"test"})
@@ -133,7 +133,7 @@ function laneWorktreeFixture(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function installSession() {
+function installSession(focusedWorktreeId?: string) {
   const client = {
     listProjects: vi.fn().mockResolvedValue({
       rows: [{ project_id: projectId, role: "owner" }], limit: 50, next_cursor: null,
@@ -148,7 +148,13 @@ function installSession() {
     createLane: vi.fn().mockResolvedValue(laneFixture({ name: "new-lane" })),
   } as unknown as RunDirectoryApiClient;
   const clearFocus = vi.fn();
-  mocks.session = { status: "ready", client, message: "", focus: null, clearFocus };
+  mocks.session = {
+    status: "ready",
+    client,
+    message: "",
+    focus: focusedWorktreeId ? { focus: { worktree_id: focusedWorktreeId } } : null,
+    clearFocus,
+  };
   mocks.nav.selectedProjectId = "";
   mocks.nav.selectedLaneId = "";
   mocks.nav.selectedWorktreeId = "";
@@ -182,6 +188,11 @@ describe("ProjectRunTree behavior and localization", () => {
     mocks.nav.setSidebarScope.mockClear();
     mocks.nav.setLaneContext.mockClear();
     mocks.nav.setSelectedProjectId.mockImplementation((projectId: string) => {
+      if (mocks.nav.selectedProjectId !== projectId) {
+        mocks.nav.selectedLaneId = "";
+        mocks.nav.selectedWorktreeId = "";
+        mocks.nav.selectedBranch = "";
+      }
       mocks.nav.selectedProjectId = projectId;
     });
     mocks.nav.setLaneContext.mockImplementation((laneId: string, worktreeId: string, branch: string) => {
@@ -197,7 +208,7 @@ describe("ProjectRunTree behavior and localization", () => {
   });
 
   it("selecting a Project updates the Project context and clears Worktree focus", async () => {
-    const { clearFocus } = installSession();
+    const { clearFocus } = installSession("old-worktree");
     renderTree();
 
     const project = await screen.findByRole("treeitem", { name: `Select Project ${projectId}` });
@@ -211,7 +222,7 @@ describe("ProjectRunTree behavior and localization", () => {
   });
 
   it("selecting a different Project clears stale Lane Worktree and Branch context", async () => {
-    installSession();
+    const { clearFocus } = installSession("old-worktree");
     Object.assign(mocks.nav, {
       selectedProjectId: "old-project",
       selectedLaneId: "old-lane",
@@ -224,15 +235,19 @@ describe("ProjectRunTree behavior and localization", () => {
     fireEvent.click(project);
 
     expect(mocks.nav.setSelectedProjectId).toHaveBeenCalledWith(projectId);
-    expect(mocks.nav.setLaneContext).toHaveBeenCalledWith("", "", "");
+    expect(mocks.nav.setLaneContext).not.toHaveBeenCalled();
     expect(mocks.nav.selectedProjectId).toBe(projectId);
     expect(mocks.nav.selectedLaneId).toBe("");
     expect(mocks.nav.selectedWorktreeId).toBe("");
     expect(mocks.nav.selectedBranch).toBe("");
+    expect(clearFocus).toHaveBeenCalledTimes(1);
   });
 
-  it("retains authenticated descendants when current Owner-backed rows prove the selected hierarchy", async () => {
-    const { client } = installSession();
+  it.each([
+    { focusedWorktreeId: worktreeId, shouldClearFocus: false },
+    { focusedWorktreeId: "other-worktree", shouldClearFocus: true },
+  ])("retains authenticated descendants and clears focus only when its Worktree differs ($focusedWorktreeId)", async ({ focusedWorktreeId, shouldClearFocus }) => {
+    const { client, clearFocus } = installSession(focusedWorktreeId);
     Object.assign(mocks.nav, {
       selectedProjectId: "old-project",
       selectedLaneId: laneId,
@@ -255,11 +270,16 @@ describe("ProjectRunTree behavior and localization", () => {
     expect(mocks.nav.selectedLaneId).toBe(laneId);
     expect(mocks.nav.selectedWorktreeId).toBe(worktreeId);
     expect(mocks.nav.selectedBranch).toBe("feat/core");
-    expect(mocks.nav.setLaneContext).not.toHaveBeenCalled();
+    expect(mocks.nav.setSelectedProjectId.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.nav.setLaneContext.mock.invocationCallOrder[0],
+    );
+    expect(mocks.nav.setLaneContext).toHaveBeenCalledWith(laneId, worktreeId, "feat/core");
+    if (shouldClearFocus) expect(clearFocus).toHaveBeenCalledTimes(1);
+    else expect(clearFocus).not.toHaveBeenCalled();
   });
 
   it("keeps only the authenticated descendants whose parent chain is present", async () => {
-    const { client } = installSession();
+    const { client, clearFocus } = installSession(worktreeId);
     vi.mocked(client.listWorktreeBranches).mockResolvedValue([]);
     Object.assign(mocks.nav, {
       selectedProjectId: "old-project",
@@ -284,6 +304,7 @@ describe("ProjectRunTree behavior and localization", () => {
     expect(mocks.nav.selectedWorktreeId).toBe(worktreeId);
     expect(mocks.nav.selectedBranch).toBe("");
     expect(mocks.nav.setLaneContext).toHaveBeenCalledWith(laneId, worktreeId, "");
+    expect(clearFocus).not.toHaveBeenCalled();
   });
 
   it("selecting the active Project preserves its descendant context", async () => {
@@ -390,7 +411,7 @@ describe("ProjectRunTree behavior and localization", () => {
     fireEvent.click(project);
 
     expect(mocks.nav.setSelectedProjectId).toHaveBeenCalledWith(projectId);
-    expect(mocks.nav.setLaneContext).toHaveBeenCalledWith("", "", "");
+    expect(mocks.nav.setLaneContext).not.toHaveBeenCalled();
     expect(mocks.nav.selectedProjectId).toBe(projectId);
     expect(mocks.nav.selectedLaneId).toBe("");
     expect(mocks.nav.selectedWorktreeId).toBe("");
