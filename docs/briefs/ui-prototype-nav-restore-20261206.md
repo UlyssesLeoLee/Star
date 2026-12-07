@@ -33,3 +33,10 @@ Expose the existing Prototype module through an actual visible sidebar entry and
 
 ## Read COMMENTS
 - Check for task comments addressed to this task before editing; none were included in the original dispatch context.
+
+## Verification addendum (2026-12-07)
+- Target-worktree source inspection confirms `SidebarShortcuts.tsx` reads `NAV_GROUPS["home-personal"]` into the global shortcut list and filters out only IDs still present in `sidebarItemIds`.
+- Lane automation `--check`: passed (5 files); registry integrity focused test: 5/5 passed; frontend typecheck: passed; CypherGraph Guardian: passed (6 source files); `git diff --check dev...HEAD`: passed.
+- Broader Sidebar focused test: 7/8 passed. The existing `keeps a module available until both navigation destinations are pinned` assertion fails after removing the Prototype sidebar pin: Prototype remains in the global shortcut list because it is now a default `home-personal` module. `SidebarShortcuts.tsx` and `Sidebar.test.tsx` are outside this lane manifest, so this behavior is recorded as an integration blocker and was not changed here.
+- Codebase Memory graph returned the `NAV_GROUPS` symbol but no `SidebarShortcuts` result; the source snippet was unavailable. Coverage metadata was from 2026-11-15 fast mode, with the registry marked `metadata_changed` and test/i18n/automation paths excluded. Conclusions above use direct source reads from this target worktree; no complete graph-coverage claim is made.
+- WBS 7.14.2 remains PARTIAL / OPEN until navigation behavior is reconciled and the candidate is integrated. The route's example/unconnected state remains owned by the separate Prototype truthfulness lane.
