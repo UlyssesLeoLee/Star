@@ -241,7 +241,7 @@
 | 9.10 | star-api-rest workspace_files 的 2 个 Linux 失败用例修复 (CI 实证已解决: Rust workspace tests + 三平台 smoke 全绿) | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 9.11 | guardian 测试覆盖率达到 85% 并清零 pyflakes 告警 (实达 87%) | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 9.12 | Memory AC-MM-01..08 owner / PostgreSQL-RLS / Runtime / UI / E2E 验收执行 | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN |
-| 9.13 | Google AC-GTA-01..13 PostgreSQL-RLS / OAuth / 撤权 / Project owner / browser 验收执行 | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN |
+| 9.13 | 完整用户/租户与全产品隔离门：Google AC-GTA-01..13、AC-VC-014/015、T-057..T-070（生命周期、owner/scope/route 全量核对、真实路由分派、目标 DB least-privilege/RLS 与跨 actor/tenant 数据面负向验收） | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN；AC-VC-015 / T-068..T-070 已定义完整生命周期转移、100% 产品域 owner/scope/route 与存储/传输面清单、Preview route dispatch 和数据库隔离证明；OAuth 候选文档尚未集成 dev，全部环境/owner/RLS/browser 验收仍未运行 |
 | 9.14 | Agent Harness AC-AHC-01..09：真实 CLI/GUI、首批优先 Provider/version、paired Host Broker、各 scope Memory、冲突/revoke、目标 DB/RLS 与 owner evidence 验收 | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN |
 | 9.15 | Agent Harness AC-AHC-10..13：Runtime binding/grant/currentness、WSB version/ephemeral/安全默认值、Runtime context/memory bridge 与独立 canonical Memory Management module consumer/owner receipt 验收 | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN；目标 Host/Runtime/Windows Sandbox、module、RLS/grants、source/target owners、独立 validator 和 recovery evidence 未接入/运行 |
 | 9.16 | Memory Management module FR-MM-011..015 / AC-MM-09..12：source registry/consent/adapters、auth-first retrieval/citations、quality/performance/isolation 与 global UI/consumer 验收 | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN；分别追溯 6.7.2–6.7.8；Star workload、质量/性能阈值、目标 DB/RLS/source owners 与 E2E 仍未验收；不替代 Phase 10 AC-MM-01..08，也不以 Harness tests/mock 替代 module 验收 |
@@ -378,3 +378,8 @@
 
 - 用户明确要求低代码自动化流程通过 Canvas 无限画布流程界面实现，不作为独立低代码模块；`/workflow` 保留 WorkItem 状态流转语义。用户同时要求 Project 导航保留 Project → Lane → Worktree → Branch 的层级选择与上下文设计。
 - 相关 SRS/BD 入口与 viewport TBD、G03 路由误标由 `codex/canvas-infinite-flow-design-20261207` 文档 lane 同步；父级 WBS 先将 7.14.3、8.5.5 记为 OPEN/PARTIAL，不将设计裁定冒充实现或浏览器验收。
+
+### 2026-12-07 用户/租户全产品隔离门禁同步
+
+- `codex/vercel-google-oauth-prod-20261207@ef54e23c` 的 SRS/测试设计候选将发布门扩展为 AC-VC-015 与 T-068..T-070：覆盖用户、租户、成员、邀请、会话与平台授权的生命周期；对全部产品域和所有路由、Owner、持久化及传输面做源码到存储 100% reconciliation；在隔离验收环境验证真实 route dispatch、least-privilege app role、RLS 与跨 actor/tenant 负向路径。
+- 候选文档尚未集成到 `dev`，AC-GTA、AC-VC-014/015 与 T-057..T-070 均仍为 `NOT_RUN`。Production OAuth 与 tenant-backed API 继续受发布门约束；本记录不表示真实租户系统、数据库/RLS/grants 或环境验收已完成。
