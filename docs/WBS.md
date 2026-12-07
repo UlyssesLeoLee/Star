@@ -255,7 +255,7 @@
 | 10.1.7 | PreToolUse guard CI 通过（pytest 与 lint） | Ulysses |  |  |  |  |  | 进行中 |
 | 10.2 | 供应链门禁 | Ulysses |  |  |  |  |  | 进行中 |
 | 10.2.1 | 许可门禁（cargo-deny licenses / bans / sources） | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
-| 10.2.2 | 漏洞门禁（cargo-audit 与 deny advisories） | Ulysses |  |  |  |  |  | 进行中 |
+| 10.2.2 | 漏洞门禁（cargo-audit 与 deny advisories） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；2026-12-06 在 `dev@8b861517` 使用 RustSec DB（1617 advisories）运行 `cargo audit`，发现 `cookie 0.18.2`（RUSTSEC-2026-0594，需 >=0.18.3）、`curve25519-dalek 5.0.0`（RUSTSEC-2026-0620，需 >=5.1.0）、`url 2.5.8`（RUSTSEC-2026-0592，需 >=2.5.9）3 项漏洞；另有 6 项已允许 warning。`cargo deny check advisories` exit 1（advisories FAILED）。Cargo.lock remediation 尚未开始：MAGOS 拒绝 `Cargo.lock` lane，命中 `codex/memory-adapter-contract-dependency-20261204`、`codex/project-owner-currentness-20261204` 的未提交改动及 `origin/dependabot/cargo/rust-dependencies-6d508c54f5` 的已提交改动；未 override、释放或修改其工作。修复及复验仍 OPEN |
 | 10.2.3 | 依赖漏洞处置（4 advisory audit.toml 显式处置 + followup 计划; rusqlite 升级被 sqlx links 锁死） | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 10.3 | 发布编排 | Ulysses |  |  |  |  |  | 进行中 |
 | 10.3.1 | 统一发布编排 release.yml（预检与 draft Release） | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
@@ -349,3 +349,4 @@
 | 2026-12-06 | 集成 `codex/ui-dialog-main-area-followup-20261206` 于 `dev@48800847` | SkillsSettingsPanel 的新增/配置/卸载弹窗与 Agent NewTabModal 采用 AppShell 中心主区布局；3 个聚焦测试文件 22/22、typecheck、4 个文件 CGG 与 `git show --check` 通过。Standards/Spec 双轴复核未发现布局硬违规，但确认真实视口与其他弹窗尚未覆盖；NewTab provider 列表仍未接通真实 CLI。8.3.1.2 保持 PARTIAL / OPEN，9.2.1 仅追加聚焦证据；全量 Vitest、生产构建、Playwright、Team 排版和 Harness provider 接入仍 OPEN / NOT_RUN。 |
 | 2026-12-06 | 集成 `codex/identity-panel-auth-gate-test-20261206`，测试提交 `8afecb01` | 移除 IdentityPanels 租户测试对本地 seed 租户统计和未授权邀请输入的旧预期，改为验证无 Google 会话时不显示 owner 数据与成员操作；首轮全量 185/186 文件、1675/1677 用例，更新后 186/186 文件、1677/1677 通过；TenantPanel 定向测试 13/13、typecheck 与 CGG 通过。仅调整测试，不代表 Google OAuth、PostgreSQL/RLS、owner currentness 或 AC-GTA 验收；生产构建、Playwright 与目标环境仍 OPEN / NOT_RUN。 |
 | 2026-12-06 | Rust workspace lib 测试修复 `160f3c80` / WBS 集成候选 | 移除 `star-git-core` 分支生命周期测试对 reflog 的依赖，并完成 Rust 1.99.1 workspace `--lib` 测试（118 suites、3555 passed、0 failed、10 ignored）。完整测试使用隔离 Cargo target 以避免多 worktree 共用产物目录导致的 LNK1104；格式检查仍因文件中未改动的既有格式差异未通过。all-targets、clippy、release、独立 PostgreSQL、平台矩阵与产品验收仍按各自 WBS 行 OPEN / NOT_RUN。 |
+| 2026-12-06 | RustSec `10.2.2` 审计 / remediation 门禁 | `cargo audit` 在 `dev@8b861517` 检出 3 个可升级漏洞；`cargo deny check advisories` 失败。MAGOS 因两个活动 worktree 的未提交 Cargo.lock 和远端 Dependabot Cargo.lock 提交拒绝 lockfile lane；保护状态保留，未实施版本更新。10.2.2 维持 PARTIAL / OPEN，待这些锁文件变更集成/协调后升级并重新运行两个门禁。 |
