@@ -7829,6 +7829,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "domain-automation",
+ "domain-project",
  "domain-scm",
  "hex",
  "platform-messaging-runtime",
