@@ -1,14 +1,14 @@
 # TD-STAR-VERCEL-DEPLOY-001
 
-> **STAR Vercel 部署测试设计 v0.4**
+> **STAR Vercel 部署测试设计 v0.12**
 >
 > - 状态：Draft；测试计划，不是测试结果；所有下列用例初始状态均为 NOT_RUN
-> - 需求基线：`docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md` v0.4
-> - 基本设计：`docs/basic-design/vercel/BD-STAR-VERCEL-DEPLOY-001.md`
-> - 详细设计：`docs/detailed-design/vercel/DD-STAR-VERCEL-DEPLOY-001.md`
+> - 需求基线：docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md v0.11
+> - 基本设计：docs/basic-design/vercel/BD-STAR-VERCEL-DEPLOY-001.md v0.10
+> - 详细设计：docs/detailed-design/vercel/DD-STAR-VERCEL-DEPLOY-001.md v0.10
 > - ADR：`docs/adr/vercel/ADR-STAR-VERCEL-DEPLOY-001.md`
 > - 工作计划：`docs/implementation-plans/WBS-RUN-LIFECYCLE-EXECUTION-CLOSURE-20261019.md` 的 VCD-0..VCD-4
-> - 日期：2026-10-24
+> - 日期：2026-12-07
 > - 修订人：Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核
 > - 审批：架构师（Mavis 接手 agent per DEC-008）
 
@@ -28,7 +28,7 @@
 
 | 状态 | 含义 |
 |---|---|
-| NOT_RUN | 尚未执行；所有 T-001..T-049 均以此状态开始 |
+| NOT_RUN | 尚未执行；所有 T-001..T-075 均以此状态开始 |
 | PASS | 已在指定目标环境按预期实测，证据可复核 |
 | FAIL | 实际结果违反预期；保留日志、请求 ID 和环境信息，不隐藏副作用 |
 | BLOCKED | 实际执行前置检查后，由缺少的 Owner、账户、provider、测试数据或决策阻断 |
@@ -70,6 +70,7 @@
 | Cron/Schedule | 漏发、失败、重复、延迟、重叠、回滚、run-as 和 owner recovery | T-020..T-027 |
 | Rust VCD-2 | 构建根、MSRV、函数包、运行限制、支持矩阵和恢复 | T-028..T-036 |
 | Owner/PG VCD-3 条件 | 持久回执、RLS/连接池、迁移边界、Outbox/Inbox | T-037..T-042 |
+| User/tenant lifecycle and authorization currentness | Account, tenant, membership/role, every accepted credential, independent platform-grant transitions | T-071..T-075 |
 | Preview/运营 | Preview no-side-effect、Promotion、rollback、telemetry/cost、依赖许可 | T-043..T-048 |
 
 ## 4. 测试用例
@@ -176,6 +177,42 @@ T-049 当前状态为 **NOT_RUN**。Star Gateway 的浏览器凭证握手方式�
 
 以上矩阵中的握手、Origin 规则、数据格式和生命周期目标均必须来自批准的 Gateway 契约；矩阵不替代契约，也不凭空补出 wire-level 细节。任一协议契约缺失、获准/不获准 Origin 无法确定，或必需拒绝行为不可观察时，相关项及 T-049 整体继续 NOT_RUN，VCD-0 继续 OPEN。
 
+### 4.8 Production Google OAuth（FR-VC-022 / AC-VC-014）
+
+以下用例均保持 NOT_RUN；本地编译或 Vercel build 不能代替 hosted OAuth、Owner/RLS 或 Preview 隔离验收。
+
+| Test | 目的 / 断言 | 证据 | 状态 |
+|---|---|---|---|
+| T-050 | 在独立验收/Preview Vercel Project 以 Root Directory vercel-auth-api 构建；路径依赖可读取，Rust 1.99.1/runtime build 成功，release function package 不超过当前保守上限；不得把该 deployment 直接接到 Production alias。 | Vercel build/deployment ID、toolchain、artifact size、配置 revision、alias 配置 | NOT_RUN |
+| T-051 | 只读核对用户指定 Web client 的 Authorized JavaScript origins 精确包含 https://star-ca.vercel.app；用户称已填好，若已匹配不得重复修改。该检查不要求 Production GIS 登录开放。 | 当前 Console 客户端详情证据；只有确认不匹配后才记录获批修改 | NOT_RUN |
+| T-052 | 在隔离验收/Preview 环境中用正确 audience/有效 ID token 验证 Google JWKS，创建或读取个人 tenant membership 并返回 Star session；错误签名、过期、错误 audience、未验证 email 均拒绝且不创建授权事实；不向 Production 发起登录。 | 脱敏 API 记录、验收 Owner transaction/RLS 证据、环境 fingerprint | NOT_RUN |
+| T-053 | 在隔离验收/Preview 环境检查 /api/v1/auth/me 的当前 membership id 与 generation；撤销成员关系后旧 Star JWT 立即失败；Production 端点在发布门通过前拒绝认证。 | owner-backed 正负请求、DB transaction evidence、Production deny evidence | NOT_RUN |
+| T-054 | Next.js 只将 auth 与 admin-status 路径重写到 auth API origin；其它 API 只去 Star API origin；Vercel 环境缺上游时不走 loopback，任一环境配置 client ID 却没有该环境 auth origin 时构建失败。 | 构建日志、路由请求记录、负向配置构建 | NOT_RUN |
+| T-055 | Preview 使用与 Production 不同的数据库身份/branch、app role、credentials、Google client、JWT key/issuer/audience；来自 Preview 的登录或写入不能触达 Production 数据。仅更换 URL credential 或配置 scope 不足以证明隔离。 | Preview/Production deployment IDs、脱敏数据库身份与 migration fingerprints、角色属性、JWT/client 配置指纹、DB/RLS 与网络拒绝证据 | NOT_RUN |
+| T-056 | `STAR_GOOGLE_OAUTH_ENABLED` 缺失、false 或非法值时，auth function 不读取 DB/JWT/Google secrets、不连接数据库，只提供 healthz；已由 Vercel 映射到该 function 的 auth/admin 请求返回 503。仅精确值 `true` 才允许 mount router。此测试不把通用 `/api/v1/:path*` Star API rewrite 视为 auth fallback；其 Owner current authorization 由 T-059/T-070 验证。启用后缺少任一必要配置时 function 不服务请求。日志不含 token、PEM、数据库 URL、Google subject/email。 | function 路由级 HTTP 负向矩阵、开关表驱动测试、missing-env 日志扫描 | NOT_RUN |
+| T-057 | 在隔离验收 DB 用两个并发首次登录及同一 issuer+sub 的邮箱变更重试；确认只建立一个 Star user、一个稳定 personal/home tenant 与 owner membership，email 不作身份键，提交响应丢失可安全重试。 | 并发 owner transaction 记录、数据库唯一性/幂等收据、脱敏 HTTP 记录、验收 DB fingerprint | NOT_RUN |
+| T-058 | 在隔离验收环境验证活动 tenant owner/admin 创建 team tenant 和一次性邀请、recipient preview/接受/撤销、用户 tenant 切换；普通用户无权创建邀请，邮箱域相同不自动入组，邀请绑定已验证邮箱、role、expiry、token hash 并单次消费。 | Owner 授权矩阵、邀请 DB 只存 hash 的证据、API/真实浏览器流程与负向结果 | NOT_RUN |
+| T-059 | 在隔离验收环境对所有受保护 Identity/Tenant API，在 membership revoke/suspend/generation 变更后用旧 JWT 请求；伪造 user/actor/tenant/role/generation、Owner timeout 或授权事实不完整均必须拒绝。 | 旧/新 session 对照、owner currentness receipt、故障注入与审计记录 | NOT_RUN |
+| T-060 | 对全部 actor/tenant 关系持有数据库对象构建 100% inventory：表、视图、函数、触发器、外键、索引、role/grant 与 RLS policy 逐项列出 canonical owner、W/T/M、actor/tenant/project scope、可信事务上下文、审计/retention 和负向测试 ID。在 schema/migration fingerprint 与 Production 一致的隔离验收 DB，以真实 app least-privilege role（非 superuser、非 BYPASSRLS）验证 CRUD、FORCE RLS、跨 tenant FK 与连接池交替；Production 仅读取 role/policy/grant catalog 并执行显式 rollback 的无残留探针。 | 含数据库目录总量/覆盖率的 schema inventory、migration fingerprint、role/grant attributes、隔离 DB SQL 结果、Production catalog 与 rollback 证据 | NOT_RUN |
+| T-061 | 在隔离验收环境用 active tenant membership 尝试访问另一 Project、Repository、Lane、Run、Runtime；证明 tenant role 不产生 Project/Repository 或 execution permission，Project owner current authorization 独立裁决，platform operator grant 也独立于 email/tenant-admin。 | Project owner 当前授权 receipt、跨域正负请求、platform grant 审计事实 | NOT_RUN |
+| T-062 | Actor A 的 user-global Memory/Context 存于 personal/home-tenant anchor；Actor B、团队 tenant membership、切换 tenant 或 JWT snapshot 不得读取；Actor A 在其他 tenant/Task/Runtime 使用时仍须逐次校验 actor/source/target owner 和显式 transfer consent。 | 隔离真实 Owner 的 actor/tenant fixture、授权与撤权 receipt、Memory/Context 负向读写和转移记录 | NOT_RUN |
+| T-063 | 对 100% scope inventory 中所有 user/tenant API、对象/附件、list/detail/search/export、异步消费者、通知、cache、event/outbox/realtime 与 backup/restore 路径，尝试跨 tenant/actor 读写、枚举和重放；未知 scope、缺 owner receipt、过期授权或 scope 不完整 fail closed，且不泄漏对象是否存在。 | API/data-surface inventory、消费者/对象/缓存/事件 key 检查、跨 scope 请求与日志/指标脱敏结果 | NOT_RUN |
+| T-064 | 在隔离验收 DB 对历史固定 Google tenant、旧 Google JWT、邮箱派生管理员和既有身份数据执行迁移预演；未知/重复/冲突映射、迁移超时或回滚时不得自动建立 membership/admin，必须保留数据并提供可审计阻断；Production 迁移单独审批且不得由 function 执行。 | 脱敏 migration plan/diff、前后 fingerprint、冲突/回滚报告和审批身份 | NOT_RUN |
+| T-065 | 在双 actor/tenant 的隔离验收环境验证 Preview/Production 配置与数据分离；在发布门通过前 Production login 与 tenant-backed API 必须 fail-closed，跨环境 token/读写全部拒绝。Production 与 Preview 使用不同数据库实例/branch、DB/role/credential、Google client、JWT pair/issuer/audience，测试不创建持久 Production actor/tenant。 | deployment IDs、脱敏 DB identity/schema fingerprint、role attributes、environment config fingerprint（不含值）、Preview E2E、Production deny/cross-environment 拒绝证据 | NOT_RUN |
+| T-066 | 对正常、拒绝、故障、重试、邀请和迁移路径检查应用日志、trace、错误与审计；不得输出 Google ID token、Star JWT、邀请原 token、PEM/database URL、或不必要的 verified email/subject/敏感 payload。 | 脱敏日志扫描报告、失败路径样本、日志保留/访问角色证据 | NOT_RUN |
+| T-067 | 在 AC-VC-014/015 PASS 前尝试通过 Production UI、auth function 与尚未验收的 tenant-backed Star API 直接访问 OAuth/tenant 数据；auth/admin 路径由 Production switch 关闭，tenant API 必须由对应 Owner 拒绝缺失、无效、Preview 签发、陈旧或已撤销的身份/scope，并且不得因登录成功而绕过未通过的 tenant 发布门。不得把 auth function 的 503 作为通用 API 已关闭的证据；不属于 tenant 数据面的既有 API 仍按其独立 Owner 授权检查。Production 目标只完成只读配置/RLS 元数据检查与显式 rollback probe，事务结束后不存在测试 actor、tenant、membership 或业务行；证据归档并通过发布审查后才允许显式启用。 | Production same-origin/direct-upstream deny requests、cross-environment token rejection、switch/config fingerprint、DB before/after fingerprints、rollback proof、release-gate evidence bundle | NOT_RUN |
+| T-068 | 建立用户/租户 lifecycle transition register，核对用户创建/暂停/关闭与恢复、Google identity link/unlink、可变 profile、personal/home anchor、team tenant create/rename/suspend/reactivate/transfer/close、owner/admin/member role/status/generation、invitation create/preview/accept/revoke/expire/replay、session issue/select/logout/revoke/currentness、platform grant 与 legacy migration。每个状态转移列明 canonical owner、调用者授权、幂等/并发、撤权、审计/retention、故障恢复与测试；未定义/未实现或无 owner 的转移明确标成不支持、保持未暴露并 fail closed，不能被报告为已完成的用户/租户生命周期。 | 完整转移矩阵、SRS/WBS/source/route 对照、owner transaction receipt、正负 API/HTTP 测试、未支持路径拒绝证据 | NOT_RUN |
+| T-069 | 对全产品 user/actor/tenant 数据面做源码到存储的 100% reconciliation：从 Cargo workspace/domain owner crates、REST/BFF/gRPC/MCP/CLI/Tauri/WS/SSE routers/handlers、DB catalogs/migrations/roles/grants/RLS、对象/附件/制品、搜索/索引、缓存、异步 Inbox/Outbox/consumer/Schedule、realtime/websocket、Secrets/API keys、日志/通知/BI、导入导出与 backup/restore 逐项发现并登记；至少覆盖 Identity/Tenant、Project/Repository、Lane/Worktree/Branch/Task/Run/Runtime、Agent/Harness/CLI/GUI/VM、Memory/Context、Canvas/Workflow/协作、Team/Settings/Plugin/MCP/Integration。每条记录 owner、principal/scope、当前授权/撤权路径、W/T/M、读写/枚举/传输入口、留存、负向测试与上线状态；没有数据面的域也须给出源码依据，任何未知、遗漏或未归属项保持 AC-VC-015 OPEN。 | 可审查并随源代码版本固定的覆盖清单、发现源数量与逐项 ID、owner currentness receipts、跨域/跨 actor/tenant 测试、未知项为零的审查记录 | NOT_RUN |
+| T-070 | 在真实 Preview deployment 对 100% API 方法/路径运行同源路由矩阵，并对每个 upstream 做 direct-origin 对照：根据当前 Next.js rewrites 与 Vercel `routes` 记录实际 destination/function/Owner，不只读配置文件。验证 auth/admin 到 auth function，通用 `/api/v1/:path*` 到 Star API；开关缺失/false/非法时 auth function 仅 healthz 可用；每个 tenant-backed Star API 在 missing/stale/revoked session、tenant scope、membership generation 或 Owner receipt 下由其 canonical Owner 独立拒绝；未支持/无 owner 的 route 不得落入通用 handler、匿名 upstream 或其他租户。正向请求只能在隔离验收数据与完整授权下成功。 | 源代码版本固定的完整 method/path→rewrite→Vercel route→Owner 矩阵、Preview browser/network traces、direct-upstream 与 same-origin 正负请求、Owner currentness receipts；未知 route 为零 | NOT_RUN |
+
+| T-071 | In isolated Preview acceptance PostgreSQL, use real account/profile and identity APIs/browser flows to update profile, link a verified identity, reject duplicate links and unlinking the last credential, then suspend/reactivate/close the account. Attempt cancel-close with old session, missing/stale owner receipts, wrong Google subject or stale account generation and assert fail-closed; require fresh Google proof plus live Identity-owner identity/account/close-generation revalidation and CAS, then fresh no-op/safe-cancel receipts to cancel. Verify cancel restores active status and permits fresh authentication while every old credential/session remains invalid. Start another close and assert cancel fails after an irreversible disposition receipt. | Profile/account/identity owner facts and audit are durable; generation changes invalidate every accepted credential; close remains soft/no-purge until all resource-owner receipts and retention conditions pass; cancel is generation-bound and requires proof/owner revalidation/receipts before irreversible disposition. Save browser/network trace, request IDs, DB before/after state, receipts and redacted audit. | FR-GTA-014; AC-GTA-14; AC-VC-015 | NOT_RUN |
+| T-072 | In isolated Preview acceptance PostgreSQL, exercise team tenant rename, suspend/reactivate, consented ownership transfer, close and cancel-close through real API/browser paths. Race transfer, close and cancel-close against stale-generation writes; attempt transfer/close of the personal/home tenant. For cancel-close, reject the old tenant-local session and require fresh Google proof plus live revalidation that the actor remains current owner. | Transfer requires successor acceptance and leaves one active owner; stale writes fail; sessions/memberships are invalidated as specified; team close stays soft and blocks purge until dependent resource reconciliation and retention receipts exist; cancel requires fresh proof, live owner authorization and fresh no-op/safe-cancel receipts for the same generation and fails after irreversible disposition. Capture owner receipts, concurrent outcomes, DB state and audit. | FR-GTA-015; AC-GTA-15; AC-VC-015 | NOT_RUN |
+| T-073 | In isolated Preview acceptance PostgreSQL, use separate owner/admin/member actors to self-leave, remove a member, and assign/change/revoke owner/admin/member roles; issue concurrent requests to remove/demote the sole remaining owner and cross-tenant role changes. | Last-owner invariant holds under concurrency; role/membership changes are atomic, audited and generation-bumped; stale credentials reject and cross-tenant/over-privileged mutations fail. Capture SQL state, API/browser traces, audit and conflict responses. | FR-GTA-016; AC-GTA-16; AC-VC-015 | NOT_RUN |
+| T-074 | Inventory every credential provider accepted by tenant-backed routes and channels, then use real credentials in isolated PostgreSQL/API/browser acceptance to test active access and denial after account suspension/closure, membership/tenant revoke or generation change, expiry, scope mismatch, and Owner/provider outage. Include protected WebSocket/SSE and unattended trigger/retry/resume routes where they exist. | Every inventoried route performs request-time currentness before data/read or mutation; unknown providers and unknown currentness fail closed; revoked sessions receive no later stream/action. Missing route/provider fixtures are NOT_RUN, not inferred PASS. Save route/provider matrix, traces, owner receipts and negative results. | FR-GTA-017; AC-GTA-17; AC-VC-015 | NOT_RUN |
+| T-075 | In isolated Preview acceptance PostgreSQL, grant and revoke a narrow, expiring platform grant through its separate control/API/browser authority; test tenant owner/admin, member, matching email/domain and tenant role attempts, expiry, stale credential, authority outage and concurrent revoke/renew. | Only the independent grant authority can change grants; grant/revoke decisions are scoped, reasoned, generation-bumped and audited; revocation invalidates every accepted actor credential; tenant membership/role remains unchanged; no Production grant is created. | FR-GTA-018; AC-GTA-18; AC-VC-015 | NOT_RUN |
+
+Traceability: FR-VC-022 → AC-VC-014 → T-050..T-056; FR-VC-023 → AC-VC-015 → T-057..T-075 plus AC-GTA-01..18. T-068 is only a transition register; T-071..T-075 are executable lifecycle behavior cases. Tests run only in isolated acceptance/Preview and by non-mutating or rolled-back Production probes; no Production login is needed to pass the gates. No test is marked passed by this design update.
+
 ## 5. AC 与 SRS FR 全量追踪
 
 ### 5.1 Acceptance Criteria
@@ -195,6 +232,8 @@ T-049 当前状态为 **NOT_RUN**。Star Gateway 的浏览器凭证握手方式�
 | AC-VC-011 | T-030, T-032 | NOT_RUN |
 | AC-VC-012 | T-022, T-027, T-040..T-041 | NOT_RUN |
 | AC-VC-013 | T-043..T-044 | NOT_RUN |
+| AC-VC-014 | T-050..T-056 | NOT_RUN |
+| AC-VC-015 | T-057..T-075 plus AC-GTA-01..18 | NOT_RUN |
 
 ### 5.2 Functional Requirements
 
@@ -221,6 +260,8 @@ T-049 当前状态为 **NOT_RUN**。Star Gateway 的浏览器凭证握手方式�
 | FR-VC-019 | T-012, T-048 |
 | FR-VC-020 | T-035, T-047 |
 | FR-VC-021 | T-014..T-016, T-019, T-043..T-044 |
+| FR-VC-022 | T-050..T-056 |
+| FR-VC-023 | T-057..T-075 plus AC-GTA-01..18 |
 
 ## 6. NFR and GAP closure matrix
 
@@ -252,6 +293,8 @@ T-049 当前状态为 **NOT_RUN**。Star Gateway 的浏览器凭证握手方式�
 | GAP-09 | Rust Runtime Beta lifecycle and capability support remain unknown until official update or account test | T-034/T-035; UNKNOWN |
 | GAP-10 | Compare approved Cargo build-root candidates and prove access to actual domain crate | T-029; NOT_RUN |
 | GAP-11 | Full target-plan matrix for duration, streaming/WS, concurrency, RSS, logs/metrics, payload/package and rollback | T-030..T-035, T-046; NOT_RUN |
+| GAP-12 | Production origin, Vercel env, Owner/DB/RLS and Preview isolation | T-050..T-056; NOT_RUN |
+| GAP-13 | Complete lifecycle, deployed route dispatch, all product-domain data surfaces, cross-owner authorization, Memory/Context actor isolation, legacy migration and pre-activation environment separation | T-057..T-075 plus AC-GTA-01..18; NOT_RUN |
 
 ## 7. Schedule deterministic evidence requirements
 
@@ -271,7 +314,7 @@ If no durable Owner path, receipt API, binding, reservation or safe fixture exis
 - **VCD-0 (OPEN):** canonical SRS/ADR/basic/detail/test documents align; no invented SRS IDs or alternate Owner/DB/worker/scheduler/VM architecture; every test state is honestly recorded.
 - **VCD-1:** AC-VC-001..006 and AC-VC-013 have actual required CI/hosted/identity/isolation evidence. Preview has no production secrets/data or Owner side effects.
 - **VCD-2:** AC-VC-007..011 and GAP-01/02/03/04/10/11 are evidenced in the target plan; Rust-specific unknowns are resolved only by scoped official evidence or reproducible runtime tests. If a blocking limit fails, Rust control-plane deployment remains on Star runtime.
-- **VCD-3:** only after VCD-2 PASS plus WLD-0/WLD-6 and concrete Owner/API/session/data/recovery review; AC-VC-012 proves the actual Owner-to-consumer receipt path without a new owner.
+- **VCD-3:** only after VCD-2 PASS, WLD-0/WLD-6 and concrete Owner/API/session/data/recovery review; Production OAuth remains route-disabled until AC-VC-014 and AC-VC-015 pass. AC-VC-015 stays NOT_RUN until AC-GTA-01..18, lifecycle register T-068, source-to-storage 100% all-domain reconciliation T-069, real deployed route-dispatch T-070, and T-071..T-075 lifecycle behavior tests, matching acceptance DB schema/grants/RLS, non-mutating/rolled-back Production probes, current Project Owner authorization, actor-global Memory/Context and physically/logically separate Preview/Production data identities have evidence. Any unknown owner/scope or unimplemented exposed route blocks enablement.
 - **VCD-4:** rollback, schedule reconciliation, observability, cost alerts and operational recovery are rehearsed and recorded; no invented performance, coverage or rollback time thresholds.
 
 No exit criterion is satisfied by this test design alone.
@@ -293,3 +336,11 @@ No exit criterion is satisfied by this test design alone.
 | v0.2 | 2026-10-24 | Ulysses — Mavis review | Added T-049 for authorized Preview access to terminal/session, file, ARG, Canvas and chat SSE through the Star-owned Gateway, including current authorization, revocation, unavailable-path and recovery assertions; updated FR/AC traceability. All tests remain NOT_RUN and VCD-0 remains OPEN; no runtime or deployment proof. |
 | v0.3 | 2026-10-24 | Ulysses — Mavis review | Revised T-049 per independent review R2: removed remote file-browser WS; made the unresolved Star-authorized handshake and Preview Origin contract an explicit execution gate; added protocol-specific positive event/round-trip evidence and credential redaction; removed unsupported duplicate-side-effect claims; retained NOT_RUN and VCD-0 OPEN. No runtime or deployment proof. |
 | v0.4 | 2026-10-24 | Ulysses — Mavis review | Addressed independent T-049 R3 findings: added noVNC as a separate authorized Gateway channel with positive data-flow, identity/Origin rejection, revocation, outage/recovery and traceability coverage; made rejected/disallowed Preview Origin a mandatory negative check after the unresolved Gateway contract gate; aligned the document header with the revision history. Handshake/Origin/wire details remain unresolved; all tests remain NOT_RUN and VCD-0 remains OPEN. No runtime or deployment proof. |
+| v0.5 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 新增生产 Google OAuth 的 T-050..T-056 与 FR-VC-022/AC-VC-014 追踪，覆盖独立 Rust project、Google origin、Owner/currentness、路由、fail-closed、Preview 隔离与日志脱敏；所有用例 NOT_RUN。 | 用户明确目标为 https://star-ca.vercel.app |
+| v0.6 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 同步 SRS v0.6；补全 AC-VC-014、FR-VC-022 与 GAP-12 的全量测试追踪，保持所有 hosted OAuth 用例 NOT_RUN。 | 追踪矩阵自审与 Cargo 依赖修正 |
+| v0.7 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 扩展 Production OAuth 测试为完整用户/tenant 生命周期门：新增 T-057..T-066、AC-VC-015 与 FR-VC-023/GAP-13 追踪，涵盖用户建档、团队邀请、成员撤权、100% 表级 RLS、跨域 owner、Memory/Context、迁移、Preview/Production 与日志隐私；全部 NOT_RUN。 | 用户要求 OAuth 门禁覆盖完整用户租户体系并确保隔离 |
+| v0.8 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 明确双门预激活流程、隔离验收环境与 Production fail-closed；将数据面覆盖扩展至对象、搜索、消费者、备份/恢复，并新增 T-067；全部 NOT_RUN。 | 用户要求门禁覆盖完整用户租户体系且避免生产门禁自循环 |
+| v0.9 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 补强 T-056/T-067 的默认关闭路由拒绝验证；要求 Preview/Production 使用不同 DB identity/branch；新增 T-068 生命周期转移清单与 T-069 从源码、路由和存储面交叉核验的全产品域覆盖清单，更新 FR/AC/GAP/VCD traceability。全部用例仍 NOT_RUN。 | 用户要求门禁覆盖完整用户租户管理与所有产品域隔离 |
+| v0.10 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 修正 auth function switch 仅保护对应 function routes 的语义，增加 T-070 验证真实 Preview rewrite、Vercel route 与 Owner 独立授权链，取消以 Axum fallback 证明通用 Star API 被关闭的说法。所有用例仍 NOT_RUN。 | 独立审查发现 auth function fallback 与通用 Star API rewrite 分离 |
+| v0.11 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 修正执行状态图例，使新增 T-050..T-070 与原 T-001..T-049 一样明确从 NOT_RUN 开始；未变更任何测试结果或环境验收状态。 | 独立测试设计复核发现状态图例滞后于测试矩阵 |
+| v0.12 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 同步 SRS v0.11/BD/DD v0.10；新增 T-071..T-075 覆盖 user/account、tenant/owner transfer、membership/role、全部 accepted credential currentness 与独立 platform grant 的隔离 PostgreSQL 和真实 API/browser 验收；T-071/T-072 验证 close-cancel 必须 fresh proof、live owner/generation revalidation、CAS 与全部依赖 owner receipts，成功后旧凭据仍无效且须重新认证。AC-VC-015 追踪 AC-GTA-01..18。新增证据保持 NOT_RUN。 | 完整生命周期测试映射扩展 |

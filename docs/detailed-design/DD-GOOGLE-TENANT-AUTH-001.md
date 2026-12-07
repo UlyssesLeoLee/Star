@@ -1,11 +1,11 @@
 # DD-GOOGLE-TENANT-AUTH-001 — Google 登录、多租户与成员授权详细设计
 
-> 版本：v0.2，2026-12-04；状态：实施代码切片已建立；Rust REST/PG adapter 定向 `cargo check` 通过；所有 AC-GTA-01..13 仍 NOT_RUN。
+> 版本：v0.3，2026-12-07；状态：局部实施切片已建立；AC-GTA-01..18 仍 NOT_RUN。新增路由和 lifecycle contracts 是目标设计，尚未实现或验收。
 > 上游：[SRS](../requirements/SRS-GOOGLE-TENANT-AUTH-001.md)、[BD](../basic-design/BD-GOOGLE-TENANT-AUTH-001.md)；测试：[TD](../test-design/TD-GOOGLE-TENANT-AUTH-001.md)。
 
 ## §0 证据边界
 
-当前实施工作树已在 `auth/google.rs` 接入 Google RS256/JWKS 验证、issuer/audience/expiry/email_verified 校验、可选 `azp` 匹配、持久 membership onboarding 与 session；`google_tenant_auth.rs` 提供 PostgreSQL owner；`2026-12-04-google-tenant-auth.sql` 定义数据模型/RLS；前端已接入登录、tenant 切换、邀请和成员管理。`cargo check -p star-pg-adapter -p star-api-rest --lib -j 4` 通过。此证据不覆盖运行时 PostgreSQL、RLS/grants、完整编译/test、浏览器、真实 Google OAuth、历史数据或部署；AC-GTA-01..13 仍 NOT_RUN。
+当前实施工作树已在 `auth/google.rs` 接入 Google RS256/JWKS 验证、issuer/audience/expiry/email_verified 校验、可选 `azp` 匹配、持久 membership onboarding 与 session；`google_tenant_auth.rs` 提供 PostgreSQL owner；`2026-12-04-google-tenant-auth.sql` 定义数据模型/RLS；前端已接入登录、tenant 切换、邀请和成员管理。`cargo check -p star-pg-adapter -p star-api-rest --lib -j 4` 通过。此证据不覆盖运行时 PostgreSQL、RLS/grants、完整编译/test、浏览器、真实 Google OAuth、历史数据或部署；AC-GTA-01..18 仍 NOT_RUN。
 
 ## §1 模块与接口
 
@@ -37,6 +37,23 @@
 | GET /api/v1/auth/me | Star Bearer | 回显当前 user/tenant/membership，并 live 查询平台 operator 状态 | membership 当前性失败 401；owner 不可用 503 |
 | GET /api/v1/admin/status | Star Bearer | 只有 live platform operator grant 可读 | 403 非 platform operator |
 
+### 2.1 Required lifecycle routes — proposed contract, not implemented
+
+The paths below define the versioned target HTTP contract for FR-GTA-014..018. The 2026-12-07 source audit found no handlers for these operations; the route names are requirements, not source evidence.
+
+| Method / path | Required authority and transaction | Current source status |
+|---|---|---|
+| PATCH /api/v1/auth/me/profile | Self only; profile revision; verified email update requires fresh Google proof | NOT IMPLEMENTED |
+| POST /api/v1/auth/me/identities; DELETE /api/v1/auth/me/identities/{identity_id} | Self with fresh proof of the current account and linked/unlinked identity; uniqueness and last-credential check in Identity Owner transaction | NOT IMPLEMENTED |
+| POST /api/v1/admin/accounts/{user_id}/suspend; POST /api/v1/admin/accounts/{user_id}/reactivate | Separate Identity recovery/security capability; tenant owner/admin and platform grant alone are insufficient | NOT IMPLEMENTED |
+| POST /api/v1/auth/me/close | Self-request; mark closing, revoke credentials, then wait for dependent resource-owner receipts and retention | NOT IMPLEMENTED |
+| POST /api/v1/auth/me/close/cancel | Self only with fresh Google proof; Identity owner live-revalidates linked identity, account status and same close generation, then CAS; require current no-op/safe-cancel receipts from every dependent owner and no irreversible disposition | NOT IMPLEMENTED |
+| PATCH /api/v1/auth/tenants/{tenant_id}; POST /api/v1/auth/tenants/{tenant_id}/suspend, /reactivate, /close, /close/cancel | Current tenant owner re-proved with fresh Google proof because closing invalidates tenant-local sessions; rename or state transition, idempotency key, expected generation and audit reason; cancel requires live owner revalidation plus every dependent owner’s current no-op/safe-cancel receipt for this close generation | NOT IMPLEMENTED |
+| POST /api/v1/auth/tenants/{tenant_id}/ownership-transfer; POST /api/v1/auth/tenants/{tenant_id}/ownership-transfer/accept | Current owner proposes; active eligible successor separately accepts; same tenant-owner fence commits transfer | NOT IMPLEMENTED |
+| PATCH /api/v1/auth/memberships/{membership_id}; POST /api/v1/auth/memberships/{membership_id}/leave | Owner/admin changes role/status within policy; member leaves self; owner change is owner-only | NOT IMPLEMENTED |
+| POST /api/v1/admin/platform-grants; DELETE /api/v1/admin/platform-grants/{grant_id} | Separate platform-grant control authority; scoped, time-bounded, reasoned, audited grant/revoke | NOT IMPLEMENTED |
+
+A target route is not active merely because it is specified here. Until it is implemented and independently tested, it must be absent or return fail-closed and must not be routed to an unrelated tenant API.
 Auth router 强制 `Cache-Control: no-store, max-age=0`，JSON body 最大 32 KiB；接受邀请另将 Google ID token 限制为 16 KiB、邀请 token 限制为 64 个 hex 字符。错误体不得包含 token、邮箱或 SQL detail。当前尚无登录/邀请尝试 rate limiter，限流是开放安全门禁。
 
 ## §3 持久化约束
@@ -59,6 +76,16 @@ Identity + personal tenant + owner membership creation must commit as one transa
 
 迁移已设置所有表 `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY`，并创建 policy、audit/no-delete trigger；SQLx query 使用 actor/tenant session scope。应用 role 的 grants、owner/BYPASSRLS 属性、真实非-superuser 横租户行为、目标 DB catalog 及迁移重放尚未运行核验，不能据 migration 文本宣告 RLS 已通过。Platform grant 目前仅有 live lookup/schema；没有授予/撤销 API 或 bootstrap runbook。
 
+
+### 3.1 Lifecycle facts, concurrency and safe close
+
+The existing migration/table list above is a source-audited snapshot, not proof that all target lifecycle facts or columns exist. FR-GTA-014..018 require durable account state/generation, identity-link status/history, tenant state/generation, membership role/status/generation, owner-transfer consent and completion, credential-provider revision/revocation, platform-grant scope/status/generation, and append-only lifecycle audit facts. Any required field/table/constraint or grant not found in the current schema remains an implementation/migration gap.
+
+For team ownership transfer, the transaction fences the tenant and relevant membership rows, validates the initiating owner and successor consent against current revisions, and changes ownership without an intermediate ownerless state. A successor must already be an active member; invitation acceptance is a separate owner transaction. Concurrent close, transfer, role change, leave and removal compare expected generations under the same fence. Rejected stale writes have no partial event, audit, session or state mutation.
+
+Account and tenant close enter a soft closing state first. They block new protected operations and invalidate all accepted credential types immediately. The Identity/Tenant owner does not cascade writes into Project, Runtime, Memory, Context or other resource owners; it waits for their idempotent, actor-bound disposition receipts and retention decisions. Missing, stale or conflicting receipts keep the object inaccessible and closing. Account cancel-close requires fresh Google proof, an Identity-owner read of the currently linked identity and account/close generation, and CAS; tenant cancel-close requires fresh proof plus live current-owner revalidation because closing invalidates tenant-local sessions. Both require every dependent owner to return a fresh no-op/safe-cancel receipt for the same close generation before any irreversible disposition commits; unknown, stale, conflicting or missing receipt fails closed. A successful cancellation returns the record to active but issues no old session or credential; the user must authenticate again. A completed close is terminal. Hard deletion is permitted only after retention and reconciliation are complete and legal/operational retention policy permits it. Personal/home tenant ownership stays bound to the actor and cannot be transferred.
+
+Every successful lifecycle mutation appends an immutable audit fact with actor, authority, subject, before/after generation, operation, reason, correlation/idempotency key, timestamp and outcome. Denials and conflicts record a bounded reason without tokens or unnecessary PII. Owner outage or ambiguous commit returns unknown/fail-closed; retry queries the original key and never repeats a cross-owner mutation.
 ## §4 Session and authorization algorithm
 
 1. Verify Star JWT signature/issuer/audience/expiry; require sub=user_id.
@@ -68,6 +95,12 @@ Identity + personal tenant + owner membership creation must commit as one transa
 5. Tenant role changes bump generation, invalidating existing Google sessions. Project access must still resolve through Project canonical owner; tenant membership is insufficient.
 6. Platform operator status is read live by `/auth/me` and `/admin/status`; the JWT `platform_operator` value is informational only. No provisioning workflow exists yet.
 
+
+### 4.1 Required currentness for every accepted credential provider
+
+Current source evidence covers Google JWT membership checks through the production Google middleware/extractor. It does not establish currentness for every credential accepted by other tenant-backed routes. Before enablement, build a versioned inventory of accepted providers and their authenticators; each adapter must resolve the same actor/account and current tenant membership facts on each protected request, while the resource Owner independently checks its own scope. Provider or scope not in the inventory is rejected. No Google-only middleware, JWT snapshot, UI state, cache, IP allowlist or Vercel function switch may stand in for another provider's currentness.
+
+The currentness decision includes credential revocation/revision, account state/generation, membership state/generation and target resource authorization. HTTP/browser requests, connection establishment/reconnect and protected WebSocket/SSE messages, plus Schedule trigger/retry/resume, use an equivalent check. A revoke, suspension, closure or generation change is effective on the next protected operation regardless of token expiry. If active connection revocation cannot be delivered, close/fail the connection before releasing another protected payload or command. If a provider cannot support these checks, it cannot be accepted for tenant-backed API access.
 Cache membership currentness only if a bounded invalidation contract with owner revisions is proven; first implementation performs owner check on every authenticated request. No local cache is an authorization source.
 
 ## §5 Migration and compatibility
@@ -88,4 +121,21 @@ Current browser localStorage stores the Star JWT. A future HttpOnly cookie/BFF m
 
 Metrics may count outcomes by stable error code and provider; logs must not include ID token, Star JWT, raw invitation, email, name or full request body. Bound request bytes, database pool wait, JWKS refresh and invite expiry. Rate-limit invitation creation and token attempts. Alert on membership owner failure without exposing identity PII.
 
-Team creation is disabled unless `STAR_TEAM_TENANT_CREATION_ENABLED=true` and `STAR_TEAM_TENANT_MAX_PER_USER` is an integer from 1 through 100; quota is rechecked transactionally. Open gates: apply migration and provision least-privilege target PostgreSQL/Neon grants; audit legacy identity/session/resource data; configure real Google client/origin/callback; build distributed rate limiting; provision/revoke platform operator grants by runbook; decide/operate invite delivery (current link is manually shared); audit Project canonical owner integration; frontend typecheck/browser E2E; race/RLS/migration tests; all AC-GTA-01..13. Until those gates close, this is a partially implemented code/schema slice, not production-ready multi-tenant auth.
+Team creation is disabled unless `STAR_TEAM_TENANT_CREATION_ENABLED=true` and `STAR_TEAM_TENANT_MAX_PER_USER` is an integer from 1 through 100; quota is rechecked transactionally. Open gates: apply migration and provision least-privilege target PostgreSQL/Neon grants; audit legacy identity/session/resource data; configure real Google client/origin/callback; build distributed rate limiting; provision/revoke platform operator grants by runbook; decide/operate invite delivery (current link is manually shared); audit Project canonical owner integration; frontend typecheck/browser E2E; race/RLS/migration tests; all AC-GTA-01..18. Until those gates close, this is a partially implemented code/schema slice, not production-ready multi-tenant auth.
+
+## §8 Required lifecycle gap register — not implemented
+
+Source-audit scope from the committed production OAuth brief identifies the current route slice as sign-in, active-membership list/select, team creation, member listing, invitation create/preview/accept/revoke, membership revoke and read-only platform status. It does not contain:
+- account profile mutation, Google identity link/unlink, account suspension/reactivation, or account close routes;
+- tenant rename, suspend/reactivate/close, or consented ownership-transfer routes;
+- membership self-leave or role assign/change/revoke routes;
+- platform grant grant/revoke management routes;
+- a universal provider registry/currentness adapter covering every credential accepted by tenant-backed APIs.
+
+Google membership checks for Google JWTs do not prove the final item. Project canonical Owner current authorization remains independently unimplemented/unverified for Project/Repository and dependent scopes. Migration text contains FORCE RLS policies but does not provision or prove the deployed least-privilege non-superuser/non-BYPASSRLS runtime app role/grants. These gaps keep AC-GTA-01..18 OPEN/NOT_RUN and must not be described as implemented.
+
+## §9 修订历史
+
+| 版本 | 日期 | 修订内容 |
+|---|---|---|
+| v0.3 | 2026-12-07 | 对齐 SRS/BD/TD v0.3；定义 FR-GTA-014..018 的拟议路由、owner fences、generation/currentness、并发 last-owner、平台 grant 和软关闭；明确这些路由与 universal provider currentness 尚未实现。所有 AC 保持 NOT_RUN。 |

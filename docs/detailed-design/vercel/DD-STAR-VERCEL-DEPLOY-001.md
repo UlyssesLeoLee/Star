@@ -1,10 +1,10 @@
 # DD-STAR-VERCEL-DEPLOY-001
 
-> **STAR Vercel 部署详细设计 v0.3**
+> **STAR Vercel 部署详细设计 v0.10**
 >
-> - 状态：Draft；VCD-0 设计输入，未批准、未实施、未部署
-> - 需求基线：`docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md` v0.4
-> - 基本设计：`docs/basic-design/vercel/BD-STAR-VERCEL-DEPLOY-001.md`
+> - 状态：Draft；VCD-0 OPEN；OAuth function 源码候选已落地；Vercel runtime/deployment、Owner/RLS 与 production acceptance NOT_RUN
+> - 需求基线：docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md v0.11
+> - 基本设计：docs/basic-design/vercel/BD-STAR-VERCEL-DEPLOY-001.md v0.10
 > - ADR：`docs/adr/vercel/ADR-STAR-VERCEL-DEPLOY-001.md`
 > - 工作计划：`docs/implementation-plans/WBS-RUN-LIFECYCLE-EXECUTION-CLOSURE-20261019.md` 的 VCD-0..VCD-4
 > - 日期：2026-10-24
@@ -65,6 +65,42 @@ Rust 函数不是当前部署目标。只有 VCD-2 目标账户和套餐可行�
 
 SRS FR-VC-013 允许 chat SSE 经 Next Route Handler 透传；TD T-049 则要求按最终批准的路由验证 chat SSE，其中允许采用 SRS 已列出的 Next Route Handler 路径。**路由选择仍未批准**，且必须在 SRS/ADR/BD/DD/TD 中统一，并证明该路由的真实 session、当前授权/撤权、Origin、streaming、关闭/重连及审计契约。不得把 T-049 解读为 chat SSE 必须经 Gateway，也不得自行发明协议。选定路由且完成对应契约验证前，Vercel chat SSE 保持 unavailable；不启用未批准的 BFF/Function/Gateway 路径或隐式回退。T-049 保持 NOT_RUN，VCD-0 保持 OPEN。
 
+### 2.4 Production Google OAuth execution slice
+
+**请求路径**
+
+1. Browser loads GIS using build-time NEXT_PUBLIC_GOOGLE_CLIENT_ID and posts the returned ID token to same-origin /api/v1/auth/google.
+2. Next.js rewrite sends /api/v1/auth/* and /api/v1/admin/status to STAR_GOOGLE_AUTH_API_ORIGIN. It does not accept a client-selected upstream. Other `/api/v1/:path*` paths use only STAR_API_BACKEND_ORIGIN; this routing is independent of the auth function switch, and each tenant-backed Star API must enforce its own current Owner authorization. Vercel Production and Preview never use 127.0.0.1. Any Vercel environment that sets NEXT_PUBLIC_GOOGLE_CLIENT_ID must also set that environment's auth API origin or the build fails.
+3. Rust api/auth.rs mounts the existing GoogleAuthState router with PgGoogleTenantAuthRepository. It validates required environment configuration before serving, connects through a one-connection pool, and returns failure without printing configuration values if setup is incomplete.
+4. Google token verification, personal tenant resolution, invitations, session issue and current-membership checks remain the existing source module under crates/star-api-rest/src/auth and the Postgres Owner adapter; no auth behavior is copied into the Vercel function.
+
+Before loading Google/DB/JWT secrets, `main` evaluates `STAR_GOOGLE_OAUTH_ENABLED`. Only the exact literal `true` mounts the auth router. Missing, false, whitespace-padded or other invalid values expose health only on this auth function and return 503 for every other request routed to this function; disabled mode does not connect to PostgreSQL. The Vercel function route map sends auth/admin/health paths here, while Next.js rewrites other `/api/v1/:path*` requests to STAR_API_BACKEND_ORIGIN. The switch therefore does not block generic Star APIs. Each tenant-backed API must independently reject missing, stale, revoked or incomplete actor/session/tenant authorization through its canonical Owner; unknown or unowned routes stay unavailable. Missing required configuration after explicit enablement terminates startup closed. `STAR_GOOGLE_OAUTH_ENABLED` is absent/false in Production until AC-VC-014/015 evidence is accepted.
+
+**Runtime project**
+
+| Setting | Value / rule |
+|---|---|
+| Vercel project Root Directory | vercel-auth-api; enable access to files outside the Root Directory for ../crates/* path dependencies. |
+| Function route | api/auth.rs; explicit /api/v1/auth/*, /api/v1/admin/status and /healthz route mappings select the function and use request.path transforms so Axum sees the matching Star route. |
+| Frontend auth upstream | STAR_GOOGLE_AUTH_API_ORIGIN, HTTPS origin only in Vercel environments; same-origin browser calls remain unchanged. |
+| General API upstream | STAR_API_BACKEND_ORIGIN; separate owner-backed service. Missing Production value leaves non-auth routes unavailable, never loopback. |
+| Google audience | Frontend NEXT_PUBLIC_GOOGLE_CLIENT_ID and server GOOGLE_CLIENT_ID must be the same configured web client. |
+| DB | STAR_AUTH_DATABASE_URL, least-privileged existing Owner role; no DDL grants and no migration execution in the function. |
+| JWT | Required private/public PEM, explicit issuer and audience; signing pair must match the Star API verifier. No fallback local defaults. |
+| OAuth route switch | STAR_GOOGLE_OAUTH_ENABLED controls only the auth function. Exact literal `true` mounts its auth/admin routes; otherwise only health is served there. Generic Star API rewrites use independent Owner authorization and are not disabled by this switch. |
+| Preview | Separate database instance/branch, role, credential, Google client and JWT key/issuer/audience, or keep the feature disabled; no Production data/private key. |
+
+This local adapter remains an implementation candidate until VCD-2 confirms the target toolchain, package size/runtime and request routing, and Owner/DB/RLS plus environment isolation gates pass. It does not expose group, task, Project, Worktree or execution routes. A successful login alone does not establish that unrelated app APIs are available.
+Production enablement has two pre-activation gates. AC-VC-014 proves the hosted Google GIS path and personal-tenant session in an isolated Preview/acceptance environment while only reading the configured Production origin. AC-VC-015 proves the complete user/tenant authorization and data-isolation system before Production OAuth login or tenant-backed data access is enabled. AC-GTA-01..18 and T-071..T-075 lifecycle behavior tests must pass; T-068 is only the lifecycle register and does not substitute for executing every required transition. T-069 all-domain and T-070 route-dispatch reconciliations must also pass; successful Google login or /auth/me alone is insufficient. Keep Production OAuth routes disabled during these tests, and verify tenant-backed APIs independently through their Owner paths.
+For AC-VC-015, reconcile every owner crate and route against database catalogs/migrations/roles/grants/RLS, objects/attachments, indexes/search, async consumers, caches, events/outbox/realtime, runtime/secret surfaces, import/export, BI and backup/restore. Cover Identity/Tenant, Project/Repository, Lane/Worktree/Branch/Task/Run/Runtime, Agent/Harness/CLI/GUI/VM, Memory/Context, Canvas/Workflow/collaboration, Team/Settings/Plugin/MCP/Integration and Secrets/API Keys. Record each canonical owner, principal/scope, current authorization and revocation path, W/T/M, entry points, retention/audit and negative test; any unknown/unowned surface blocks activation, and undefined/unimplemented paths stay unavailable. Run full CRUD/isolation in a dedicated acceptance DB whose migration fingerprint, schema, grants and app-role attributes match Production, without superuser/BYPASSRLS. Preview and Production must use different database identities/branches and non-bypass roles, credentials and JWT identities. On the actual Production target before activation, restrict probes to catalog/config reads and explicitly rolled-back transactions; leave no synthetic identity, tenant or business row. Verify FORCE RLS, transaction-local trusted context, cross-tenant foreign keys and alternating tenant use through the production pool mode. Include Project Owner authorization separately from Tenant Membership, platform grants separately from tenant roles, and actor-global Memory/Context reads/transfers with personal/home tenant as an RLS anchor only.
+
+### 2.5 Tenant lifecycle endpoints and route dispatch — target contract
+
+The Google/Tenant target route contract is defined in DD-GOOGLE-TENANT-AUTH-001 §2.1. It includes account profile/identity/status/close, tenant rename/status/close/ownership-transfer, membership role/self-leave, and platform-grant grant/revoke route families. The source audit reports these handlers are not implemented. The current auth function mounts the existing Google login, tenant list/select, team-create, membership-list/revoke, invitation operations, /auth/me and read-only /admin/status only.
+
+Do not add the new tenant lifecycle behavior to Next.js. The approved same-origin rewrite may dispatch to the correct auth function only after handlers exist; unsupported or unowned routes remain unavailable. For other tenant-backed Star API routes, the auth-function switch is irrelevant: each resource Owner independently verifies the credential provider and current actor/account/tenant/scope facts. The provider inventory and per-provider currentness contract are not established for every credential accepted by Star APIs; a Google JWT check is not universal proof. FR-GTA-014..018, AC-GTA-14..18 and Vercel T-071..T-075 remain target contracts and NOT_RUN.
+
+Account/tenant close is soft first. Identity/Tenant Owner fences only its own account, tenant, membership, credential and audit facts; it waits for per-resource Owner disposition/retention receipts and never cascades writes into Project, Runtime, Memory/Context or other owners. Personal/home tenant remains actor-owned and cannot transfer; user-global Memory/Context remains actor-owned with that tenant only as an RLS anchor.
 ## 3. 请求、授权和 BFF 安全边界
 
 ### 3.1 身份与范围授权
@@ -228,7 +264,7 @@ chat SSE 的最终部署路由仍未批准：SRS FR-VC-013 允许 Next Route Han
 
 ## 11. 需求、验收与验证追踪
 
-此追踪矩阵只引用 SRS v0.4 现有标识；不新增/扩展 SRS 的 FR、NFR、AC 或 GAP。相应测试用例及执行状态见 `docs/test-design/vercel/TD-STAR-VERCEL-DEPLOY-001.md`。
+此追踪矩阵覆盖 SRS v0.10 的现有 FR、NFR、AC 与 GAP 标识；详细设计不另创建需求编号。相应测试用例及执行状态见 `docs/test-design/vercel/TD-STAR-VERCEL-DEPLOY-001.md`。
 
 ### 11.1 FR
 
@@ -255,6 +291,8 @@ chat SSE 的最终部署路由仍未批准：SRS FR-VC-013 允许 Next Route Han
 | FR-VC-019 | §4、§10 | T-012/T-048 |
 | FR-VC-020 | §9 | T-035/T-047 |
 | FR-VC-021 | §1.2、§4、§10 | AC-VC-013；T-043/T-044 |
+| FR-VC-022 | §2.4、§12 | AC-VC-014；TD T-050..T-056；hosted OAuth/runtime gates OPEN |
+| FR-VC-023 | §§2.4、2.5、12 | AC-VC-015；TD T-057..T-075 + AC-GTA-01..18；full lifecycle, route dispatch and all-domain isolation OPEN |
 
 ### 11.2 NFR, AC and GAP
 
@@ -284,6 +322,8 @@ chat SSE 的最终部署路由仍未批准：SRS FR-VC-013 允许 Next Route Han
 | AC-VC-011 | §5.1、§9 | T-030/T-032 |
 | AC-VC-012 | §3.3、§6 | T-022/T-027/T-040..T-041 |
 | AC-VC-013 | §1.2、§4、§10 | T-043..T-044 |
+| AC-VC-014 | §2.4、§12 | TD T-050..T-056；NOT_RUN until hosted OAuth and isolation evidence |
+| AC-VC-015 | §§2.4、2.5、12 | TD T-057..T-075 + AC-GTA-01..18；NOT_RUN until AC-GTA-01..18, each lifecycle behavior case, currentness, scope/route inventories, RLS and pre-activation isolation evidence pass |
 
 | SRS gap | 本设计位置 | 后续证据追踪 |
 |---|---|---|
@@ -298,6 +338,8 @@ chat SSE 的最终部署路由仍未批准：SRS FR-VC-013 允许 Next Route Han
 | GAP-09 | §2.2、§5.1 | TD T-034/T-035 |
 | GAP-10 | §2.2、§5.1 | TD T-029 |
 | GAP-11 | §2.2、§5.1、§9 | TD T-030..T-035 |
+| GAP-12 | §2.4、§12 | TD T-050..T-056；Console origin, Vercel env, Owner/DB/RLS and Preview isolation remain OPEN |
+| GAP-13 | §§2.4、2.5、12 | TD T-057..T-075 + AC-GTA-01..18；lifecycle completeness, deployed route dispatch, all-domain inventory, RLS and cross-owner boundaries remain OPEN |
 
 ## 12. Open decisions and release gates
 
@@ -314,6 +356,7 @@ chat SSE 的最终部署路由仍未批准：SRS FR-VC-013 允许 Next Route Han
 9. Schedule 所需的真实 Star Owner intake、幂等收据查询及 owner-side durable catch-up API。接口未核实前不启用 Cron。
 10. SBOM/许可证流水线、OTLP 接收端、成本告警预算和数据保留策略。
 
+11. 完整 Identity/Tenant 预激活发布门：AC-GTA-01..18 与 T-071..T-075 lifecycle API/browser + isolated PostgreSQL tests；T-068 仅为转移清单，不能代替 T-071..T-075 生命周期行为验收；T-069 全产品域 owner/scope reconciliation、隔离验收 DB CRUD/RLS、Production 只读/回滚探针、Project Owner 与 tenant role 分离、actor-global Memory/Context、旧身份迁移与 Preview/Production 隔离。清单按 canonical owner crate、route、DB/migration/grant/RLS、对象/搜索/缓存/事件/outbox/consumer/realtime/export/backup/restore 交叉核对；未知或未归属的数据面阻断发布，未定义/未实现接口必须不可访问。未通过 AC-VC-014/015 前 Production 登录和 tenant-backed 数据接口保持 fail-closed。
 当前证据只足以定义设计边界，不足以批准上线。VCD-0 需完成 ADR/基本/详细/测试设计的横向一致性评审；VCD-1 以受保护 Web Preview 和真实会话/授权为目标；VCD-2 是隔离 Rust runtime 可行性证明；VCD-3 仅可在 VCD-2 PASS 且 WLD-0/WLD-6 门通过后实施；VCD-4 验证回滚、Schedule 对账、成本与运行手册。任何未达到其门槛的能力继续关闭。
 
 ## 修订历史
@@ -323,3 +366,11 @@ chat SSE 的最终部署路由仍未批准：SRS FR-VC-013 允许 Next Route Han
 | v0.1 | 2026-10-24 | Ulysses — Mavis 接手审核 | 基于 SRS v0.4 和 VCD-0/DD/TD 兼容性报告建立单一 Vercel Web/BFF 详细设计，明确 Star Owner/执行权威、隔离环境、条件式 Rust 证明、Cron 边界、失败恢复和追踪；无实现或部署声明。 |
 | v0.2 | 2026-10-24 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 按独立 DD R2 补齐 FR-VC-009..012 到既有 Star Owner/数据面/迁移治理的条件式责任映射及未获批准时的 fail-closed 门禁；将 T-049 Gateway 握手、Preview Origin、当前授权/撤权、协议数据流/lifecycle 与 chat SSE 路由差异纳入架构、能力边界、追踪和开放门禁。保持 Draft、VCD-0 OPEN，所有执行/部署/运行验证 NOT_RUN；未发明协议或映射。 |
 | v0.3 | 2026-10-24 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 对齐 T-049 的五类浏览器连接（含 noVNC），并澄清 SRS 允许 chat SSE 使用 Next Route Handler、测试按批准路由执行；最终路由及其真实 session/授权/Origin/streaming/lifecycle 契约仍未批准，故 VCD-0 和 T-049 保持 OPEN/NOT_RUN。未推定 Gateway wire contract，未实施或部署。 |
+| v0.4 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 细化生产 OAuth 同源路径、独立 Rust auth Project、配置项、DB pool 上限与无回退规则；明确 Hosted API 仅覆盖已有 Google identity router，且 VCD-2/Owner/DB/RLS/Preview gate 未通过前不得宣称生产可用。 | 用户明确目标为 https://star-ca.vercel.app；Vercel Rust 与 monorepo 官方文档复核 |
+| v0.5 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 同步 SRS v0.6 与 OAuth 追踪矩阵
+| v0.6 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 将 Production OAuth execution slice 与完整用户/租户管理隔离门分开；补足 AC-GTA-01..13、全数据面 RLS、Project Owner、actor-global Memory/Context、迁移和 Preview 隔离追踪。 | 用户要求 OAuth 门禁覆盖完整用户租户体系并确保隔离；现有验收仍 NOT_RUN |
+| v0.7 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 明确预激活双门、Preview/隔离验收 DB 和 Production fail-closed；限定目标 Production DB 的只读/回滚探针，扩大所有 actor/tenant 数据面清单。验收仍 NOT_RUN。 | 门禁必须覆盖完整用户租户管理并确保生产隔离 |
+| v0.8 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 细化默认关闭开关的 route-mount 行为；扩充生命周期和跨产品面 owner/scope reconciliation，要求数据库、路由、对象/索引、消费者/消息、缓存/实时、导出/备份等所有发现路径对账，未知/未实现能力 fail-closed。所有验收仍 NOT_RUN。 | 用户要求门禁覆盖完整用户租户管理并确保全系统隔离 |
+| v0.9 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 订正 function switch 与通用 Star API upstream 的边界，明确 tenant-backed API 必须由各 Owner 独立校验当前授权；新增 T-070 真实 Preview route-dispatch 矩阵。所有验收仍 NOT_RUN。 | 独立路由审查发现 auth fallback 不能代表全站 API 拒绝 |
+
+| v0.10 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 对齐 SRS v0.11、BD v0.10 与 Google Tenant v0.3；扩展 FR-VC-023/AC-VC-015 至 AC-GTA-14..18、T-071..T-075 的可执行 lifecycle/currentness/grant 证据；所有验收仍 NOT_RUN，列明新增目标路由尚未实现。 | 用户要求每个生命周期转移实际测试并同步八份文档 |
