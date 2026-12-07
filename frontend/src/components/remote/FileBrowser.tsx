@@ -1,16 +1,27 @@
 /*
-@cypher schema=1 source_sha256=88e92987118b222e41578bade6eab8ecfe4afd48d04d82753abd7e9041a0b90c
+@cypher schema=1 source_sha256=0ef2f4f8a2515578998a59f1c6634d34ce53b138f270e7c06d20dea45c4962bd
 MERGE (self:File {path:"frontend/src/components/remote/FileBrowser.tsx"})
 MERGE (component:Symbol {id:"frontend/src/components/remote/FileBrowser.tsx::FileBrowser",kind:"component"})
 MERGE (portalRoot:Variable {id:"frontend/src/components/remote/FileBrowser.tsx::portalRoot",kind:"state"})
+MERGE (previewState:Variable {id:"frontend/src/components/remote/FileBrowser.tsx::preview",kind:"state"})
+MERGE (status:Variable {id:"frontend/src/components/remote/FileBrowser.tsx::status",kind:"state"})
+MERGE (mockMode:Variable {id:"frontend/src/components/remote/FileBrowser.tsx::mockMode",kind:"state"})
+MERGE (openFile:Symbol {id:"frontend/src/components/remote/FileBrowser.tsx::openFile",kind:"function"})
+MERGE (readUnavailable:Symbol {id:"frontend/src/components/remote/FileBrowser.tsx::file-read-unavailable",kind:"ui_state"})
 MERGE (appMain:DomBoundary {id:"data-testid=app-main",kind:"portal-host"})
 MERGE (createPortal:ExternalService {name:"react-dom/createPortal"})
 MERGE (useEffect:ExternalService {name:"react/useEffect"})
 MERGE (self)-[:DEFINES]->(component)
 MERGE (component)-[:USES]->(portalRoot)
+MERGE (component)-[:USES]->(status)
+MERGE (component)-[:USES]->(mockMode)
 MERGE (component)-[:USES]->(appMain)
+MERGE (component)-[:CALLS]->(openFile)
 MERGE (component)-[:CALLS]->(createPortal)
 MERGE (component)-[:CALLS]->(useEffect)
+MERGE (openFile)-[:READS]->(mockMode)
+MERGE (openFile)-[:WRITES]->(previewState)
+MERGE (component)-[:EXPOSES]->(readUnavailable)
 @endcypher
 */
 // Star Mobile Remote File Browser (per 2026-09-01 PHASE-MOBILE-PWA v0.2)
@@ -51,6 +62,7 @@ interface PreviewState {
   open: boolean;
   name: string;
   content: string;
+  unavailable?: boolean;
 }
 
 // Mock 文件树 (per 真实 /home/user/dev 常见结构)
@@ -199,8 +211,7 @@ export function FileBrowser({ runtimeId, hostname }: FileBrowserProps) {
       }
       return;
     }
-    // Real: 走 WS read_req
-    // 简化:此处省略, 契约已就位
+    setPreview({ open: true, name: entry.name, content: "", unavailable: true });
   };
 
   return (
@@ -225,8 +236,8 @@ export function FileBrowser({ runtimeId, hostname }: FileBrowserProps) {
         <span className="font-mono text-ink-dim truncate flex-1">
           {hostname}:{cwd}
         </span>
-        <span className="text-ink-mute font-mono text-[10px]">
-          {mockMode ? "mock" : "live"}
+        <span data-testid="files-runtime-mode" className="text-ink-mute font-mono text-[10px]">
+          {mockMode ? "模拟" : status === "error" ? "不可用" : status === "ready" ? "实时" : "连接中"}
         </span>
       </div>
 
@@ -353,9 +364,15 @@ export function FileBrowser({ runtimeId, hostname }: FileBrowserProps) {
                 关闭
               </button>
             </div>
-            <pre className="min-h-0 flex-1 overflow-y-auto text-[11px] font-mono text-ink-dim whitespace-pre-wrap leading-relaxed">
+            {preview.unavailable ? (
+              <p role="status" data-testid="file-read-unavailable" className="rounded border border-warn/40 bg-warn/10 p-3 text-sm text-warn">
+                远程文件读取未接入，当前无法读取此文件内容。
+              </p>
+            ) : (
+              <pre className="min-h-0 flex-1 overflow-y-auto text-[11px] font-mono text-ink-dim whitespace-pre-wrap leading-relaxed">
 {preview.content}
-            </pre>
+              </pre>
+            )}
           </div>
         </div>,
         portalRoot.target,
