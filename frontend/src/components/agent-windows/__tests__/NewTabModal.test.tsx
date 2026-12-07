@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=864740657bfe49accd2017f5b354b1c55f1ed1ab5e284b0ec58499aed8960884
+@cypher schema=1 source_sha256=193ddd5577be545933e7719e8e32d077cdd1661157fb67516dfcc596f89bf97a
 MERGE (self:File {path:"frontend/src/components/agent-windows/__tests__/NewTabModal.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/components/agent-windows/__tests__/NewTabModal.test.tsx::NewTabModal tests",kind:"test_suite"})
 MERGE (component:Symbol {id:"frontend/src/components/agent-windows/NewTabModal.tsx::NewTabModal",kind:"component"})
@@ -31,9 +31,7 @@ describe("NewTabModal", () => {
     expect(appMain.contains(backdrop)).toBe(true);
     expect(backdrop.className).toContain("absolute");
     expect(backdrop.className).not.toContain("fixed");
-    expect(dialog.className).toContain("w-full");
-    expect(dialog.className).toContain("max-w-2xl");
-    expect(dialog.className).toContain("max-h-full");
+    expect(dialog).toHaveClass("h-full", "min-h-0", "w-full", "max-w-none");
 
     fireEvent.click(dialog);
     expect(onClose).not.toHaveBeenCalled();
