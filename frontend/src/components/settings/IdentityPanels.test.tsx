@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=7f9116e7887ed44feae466a1ec55b5e7fd68c9468dd91b7ac83d30deeb687e97
+@cypher schema=1 source_sha256=68d642a8ab048d2bd4d5ab6323a100c37b4192cf2ce0c9a30b36bb55b726d606
 MERGE (self:File {path:"frontend/src/components/settings/IdentityPanels.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/components/settings/IdentityPanels.test.tsx::IdentityPanels",kind:"suite"})
 MERGE (panels:File {path:"frontend/src/components/settings/IdentityPanels.tsx"})
@@ -10,16 +10,16 @@ MERGE (suite)-[:TESTS]->(panels)
 */
 // =====================================================================
 // IdentityPanels 4 面板渲染测试 (per 2026-11-15)
-// 断言全部基于 store 真实 seed 集合, 数量用 seed 派生而非硬编码。
+// 局部身份/权限面板按 seed 验证；租户成员管理必须依赖 Google 会话与 owner 数据。
 // =====================================================================
 import { beforeEach, describe, expect, it } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import * as seed from "@/lib/seed";
 import { useStore } from "@/lib/store";
 import { IdentityPanel, ProfilePanel, PermissionPanel, TenantPanel } from "./IdentityPanels";
 
 beforeEach(() => {
-  // 固定为 seed 真实集合, 隔离其他测试写入 localStorage 的持久化状态
+  // 固定本地只读面板的 seed 集合；TenantPanel 不得用这些 seed 冒充租户 owner 数据。
   useStore.setState({
     identities: seed.identities,
     tenants: seed.tenants,
@@ -136,29 +136,22 @@ describe("IdentityPanels", () => {
   });
 
   describe("TenantPanel 租户", () => {
-    it("统计卡显示真实 store 数据 (租户名 / 项目数 / 成员数 / 席位)", () => {
+    it("无 Google 会话时不展示本地 seed 租户统计", () => {
       render(<TenantPanel />);
-      expect(screen.getByTestId("settings-tenant-panel")).toBeTruthy();
-      expect(screen.getByTestId("settings-tenant-name").textContent).toBe("ACME Studio");
-      expect(screen.getByTestId("settings-tenant-projects-num").textContent).toBe(
-        String(seed.projects.length),
-      );
-      expect(screen.getByTestId("settings-tenant-members-num").textContent).toBe(
-        String(seed.identities.length),
-      );
-      expect(screen.getByTestId("settings-tenant-seats-num").textContent).toBe(
-        `${seed.identities.length} / ${seed.tenants[0].seat_limit}`,
-      );
+      const panel = screen.getByTestId("google-tenant-management");
+      expect(panel.textContent).toContain("需要有效的 Google 登录会话");
+      expect(screen.queryByTestId("settings-tenant-name")).toBeNull();
+      expect(screen.queryByTestId("settings-tenant-projects-num")).toBeNull();
+      expect(screen.queryByTestId("settings-tenant-members-num")).toBeNull();
+      expect(screen.queryByTestId("settings-tenant-seats-num")).toBeNull();
     });
 
-    it("邀请成员: 输入框可本地输入, 发送按钮禁用并标注未接入原因", () => {
+    it("无 Google 会话时隐藏成员邀请和授权操作", () => {
       render(<TenantPanel />);
-      const input = screen.getByTestId("settings-tenant-invite-input") as HTMLInputElement;
-      fireEvent.change(input, { target: { value: "nova@acme.studio" } });
-      expect(input.value).toBe("nova@acme.studio");
-      const submit = screen.getByTestId("settings-tenant-invite-submit") as HTMLButtonElement;
-      expect(submit.disabled).toBe(true);
-      expect(screen.getByTestId("settings-tenant-invite-reason").textContent ?? "").toContain("未接入");
+      const panel = screen.getByTestId("google-tenant-management");
+      expect(panel.textContent).toContain("需要有效的 Google 登录会话");
+      expect(panel.querySelectorAll("input, select, button")).toHaveLength(0);
+      expect(screen.queryByRole("textbox", { name: "受邀成员邮箱" })).toBeNull();
     });
   });
 });
