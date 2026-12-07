@@ -232,7 +232,7 @@
 | 9.3 | Playwright E2E 与 UAT 固定数据 | Ulysses |  |  | 2026-09-07 |  | 100 | 已完成 |
 | 9.4 | star-flash-mock 回归与跨项目 mock 切换校验 | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 9.5 | 覆盖率基线（tarpaulin，advisory） | Ulysses |  |  | 2026-09-28 |  | 100 | 已完成 |
-| 9.6 | 覆盖率提升至 90% (第一批: 6 crate +252 用例, 5138 行) | Ulysses |  |  | 2026-11-14 |  | 60 | 进行中 |
+| 9.6 | 覆盖率提升至 90% (第一批: 6 crate +252 用例, 5138 行) | Ulysses |  |  | 2026-11-14 |  | 60 | PARTIAL / OPEN；本轮未取得当前 `dev@01b95510` 的 cobertura artifact 或 90% 实测结果。本地 `cargo tarpaulin --version` 显示工具未安装，`coverage/cobertura.xml` 不存在；现有 `.github/workflows/coverage.yml` 使用 `ubuntu-24.04` 与 Rust 1.99.1，覆盖率 job 为 advisory。`dev` 当前 ahead `origin/dev` 177 commits，当前 HEAD 尚无对应远端 CI 证据；须在 Linux coverage workflow 中产出当前基线结果，再按 6 crate /252 用例 scope 补足和复测。历史 60% 进度保留，不作为当前 90% 验收 |
 | 9.7 | 安全测试执行（租户隔离 / RLS / 载荷安全） | Ulysses |  |  |  |  |  | 进行中 |
 | 9.8 | UAT 实施（UAT-PLAN-OPS-001） |  |  |  |  |  | 0 | 未开始 |
 | 9.9 | 性能测试执行 |  |  |  |  |  | 0 | 未开始 |
@@ -350,3 +350,4 @@
 | 2026-12-06 | 集成 `codex/identity-panel-auth-gate-test-20261206`，测试提交 `8afecb01` | 移除 IdentityPanels 租户测试对本地 seed 租户统计和未授权邀请输入的旧预期，改为验证无 Google 会话时不显示 owner 数据与成员操作；首轮全量 185/186 文件、1675/1677 用例，更新后 186/186 文件、1677/1677 通过；TenantPanel 定向测试 13/13、typecheck 与 CGG 通过。仅调整测试，不代表 Google OAuth、PostgreSQL/RLS、owner currentness 或 AC-GTA 验收；生产构建、Playwright 与目标环境仍 OPEN / NOT_RUN。 |
 | 2026-12-06 | Rust workspace lib 测试修复 `160f3c80` / WBS 集成候选 | 移除 `star-git-core` 分支生命周期测试对 reflog 的依赖，并完成 Rust 1.99.1 workspace `--lib` 测试（118 suites、3555 passed、0 failed、10 ignored）。完整测试使用隔离 Cargo target 以避免多 worktree 共用产物目录导致的 LNK1104；格式检查仍因文件中未改动的既有格式差异未通过。all-targets、clippy、release、独立 PostgreSQL、平台矩阵与产品验收仍按各自 WBS 行 OPEN / NOT_RUN。 |
 | 2026-12-06 | RustSec `10.2.2` 审计 / remediation 门禁 | `cargo audit` 在 `dev@8b861517` 检出 3 个可升级漏洞；`cargo deny check advisories` 失败。MAGOS 因两个活动 worktree 的未提交 Cargo.lock 和远端 Dependabot Cargo.lock 提交拒绝 lockfile lane；保护状态保留，未实施版本更新。10.2.2 维持 PARTIAL / OPEN，待这些锁文件变更集成/协调后升级并重新运行两个门禁。 |
+| 2026-12-06 | ULYS-154 `9.6` 当前覆盖率证据复核 | 本地 Windows 无 `cargo-tarpaulin`，无 `coverage/cobertura.xml`；已核对当前 workflow 仅运行在 `ubuntu-24.04`，而 `dev@01b95510` 比 `origin/dev` ahead 177 commits，未发现当前 HEAD 的 Linux artifact。9.6 保持 PARTIAL / OPEN 与表内 60% 历史进度；需在可访问 Linux runner 上测得当前基线后继续补到目标。 |
