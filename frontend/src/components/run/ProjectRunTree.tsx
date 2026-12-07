@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=c547b893c3e3173e7c6c6d2121cd15ade791d4ab2fe223ae2ddf1a1672a1b0ff
+@cypher schema=1 source_sha256=434e3f2991c262fcf4858f44862afe02790bce321b4572ff0b56a923575b4ded
 MERGE (self:File {path:"frontend/src/components/run/ProjectRunTree.tsx"})
 MERGE (tree:Symbol {id:"frontend/src/components/run/ProjectRunTree.tsx::ProjectRunTree",kind:"component"})
 MERGE (live:Symbol {id:"frontend/src/components/run/ProjectRunTree.tsx::AuthenticatedProjectRunTree",kind:"component"})
@@ -19,6 +19,9 @@ MERGE (guardedLink:Symbol {id:"frontend/src/components/navigation/GuardedLink.ts
 MERGE (selectProject:Symbol {id:"frontend/src/components/run/ProjectRunTree.tsx::selectProject",kind:"function"})
 MERGE (setSelectedProject:Symbol {id:"frontend/src/lib/nav/navStore.ts::setSelectedProjectId",kind:"action"})
 MERGE (setSidebarScope:Symbol {id:"frontend/src/lib/nav/navStore.ts::setSidebarScope",kind:"action"})
+MERGE (setLaneContext:Symbol {id:"frontend/src/lib/nav/navStore.ts::setLaneContext",kind:"action"})
+MERGE (directoryRows:Type {id:"frontend/src/lib/run/runDirectoryTree.ts::DirectoryTreeRow",kind:"type"})
+MERGE (resolveProjectContext:Symbol {id:"frontend/src/components/run/ProjectRunTree.tsx::resolveAuthenticatedProjectContext",kind:"function"})
 MERGE (self)-[:IMPORTS]->(guardedLink)
 MERGE (self)-[:DEFINES]->(tree)
 MERGE (self)-[:DEFINES]->(live)
@@ -31,6 +34,7 @@ MERGE (self)-[:IMPORTS]->(i18n)
 MERGE (tree)-[:USES_TYPE]->(dictionary)
 MERGE (live)-[:USES_TYPE]->(dictionary)
 MERGE (self)-[:IMPORTS]->(navStore)
+MERGE (self)-[:IMPORTS]->(directoryRows)
 MERGE (self)-[:IMPORTS]->(pathHook)
 MERGE (self)-[:IMPORTS]->(portal)
 MERGE (live)-[:CALLS]->(portal)
@@ -40,6 +44,7 @@ MERGE (worktreeStatus)-[:USES_TYPE]->(dictionary)
 MERGE (row)-[:USES_TYPE]->(dictionary)
 MERGE (live)-[:CALLS]->(row)
 MERGE (live)-[:CALLS]->(selectProject)
+MERGE (live)-[:CALLS]->(resolveProjectContext)
 MERGE (live)-[:CALLS]->(navStore)
 MERGE (live)-[:CALLS]->(pathHook)
 MERGE (row)-[:CALLS]->(label)
@@ -50,6 +55,8 @@ MERGE (row)-[:CALLS]->(runHref)
 MERGE (row)-[:CALLS]->(selectProject)
 MERGE (selectProject)-[:CALLS]->(setSelectedProject)
 MERGE (selectProject)-[:CALLS]->(setSidebarScope)
+MERGE (selectProject)-[:CALLS]->(setLaneContext)
+MERGE (resolveProjectContext)-[:USES_TYPE]->(directoryRows)
 // P0-lane: 服务端 Lane 层级 + 演示 badge
 MERGE (laneHref:Symbol {id:"frontend/src/lib/run/runDirectoryApi.ts::canonicalLaneHref",kind:"function"})
 MERGE (laneWtHref:Symbol {id:"frontend/src/lib/run/runDirectoryApi.ts::canonicalLaneWorktreeHref",kind:"function"})
@@ -75,16 +82,17 @@ CREATE (f:File {name:"frontend/src/components/run/ProjectRunTree.tsx",type:"file
  (key:Function {name:"moveTreeFocus",type:"function"}),(start:Function {name:"mountDirectoryTree",type:"function"}),(clamp:Function {name:"clampTreeViewport",type:"function"}),
  (model:Class {name:"RunDirectoryTree",type:"class"}),(session:Function {name:"useRunDirectory",type:"function"}),
  (href:Function {name:"canonicalRunWorktreeHref",type:"function"}),(runHref:Function {name:"canonicalRunHref",type:"function"}),
-(project:Function {name:"selectProject",type:"function"}),(navStore:Function {name:"useNavStore",type:"function"}),(pathname:Function {name:"usePathname",type:"function"}),
+(project:Function {name:"selectProject",type:"function"}),(resolve:Function {name:"resolveAuthenticatedProjectContext",type:"function"}),
+(navStore:Function {name:"useNavStore",type:"function"}),(pathname:Function {name:"usePathname",type:"function"}),
 (setProject:Function {name:"setSelectedProjectId",type:"function"}),(setScope:Function {name:"setSidebarScope",type:"function"}),
  (height:Variable {name:"ROW_HEIGHT",type:"variable"}),(viewport:Variable {name:"VIEWPORT_HEIGHT",type:"variable"}),(overscan:Variable {name:"OVERSCAN",type:"variable"}),
  (store:Function {name:"useSyncExternalStore",type:"function"}),(memo:Function {name:"useMemo",type:"function"}),
  (effect:Function {name:"useEffect",type:"function"}),(state:Function {name:"useState",type:"function"}),(ref:Function {name:"useRef",type:"function"}),
- (f)-[:CONTAINS]->(tree),(f)-[:CONTAINS]->(live),(f)-[:CONTAINS]->(row),(f)-[:CONTAINS]->(label),(f)-[:CONTAINS]->(height),(f)-[:CONTAINS]->(viewport),
+ (f)-[:CONTAINS]->(tree),(f)-[:CONTAINS]->(live),(f)-[:CONTAINS]->(row),(f)-[:CONTAINS]->(resolve),(f)-[:CONTAINS]->(label),(f)-[:CONTAINS]->(height),(f)-[:CONTAINS]->(viewport),
  (live)-[:CONTAINS]->(key),(live)-[:CONTAINS]->(start),(live)-[:CONTAINS]->(clamp),(f)-[:CONTAINS]->(overscan),(tree)-[:CALLS]->(session),(tree)-[:CALLS]->(live),
  (live)-[:CALLS]->(session),(live)-[:CALLS]->(model),(live)-[:CALLS]->(store),(live)-[:CALLS]->(memo),(live)-[:CALLS]->(effect),
  (live)-[:CALLS]->(state),(live)-[:CALLS]->(ref),(live)-[:CALLS]->(row),(row)-[:CALLS]->(label),(row)-[:CALLS]->(worktreeStatus),(row)-[:CALLS]->(href),
- (live)-[:CALLS]->(project),(live)-[:CALLS]->(navStore),(live)-[:CALLS]->(pathname),(row)-[:CALLS]->(project),
+ (live)-[:CALLS]->(project),(live)-[:CALLS]->(resolve),(live)-[:CALLS]->(navStore),(live)-[:CALLS]->(pathname),(row)-[:CALLS]->(project),
  (project)-[:CALLS]->(setProject),(project)-[:CALLS]->(setScope),
  (label)-[:CALLS]->(worktreeStatus),(worktreeStatus)-[:CALLS]->(stateLabel),
  (live)-[:USES]->(overscan),(live)-[:USES]->(height),(live)-[:USES]->(viewport),(row)-[:USES]->(height),(key)-[:USES]->(height),(key)-[:USES]->(viewport),(clamp)-[:USES]->(height),(clamp)-[:USES]->(viewport);
@@ -175,6 +183,33 @@ const LANE_DIRECTORY_COPY = {
   },
 } as const;
 type LaneCopy = (typeof LANE_DIRECTORY_COPY)[Language];
+
+function resolveAuthenticatedProjectContext(
+  rows: readonly DirectoryTreeRow[],
+  projectId: string,
+  selectedLaneId: string,
+  selectedWorktreeId: string,
+  selectedBranch: string,
+) {
+  const nodes = rows.flatMap((row) => row.kind === "node" ? [row.node] : []);
+  const project = nodes.find((node) => node.kind === "project" && node.entity.project_id === projectId);
+  const lane = project && nodes.find((node) => node.kind === "lane" && node.parentKey === project.key &&
+    node.entity.project_id === projectId && node.entity.lane_id === selectedLaneId);
+  if (!lane || lane.kind !== "lane") return { laneId: "", worktreeId: "", branch: "" };
+
+  const worktree = selectedWorktreeId && nodes.find((node) => node.kind === "laneWorktree" &&
+    node.parentKey === lane.key && node.entity.project_id === projectId && node.entity.lane_id === lane.entity.lane_id &&
+    node.entity.worktree_id === selectedWorktreeId);
+  if (!worktree || worktree.kind !== "laneWorktree") {
+    return { laneId: lane.entity.lane_id, worktreeId: "", branch: "" };
+  }
+
+  const branch = selectedBranch && nodes.some((node) => node.kind === "branch" &&
+    node.parentKey === worktree.key && node.entity.name === selectedBranch)
+    ? selectedBranch
+    : "";
+  return { laneId: lane.entity.lane_id, worktreeId: worktree.entity.worktree_id, branch };
+}
 
 export function ProjectRunTree({ collapsed }: { collapsed: boolean }) {
   const session = useRunDirectory();
@@ -276,6 +311,21 @@ function FallbackProjectRunTree() {
   }, [worktrees]);
 
   function selectProject(projectId: string) {
+    if (selectedProjectId !== projectId && (selectedLaneId || selectedWorktreeId || selectedBranch)) {
+      const nextContext = (() => {
+        const lane = lanes.find((entry) => entry.id === selectedLaneId && entry.project_id === projectId);
+        const worktree = worktrees.find((entry) => entry.id === selectedWorktreeId && entry.project_id === projectId &&
+          (lane ? entry.lane_id === lane.id : !entry.lane_id));
+        return {
+          laneId: lane?.id ?? "",
+          worktreeId: worktree?.id ?? "",
+          branch: worktree?.branch === selectedBranch ? worktree.branch : "",
+        };
+      })();
+      if (nextContext.laneId !== selectedLaneId || nextContext.worktreeId !== selectedWorktreeId || nextContext.branch !== selectedBranch) {
+        setLaneContext(nextContext.laneId, nextContext.worktreeId, nextContext.branch);
+      }
+    }
     setSelectedProjectId(projectId);
     setSidebarScope("project");
   }
@@ -529,6 +579,18 @@ function AuthenticatedProjectRunTree({ client }: { client: RunDirectoryApiClient
   const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
   const visible = rows.slice(start, start + Math.ceil(viewportHeight / ROW_HEIGHT) + 2 * OVERSCAN);
   function selectProject(projectId: string) {
+    if (selectedProjectId !== projectId && (selectedLaneId || selectedWorktreeId || selectedBranch)) {
+      const nextContext = resolveAuthenticatedProjectContext(
+        rows,
+        projectId,
+        selectedLaneId,
+        selectedWorktreeId,
+        selectedBranch,
+      );
+      if (nextContext.laneId !== selectedLaneId || nextContext.worktreeId !== selectedWorktreeId || nextContext.branch !== selectedBranch) {
+        setLaneContext(nextContext.laneId, nextContext.worktreeId, nextContext.branch);
+      }
+    }
     setSelectedProjectId(projectId);
     setSidebarScope("project");
   }
