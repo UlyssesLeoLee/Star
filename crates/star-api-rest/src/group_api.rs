@@ -93,6 +93,10 @@
 //! MATCH (m:Module {name:"group_api",type:"module"}),(s:Class {name:"GroupApiState",type:"class"}),(b:Function {name:"build_group_router",type:"function"}),(p:Interface {name:"TaskEventQueryPort",type:"interface"});
 //! CREATE (ba:Module {name:"bi_analytics",type:"module",language:"rust"}),(install:Function {name:"GroupApiState::with_bi_task_event_query_port",type:"function",language:"rust"}),(ar:Function {name:"bi_analytics::router",type:"function",language:"rust"});
 //! CREATE (m)-[:CONTAINS]->(ba),(s)-[:USES]->(p),(s)-[:HAS_METHOD]->(install),(install)-[:USES]->(p),(b)-[:CALLS]->(ar);
+//! CYPHER STRUCTURAL MANIFEST ADDENDUM
+//! MATCH (m:Module {name:"group_api",type:"module"});
+//! CREATE (cb:Module {name:"context_bounds",type:"module",language:"rust"});
+//! CREATE (m)-[:CONTAINS]->(cb);
 use std::{sync::Arc, time::Duration};
 pub use worktree_lifecycle::{
     ProjectWorktreeRepository, RunWorktreeCreateCommand, RunWorktreeImportCandidatesQuery,
@@ -116,7 +120,7 @@ use domain_work_item::run_task_card::RunTaskCardError;
 use infrastructure::run_task_card_pg::PgRunTaskCardAdapter;
 use serde::{Deserialize, Serialize};
 use star_pg_adapter::repository::{DeviceBindingRepository, PgDeviceBindingRepository};
-// @cypher schema=1 source_sha256=dffe60ae2d21194a77c235bccefdc595e0ca7bfe131f5a620c178420c95fc04a
+// @cypher schema=1 source_sha256=a96492f0327f86f1e67244cb7862e085c18fb3962a4ee73703f95f3e0d35905a
 // MERGE (self:File {path:"crates/star-api-rest/src/group_api.rs"})
 // MERGE (api:Symbol {id:"crates/star-api-rest/src/group_api.rs::module",kind:"module"})
 // MERGE (build:Symbol {id:"crates/star-api-rest/src/group_api.rs::build_group_router",kind:"function"})
@@ -206,6 +210,7 @@ mod bi_analytics;
 mod canvas;
 mod canvas_event_stream;
 mod cli_sessions;
+pub mod context_bounds;
 mod engineering_runs;
 mod execution_catalogs;
 mod execution_profile_admin;
