@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=9aac850e5ce582f7b9172bdd974f3bdf1410723c4d300660f81d47932d86886b
+@cypher schema=1 source_sha256=f669dcaf1cd6d9cc584108115612a06cd8bb80db8af02e0fe31a41119cbda639
 MERGE (self:File {path:"frontend/src/lib/i18n/zh-CN.ts"})
 MERGE (dictionary:File {path:"frontend/src/lib/i18n/dictionary.ts"})
 MERGE (self)-[:IMPORTS]->(dictionary)
@@ -201,7 +201,7 @@ export const zhCN: Dictionary = {
     availabilityNote: "部分能力仍待接入；实际可用范围以页面的授权与连接状态为准。",
     groups: {
       tasks: { label: "项目与任务", description: "项目目录 · 看板 · Sprint" },
-      canvas: { label: "画布与文件", description: "画布 · 文件协作" },
+      canvas: { label: "画布与文件", description: "画布 · 文件协作 · 原型" },
       execution: { label: "工作流", description: "流程定义与状态流转" },
       analytics: { label: "分析", description: "指标与报告" },
       agents: { label: "团队与协作", description: "团队 · Agent · 收件箱" },
