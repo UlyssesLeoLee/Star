@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# @cypher schema=1 source_sha256=9a8446bffabe98479bf170a3163288b8bcc8877dd2528611b55b6104eb3466ef
+# @cypher schema=1 source_sha256=d7c0186d28a1f9e4b7f7a75a3385524b0d4ab8d9957f1851d2b4203983198bce
 # MERGE (self:File {path:"scripts/automation/ui_app_matrix_sidebar_crossbar_regression.py"})
 # MERGE (target:File {path:"frontend/src/components/__tests__/Sidebar.test.tsx"})
 # MERGE (patch:Symbol {id:"scripts/automation/ui_app_matrix_sidebar_crossbar_regression.py::patch_source",kind:"function"})
+# MERGE (staleAssertion:Symbol {id:"scripts/automation/ui_app_matrix_sidebar_crossbar_regression.py::has_stale_sidebar_absence_assertion",kind:"function"})
 # MERGE (main:Symbol {id:"scripts/automation/ui_app_matrix_sidebar_crossbar_regression.py::main",kind:"function"})
 # MERGE (self)-[:DEFINES]->(patch)
+# MERGE (self)-[:DEFINES]->(staleAssertion)
 # MERGE (self)-[:DEFINES]->(main)
 # MERGE (main)-[:CALLS]->(patch)
+# MERGE (main)-[:CALLS]->(staleAssertion)
 # MERGE (main)-[:READS]->(target)
 # MERGE (main)-[:WRITES]->(target)
 # @endcypher
@@ -20,6 +23,9 @@ import sys
 from pathlib import Path
 
 TARGET_RELATIVE = Path("frontend/src/components/__tests__/Sidebar.test.tsx")
+STALE_SIDEBAR_ABSENCE_ASSERTION = (
+    'expect(screen.queryByTestId("sidebar-item-prototype")).toBeNull();'
+)
 PATCHES = (
     (
         "pins a module from the shared picker, hides it from matrix, and restores it when removed",
@@ -45,6 +51,7 @@ PATCHES = (
     ),
     (
         "    fireEvent.click(screen.getByTestId(\"sidebar-remove-prototype\"));\n"
+        "    expect(screen.queryByTestId(\"sidebar-item-prototype\")).toBeNull();\n"
         "    expect(useNavStore.getState().sidebarItemIds).not.toContain(\"prototype\");\n"
         "    expect(useNavStore.getState().headerTabIds).toContain(\"prototype\");\n",
         "    fireEvent.click(screen.getByTestId(\"sidebar-remove-prototype\"));\n"
@@ -84,6 +91,10 @@ def patch_source(source: str) -> str:
     return source
 
 
+def has_stale_sidebar_absence_assertion(source: str) -> bool:
+    return STALE_SIDEBAR_ABSENCE_ASSERTION in source
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -106,11 +117,24 @@ def main() -> int:
         return 2
 
     if args.check:
+        if has_stale_sidebar_absence_assertion(original):
+            print(
+                "Obsolete whole-Sidebar absence assertion remains in the Sidebar test.",
+                file=sys.stderr,
+            )
+            return 1
         if updated != original:
             print("Sidebar cross-bar regression assertions need the recorded patch.", file=sys.stderr)
             return 1
         print("Sidebar cross-bar regression assertions are current.")
         return 0
+
+    if has_stale_sidebar_absence_assertion(updated):
+        print(
+            "Automation could not remove the obsolete whole-Sidebar absence assertion.",
+            file=sys.stderr,
+        )
+        return 2
 
     if updated == original:
         print("Sidebar cross-bar regression assertions were already current.")

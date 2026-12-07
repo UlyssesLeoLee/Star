@@ -45,6 +45,12 @@ The registered lane was clean at `c51d9d2fa73adcc804684b61da14f6388d943d2d`, whi
 
 Known gap: this regression verifies explicit pin state and Matrix availability, not whether Prototype has a default global navigation entry; that default belongs to the separately managed navigation registry work.
 
+## Review follow-up 2026-12-07
+
+Spec review found that the automation's pin-removal patch was a self-replacement and did not reject the obsolete whole-Sidebar absence assertion. The script now replaces that exact stale assertion with the destination-state checks and makes `--check` fail if the stale assertion remains anywhere in the test. The test source keeps the accepted store/Matrix semantics and is not changed by this follow-up.
+
+Follow-up verification: automation `--apply` ran twice, `--check` passed, and an in-memory legacy-source fixture confirmed the patch removes the stale assertion while the detector flags it. Focused Sidebar/AppMatrixDrawer Vitest passed (2 files, 12 tests), and frontend typecheck passed.
+
 ## Scope
 
 Only these MAGOS-registered files are owned: this brief, `frontend/src/components/__tests__/Sidebar.test.tsx`, and `scripts/automation/ui_app_matrix_sidebar_crossbar_regression.py`. Do not modify AppMatrix production components or any active Team/Settings/Prototype/Context lane.
