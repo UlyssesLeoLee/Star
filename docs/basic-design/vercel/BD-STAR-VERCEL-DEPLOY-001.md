@@ -1,15 +1,15 @@
 # BD-STAR-VERCEL-DEPLOY-001 — Vercel Web Hosting Basic Design
 
-> **STAR Vercel 部署基本设计 v0.9**
+> **STAR Vercel 部署基本设计 v0.10**
 > **状态：草案，未批准；VCD-0 OPEN；本地 OAuth 源码候选已落地；Vercel target build/runtime 与 production acceptance NOT_RUN**
-> **上游：** docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md v0.10、docs/adr/vercel/ADR-STAR-VERCEL-DEPLOY-001.md v0.2（草案）
+> **上游：** docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md v0.11、docs/adr/vercel/ADR-STAR-VERCEL-DEPLOY-001.md v0.2（草案）
 > **计划基线：** `docs/implementation-plans/WBS-RUN-LIFECYCLE-EXECUTION-CLOSURE-20261019.md` v4.19
 > **决策所有者：** 架构师（Mavis 接手审核）
 > **日期：** 2026-10-24
 
 ## §0 文档目的与状态
 
-定义 Star Web 呈现面使用 Vercel 的候选边界、组件职责、请求/发布流程、环境信任边界、能力门和需求追踪。Production OAuth 由 SRS v0.8 的 FR-VC-022/023、AC-VC-014/015 定义；本设计不另增需求或验收编号，也不授权生产部署。Vercel 只是一条可选呈现/BFF 托管路径；现有 Star Owners、数据事实、后台消费者和执行设施维持权威。
+定义 Star Web 呈现面使用 Vercel 的候选边界、组件职责、请求/发布流程、环境信任边界、能力门和需求追踪。Production OAuth 由 SRS v0.11 的 FR-VC-022/023、AC-VC-014/015 定义；本设计不另增需求或验收编号，也不授权生产部署。Vercel 只是一条可选呈现/BFF 托管路径；现有 Star Owners、数据事实、后台消费者和执行设施维持权威。
 
 ### 0.1 证据分类
 
@@ -90,7 +90,7 @@ Rust function 从 crates/star-api-rest/src/auth/mod.rs 编译现有 auth 模块�
 `STAR_GOOGLE_OAUTH_ENABLED` 只控制送达独立 auth function 的认证/Admin 路由：仅精确值 `true` 才 mount 既有 Google auth router；关闭时 auth function 不读取 DB/JWT/Google secrets、不连接数据库，healthz 可用，发往该 function 的其它路径 503。它不控制 Next.js 对通用 `/api/v1/:path*` 的 rewrite，也不代替 Star API 的资源授权。每个 tenant-backed Star API 必须由其 canonical Owner 独立复验当前 actor/session/tenant scope 与撤权状态；Owner 缺失、当前授权不完整或功能未实现时，该入口保持不可用并 fail closed。Production auth 路由及尚未通过双门的新 OAuth/tenant 数据访问保持关闭；隔离 Preview/验收环境可仅用隔离数据验证授权成功路径。现有非 tenant API 仍按其各自 Owner 契约保护，不能用其可用状态代替租户授权验收。
 
 Google Console 的 Authorized JavaScript origins 必须精确含 https://star-ca.vercel.app。用户称该 origin 已存在；部署前只读核对目标 Web client，不重复添加。GIS popup credential flow 不需要为此增加 redirect URI。Production 与 Preview 使用独立 auth API、数据库实例/branch、非 BYPASSRLS 应用角色、凭据、Google client、JWT 密钥/issuer/audience 与 deployment protection；同一数据库地址或仅换凭据不算环境隔离。Production flag 在发布证据通过前必须缺省或关闭。
-生产发布采用预激活双门。AC-VC-014 的 GIS 登录、稳定 user 映射、个人租户创建和当前 session 流程在隔离 Preview/验收环境完成；Production Google origin 只读核对，Production 登录/API 在双门通过前保持 fail-closed。AC-VC-015 要求 AC-GTA-01..13、生命周期清单和全系统 scope 清单全部通过。scope reconciliation 按当前 owner crate/DDD 域、所有 HTTP/BFF 路由、DB schema/migrations/roles/grants/RLS、对象与附件、搜索/索引、异步消费者、缓存、事件/outbox/realtime、运行时/凭据、导入导出、BI 和备份/恢复交叉核对；至少覆盖 Identity/Tenant、Project/Repository、Lane/Worktree/Branch/Task/Run/Runtime、Agent/Harness/CLI/GUI/VM、Memory/Context、Canvas/Workflow/协作、Team/Settings/Plugin/MCP/Integration 与 Secret/API Key。逐项记录 canonical owner、principal/scope、当前授权与撤权路径、W/T/M、读写/枚举/传输入口及负向测试；任何未归属或未知面阻断启用，未定义/未实现能力必须不可访问。完整写路径在与 Production migration fingerprint、schema、grant/RLS 配置一致的隔离验收 DB 中使用真实 least-privilege app role 执行；Production 目标 DB 在激活前只允许 catalog/config 只读核对和显式回滚的隔离探针，不留下测试身份或业务记录。app role 不得为 superuser/BYPASSRLS；Master/Transaction FORCE RLS、Work retention、跨 tenant FK、连接池租户交替均须有证据。Project 授权只由 Project canonical owner 判定。user-global Memory/Context 用 actor scope，个人 tenant 是 RLS 锚点而非授权；跨任务/Runtime 转移逐次核验来源、目标 owner 与 consent。
+生产发布采用预激活双门。AC-VC-014 的 GIS 登录、稳定 user 映射、个人租户创建和当前 session 流程在隔离 Preview/验收环境完成；Production Google origin 只读核对，Production 登录/API 在双门通过前保持 fail-closed。AC-VC-015 要求 AC-GTA-01..18 全部通过；T-068 只登记生命周期转移，不能替代 T-071..T-075 对每个转移的 API/browser 与隔离 PostgreSQL 行为验证。scope reconciliation 按当前 owner crate/DDD 域、所有 HTTP/BFF 路由、DB schema/migrations/roles/grants/RLS、对象与附件、搜索/索引、异步消费者、缓存、事件/outbox/realtime、运行时/凭据、导入导出、BI 和备份/恢复交叉核对；至少覆盖 Identity/Tenant、Project/Repository、Lane/Worktree/Branch/Task/Run/Runtime、Agent/Harness/CLI/GUI/VM、Memory/Context、Canvas/Workflow/协作、Team/Settings/Plugin/MCP/Integration 与 Secret/API Key。逐项记录 canonical owner、principal/scope、当前授权与撤权路径、W/T/M、读写/枚举/传输入口及负向测试；任何未归属或未知面阻断启用，未定义/未实现能力必须不可访问。FR-GTA-014..018 还要求 account/identity、tenant/ownership transfer、membership/role、all accepted credential provider currentness 与 platform-grant lifecycle；每项均须有持久 owner fact、CAS/generation、审计、last-owner 保护和安全关闭流程。完整写路径在与 Production migration fingerprint、schema、grant/RLS 配置一致的隔离验收 DB 中使用真实 least-privilege app role 执行；Production 目标 DB 在激活前只允许 catalog/config 只读核对和显式回滚的隔离探针，不留下测试身份或业务记录。app role 不得为 superuser/BYPASSRLS；Master/Transaction FORCE RLS、Work retention、跨 tenant FK、连接池租户交替均须有证据。Project 授权只由 Project canonical owner 判定。user-global Memory/Context 用 actor scope，个人 tenant 是 RLS 锚点而非授权；跨任务/Runtime 转移逐次核验来源、目标 owner 与 consent。
 
 ## §3 主要流程
 
@@ -224,12 +224,12 @@ Vercel 无权创建或管理本地 VM、Multipass instance、K3s cluster、sandb
 | FR-VC-013..015 | §§3.3、5、7 | AC-VC-005、012 |
 | FR-VC-016..021 | §§3.4、4、5、7 | AC-VC-003、005、006、013 |
 | FR-VC-022 | §2.1、§8 | AC-VC-014；TD T-050..T-056；OAuth source/build/hosted gates remain NOT_RUN |
-| FR-VC-023 | §§2.1、8 | AC-VC-015；TD T-057..T-070；all lifecycle transitions, route dispatch, product data scopes, owner boundaries and RLS remain OPEN |
-| AC-VC-014/015 | §§2.1、8 | AC-VC-014 → T-050..T-056；AC-VC-015 → T-057..T-070 + AC-GTA-01..13；both NOT_RUN |
+| FR-VC-023 | §§2.1、8 | AC-VC-015；TD T-057..T-075 + AC-GTA-01..18；all lifecycle transitions, route dispatch, product data scopes, owner boundaries and RLS remain OPEN |
+| AC-VC-014/015 | §§2.1、8 | AC-VC-014 → T-050..T-056；AC-VC-015 → T-057..T-075 + AC-GTA-01..18；both NOT_RUN |
 | NFR-VC-01 | §§3.2、6.1.1、7、8 | SRS p95 < 2 s；VCD-1/VCD-2 按操作族测量端到端响应。现有 AC-VC-001/007 不构成 p95 通过证据；专门的测量及结果仍待执行（NOT_RUN）。 |
 | NFR-VC-02..08 | §6 | AC-VC-001、003、004、007、009、011、012 |
 | GAP-12 | §§2.1、8 | AC-VC-014; TD T-050..T-056; Production origin, Vercel config, Owner/DB/RLS and Preview isolation remain OPEN |
-| GAP-13 | §§2.1、8 | AC-VC-015; TD T-057..T-070; full lifecycle, route dispatch and product data-plane isolation OPEN |
+| GAP-13 | §§2.1、8 | AC-VC-015; TD T-057..T-075 + AC-GTA-01..18; full lifecycle, route dispatch and product data-plane isolation OPEN |
 | GAP-01、GAP-03、GAP-09..11 | §§6.2、6.3、8 | AC-VC-007、011；VCD-2 |
 | GAP-02 | §§3.3、6.3 | AC-VC-005、007；VCD-2 |
 | GAP-04、GAP-06 | §6.3 | AC-VC-009、010；VCD-2 / WLD owner review |
@@ -268,3 +268,4 @@ Vercel 无权创建或管理本地 VM、Multipass instance、K3s cluster、sandb
 | v0.7 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 明确双门在预激活阶段验证：隔离验收环境执行完整用户/租户流程与数据面 RLS 测试，Production 保持 fail-closed 并仅接受只读/回滚探针；扩大 owner/scope 清单。所有验收仍 NOT_RUN。 | 门禁必须覆盖完整用户租户管理并确保生产隔离 |
 | v0.8 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 增加 Production OAuth 默认关闭的 route-mount 开关；要求 Preview/Production 使用不同数据库实例或 branch、角色、凭据与 JWT 身份；将全系统 owner/scope reconciliation、生命周期状态机和未知/未实现路径 fail-closed 写为发布门。全部验收仍 NOT_RUN。 | 用户要求门禁对应完整用户租户体系并确保所有产品域隔离 |
 | v0.9 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 明确 OAuth function switch 不控制通用 Star API rewrite；tenant-backed 路径必须在各 canonical Owner 独立检查当前授权，新增 T-070 实际 route-dispatch 验收。所有验收保持 NOT_RUN。 | 独立路由审查发现 auth function fallback 与通用 Star API upstream 分离 |
+| v0.10 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 对齐 SRS/TD v0.11/v0.12 与 FR/AC-GTA-014..018；明确每个账户、租户、成员/role、owner-transfer、credential-currentness 和 platform-grant 转移须有实际 API/browser + 隔离 PostgreSQL 验收。所有验收仍 OPEN/NOT_RUN。 | lifecycle requirements 扩展与追踪同步 |
