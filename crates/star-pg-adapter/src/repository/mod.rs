@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=35058d5332f73381bf8a29fabd8c89ca8743c872643987290193cd07f7ae211f
+@cypher schema=1 source_sha256=f4a5e366a3e3e68ce83fc36084f51bc093c5d3e5dc06579daeaf3ecab586e070
 MERGE (self:File {path:"crates/star-pg-adapter/src/repository/mod.rs"})
+MERGE (project_owner_module:File {path:"crates/star-pg-adapter/src/repository/project_owner.rs"})
+MERGE (project_owner_repository:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::PgProjectOwnerRepository",kind:"struct"})
 MERGE (schedule_module:File {path:"crates/star-pg-adapter/src/repository/automation_schedule.rs"})
 MERGE (terminal:Type {id:"crates/star-pg-adapter/src/repository/automation_schedule.rs::OccurrenceTerminalOutcome"})
 MERGE (repository:Type {id:"crates/star-pg-adapter/src/repository/automation_schedule.rs::PgAutomationScheduleRepository"})
 MERGE (dispatch:Type {id:"crates/star-pg-adapter/src/repository/automation_schedule.rs::ScheduleDispatchResult"})
 MERGE (error:Type {id:"crates/star-pg-adapter/src/repository/automation_schedule.rs::ScheduleRepositoryError"})
 MERGE (self)-[:IMPORTS]->(schedule_module)
+MERGE (self)-[:IMPORTS]->(project_owner_module)
+MERGE (self)-[:EXPOSES]->(project_owner_module)
+MERGE (self)-[:EXPOSES]->(project_owner_repository)
 MERGE (self)-[:EXPOSES]->(terminal)
 MERGE (self)-[:EXPOSES]->(repository)
 MERGE (self)-[:EXPOSES]->(dispatch)
@@ -54,6 +59,7 @@ pub mod ops_log_analysis;
 pub mod ops_log_entry;
 pub mod ops_log_query_log;
 pub mod ops_metrics_config;
+pub mod project_owner;
 pub mod scm_repository_master;
 
 pub use automation_schedule::{

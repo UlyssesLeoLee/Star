@@ -1,19 +1,73 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=a452c6afa7e3782b40da9aee27c5e23a0fda9ce1b94b74b5ee2f6ad9f46c2921
+@cypher schema=1 source_sha256=de6f9301cb3eacd8bae3614aa28cb65e3a52f96dc55bb5d4a6c647482c717dce
 MERGE (self:File {path:"crates/star-api-rest/src/routes/defects.rs"})
-MERGE (create:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::create",kind:"function"})
-MERGE (get:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::get_by_id",kind:"function"})
-MERGE (list:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::list",kind:"function"})
-MERGE (transition:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::transition",kind:"function"})
-MERGE (verify:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::verify",kind:"function"})
+MERGE (owner_domain:File {path:"crates/domain-project/src/project_owner.rs"})
+MERGE (owner_adapter:File {path:"crates/star-pg-adapter/src/repository/project_owner.rs"})
+MERGE (create:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::create_defect",kind:"function"})
+MERGE (get:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::get_defect",kind:"function"})
+MERGE (list:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::list_defects",kind:"function"})
+MERGE (transition:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::transition_defect",kind:"function"})
+MERGE (verify:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::submit_verification",kind:"function"})
 MERGE (get_verifs:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::list_verifications",kind:"function"})
+MERGE (actor:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::actor_for_current_project",kind:"function"})
+MERGE (session_actor:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::actor_from_session",kind:"function"})
+MERGE (scope:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::require_project_scope",kind:"function"})
+MERGE (mapper:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::map_project_owner_error",kind:"function"})
+MERGE (unavailable:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::project_owner_unavailable",kind:"function"})
+MERGE (write_fence:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::project_owner_write_fence_unavailable",kind:"function"})
+MERGE (owner_error:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerPortError",kind:"enum"})
+MERGE (owner_method:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::PgProjectOwnerRepository.authorize_current",kind:"method"})
+MERGE (project_id:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::DefectService.project_id_for_defect",kind:"method"})
+MERGE (owner_factory:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::DefectService.project_owner",kind:"method"})
+MERGE (tests:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::project_owner_error_tests",kind:"module"})
+MERGE (unavailable_test:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::project_owner_error_tests.unavailable_owner_facts_fail_closed_as_retryable_service_unavailability",kind:"function"})
+MERGE (invalid_test:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::project_owner_error_tests.invalid_owner_facts_fail_closed_as_service_unavailability",kind:"function"})
+MERGE (bootstrap_test:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::project_owner_error_tests.bootstrap_required_is_distinct_and_fail_closed",kind:"function"})
+MERGE (write_fence_test:Symbol {id:"crates/star-api-rest/src/routes/defects.rs::project_owner_error_tests.defect_writes_fail_closed_without_a_resource_owner_fence",kind:"function"})
+MERGE (self)-[:IMPORTS]->(owner_domain)
+MERGE (self)-[:IMPORTS]->(owner_adapter)
 MERGE (self)-[:DEFINES]->(create)
 MERGE (self)-[:DEFINES]->(get)
 MERGE (self)-[:DEFINES]->(list)
 MERGE (self)-[:DEFINES]->(transition)
 MERGE (self)-[:DEFINES]->(verify)
 MERGE (self)-[:DEFINES]->(get_verifs)
+MERGE (self)-[:DEFINES]->(actor)
+MERGE (self)-[:DEFINES]->(session_actor)
+MERGE (self)-[:DEFINES]->(scope)
+MERGE (self)-[:DEFINES]->(mapper)
+MERGE (self)-[:DEFINES]->(unavailable)
+MERGE (self)-[:DEFINES]->(write_fence)
+MERGE (self)-[:DEFINES]->(project_id)
+MERGE (self)-[:DEFINES]->(owner_factory)
+MERGE (self)-[:DEFINES]->(tests)
+MERGE (tests)-[:DEFINES]->(unavailable_test)
+MERGE (tests)-[:DEFINES]->(invalid_test)
+MERGE (tests)-[:DEFINES]->(bootstrap_test)
+MERGE (tests)-[:DEFINES]->(write_fence_test)
+MERGE (create)-[:CALLS]->(actor)
+MERGE (get)-[:CALLS]->(project_id)
+MERGE (get)-[:CALLS]->(actor)
+MERGE (list)-[:CALLS]->(actor)
+MERGE (transition)-[:CALLS]->(project_id)
+MERGE (transition)-[:CALLS]->(actor)
+MERGE (verify)-[:CALLS]->(project_id)
+MERGE (verify)-[:CALLS]->(actor)
+MERGE (get_verifs)-[:CALLS]->(project_id)
+MERGE (get_verifs)-[:CALLS]->(actor)
+MERGE (actor)-[:CALLS]->(session_actor)
+MERGE (actor)-[:CALLS]->(scope)
+MERGE (actor)-[:CALLS]->(owner_factory)
+MERGE (actor)-[:CALLS]->(owner_method)
+MERGE (actor)-[:CALLS]->(mapper)
+MERGE (actor)-[:CALLS]->(write_fence)
+MERGE (mapper)-[:CALLS]->(unavailable)
+MERGE (mapper)-[:HANDLES]->(owner_error)
+MERGE (unavailable_test)-[:TESTS]->(mapper)
+MERGE (invalid_test)-[:TESTS]->(mapper)
+MERGE (bootstrap_test)-[:TESTS]->(mapper)
+MERGE (write_fence_test)-[:TESTS]->(write_fence)
 @endcypher
 */
 //! 缺陷管理 REST 路由 (per Phase C: defects.rs 接入 star-api-rest)
@@ -24,15 +78,19 @@ MERGE (self)-[:DEFINES]->(get_verifs)
 //! 当前实现: PG 适配器 + InMemory 降级（生产未接入 defects.rs 路由前为 501）。
 
 use axum::{
-    extract::{FromRequestParts, Path, Query, State},
-    http::{request::Parts, StatusCode},
-    response::{IntoResponse, Response},
     Json,
+    extract::{FromRequestParts, Path, Query, State},
+    http::{StatusCode, request::Parts},
+    response::{IntoResponse, Response},
 };
 use domain_defect::{
     ActorContext, CreateDefectCommand, Defect, DefectCommandPort, DefectError, DefectId,
     DefectListItem, DefectQueryPort, DefectVerification, InMemoryDefectService, PgDefectService,
     SubmitVerificationCommand, TransitionDefectCommand,
+};
+use domain_project::project_owner::{
+    ProjectOwnerAuthorizationQueryV1, ProjectOwnerCapabilityV1, ProjectOwnerCurrentnessPort,
+    ProjectOwnerPortError,
 };
 use serde::Deserialize;
 use serde::Serialize;
@@ -45,27 +103,77 @@ use crate::error::RestError;
 use crate::response::RestResponse;
 use serde_json::json;
 use sqlx::PgPool;
+use star_pg_adapter::repository::project_owner::PgProjectOwnerRepository;
 
 /// 缺陷服务（生产强制 PostgreSQL fail-closed；无库测试可显式使用 `in_memory_for_test`）
 #[derive(Clone)]
 pub struct DefectService {
     pg: Option<Arc<PgDefectService>>,
+    pg_pool: Option<PgPool>,
     memory: Option<Arc<InMemoryDefectService>>,
 }
 
 impl DefectService {
     /// 生产服务构造：仅允许连接 PostgreSQL；未配置连接池时 fail-closed 返回 503。
     pub fn new(pg_pool: Option<sqlx::PgPool>) -> Self {
-        let pg = pg_pool.map(|pool| Arc::new(PgDefectService::new(pool)));
-        Self { pg, memory: None }
+        let pg = pg_pool
+            .as_ref()
+            .map(|pool| Arc::new(PgDefectService::new(pool.clone())));
+        Self {
+            pg,
+            pg_pool,
+            memory: None,
+        }
     }
 
     /// 无数据库契约/单元测试专用构造：显式启用内存实现（`degraded=true`）。
     pub fn in_memory_for_test() -> Self {
         Self {
             pg: None,
+            pg_pool: None,
             memory: Some(Arc::new(InMemoryDefectService::new())),
         }
+    }
+
+    fn project_owner(&self) -> Result<PgProjectOwnerRepository, RestError> {
+        self.pg_pool
+            .as_ref()
+            .cloned()
+            .map(PgProjectOwnerRepository::new)
+            .ok_or_else(project_owner_unavailable)
+    }
+
+    async fn project_id_for_defect(
+        &self,
+        actor: &AuthUser,
+        defect_id: Uuid,
+    ) -> Result<Uuid, RestError> {
+        let pool = self
+            .pg_pool
+            .as_ref()
+            .ok_or_else(project_owner_unavailable)?;
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|_| project_owner_unavailable())?;
+        sqlx::query(
+            "SELECT set_config('app.tenant_id', $1, true), set_config('app.actor_id', $2, true)",
+        )
+        .bind(actor.tenant_id.to_string())
+        .bind(actor.user_id.to_string())
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| project_owner_unavailable())?;
+        let project_id = sqlx::query_scalar::<_, Uuid>(
+            "SELECT project_id FROM defect.work_items WHERE tenant_id = $1 AND defect_id = $2 AND deleted_at IS NULL",
+        )
+        .bind(actor.tenant_id)
+        .bind(defect_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| project_owner_unavailable())?;
+        tx.commit().await.map_err(|_| project_owner_unavailable())?;
+        project_id.ok_or_else(|| RestError::from(DefectError::NotFound("defect".to_owned())))
     }
 
     fn unavailable_error() -> RestError {
@@ -309,11 +417,8 @@ impl IntoResponse for NotAuthenticated {
 
 /// 已验证会话 → 领域 `ActorContext`。
 ///
-/// 身份、租户、角色、Project 归属**全部来自已验签的 claims**：
-/// - `user_id` / `tenant_id`：claims（nil 一律拒绝，INV-ACT-01）
-/// - `roles`：claims 角色列表（空则不赋予任何写能力）
-/// - `project_ids`：claims 的 issuer-verified project memberships
-///   （空集 → 非 tenant_admin 的 Project 访问一律被拒，per `domain-project` 语义）
+/// 身份与 tenant context 来自已验证会话；Project role 与归属必须由下方
+/// `actor_for_current_project` 每次从 canonical Project Owner 获取。
 fn actor_from_session(user: &AuthUser) -> Result<ActorContext, RestError> {
     if user.user_id.is_nil() || user.tenant_id.is_nil() {
         return Err(RestError::from(DefectError::PermissionDenied(
@@ -321,16 +426,96 @@ fn actor_from_session(user: &AuthUser) -> Result<ActorContext, RestError> {
         )));
     }
     let mut actor = ActorContext::new(user.user_id, user.tenant_id);
-    // ActorContext::new 默认带 "developer"；此处按 claims 重置为真实角色集合，
-    // 避免"未声明角色却拥有 developer 权限"。
-    actor.roles = user.roles.clone();
-    if actor.roles.is_empty() {
-        actor.roles = vec!["viewer".to_string()];
-    }
-    for project_id in &user.projects {
-        actor = actor.with_project(*project_id);
-    }
+    // JWT role and Project snapshots are identity hints only. The route adds one
+    // Project and its role only after a fresh canonical Project Owner query.
+    actor.roles = vec!["viewer".to_string()];
     Ok(actor)
+}
+
+async fn actor_for_current_project(
+    service: &DefectService,
+    user: &AuthUser,
+    project_id: Uuid,
+    capability: ProjectOwnerCapabilityV1,
+) -> Result<ActorContext, RestError> {
+    let mut actor = actor_from_session(user)?;
+    require_project_scope(user, capability)?;
+    if capability == ProjectOwnerCapabilityV1::ProjectWrite {
+        return Err(project_owner_write_fence_unavailable());
+    }
+    let query =
+        ProjectOwnerAuthorizationQueryV1::new(user.user_id, user.tenant_id, project_id, capability)
+            .map_err(|_| {
+                RestError::validation(
+                    "invalid Project Owner query",
+                    "Check actor, tenant and Project identifiers",
+                )
+            })?;
+    let receipt = service
+        .project_owner()?
+        .authorize_current(query)
+        .await
+        .map_err(map_project_owner_error)?;
+    if !receipt.authorizes(&query) {
+        return Err(RestError::from(DefectError::PermissionDenied(
+            "current Project Owner authorization is absent or revoked".to_owned(),
+        )));
+    }
+    let role = receipt.role().ok_or_else(project_owner_unavailable)?;
+    actor.roles = vec![role.as_str().to_owned()];
+    actor = actor.with_project(project_id);
+    Ok(actor)
+}
+
+fn require_project_scope(
+    user: &AuthUser,
+    capability: ProjectOwnerCapabilityV1,
+) -> Result<(), RestError> {
+    if user
+        .scope
+        .split_ascii_whitespace()
+        .any(|scope| scope == capability.as_str())
+    {
+        Ok(())
+    } else {
+        Err(RestError::from(DefectError::PermissionDenied(
+            "verified token lacks the requested Project scope".to_owned(),
+        )))
+    }
+}
+
+fn map_project_owner_error(error: ProjectOwnerPortError) -> RestError {
+    match error {
+        ProjectOwnerPortError::InvalidInput => RestError::validation(
+            "invalid Project Owner query",
+            "Check actor, tenant and Project identifiers",
+        ),
+        ProjectOwnerPortError::Unavailable | ProjectOwnerPortError::InvalidOwnerResult => {
+            project_owner_unavailable()
+        }
+        ProjectOwnerPortError::BootstrapRequired => RestError::service_unavailable(
+            "Project Owner bootstrap is required",
+            "A trusted Project inventory and authorization initialization has not been completed",
+        ),
+        ProjectOwnerPortError::StaleCursor => RestError::validation(
+            "stale Project Owner cursor",
+            "Restart member pagination after current authorization is verified",
+        ),
+    }
+}
+
+fn project_owner_unavailable() -> RestError {
+    RestError::service_unavailable(
+        "Project Owner currentness is unavailable",
+        "Retry after the canonical Project Owner read boundary is available",
+    )
+}
+
+fn project_owner_write_fence_unavailable() -> RestError {
+    RestError::service_unavailable(
+        "Project Owner currentness fence is unavailable",
+        "The Project authorization read cannot be serialized with this defect write",
+    )
 }
 
 /// 创建缺陷
@@ -339,7 +524,18 @@ pub async fn create_defect(
     VerifiedDefectActor(session): VerifiedDefectActor,
     Json(cmd): Json<CreateDefectCommand>,
 ) -> Result<Json<RestResponse<Defect>>, RestError> {
-    let actor = actor_from_session(&session)?;
+    if cmd.reporter_id != session.user_id {
+        return Err(RestError::from(DefectError::PermissionDenied(
+            "reporter identity must match the verified actor".to_owned(),
+        )));
+    }
+    let actor = actor_for_current_project(
+        &svc,
+        &session,
+        cmd.project_id,
+        ProjectOwnerCapabilityV1::ProjectWrite,
+    )
+    .await?;
     let defect = svc.create_defect_rest(cmd, &actor).await?;
     Ok(Json(RestResponse::ok(defect)))
 }
@@ -350,8 +546,17 @@ pub async fn get_defect(
     VerifiedDefectActor(session): VerifiedDefectActor,
     Path(id): Path<Uuid>,
 ) -> Result<Json<RestResponse<Defect>>, RestError> {
-    let actor = actor_from_session(&session)?;
-    let defect = svc.get_defect_rest(DefectId::from(id), &actor).await?;
+    require_project_scope(&session, ProjectOwnerCapabilityV1::ProjectRead)?;
+    let defect_id = DefectId::from(id);
+    let project_id = svc.project_id_for_defect(&session, id).await?;
+    let actor = actor_for_current_project(
+        &svc,
+        &session,
+        project_id,
+        ProjectOwnerCapabilityV1::ProjectRead,
+    )
+    .await?;
+    let defect = svc.get_defect_rest(defect_id, &actor).await?;
     Ok(Json(RestResponse::ok(defect)))
 }
 
@@ -403,7 +608,13 @@ pub async fn list_defects(
     VerifiedDefectActor(session): VerifiedDefectActor,
     Query(query): Query<ListDefectsQuery>,
 ) -> Result<Json<RestResponse<ListDefectsResponse>>, RestError> {
-    let actor = actor_from_session(&session)?;
+    let actor = actor_for_current_project(
+        &svc,
+        &session,
+        query.project_id,
+        ProjectOwnerCapabilityV1::ProjectRead,
+    )
+    .await?;
     let (items, total) = svc
         .list_defects_page_rest(
             query.project_id,
@@ -430,7 +641,15 @@ pub async fn transition_defect(
     Path(id): Path<Uuid>,
     Json(cmd): Json<TransitionDefectCommand>,
 ) -> Result<Json<RestResponse<Defect>>, RestError> {
-    let actor = actor_from_session(&session)?;
+    require_project_scope(&session, ProjectOwnerCapabilityV1::ProjectWrite)?;
+    let project_id = svc.project_id_for_defect(&session, id).await?;
+    let actor = actor_for_current_project(
+        &svc,
+        &session,
+        project_id,
+        ProjectOwnerCapabilityV1::ProjectWrite,
+    )
+    .await?;
     let defect = svc
         .transition_status_rest(DefectId::from(id), cmd, &actor)
         .await?;
@@ -444,7 +663,15 @@ pub async fn submit_verification(
     Path(id): Path<Uuid>,
     Json(cmd): Json<SubmitVerificationCommand>,
 ) -> Result<Json<RestResponse<(Defect, DefectVerification)>>, RestError> {
-    let actor = actor_from_session(&session)?;
+    require_project_scope(&session, ProjectOwnerCapabilityV1::ProjectWrite)?;
+    let project_id = svc.project_id_for_defect(&session, id).await?;
+    let actor = actor_for_current_project(
+        &svc,
+        &session,
+        project_id,
+        ProjectOwnerCapabilityV1::ProjectWrite,
+    )
+    .await?;
     let (defect, verification) = svc
         .submit_verification_rest(DefectId::from(id), cmd, &actor)
         .await?;
@@ -457,7 +684,15 @@ pub async fn list_verifications(
     VerifiedDefectActor(session): VerifiedDefectActor,
     Path(id): Path<Uuid>,
 ) -> Result<Json<RestResponse<Vec<DefectVerification>>>, RestError> {
-    let actor = actor_from_session(&session)?;
+    require_project_scope(&session, ProjectOwnerCapabilityV1::ProjectRead)?;
+    let project_id = svc.project_id_for_defect(&session, id).await?;
+    let actor = actor_for_current_project(
+        &svc,
+        &session,
+        project_id,
+        ProjectOwnerCapabilityV1::ProjectRead,
+    )
+    .await?;
     let items = svc
         .list_verifications_rest(DefectId::from(id), &actor)
         .await?;
@@ -509,4 +744,45 @@ pub fn router_with_verified_state() -> axum::Router {
 /// 用来验证生产 fail-closed 503 行为）。
 pub fn router_with_service_for_test(service: DefectService) -> axum::Router {
     build_routes(Arc::new(service))
+}
+
+#[cfg(test)]
+mod project_owner_error_tests {
+    use super::{
+        ProjectOwnerPortError, map_project_owner_error, project_owner_write_fence_unavailable,
+    };
+
+    #[test]
+    fn unavailable_owner_facts_fail_closed_as_retryable_service_unavailability() {
+        let error = map_project_owner_error(ProjectOwnerPortError::Unavailable);
+
+        assert_eq!(error.code, "SERVICE_UNAVAILABLE");
+        assert!(error.retriable);
+    }
+
+    #[test]
+    fn invalid_owner_facts_fail_closed_as_service_unavailability() {
+        let error = map_project_owner_error(ProjectOwnerPortError::InvalidOwnerResult);
+
+        assert_eq!(error.code, "SERVICE_UNAVAILABLE");
+        assert!(error.retriable);
+    }
+
+    #[test]
+    fn bootstrap_required_is_distinct_and_fail_closed() {
+        let error = map_project_owner_error(ProjectOwnerPortError::BootstrapRequired);
+
+        assert_eq!(error.code, "SERVICE_UNAVAILABLE");
+        assert!(error.retriable);
+        assert!(error.message.contains("bootstrap"));
+    }
+
+    #[test]
+    fn defect_writes_fail_closed_without_a_resource_owner_fence() {
+        let error = project_owner_write_fence_unavailable();
+
+        assert_eq!(error.code, "SERVICE_UNAVAILABLE");
+        assert!(error.retriable);
+        assert!(error.message.contains("fence"));
+    }
 }
