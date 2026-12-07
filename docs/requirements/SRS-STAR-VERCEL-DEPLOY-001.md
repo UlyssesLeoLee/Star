@@ -2,15 +2,15 @@
 
 > **2026-11-24 现行适用说明**：关于仓库配置的调查结论只适用于其原检查时点；当前存在 frontend/vercel.json，文件存在本身不证明部署、目标数据库或线上验收成功。 统合边界与状态说明见 [要件总索引](README.md)。
 
-> **STAR Vercel 部署需求说明 v0.6**
+> **STAR Vercel 部署需求说明 v0.10**
 >
-> - 状态: Requirements Baseline（Draft；生产 OAuth 候选源码在隔离 lane 编写；生产部署、Google Console 配置和线上验收仍 NOT_RUN）
+> - 状态: Requirements Baseline（Draft；生产 OAuth adapter 候选已落在隔离 lane；完整用户/租户生命周期、目标数据库/RLS、部署和线上验收仍 NOT_RUN）
 > - 目标阶段: 生产 Google OAuth 增量；仅在 VCD-2、Owner/DB/RLS 与环境隔离门通过后启用 Rust auth adapter
 > - 核心语言: TypeScript (前端) + Rust (后端)
 > - 核心运行时: Next.js 16 App Router (前端) + 可选 Vercel Rust Runtime Beta (HTTP adapter, Phase 2 候选)
 > - 范围拍板: 2026-10-24 用户拍板 — **① 分阶段** (先前端上 Vercel, 再把 Rust 控制面搬上去) + 落档本 SRS 正式文档
 > - 上游: `AGENTS.md` (守门 #1-#17 + 守门派生 v1-v26) / `docs/requirements/SRS-STAR-CLI-001.md` v1.0 (SRS 模板) / `docs/requirements/SRS-STAR-OPS-001.md` v0.1 (IPA 章节映射范式) / `docs/deployment/BFF-DEPLOYMENT-001.md` v0.1 (既有 BFF 部署资产) / `docs/automation-design.md` v2.64 (守门 #19 适用范围判定)
-> - 下游: `BD-STAR-VERCEL-DEPLOY-001.md` v0.5、`DD-STAR-VERCEL-DEPLOY-001.md` v0.5、`TD-STAR-VERCEL-DEPLOY-001.md` v0.6；部署门仍由总 WBS 跟踪
+> - 下游: BD-STAR-VERCEL-DEPLOY-001.md v0.9、DD-STAR-VERCEL-DEPLOY-001.md v0.9、TD-STAR-VERCEL-DEPLOY-001.md v0.10；部署门仍由总 WBS 跟踪
 > - 修订人: Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手**审核**
 > - 审批: 架构师 (Mavis 接手 agent per DEC-008)
 > - 日期: 2026-12-07
@@ -19,7 +19,7 @@
 
 ## §0 文档目的
 
-本文档定义 STAR 项目（`D:/Star`）**部署到 Vercel** 的软件需求规格，覆盖 (a) 部署平面切分与范围边界 (b) 平台能力基线 (c) 可执行需求条目 FR-VC-001..FR-VC-022 (d) 非功能需求 NFR-VC-01..NFR-VC-08 (e) 降级与 fail-closed 矩阵 (f) 验收标准 AC-VC-001..AC-VC-014 (g) 已知缺口与待验证项。
+本文档定义 STAR 项目（`D:/Star`）**部署到 Vercel** 的软件需求规格，覆盖 (a) 部署平面切分与范围边界 (b) 平台能力基线 (c) 可执行需求条目 FR-VC-001..FR-VC-023 (d) 非功能需求 NFR-VC-01..NFR-VC-08 (e) 降级与 fail-closed 矩阵 (f) 验收标准 AC-VC-001..AC-VC-015 (g) 已知缺口与待验证项。
 
 **触发**（per 2026-10-24 用户提问「如果我都想把这个项目部署在 vercel 你认为修改用的要件定义是什么样的？」+ 拍板 `ask_36f7d8462d9773f241c35533`）：范围 = ① 分阶段，落档 = `docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md`。
 
@@ -61,10 +61,11 @@
 ### §0.1 生产 Google OAuth 增量目标（2026-12-07）
 
 - 目标生产站点：https://star-ca.vercel.app/。Google Identity Services 使用现有浏览器 popup/credential 流程；浏览器只向同源 /api/v1/auth/* 发送 Google ID token。
-- 服务端复用 crates/star-api-rest/src/auth/google.rs 与 PgGoogleTenantAuthRepository；Rust Owner 校验 Google ID token、创建/解析个人租户成员关系并签发 Star JWT。不得在 Next.js/TypeScript 复制身份或授权逻辑。
+- 服务端复用 crates/star-api-rest/src/auth/google.rs 与 PgGoogleTenantAuthRepository；现有路由覆盖个人租户、活动成员列表/切换、团队 tenant 与邀请/撤权。代码存在不等于目标 PostgreSQL、Owner currentness、RLS 或完整浏览器流程已验收；生产开放还须通过 AC-GTA-01..13 与 AC-VC-015。不得在 Next.js/TypeScript 复制身份或授权逻辑。
 - Vercel 前端 Production 使用 NEXT_PUBLIC_GOOGLE_CLIENT_ID；Rust auth Project 使用同一值的服务端 GOOGLE_CLIENT_ID。GIS ID-token 流程不需要在浏览器或仓库保存 client secret。
 - Rust auth Project 只能用专用 STAR_AUTH_DATABASE_URL、与 Star API 当前契约一致的 JWT 密钥/issuer/audience。部署函数不执行迁移；Preview 不得共享 Production 数据库凭据或 JWT 私钥。
-- Google Cloud Console 必须将 https://star-ca.vercel.app 精确加入 Authorized JavaScript origins。当前代码、Vercel env、目标数据库/RLS 权限与 Console origin 均未完成生产验证；本增量不代表已上线。
+- `STAR_GOOGLE_OAUTH_ENABLED` 默认关闭；仅服务端精确设置为 `true` 才 mount 独立 auth function 的 Google auth/admin routes，缺失、false 或非法值时该 function 除 healthz 外均返回 503 且不连接 DB。通用 Star API 走独立 upstream，不受此开关保护；tenant-backed 路径必须由各 canonical Owner 当前授权校验独立保护。AC-VC-014/015 与完整 owner/scope/lifecycle/route 门通过前 Production OAuth 与 tenant 数据访问必须保持关闭。
+- 用户于 2026-12-07 明确说明 https://star-ca.vercel.app 已填入目标 Web client 的 Authorized JavaScript origins。本轮未取得 Console 当前配置页的独立证据，因此 T-051 仍 NOT_RUN；只读核对若已精确匹配则不再修改。
 
 ## §1 章节映射
 
@@ -74,11 +75,11 @@
 |---|---|---|---|
 | §2 | 业务目标与平台约束基线 | ✅ | 2026-10-24 实测 + Vercel 官方文档检索 |
 | §3 | 范围与边界（平面切分 / 两阶段 / 排除清单） | ✅ | 用户拍板 ① 分阶段 |
-| §4 | FR 列表（FR-VC-001..022） | ⬜ | 隔离 lane 已添加候选实现；线上部署、Rust runtime、Owner/RLS 与 OAuth origin 仍待验证 |
+| §4 | FR 列表（FR-VC-001..023） | ⬜ | 隔离 lane 已添加候选实现；线上部署、Rust runtime、Owner/RLS 与完整租户隔离仍待验证 |
 | §5 | NFR（NFR-VC-01..08） | ⬜ | 数值已由平台限额反推定档 |
 | §6 | 降级与 fail-closed 矩阵 | ⬜ | 随 Phase 1 实施 |
-| §7 | 验收（AC-VC-001..014） | ⬜ | 全部未开始 |
-| §8 | 已知缺口与待验证项（GAP-01..12） | ⛔ | 12 项待验证, 不得当已实现 |
+| §7 | 验收（AC-VC-001..015） | ⬜ | 全部未开始 |
+| §8 | 已知缺口与待验证项（GAP-01..13） | ⛔ | 13 项待验证, 不得当已实现 |
 | §9 | 风险与依赖（R-01..R-08） | ✅ | 风险识别完成 |
 | §10 | 角色与责任 + 签字栏 | ✅ | Mavis 接手审核 |
 
@@ -204,7 +205,8 @@ Phase 1 的「同源 BFF 改造」是 Phase 2 的前置件, 两阶段复用同�
 
 | ID | 需求 | 阶段 | 验收方式 | 状态 |
 |---|---|---|---|---|
-| FR-VC-022 | 在 https://star-ca.vercel.app/ 提供 Google Identity Services 登录；前端同源调用现有 Rust Google identity owner；Rust function 仅复用既有验证、个人租户成员关系与 Star JWT 签发逻辑。Production 与 Preview 凭据/数据库隔离，缺少上游、Owner、RLS、JWT 或 OAuth origin 配置时 fail closed；不在客户端暴露密钥。 | P2 条件实施 | AC-VC-014 与 VCD-2、Owner/DB/RLS、Preview 隔离门 | OPEN |
+| FR-VC-022 | 在 https://star-ca.vercel.app/ 提供 Google Identity Services 登录；浏览器只调用同源 Rust Identity/Tenant Owner，不复制身份或授权规则。Owner 以已验证的 Google issuer+sub 解析稳定 Star user，首次登录幂等创建个人 tenant 与 owner membership，tenant 选择和 Star session 均以服务端当前 membership 为准；Production/Preview 使用彼此独立的数据库身份/branch、roles、credentials、Google clients 与 JWT keys/issuer/audience。服务端 `STAR_GOOGLE_OAUTH_ENABLED` 仅在精确值 `true` 时 mount auth function routes；缺失/false/非法值时仅对送达该 function 的请求提供 healthz/503 且不连 DB。该开关不拦截 Next.js 通用 Star API upstream；tenant-backed API 由各资源 Owner 独立校验当前 actor/session/tenant 授权。缺失配置/Owner/currentness 时 fail closed；生产启用还依赖 FR-VC-023。 | P2 条件实施 | AC-VC-014/015、VCD-2、Owner/DB/RLS 与 Preview 隔离门 | OPEN |
+| FR-VC-023 | Production 用户/租户发布门须以当前代码和数据库为依据盘点全部用户、actor、tenant 及关联产品数据面。清单须覆盖 Identity/Tenant/Membership/Invitation/Session/Platform Grant、Project/Repository、Lane/Worktree/Branch/Task/Run/Runtime、Agent/Harness/CLI/GUI/VM、Memory/Context、Canvas/Workflow/协作、Team/Settings/Plugin/MCP/Integration、Secrets/API Keys、文件/附件/制品/日志、通知、搜索/索引、缓存、异步消费者、事件/outbox/realtime、导入导出、BI、备份/恢复。逐项登记 canonical owner、有效主体和 scope（actor/tenant/project/lane/worktree/task/run/runtime/platform）、当前授权凭据/复验点、W/T/M、读写/列举/搜索/传输入口、对象键/索引/缓存/消息路径、撤权传播、审计/retention 与负向测试。清单须与代码路由、owner crate、数据库目录/迁移/role/grant/RLS、对象存储与异步处理面交叉核对；未知或未归属的数据面阻断发布。Production role 最小授权且非 superuser/BYPASSRLS；适用的 Master/Transaction 表 FORCE RLS，Work 表具备 retention；事务内使用可信 `SET LOCAL`；跨域 FK/缓存/事件/导出/恢复不得泄漏其他 actor 或 tenant 数据。user-global Memory/Context 归 actor 所有，home tenant 仅作 RLS 锚点，每次访问与转移仍按 actor 和源/目标 owner 当前授权及 consent 裁决。Tenant membership 不授予 Project/Repository/Lane/Run/Runtime 权限；未定义、未实现或没有 owner 的生命周期/API 必须保持未暴露、fail-closed。还须逐项验证 Next.js rewrite 与 Vercel function route 的实际分派：`STAR_GOOGLE_OAUTH_ENABLED` 只控制送达 auth function 的认证路由，不替代 Star API 各资源 Owner 的当前授权；任何 tenant 数据入口都必须由其 Owner 独立拒绝缺失/陈旧/撤销的会话与 scope。 | P2 发布门 | AC-VC-015、AC-GTA-01..13、T-057..T-070；100% owner/scope/route reconciliation 与目标 DB/RLS 证明 | OPEN |
 
 ## §5 NFR
 
@@ -229,7 +231,9 @@ Phase 1 的「同源 BFF 改造」是 Phase 2 的前置件, 两阶段复用同�
 | 平台不可用 / 函数超时 | 明确错误态 + 可重试语义 | 伪装成功 / 半写状态 | FR-VC-003 |
 | build-time env 缺失 | **构建失败** | 静默回落 mock 模式 | FR-VC-005 |
 | 连接池下 RLS 租户上下文 | 事务级 `SET LOCAL` | 会话级 `SET`（会串号） | FR-VC-010 |
+| OAuth 未获发布门证据或开关缺失/非法 | Auth function 仅 healthz 可用，已映射到该 function 的 auth/admin 请求返回 503，且不连接数据库；tenant-backed Star API 由各自 Owner 独立 fail closed，不能假设该 function 的开关会拦截通用 `/api/v1/*` | 通过其他 upstream 暴露租户数据、把 auth 开关当全站授权门 | FR-VC-022, FR-VC-023 |
 | Schedule 触发时权限已撤销 | fail closed + 审计记录 | 继续执行 | FR-VC-014 |
+| 用户或 tenant scope 缺失/陈旧、Owner 不可用、跨域资源 owner 无当前授权 | fail closed；不读写数据、不签发/刷新 session，保留可审计阻断原因 | FR-VC-022, FR-VC-023 |
 | 执行面离线 | 呈现「执行面不可达」 | 假装执行成功 / 回填假结果 | FR-VC-015, FR-VC-016 |
 | 迁移在函数内被触发 | 拒绝 | 函数内执行 DDL | FR-VC-011 |
 
@@ -259,7 +263,8 @@ Phase 1 的「同源 BFF 改造」是 Phase 2 的前置件, 两阶段复用同�
 
 | ID | 验收标准 | 验收方式 | 阶段 | 状态 |
 |---|---|---|---|---|
-| AC-VC-014 | Production origin 已获 Google Console 授权；部署后的 GIS 登录经 Star Rust owner 验证 ID token、返回个人租户 Star session，/api/v1/auth/me 复验当前成员关系；错误 token、错误 audience、缺失配置或 owner 不可用时拒绝；Preview 不可访问 Production 凭据/数据。 | Console 配置记录、部署 ID、脱敏请求/响应、owner/RLS 负向证据 | P2 | NOT_RUN |
+| AC-VC-014 | 激活前只读确认授权 Google Web client 精确包含 Production origin https://star-ca.vercel.app；GIS token 验证、issuer+sub 稳定 user 映射、个人 tenant 幂等创建、owner membership 与 /api/v1/auth/me currentness 流程须在隔离 Preview/验收环境通过，使用该环境独立 Google client、数据库身份/branch、role 与 JWT key。无效 token/config/Owner 不可用时拒绝；Production `STAR_GOOGLE_OAUTH_ENABLED` 缺失/false 时 auth function 上已映射的 auth/admin 路径返回 503；此开关不代表通用 Star API 已关闭。Production OAuth 登录与 tenant-backed 数据 API 在 AC-VC-014/015 通过前保持关闭，后者必须由各自 Owner 当前授权独立保护。 | Console 客户端 origin 只读证据、Preview/验收 deployment ID、独立 DB/role/JWT 配置 fingerprint、脱敏请求/响应、Owner transaction 证据、Production route-deny 证据 | P2 | NOT_RUN |
+| AC-VC-015 | 完整用户/租户生命周期与全产品数据隔离通过预激活发布验收：AC-GTA-01..13 全部 PASS，T-068 生命周期转移清单、T-069 全系统 owner/scope 清单和 T-070 实际 route-dispatch 矩阵无未知/未归属项；每条受支持转移/API 都有当前授权、持久事实、撤权/故障/重试及审计证据，未定义或未实现能力不可访问。清单覆盖 FR-VC-023 列明的所有域与存储/传输面，并由源码、路由、数据库目录/迁移/grants/RLS、对象/索引/消费者/缓存/事件/备份交叉核对。匹配 Production migration fingerprint/schema/grant/RLS 的隔离验收数据库使用真实 least-privilege、非 superuser/非 BYPASSRLS app role 完成跨 actor/tenant CRUD/FK、连接池交替、对象/查询/API/异步路径负向探测。Production 只做 catalog/config 只读和显式回滚探针，不留下 synthetic identity/tenant/member 或业务写入。Project Owner 与 Tenant ACL 分离；actor-global Memory/Context 在 personal/home-tenant 锚点下仍只按 actor 当前授权访问；Preview/Production DB 身份、应用角色/凭据、Google client、JWT keys/issuer/audience 相互独立且跨环境 token/访问被拒绝；遗留身份未知映射 fail closed。Production OAuth 与 tenant-backed API 保持关闭，直至所有证据 PASS 并记录显式启用审核。 | AC-GTA 测试报告、T-068/T-070 生命周期与全系统/路由清单、migration/schema/grant/RLS fingerprint、隔离 DB 与 app-role 证据、Project/Memory/Context 与所有产品域负向记录、迁移/审计/Preview 隔离/Production deny 证据 | P2 | NOT_RUN |
 
 ## §8 已知缺口与待验证项
 
@@ -279,7 +284,8 @@ Phase 1 的「同源 BFF 改造」是 Phase 2 的前置件, 两阶段复用同�
 
 ---
 
-| GAP-12 | Production OAuth 当前无法启用：目标 origin 未在截图所示授权列表中；Production 前端缺少 Google Client ID 与 auth API origin；独立 auth runtime、STAR_AUTH_DATABASE_URL、JWT key pair/issuer/audience、owner migrations/grants/RLS 与 Production/Preview 数据隔离未验证。 | 不能安全接受登录或签发可被目标 API 接受的 session。 | 完成 Console origin、独立 Rust Project/VCD-2、Owner/DB/RLS/密钥与 Preview 隔离验证后，按 AC-VC-014 实测；未经证明不得打开登录按钮。 | OPEN |
+| GAP-12 | Production OAuth 当前无法启用：Production 前端缺少 Google Client ID 与 auth API origin；独立 auth runtime、STAR_AUTH_DATABASE_URL、JWT key pair/issuer/audience、Owner migrations/grants/RLS 与 Production/Preview 数据隔离未验证。用户称 Google Console origin 已配置，但本轮未独立核验。 | 不能安全接受登录或签发可被目标 API 接受的 session。 | 完成 VCD-2、Owner/DB/RLS/密钥与 Preview 隔离验证，并只读确认 Console origin 后按 AC-VC-014 实测；不得重复修改已匹配的 origin。 | OPEN |
+| GAP-13 | 完整多用户/多租户生命周期及跨产品数据隔离没有验收证据；AC-GTA-01..13、生命周期转移清单、跨 owner API、完整数据库与非数据库数据面清单、route dispatch、current authorization、RLS/grants、Project owner、actor-global Memory/Context、异步/缓存/事件/对象/搜索/导出/备份、迁移、Preview/Production 隔离与生产 fail-closed 均未完成。Project Owner canonical currentness、目标数据库 app-role grants、真实路由与 browser evidence 仍 OPEN/NOT_RUN。 | 未归属或未覆盖的接口和数据面可能绕过授权、泄漏跨 actor/tenant 数据，或在撤权后继续访问。 | 完成 T-057..T-070 与 AC-VC-015；隔离验收 DB、源码到存储面和 route map 的 100% reconciliation、目标 Production 只读/回滚探针、真实 Preview 浏览器证据及 owner currentness/grants 证明必须齐全。任何未知/遗漏、seed/mock 成功、缺授权 receipt、开关意外启用或持久化测试污染均保持 Production OAuth/tenant 数据访问关闭。 | OPEN |
 
 ## §9 风险与依赖
 
@@ -362,3 +368,7 @@ Phase 1 的「同源 BFF 改造」是 Phase 2 的前置件, 两阶段复用同�
 | **v0.4** | **2026-10-24** | **Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核** | **纠正 v0.3 的平台快照：通用 Functions WebSocket 已于 2026-10-20 GA；Rust Runtime 仍为 Beta，专属 feature 表为空且没有 WebSocket 项，Rust 能力继续保持未确认。补充官方 GA 公告与现行 WebSocket 文档引用；VCD-0 兼容性审查报告确认候选设计只能选择性吸收，未批准的第二 Owner/数据库/worker/scheduler/VM 执行拓扑仍排除。部署、账户、Rust runtime 与生产能力均未验证，实施状态仍为 0。** | **2026-10-24 当前官方 Vercel 文档复核及 VCD-0 basic/ADR、detailed、test 兼容性审查。** |
 | **v0.5** | **2026-12-07** | **Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核** | 增加生产域 https://star-ca.vercel.app/ 的 Google GIS OAuth 要件、FR-VC-022/AC-VC-014/GAP-12 与 fail-closed 门；明确复用现有 Rust identity owner、独立 auth runtime/DB/JWT 配置以及 Preview 隔离。无远端环境变更或生产验收声明。 | 用户明确目标为目前生产 Vercel URL；对现有部署与后端配置进行只读核对 |
 | **v0.6** | **2026-12-07** | **Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核** | 记录隔离 lane 中的候选实现状态，修正当前 FR/GAP 章节矩阵，并保持 Production OAuth、部署及线上验收为 NOT_RUN；同步下游设计版本。 | 本地 Cargo 依赖审查与设计追踪同步 |
+| **v0.7** | **2026-12-07** | **Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核** | 将生产 OAuth 上线门扩展为完整用户/租户生命周期和跨域隔离：新增 FR-VC-023、AC-VC-015、GAP-13；要求 AC-GTA-01..13、全部用户/租户数据表 scope/RLS、Project Owner 分离、actor-global Memory/Context、迁移与 Preview/Production 隔离通过。用户称 origin 已配置，保留只读复核，未声明通过。 | 用户要求 OAuth 门禁覆盖完整用户租户体系并确保隔离 |
+| **v0.8** | **2026-12-07** | **Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核** | 将 AC-VC-014/015 定义为预激活门：完整身份/tenant 流程在隔离验收环境验证，Production 保持 fail-closed，目标 DB 仅只读/回滚探针；扩充 actor/tenant 所有数据面的隔离覆盖。所有验收仍 NOT_RUN。 | 明确门禁需覆盖完整用户租户管理体系并确保生产隔离 |
+| **v0.9** | **2026-12-07** | **Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核** | 将生产门升级为全系统域清单和生命周期转移清单，明确从 owner crate、route、DB/migration/grant/RLS、对象、索引、异步、缓存、事件和备份核验 100% 覆盖；未定义或未实现的能力不得暴露；新增 T-068/T-069，所有验收仍 NOT_RUN。 | 用户要求门禁对应完整用户租户体系并保证全部产品域隔离 |
+| **v0.10** | **2026-12-07** | **Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核** | 修正 OAuth function 开关与通用 Star API rewrite 的边界，要求每个 tenant-backed API 由资源 Owner 独立复验当前授权；新增 T-070 实测 route dispatch 门并修正 GAP 数量。所有验收仍 NOT_RUN。 | 独立审查发现 Vercel rewrite 会将通用 API 发往 Star API，Axum fallback 单测不能证明部署路由拒绝 |

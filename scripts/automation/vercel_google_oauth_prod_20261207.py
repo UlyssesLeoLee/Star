@@ -1,4 +1,4 @@
-# @cypher schema=1 source_sha256=b1ad6fcf86b3a66e988ce2518e3f9be9c4899e5895f01fb27fc026a24a9f2c2a
+# @cypher schema=1 source_sha256=761ec475f37ea40b6d16b9e19e1a2178020c5cd225feff30ca3b199c455fb75f
 # MERGE (self:File {path:"scripts/automation/vercel_google_oauth_prod_20261207.py"})
 # MERGE (main:Symbol {id:"scripts/automation/vercel_google_oauth_prod_20261207.py::main",kind:"function"})
 # MERGE (replace:Symbol {id:"scripts/automation/vercel_google_oauth_prod_20261207.py::replace_once",kind:"function"})
@@ -24,17 +24,27 @@
 # MERGE (main)-[:CALLS]->(dedupe)
 # MERGE (main)-[:CALLS]->(encode)
 # @endcypher
-"""Prepare the production Google OAuth adapter and synchronized deployment docs.
+"""One-shot migration for the pre-OAuth Vercel document baseline.
 
-The script is deterministic and changes only paths registered to this lane.
+This script only applies to the registered v0.5/v0.4 baseline and refuses to
+write after those documents advance. It is a historical migration helper, not
+a validator or updater for the current document set.
 """
 from __future__ import annotations
 
 from pathlib import Path
 import re
+import sys
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+EXPECTED_BASELINE_HEADERS = {
+    "docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md": "STAR Vercel 部署需求说明 v0.5",
+    "docs/basic-design/vercel/BD-STAR-VERCEL-DEPLOY-001.md": "STAR Vercel 部署基本设计 v0.4",
+    "docs/detailed-design/vercel/DD-STAR-VERCEL-DEPLOY-001.md": "STAR Vercel 部署详细设计 v0.4",
+    "docs/test-design/vercel/TD-STAR-VERCEL-DEPLOY-001.md": "STAR Vercel 部署测试设计 v0.5",
+}
 
 
 def replace_once(text: str, old: str, new: str, label: str) -> str:
@@ -108,6 +118,16 @@ def encode_like(path: Path, text: str) -> bytes:
 
 
 def main() -> int:
+    for relative_path, expected_header in EXPECTED_BASELINE_HEADERS.items():
+        baseline_path = ROOT / relative_path
+        if not baseline_path.is_file() or expected_header not in read_text(baseline_path):
+            print(
+                "Refusing to write: the registered pre-OAuth document baseline "
+                f"has advanced or changed at {relative_path}; no files changed.",
+                file=sys.stderr,
+            )
+            return 2
+
     updates: dict[Path, str] = {}
 
     srs_path = ROOT / "docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md"
