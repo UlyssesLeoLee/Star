@@ -1,22 +1,52 @@
 /*
-@cypher schema=1 source_sha256=3130a3d20ac8b249f9f73697dc5a069a05f1bf770491ef89e6734e4c88519ac4
+@cypher schema=1 source_sha256=3219928d8fa9b889c900fcca0f24a7eeebcf7bd6809705aa98a0e71af7172f99
 MERGE (self:File {path:"frontend/src/lib/auth.ts"})
 MERGE (decodeJwt:Symbol {id:"frontend/src/lib/auth.ts::decodeJwtPayload",kind:"function"})
 MERGE (getSession:Symbol {id:"frontend/src/lib/auth.ts::getSession",kind:"function"})
 MERGE (setSessionToken:Symbol {id:"frontend/src/lib/auth.ts::setSessionToken",kind:"function"})
 MERGE (clearSession:Symbol {id:"frontend/src/lib/auth.ts::clearSession",kind:"function"})
+MERGE (dispatchSessionChanged:Symbol {id:"frontend/src/lib/auth.ts::dispatchSessionChanged",kind:"function"})
+MERGE (subscribeSessionChanges:Symbol {id:"frontend/src/lib/auth.ts::subscribeToAuthSessionChanges",kind:"function"})
 MERGE (api:Symbol {id:"frontend/src/lib/auth.ts::authApi",kind:"module"})
 MERGE (self)-[:DEFINES]->(decodeJwt)
 MERGE (self)-[:DEFINES]->(getSession)
 MERGE (self)-[:DEFINES]->(setSessionToken)
 MERGE (self)-[:DEFINES]->(clearSession)
+MERGE (self)-[:DEFINES]->(dispatchSessionChanged)
+MERGE (self)-[:DEFINES]->(subscribeSessionChanges)
 MERGE (self)-[:DEFINES]->(api)
+MERGE (getSession)-[:CALLS]->(clearSession)
+MERGE (setSessionToken)-[:CALLS]->(dispatchSessionChanged)
+MERGE (clearSession)-[:CALLS]->(dispatchSessionChanged)
 @endcypher
 */
 // Google 登录客户端 (per 2026-11-11 用户发令)
 // 本地 JWT 存储 + claims 解码 (客户端只读解码, 验签由后端负责) + API 调用。
 
 const TOKEN_KEY = "star.access_token";
+const SESSION_CHANGED_EVENT = "star.auth.session.changed";
+
+function dispatchSessionChanged(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SESSION_CHANGED_EVENT));
+  }
+}
+
+export function subscribeToAuthSessionChanges(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => undefined;
+
+  const onStorage = (event: StorageEvent) => {
+    if (event.storageArea === window.localStorage && (event.key === TOKEN_KEY || event.key === null)) {
+      listener();
+    }
+  };
+  window.addEventListener(SESSION_CHANGED_EVENT, listener);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(SESSION_CHANGED_EVENT, listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
 
 export interface StarJwtPayload {
   sub: string;
@@ -65,7 +95,7 @@ export function getSession(): StarSession | null {
   const payload = decodeJwtPayload(token);
   if (!payload) return null;
   if (payload.exp * 1000 < Date.now()) {
-    window.localStorage.removeItem(TOKEN_KEY);
+    clearSession();
     return null;
   }
   return {
@@ -79,11 +109,15 @@ export function setSessionToken(token: string): StarSession | null {
   const payload = decodeJwtPayload(token);
   if (!payload) return null;
   window.localStorage.setItem(TOKEN_KEY, token);
+  dispatchSessionChanged();
   return { token, payload, isAdmin: payload.platform_operator === true };
 }
 
 export function clearSession(): void {
+  if (typeof window === "undefined") return;
+  if (window.localStorage.getItem(TOKEN_KEY) === null) return;
   window.localStorage.removeItem(TOKEN_KEY);
+  dispatchSessionChanged();
 }
 
 /** 后端同源调用 (next.config.js rewrites /api/v1/* → 本地 8081; Vercel 上后端不可达时 502, UI 优雅降级)。 */

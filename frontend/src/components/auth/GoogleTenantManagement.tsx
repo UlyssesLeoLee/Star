@@ -1,20 +1,66 @@
 /*
-@cypher schema=1 source_sha256=ede1307f49d9e91db51ed558fa48d4bce07a1a85cc0cce515b1a60e1b5aed54b
+@cypher schema=1 source_sha256=a26df8a3802e480da8231629f8fbd072aaff8a0c936eb8e65525f24701871d1d
 MERGE (self:File {path:"frontend/src/components/auth/GoogleTenantManagement.tsx"})
 MERGE (component:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::GoogleTenantManagement",kind:"component"})
+MERGE (clearTenantData:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::clearTenantData",kind:"function"})
+MERGE (sessionIsCurrent:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::sessionIsCurrent",kind:"function"})
+MERGE (load:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::load",kind:"function"})
+MERGE (handleSessionChange:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::handleSessionChange",kind:"function"})
+MERGE (createInvitation:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::createInvitation",kind:"function"})
+MERGE (copyInvitation:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::copyInvitation",kind:"function"})
+MERGE (revokeInvitation:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::revokeInvitation",kind:"function"})
+MERGE (revokeMember:Symbol {id:"frontend/src/components/auth/GoogleTenantManagement.tsx::revokeMember",kind:"function"})
+MERGE (auth:File {path:"frontend/src/lib/auth.ts"})
+MERGE (getSession:Symbol {id:"frontend/src/lib/auth.ts::getSession",kind:"function"})
+MERGE (subscribeSession:Symbol {id:"frontend/src/lib/auth.ts::subscribeToAuthSessionChanges",kind:"function"})
+MERGE (authApi:Symbol {id:"frontend/src/lib/auth.ts::authApi",kind:"module"})
 MERGE (self)-[:DEFINES]->(component)
+MERGE (self)-[:DEFINES]->(clearTenantData)
+MERGE (self)-[:DEFINES]->(sessionIsCurrent)
+MERGE (self)-[:DEFINES]->(load)
+MERGE (self)-[:DEFINES]->(handleSessionChange)
+MERGE (self)-[:DEFINES]->(createInvitation)
+MERGE (self)-[:DEFINES]->(copyInvitation)
+MERGE (self)-[:DEFINES]->(revokeInvitation)
+MERGE (self)-[:DEFINES]->(revokeMember)
+MERGE (self)-[:IMPORTS]->(auth)
+MERGE (component)-[:CALLS]->(load)
+MERGE (component)-[:CALLS]->(handleSessionChange)
+MERGE (load)-[:CALLS]->(clearTenantData)
+MERGE (load)-[:CALLS]->(sessionIsCurrent)
+MERGE (load)-[:CALLS]->(getSession)
+MERGE (load)-[:CALLS]->(authApi)
+MERGE (handleSessionChange)-[:CALLS]->(clearTenantData)
+MERGE (handleSessionChange)-[:CALLS]->(load)
+MERGE (createInvitation)-[:CALLS]->(getSession)
+MERGE (createInvitation)-[:CALLS]->(authApi)
+MERGE (createInvitation)-[:CALLS]->(sessionIsCurrent)
+MERGE (createInvitation)-[:CALLS]->(load)
+MERGE (copyInvitation)-[:CALLS]->(getSession)
+MERGE (copyInvitation)-[:CALLS]->(sessionIsCurrent)
+MERGE (revokeInvitation)-[:CALLS]->(getSession)
+MERGE (revokeInvitation)-[:CALLS]->(authApi)
+MERGE (revokeInvitation)-[:CALLS]->(sessionIsCurrent)
+MERGE (revokeInvitation)-[:CALLS]->(load)
+MERGE (revokeMember)-[:CALLS]->(getSession)
+MERGE (revokeMember)-[:CALLS]->(authApi)
+MERGE (revokeMember)-[:CALLS]->(sessionIsCurrent)
+MERGE (revokeMember)-[:CALLS]->(load)
+MERGE (component)-[:CALLS]->(subscribeSession)
 @endcypher
 */
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Copy, Mail, RefreshCw, UserMinus, UserPlus } from "lucide-react";
 
 import {
   authApi,
   getSession,
+  subscribeToAuthSessionChanges,
   type GoogleTenantInvitation,
   type GoogleTenantMembership,
+  type StarSession,
 } from "@/lib/auth";
 
 export function GoogleTenantManagement() {
@@ -27,31 +73,58 @@ export function GoogleTenantManagement() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const sessionGeneration = useRef(0);
+  const loadGeneration = useRef(0);
+
+  const clearTenantData = useCallback(() => {
+    setActive(null);
+    setMembers([]);
+    setInvitations([]);
+    setOneTimeLink("");
+    setNotice(null);
+    setError(null);
+  }, []);
+
+  const sessionIsCurrent = useCallback((session: StarSession | null, generation: number) => {
+    if (!session || sessionGeneration.current !== generation) return false;
+    const current = getSession();
+    return current?.token === session.token &&
+      current.payload.user_id === session.payload.user_id &&
+      current.payload.tenant_id === session.payload.tenant_id;
+  }, []);
 
   const load = useCallback(async () => {
+    const request = ++loadGeneration.current;
+    const generation = sessionGeneration.current;
     const session = getSession();
+    clearTenantData();
     if (!session || session.payload.auth_provider !== "google") {
-      setActive(null);
       setError("需要有效的 Google 登录会话。");
       return;
     }
+
+    const requestIsCurrent = () =>
+      loadGeneration.current === request && sessionIsCurrent(session, generation);
     const tenants = await authApi.tenants();
+    if (!requestIsCurrent()) return;
     if (!tenants.body) {
       setError(`租户读取失败：${tenants.error ?? tenants.status}`);
       return;
     }
     const current = tenants.body.items.find((item) => item.tenant_id === session.payload.tenant_id) ?? null;
     setActive(current);
-    if (!current || current.tenant_kind !== "team") {
-      setMembers([]);
-      setInvitations([]);
-      setError(null);
+    if (!current) {
+      setError("当前会话租户不在可访问的租户列表中。");
+      return;
+    }
+    if (current.tenant_kind !== "team") {
       return;
     }
     const [memberResponse, invitationResponse] = await Promise.all([
       authApi.tenantMembers(),
       authApi.invitations(),
     ]);
+    if (!requestIsCurrent()) return;
     if (!memberResponse.body || !invitationResponse.body) {
       const failure = memberResponse.error ?? invitationResponse.error ?? "TENANT_ACCESS_UNAVAILABLE";
       setMembers([]);
@@ -62,18 +135,43 @@ export function GoogleTenantManagement() {
     setMembers(memberResponse.body.items);
     setInvitations(invitationResponse.body.items);
     setError(null);
-  }, []);
+  }, [clearTenantData, sessionIsCurrent]);
+
+  const handleSessionChange = useCallback(() => {
+    sessionGeneration.current += 1;
+    loadGeneration.current += 1;
+    clearTenantData();
+    setBusy(false);
+    void load();
+  }, [clearTenantData, load]);
 
   useEffect(() => {
+    const unsubscribe = subscribeToAuthSessionChanges(handleSessionChange);
+    const onFocus = () => void load();
+    window.addEventListener("focus", onFocus);
     void load();
-  }, [load]);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("focus", onFocus);
+      sessionGeneration.current += 1;
+      loadGeneration.current += 1;
+    };
+  }, [handleSessionChange, load]);
 
   const createInvitation = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const session = getSession();
+    const generation = sessionGeneration.current;
+    if (!session || session.payload.auth_provider !== "google" || active?.tenant_id !== session.payload.tenant_id) {
+      clearTenantData();
+      setError("登录会话已失效或租户已切换，请刷新租户状态后重试。");
+      return;
+    }
     setBusy(true);
     setError(null);
     setNotice(null);
     const response = await authApi.createInvitation(email.trim(), inviteRole);
+    if (!sessionIsCurrent(session, generation)) return;
     setBusy(false);
     if (!response.body) {
       setError(`无法创建邀请：${response.error ?? response.status}`);
@@ -86,27 +184,48 @@ export function GoogleTenantManagement() {
   };
 
   const copyInvitation = async () => {
-    if (!oneTimeLink) return;
+    const session = getSession();
+    const generation = sessionGeneration.current;
+    if (!oneTimeLink || !session || active?.tenant_id !== session.payload.tenant_id) return;
     try {
       await navigator.clipboard.writeText(oneTimeLink);
+      if (!sessionIsCurrent(session, generation)) return;
       setNotice("邀请链接已复制。");
     } catch {
+      if (!sessionIsCurrent(session, generation)) return;
       setNotice("无法访问剪贴板；请手动复制下方链接。");
     }
   };
 
   const revokeInvitation = async (invitationId: string) => {
+    const session = getSession();
+    const generation = sessionGeneration.current;
+    const invitation = invitations.find((item) => item.invitation_id === invitationId);
+    if (!session || active?.tenant_id !== session.payload.tenant_id || invitation?.tenant_id !== session.payload.tenant_id) {
+      void load();
+      return;
+    }
     setBusy(true);
     const response = await authApi.revokeInvitation(invitationId);
+    if (!sessionIsCurrent(session, generation)) return;
     setBusy(false);
     if (response.error) setError(`无法撤销邀请：${response.error}`);
     else await load();
   };
 
   const revokeMember = async (membershipId: string) => {
+    const session = getSession();
+    const generation = sessionGeneration.current;
+    const member = members.find((item) => item.membership_id === membershipId);
+    if (!session || active?.tenant_id !== session.payload.tenant_id || member?.tenant_id !== session.payload.tenant_id || member.role === "owner") {
+      void load();
+      return;
+    }
     if (!window.confirm("撤销此成员后，其当前租户会话将立即失效。继续吗？")) return;
+    if (!sessionIsCurrent(session, generation)) return;
     setBusy(true);
     const response = await authApi.revokeMembership(membershipId);
+    if (!sessionIsCurrent(session, generation)) return;
     setBusy(false);
     if (response.error) setError(`无法撤销成员：${response.error}`);
     else await load();
