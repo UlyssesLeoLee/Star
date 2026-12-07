@@ -214,7 +214,7 @@
 | 8.7.3 | Settings Hooks 可视化策略页 | Ulysses |  |  | 2026-10-01 |  | 100 | 已完成 |
 | 8.7.4 | 开发者控制台与出站 Webhook 管理页 | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
 | 8.7.5 | 首次启动 Onboarding 前端（API Key 探测、重试、解决步骤） | Ulysses |  |  | 2026-09-16 |  | 100 | 已完成 |
-| 8.7.6 | Google 多租户界面（tenant 切换、团队邀请与成员管理） | Ulysses |  |  |  |  |  | 前端代码切片已接入；typecheck/browser/OAuth 环境验收仍 OPEN / NOT_RUN |
+| 8.7.6 | Google 多租户界面（tenant 切换、团队邀请与成员管理） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；dev 有前端管理界面切片；隔离候选 `codex/tenant-ui-session-isolation-20261207@2b41215d` 清除跨用户/tenant 异步残留及邀请草稿、Owner 读取失败/非 owner-admin 时禁用管理操作、同会话 focus 保留一次性链接；聚焦测试 6/6、typecheck、CGG、diff-check 通过。候选尚未集成；真实 Owner currentness、OAuth/browser、PostgreSQL/RLS/grants、AC-GTA 与目标环境验收仍 OPEN / NOT_RUN |
 | 8.7.7 | Task Card Agent CLI 选项卡 UI 与真实 session/authorization 状态 | Ulysses |  |  |  |  |  | PARTIAL / OPEN；Task Card 提供跳转至 Star Worktree Task CLI 的入口，但 provider session、Runtime 和当前授权状态尚未由该抽屉接通；这不是外部 provider session，本地命令记录不算执行 |
 | 8.7.8 | Task Card Agent GUI 独立选项卡 UI（embedded/companion capability 与平台状态） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；独立 Agent GUI tab 与禁用状态已实现；尚无经验证 Provider GUI capability，因此不能打开外部 GUI |
 | 8.7.9 | Task Card Shared Memory 选项卡 UI（canonical Memory Management module consumer shell：scope allowlist、lineage/freshness/visibility、candidate/conflict/receipt） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；现有 tab 只是 fail-closed consumer shell，尚未接通 Memory module/Owner 授权读取与回执；dev 的 `star-memory` G.6 ring buffer/HashMap 与 REST 默认内存 MemoryStore 不是 canonical persistent module，Owner 仅有 user-global preference append 有限写路径；`user_global` 同 actor refs 作为默认来源须逐次复验 owner auth，team scope 需显式 owner grant，exclusive narrowing 依赖新 target binding/revision、consent/review/lineage；须先完成 Phase 10 owner/currentness/RLS/API 与独立 Memory Manager；source origin 与 owner scope 正交，依赖 6.7.1–6.7.9，AC/MM/DB gates 全 NOT_RUN |
@@ -354,6 +354,7 @@
 | 2026-12-06 | RustSec `10.2.2` 审计 / remediation 门禁 | `cargo audit` 在 `dev@8b861517` 检出 3 个可升级漏洞；`cargo deny check advisories` 失败。MAGOS 因两个活动 worktree 的未提交 Cargo.lock 和远端 Dependabot Cargo.lock 提交拒绝 lockfile lane；保护状态保留，未实施版本更新。10.2.2 维持 PARTIAL / OPEN，待这些锁文件变更集成/协调后升级并重新运行两个门禁。 |
 | 2026-12-06 | ULYS-154 `9.6` 当前覆盖率证据复核 | 本地 Windows 无 `cargo-tarpaulin`，无 `coverage/cobertura.xml`；已核对当前 workflow 仅运行在 `ubuntu-24.04`，而 `dev@01b95510` 比 `origin/dev` ahead 177 commits，未发现当前 HEAD 的 Linux artifact。9.6 保持 PARTIAL / OPEN 与表内 60% 历史进度；需在可访问 Linux runner 上测得当前基线后继续补到目标。 |
 | 2026-12-07 | 核对源码基线 `dev@6a272d11` | 将 Project Owner lane 状态更新为当前 HEAD `201d0996`（7 ahead / 84 behind，保留 dirty Cargo.lock 与 brief），并将 App Matrix card-level cross-pin 测试候选 `31229260` / `c0f90aca` 的双轴复核及 6/6 focused evidence 记入 7.14.1；候选尚未集成，WBS 和整体验收仍保持 OPEN/PARTIAL。 |
+| 2026-12-07 | 候选 lane `codex/tenant-ui-session-isolation-20261207@2b41215d` | 记录 Google tenant UI 的会话/数据隔离切片：清空账户切换后的成员、邀请、一次性链接与邀请表单草稿；忽略过期异步响应；Owner 读取失败或当前角色非 owner/admin 时禁用管理操作；相同会话 focus 刷新保留有效的一次性链接。聚焦 Vitest 6/6、frontend typecheck、CypherGraph Guardian 与 diff-check 通过；代码 review 的 Standards/Spec 发现已修复。候选尚未集成，8.7.6 保持 PARTIAL/OPEN；Owner API currentness、数据库/RLS/grants、Google OAuth/browser 与 AC-GTA/全产品隔离门仍 OPEN / NOT_RUN。 |
 
 ### 2026-12-06 部署阶段核对
 
