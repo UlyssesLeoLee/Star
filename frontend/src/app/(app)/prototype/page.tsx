@@ -1,24 +1,17 @@
 /*
-@cypher schema=1 source_sha256=a63dd9a272e2733b23038ed8208afc4140f03f213c85e7674797197e77e873de
+@cypher schema=1 source_sha256=bd3ecb791416003f82b0053f42e8dee8ed880f6f1477bf7afc09ea0f68a5175d
 MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})
-MERGE (runPipeline:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::runPipeline",kind:"function"})
 MERGE (checkGemArcStatus:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::checkGemArcStatus",kind:"function"})
-MERGE (callGemArc:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::callGemArc",kind:"function"})
-MERGE (generateEndpoint:Endpoint {path:"/api/gemarc",method:"POST"})
 MERGE (healthEndpoint:Endpoint {path:"/api/gemarc",method:"GET"})
 MERGE (self)-[:DEFINES]->(page)
-MERGE (page)-[:CALLS]->(runPipeline)
 MERGE (page)-[:CALLS]->(checkGemArcStatus)
-MERGE (runPipeline)-[:CALLS]->(callGemArc)
-MERGE (callGemArc)-[:CALLS]->(generateEndpoint)
 MERGE (checkGemArcStatus)-[:CALLS]->(healthEndpoint)
 @endcypher
 */
 // =====================================================================
-// /prototype — GemArc 示例生成流程与静态预览
-// 页面生成请求使用固定的 prototype-demo 工程；预览、上下文和版本均为示例。
-// Star 项目、Branch、任务卡与画布关联尚未接入。
+// /prototype — 原型流程示意与静态示例预览
+// 页面未绑定 Star 项目、Branch、任务卡或画布；生成和持久化操作均未接入。
 // =====================================================================
 "use client";
 
@@ -45,60 +38,9 @@ import {
   Palette,
   Settings2,
   GitBranch,
-  Loader2,
-  XCircle,
   Key,
 } from "lucide-react";
 import { clsx } from "clsx";
-
-// =====================================================================
-// GemArc MCP 集成 (per INTEGRATION-MAP-GITHUB-REPOS-001 §2.1)
-// 流水线 建模→校验→推演→构建→验证→导出 = GemArc tools
-//   gemarc_brief(建模) → gemarc_validate(校验) → gemarc_simulate(推演)
-//   → gemarc_build(构建) → gemarc_verify(验证)
-// 经 /api/gemarc 代理调用远端 GemArc Streamable HTTP (gem-arc.vercel.app/mcp)
-// =====================================================================
-interface GemArcStep {
-  id: string;
-  label: string;
-  tool: string;
-}
-
-const GEMARC_PIPELINE: GemArcStep[] = [
-  { id: "brief", label: "建模", tool: "gemarc_brief" },
-  { id: "validate", label: "校验", tool: "gemarc_validate" },
-  { id: "simulate", label: "推演", tool: "gemarc_simulate" },
-  { id: "build", label: "构建", tool: "gemarc_build" },
-  { id: "verify", label: "验证", tool: "gemarc_verify" },
-  { id: "export", label: "导出", tool: "gemarc_render" },
-];
-
-async function callGemArc(tool: string, args: Record<string, unknown>, source: "local" | "remote") {
-  const res = await fetch("/api/gemarc", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: Date.now(),
-      method: "tools/call",
-      params: {
-        name: tool,
-        arguments: args,
-        _meta: {
-          source: source === "remote" ? "remote" : "local",
-        },
-      },
-    }),
-  });
-  if (!res.ok) throw new Error(`gemarc ${tool}: HTTP ${res.status}`);
-  const payload = await res.json();
-  if (payload?.error) throw new Error(`gemarc ${tool}: ${payload.error.message ?? JSON.stringify(payload.error)}`);
-  const content = payload?.result?.content;
-  if (Array.isArray(content)) {
-    return content.map((c: { text?: string }) => c.text ?? "").join("\n");
-  }
-  return JSON.stringify(payload?.result ?? payload);
-}
 
 const GEN_TYPES = [
   { id: "ui", icon: Layout, label: "UI 界面", sub: "可点击的多页面" },
@@ -114,20 +56,17 @@ const GEN_TYPES = [
 const PIPELINE = ["建模", "校验", "推演", "构建", "验证", "导出"] as const;
 
 export default function PrototypePage() {
-  const [genType, setGenType] = useState("ui");
+  const [genType] = useState("ui");
   const [device, setDevice] = useState<"mobile" | "desktop">("mobile");
   const [dataSource, setDataSource] = useState<"remote" | "local">("remote");
-  const [prompt, setPrompt] = useState("做一个手机端的关系查询界面，能切换出边、入边、环路径");
   const [gemarcHealth, setGemarcHealth] = useState<{
     source: "remote" | "local";
     status: "checking" | "up" | "down";
   }>({ source: "remote", status: "checking" });
   const selectedGemarcStatus =
     gemarcHealth.source === dataSource ? gemarcHealth.status : "checking";
-  const [runningStep, setRunningStep] = useState<string | null>(null);
-  const [pipelineLog, setPipelineLog] = useState<string>("");
 
-  // GemArc 健康检查：generation 与所选本地 / 远端示例端点绑定。
+  // 只读连接器健康状态；它不表示 Star 项目授权或生成能力已接通。
   const checkGemArcStatus = useCallback(() => {
     let active = true;
     const source = dataSource;
@@ -150,33 +89,11 @@ export default function PrototypePage() {
 
   useEffect(() => checkGemArcStatus(), [checkGemArcStatus]);
 
-  // 真实流水线执行 (建模→校验→推演→构建→验证)
-  const runPipeline = useCallback(async () => {
-    if (selectedGemarcStatus !== "up") return;
-    setPipelineLog("");
-    for (const step of GEMARC_PIPELINE) {
-      setRunningStep(step.id);
-      try {
-        const out = await callGemArc(
-          step.tool,
-          { project: "prototype-demo", query: prompt, note: `device=${device}` },
-          dataSource === "remote" ? "remote" : "local",
-        );
-        setPipelineLog((prev) => `${prev}\n[${step.label}] ${out.slice(0, 300)}`);
-      } catch (err) {
-        setPipelineLog((prev) => `${prev}\n[${step.label}] 失败: ${String(err)}`);
-        setRunningStep(null);
-        return;
-      }
-    }
-    setRunningStep(null);
-  }, [prompt, device, dataSource, selectedGemarcStatus]);
-
   return (
     <div className="flex flex-col h-full bg-bg">
       <div data-testid="prototype-scope-notice" role="note" className="border-b border-line bg-bg-card px-4 py-2 text-xs text-ink-dim">
-        <strong className="text-ink">GemArc 原型示例 · 未绑定 Star 项目</strong>
-        <p className="mt-1">本页未绑定当前 Star 项目、Branch、任务卡或画布。固定预览、引用上下文和版本历史均为示例；GemArc 请求固定使用 project=prototype-demo，数据来源只切换本地或远端 GemArc 示例服务。</p>
+        <strong className="text-ink">原型功能未接入 Star 项目</strong>
+        <p className="mt-1">本页未绑定当前 Star 项目、Branch、任务卡或画布。预览和引用为静态示例；项目授权、生成和保存能力尚未接入。</p>
       </div>
       <div className="flex-1 flex min-h-0">
         {/* ============ 左: 生成类型 + 引用 ============ */}
@@ -210,11 +127,11 @@ export default function PrototypePage() {
             <ul className="space-y-1">
               <li className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line text-xs">
                 <Paperclip size={11} className="text-ink-mute" />
-                <span className="font-mono text-ink-dim flex-1 truncate">T-142 relation-api.md（示例）</span>
+                <span className="font-mono text-ink-dim flex-1 truncate">relation-api.md（示例文件）</span>
               </li>
               <li className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line text-xs">
                 <Paperclip size={11} className="text-ink-mute" />
-                <span className="font-mono text-ink-dim flex-1 truncate">ipa-s03-005 画面設計（示例）</span>
+                <span className="font-mono text-ink-dim flex-1 truncate">画面设计（示例文档）</span>
               </li>
             </ul>
             <p className="mt-1 text-[10px] text-ink-mute">固定示例引用；页面未读取或关联对应 Star 对象。</p>
@@ -229,7 +146,7 @@ export default function PrototypePage() {
               <Key size={11} /> GemArc 代理状态
             </h3>
             <p className="text-[10px] text-ink-mute leading-relaxed">
-              远端凭证仅由服务端环境变量（GEMARC_MCP_PAT / GEMARC_REMOTE_TOKEN）注入，浏览器不保存或发送私钥。
+              远端连接凭证由服务端管理，浏览器不会保存。
             </p>
           </div>
         </aside>
@@ -240,38 +157,33 @@ export default function PrototypePage() {
             <textarea
               data-testid="prototype-prompt"
               rows={4}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
+              value="做一个手机端的关系查询界面，能切换出边、入边、环路径"
+              readOnly
+              aria-label="静态原型提示词示例"
               className="w-full rounded-xl border border-line bg-bg-card p-3.5 text-sm text-ink focus:border-accent focus:outline-none shadow-soft"
             />
             <p data-testid="prototype-example-generation-note" className="text-xs text-ink-dim">
-              本次生成会将当前提示词发送到 GemArc 示例工程 <span className="font-mono">project=prototype-demo</span>；页面不会绑定当前 Star checkout。
-              <span className="block font-mono">建模→校验→推演→构建→验证→导出 = GemArc 调用流程</span>
+              静态提示词示例；不会提交到外部连接器或 Star。连接器在线只代表连接状态，不代表当前项目已获授权。
             </p>
-            {pipelineLog && (
-              <pre data-testid="prototype-pipeline-log" className="mt-2 max-h-40 overflow-y-auto rounded-lg border border-line bg-bg-soft p-2.5 text-[10px] font-mono text-ink-dim whitespace-pre-wrap">
-                {pipelineLog}
-              </pre>
-            )}
             <div className="flex items-center gap-2">
-              <span className="text-xs text-ink-dim flex-1">描述你要的原型</span>
+              <span className="text-xs text-ink-dim flex-1">生成操作未接入</span>
               <button
                 type="button"
-                onClick={() => void runPipeline()}
-                disabled={runningStep !== null || selectedGemarcStatus !== "up"}
+                disabled
                 data-testid="prototype-generate"
-                className="flex items-center gap-1.5 text-xs px-4 py-2 rounded-lg bg-accent text-white hover:bg-accent-soft font-semibold disabled:opacity-50"
+                aria-label="生成原型（未接入）"
+                title="项目授权与生成能力尚未接入"
+                className="flex items-center gap-1.5 text-xs px-4 py-2 rounded-lg bg-accent text-white font-semibold opacity-60 cursor-not-allowed"
               >
-                {runningStep !== null ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
-                运行 GemArc 示例流水线
+                <Play size={12} /> 生成原型 · 未接入
               </button>
               <button type="button" disabled aria-label="从模板（未接入）" title="模板选择尚未接入" className="text-xs px-3 py-2 rounded-lg border border-line text-ink-dim opacity-60 cursor-not-allowed">
                 从模板 · 未接入
               </button>
             </div>
 
-            {/* GemArc 示例调用流程；步骤状态以运行记录为准。 */}
-            <div data-testid="prototype-pipeline" aria-label="GemArc 示例调用流程" className="flex items-center gap-1.5 text-xs flex-wrap">
+            {/* 计划流程示意；没有真实执行状态。 */}
+            <div data-testid="prototype-pipeline" aria-label="生成流程示意（未接入）" className="flex items-center gap-1.5 text-xs flex-wrap">
               {PIPELINE.map((step, i) => (
                 <span key={step} className="flex items-center gap-1.5">
                   <span className="px-2.5 py-1.5 rounded-lg border bg-bg-card border-line text-ink-dim">
@@ -299,7 +211,7 @@ export default function PrototypePage() {
         <aside data-testid="prototype-preview" className="w-80 shrink-0 border-l border-line bg-bg-card overflow-y-auto p-3">
           <div data-testid="prototype-static-preview-label" className="mb-2 rounded-lg border border-line bg-bg-soft px-2.5 py-2">
             <h2 className="text-xs font-bold text-ink">静态示例预览</h2>
-            <p className="mt-1 text-[10px] text-ink-mute">以下内容固定展示，不是本次 GemArc 响应结果。</p>
+            <p className="mt-1 text-[10px] text-ink-mute">以下内容固定展示，不是本次生成结果。</p>
           </div>
           <h3 className="text-xs font-semibold text-ink mb-2">UI · 关系查询（示例）</h3>
           <div data-testid="prototype-preview-ui" className={clsx("mx-auto rounded-xl border-2 border-line bg-bg overflow-hidden", device === "mobile" ? "w-[200px]" : "w-full")}>
@@ -373,9 +285,9 @@ export default function PrototypePage() {
             </div>
 
             <div className="rounded-lg border border-line p-3">
-              <div className="font-semibold text-ink">动效 · 合并成功提示</div>
+              <div className="font-semibold text-ink">动效 · 成功提示样式（示例）</div>
               <div className="mt-1 flex items-center gap-1.5 text-[11px] text-ok">
-                <Check size={12} /> 演示状态：已合并到 dev（示例）
+                <Check size={12} /> 演示样式；未执行仓库操作
               </div>
             </div>
           </div>
@@ -420,20 +332,20 @@ export default function PrototypePage() {
         <span className="mx-1 w-px h-4 bg-bg-soft" />
 
         <span className="flex items-center gap-1.5">
-          <span className="text-ink-dim">GemArc 示例服务</span>
+          <span className="text-ink-dim">连接器状态</span>
           <button
             type="button"
             onClick={() => setDataSource("remote")}
             className={clsx("px-2 py-0.5 rounded border", dataSource === "remote" ? "border-accent bg-accent/10 text-accent" : "border-line text-ink-dim")}
           >
-            远端 GemArc 示例项目
+            远端 GemArc 服务状态
           </button>
           <button
             type="button"
             onClick={() => setDataSource("local")}
             className={clsx("px-2 py-0.5 rounded border flex items-center gap-1", dataSource === "local" ? "border-accent bg-accent/10 text-accent" : "border-line text-ink-dim")}
           >
-            <GitBranch size={11} /> 本地 GemArc 示例项目
+            <GitBranch size={11} /> 本地 GemArc 服务状态
           </button>
           <span data-testid="prototype-gemarc-status" className={clsx("flex items-center gap-1 text-[10px] font-mono", selectedGemarcStatus === "up" ? "text-ok" : selectedGemarcStatus === "down" ? "text-err" : "text-ink-mute")}>
             {selectedGemarcStatus === "up" ? "● GemArc MCP 在线" : selectedGemarcStatus === "down" ? "○ GemArc MCP 离线" : "… GemArc 检测中"}
@@ -443,16 +355,14 @@ export default function PrototypePage() {
         <span className="mx-1 w-px h-4 bg-bg-soft" />
 
         <span data-testid="prototype-example-version" className="flex items-center gap-1.5">
-          <span className="text-ink-dim">版本历史（示例）</span>
-          <span className="text-ink-dim font-semibold">示例记录：v3</span>
-          <span className="text-ink-mute">示例记录：调整为手机尺寸</span>
-          <span className="text-ink-mute">示例记录：首次生成</span>
+          <span className="text-ink-dim">版本历史 · 未接入</span>
+          <span className="text-ink-mute">此页面未提供已保存版本。</span>
         </span>
 
         <div className="flex-1" />
 
-        <button type="button" disabled aria-label="附加到任务卡 T-142（未接入）" data-testid="prototype-to-task" title="任务卡关联尚未接入" className="text-xs px-2.5 py-1.5 rounded-lg border border-line text-ink-dim opacity-60 cursor-not-allowed">
-          附加到任务卡 T-142 · 未接入
+        <button type="button" disabled aria-label="附加到任务卡（未接入）" data-testid="prototype-to-task" title="任务卡关联尚未接入" className="text-xs px-2.5 py-1.5 rounded-lg border border-line text-ink-dim opacity-60 cursor-not-allowed">
+          附加到任务卡 · 未接入
         </button>
         <button type="button" disabled aria-label="放进画布白板（未接入）" data-testid="prototype-to-canvas" title="画布关联尚未接入" className="text-xs px-2.5 py-1.5 rounded-lg border border-line text-ink-dim opacity-60 cursor-not-allowed">
           放进画布白板 · 未接入
