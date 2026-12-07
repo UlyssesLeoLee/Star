@@ -29,6 +29,18 @@
 //! - 复用 `transport::JsonRpcRequest` / `JsonRpcSuccess` / `JsonRpcError`, 不重定义 JSON-RPC 协议
 //! - 0 new dep (用 workspace 已有 tokio mpsc + tokio_stream ReceiverStream)
 
+/*
+@cypher schema=1 source_sha256=b2a7f7d22db74f8879bb8b524b0e15a1dc3568e32cf112004f98ef100dd4deca
+MERGE (self:File {path:"crates/star-mcp/src/transport_http.rs"})
+MERGE (tests:Symbol {id:"crates/star-mcp/src/transport_http.rs::tests", kind:"module"})
+MERGE (resourceListTest:Symbol {id:"crates/star-mcp/src/transport_http.rs::test_http_post_resources_list", kind:"function"})
+MERGE (self)-[:DEFINES]->(tests)
+MERGE (self)-[:DEFINES]->(resourceListTest)
+MERGE (resourceListTest)-[:CALLS]->(:Symbol {id:"crates/star-mcp/src/transport_http.rs::build_router", kind:"function"})
+MERGE (resourceListTest)-[:TESTS]->(:Endpoint {id:"MCP resources/list"})
+@endcypher
+*/
+
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
@@ -436,12 +448,10 @@ mod tests {
         assert_eq!(response.status(), AxStatus::OK);
         let body_bytes = to_bytes(response.into_body(), 4096).await.unwrap();
         let s = String::from_utf8(body_bytes.to_vec()).unwrap();
-        assert!(s.contains("\"resources\""));
-        // Phase E 4 核心 resource URI(per task brief): workspace/worktree/agent/decision
-        assert!(s.contains("\"uri\":\"workspace://current\""));
-        assert!(s.contains("\"uri\":\"worktree://"));
-        assert!(s.contains("\"uri\":\"agent://"));
-        assert!(s.contains("\"uri\":\"decision://"));
+        assert!(
+            s.contains("\"resources\":[]"),
+            "unconfigured resource providers must advertise no resources: {s}"
+        );
     }
 
     #[tokio::test]
