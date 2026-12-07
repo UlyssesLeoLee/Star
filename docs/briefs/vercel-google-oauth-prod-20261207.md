@@ -42,3 +42,24 @@ Enable the existing Google Identity Services login on https://star-ca.vercel.app
 8. Update the canonical WBS only after its separately registered owner releases/integrates that file.
 
 Until all gates pass, report OAuth as not production-enabled.
+
+## Follow-up: complete user and tenant lifecycle
+
+User requirement: the release gate must correspond to a complete multi-user/multi-tenant management system, with the isolation boundary enforced end to end. Treat this as an implementation requirement for the identity/tenant system, not as satisfied by the current sign-in + personal tenant + invitation slice or by a list of unsupported operations.
+
+Bounded source-audit findings to preserve as current gaps:
+
+- The current Google surface provides sign-in, active-membership list/select, team creation, member listing, invitation create/preview/accept/revoke, and membership revocation.
+- The audited source has no tenant rename/status lifecycle, member role-change, ownership-transfer, user account closure/suspension, or platform-grant management routes.
+- Google membership currentness is checked for Google sessions, but a universal request-time currentness contract for every credential type accepted by tenant-backed APIs is not established.
+- Project role checks are a separate owner boundary. Google schema RLS exists, but the deployed least-privilege/NOBYPASSRLS app role and full product data-surface isolation are unproven.
+
+Task for the specification lane:
+
+1. Extend `SRS-GOOGLE-TENANT-AUTH-001.md` with mandatory user/account, tenant, membership/role, ownership-transfer, session-revocation, and platform-grant lifecycle requirements. Define safe state transitions, who may perform them, last-owner protections, generation/currentness effects, audit facts, and close/archive behavior. Do not define hard deletion without retention and dependent-resource reconciliation; closed/suspended objects must be inaccessible.
+2. Add acceptance criteria and executable test-design cases that exercise every required transition in isolated PostgreSQL and browser/API flows, including concurrent last-owner/role changes, tenant A/B isolation, revoked/closed account session denial, and separation from Project/Runtime owners and platform grants. A transition register alone is not test evidence.
+3. Synchronize the Google Tenant BD/DD/TD and Vercel deployment SRS/BD/DD/TD traceability. Keep all new acceptance results `NOT_RUN`; do not claim the missing routes or currentness paths are implemented.
+4. Preserve the existing decision: first Google sign-in creates a personal/home tenant; team participation uses invitation. `user-global` Memory/Context remains actor-owned and its home tenant is only an RLS anchor.
+5. Do not edit `docs/WBS.md` in this lane; its separately registered owner will add exact WBS rows after the new requirement/test IDs are stable.
+
+Expected identifiers: continue the Google Tenant SRS/TD sequences after `FR-GTA-013` / `AC-GTA-13`; continue Vercel test design after `T-070`. Use consistent IDs across all four Google Tenant documents and four Vercel documents. Do not add implementation code in this documentation task.
