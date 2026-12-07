@@ -1,10 +1,12 @@
 /*
-@cypher schema=1 source_sha256=57f9a80b40d18e3f396a15e04371a4ec0f6bd0480cb69315fc07eb4f81bd2ee1
+@cypher schema=1 source_sha256=2e881277f29c69f2e562873a7951e1fcd7f223e12d6a2e103feabded5c140b45
 MERGE (self:File {path:"frontend/src/components/settings/SkillsSettingsPanel.tsx"})
 MERGE (panel:Symbol {id:"frontend/src/components/settings/SkillsSettingsPanel.tsx::SkillsSettingsPanel",kind:"component"})
 MERGE (addModal:Symbol {id:"frontend/src/components/settings/SkillsSettingsPanel.tsx::AddSkillModal",kind:"component"})
 MERGE (configModal:Symbol {id:"frontend/src/components/settings/SkillsSettingsPanel.tsx::ConfigSkillModal",kind:"component"})
 MERGE (uninstallModal:Symbol {id:"frontend/src/components/settings/SkillsSettingsPanel.tsx::UninstallConfirmModal",kind:"component"})
+MERGE (modal:Symbol {id:"frontend/src/components/settings/SkillsSettingsPanel.tsx::Modal",kind:"component"})
+MERGE (portalRoot:Variable {id:"frontend/src/components/settings/SkillsSettingsPanel.tsx::Modal.portalRoot",kind:"state"})
 MERGE (readSkills:Symbol {id:"frontend/src/components/settings/SkillsSettingsPanel.tsx::readSkills",kind:"function"})
 MERGE (writeSkills:Symbol {id:"frontend/src/components/settings/SkillsSettingsPanel.tsx::writeSkills",kind:"function"})
 MERGE (normalize:Symbol {id:"frontend/src/components/settings/SkillsSettingsPanel.tsx::normalizeSkillInput",kind:"function"})
@@ -12,23 +14,36 @@ MERGE (fetchFromUrl:Symbol {id:"frontend/src/components/settings/SkillsSettingsP
 MERGE (starSkill:Symbol {id:"frontend/src/components/settings/SkillsSettingsPanel.tsx::StarSkill",kind:"type"})
 MERGE (store:Database {name:"localStorage:star-skills"})
 MERGE (react:ExternalService {name:"react"})
+MERGE (reactDom:ExternalService {name:"react-dom/createPortal"})
+MERGE (useEffect:ExternalService {name:"react/useEffect"})
+MERGE (appMain:DomBoundary {id:"data-testid=app-main",kind:"portal-host"})
 MERGE (lucide:ExternalService {name:"lucide-react"})
 MERGE (clsxPkg:ExternalService {name:"clsx"})
 MERGE (self)-[:DEFINES]->(panel)
 MERGE (self)-[:DEFINES]->(addModal)
 MERGE (self)-[:DEFINES]->(configModal)
 MERGE (self)-[:DEFINES]->(uninstallModal)
+MERGE (self)-[:DEFINES]->(modal)
 MERGE (self)-[:DEFINES]->(readSkills)
 MERGE (self)-[:DEFINES]->(writeSkills)
 MERGE (self)-[:DEFINES]->(normalize)
 MERGE (self)-[:DEFINES]->(fetchFromUrl)
 MERGE (self)-[:DEFINES]->(starSkill)
 MERGE (self)-[:IMPORTS]->(react)
+MERGE (self)-[:IMPORTS]->(reactDom)
 MERGE (self)-[:IMPORTS]->(lucide)
 MERGE (self)-[:IMPORTS]->(clsxPkg)
 MERGE (panel)-[:CALLS]->(addModal)
 MERGE (panel)-[:CALLS]->(configModal)
 MERGE (panel)-[:CALLS]->(uninstallModal)
+MERGE (addModal)-[:CALLS]->(modal)
+MERGE (configModal)-[:CALLS]->(modal)
+MERGE (uninstallModal)-[:CALLS]->(modal)
+MERGE (modal)-[:CALLS]->(useEffect)
+MERGE (modal)-[:CALLS]->(reactDom)
+MERGE (modal)-[:READS]->(appMain)
+MERGE (modal)-[:USES]->(portalRoot)
+MERGE (modal)-[:DEFINES]->(portalRoot)
 MERGE (panel)-[:CALLS]->(readSkills)
 MERGE (panel)-[:CALLS]->(writeSkills)
 MERGE (panel)-[:USES_TYPE]->(starSkill)
@@ -52,6 +67,7 @@ MERGE (writeSkills)-[:WRITES]->(store)
 
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   Sparkles,
   Plus,
@@ -206,16 +222,28 @@ function Modal({
   onClose: () => void;
   children: ReactNode;
 }) {
-  return (
+  const [portalRoot, setPortalRoot] = useState<{ target: HTMLElement; inAppMain: boolean } | null>(null);
+
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setPortalRoot({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
+
+  if (!portalRoot) return null;
+
+  return createPortal(
     <div
       data-testid={testId}
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4"
+      className={clsx(
+        portalRoot.inAppMain ? "absolute" : "fixed",
+        "inset-0 z-50 flex min-h-0 w-full min-w-0 flex-col overflow-hidden bg-black/50",
+      )}
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg space-y-3 rounded-xl border border-line bg-bg-card p-4"
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto rounded-xl border border-line bg-bg-card p-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -231,7 +259,8 @@ function Modal({
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    portalRoot.target,
   );
 }
 

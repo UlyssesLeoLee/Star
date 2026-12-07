@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=c47e2f2401549186b8250cb659212ec71c532514b5a72c20866f4c7b1823975b
+@cypher schema=1 source_sha256=4f19815dcc5146d014f71b8a1d3e4d909397d48b88812182f7b38beb821ae1c2
 MERGE (self:File {path:"frontend/src/components/agent-windows/NewTabModal.tsx"})
 MERGE (component:Symbol {id:"frontend/src/components/agent-windows/NewTabModal.tsx::NewTabModal",kind:"component"})
 MERGE (portalRoot:Variable {id:"frontend/src/components/agent-windows/NewTabModal.tsx::portalRoot",kind:"state"})
@@ -65,12 +65,12 @@ export function NewTabModal({ onClose, onCreate }: NewTabModalProps) {
   return createPortal(
     <div
       data-testid="new-tab-modal-backdrop"
-      className={portalRoot.inAppMain ? "absolute inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-6" : "fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-6"}
+      className={portalRoot.inAppMain ? "absolute inset-0 z-50 bg-black/40" : "fixed inset-0 z-50 bg-black/40"}
       onClick={onClose}
     >
       <div
         data-testid="new-tab-modal-dialog"
-        className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden border-2 border-[var(--cel-ink)] bg-[color:var(--color-surface)] shadow-[8px_8px_0px_0px_var(--cel-ink),0_25px_50px_-12px_rgba(0,0,0,0.4)]"
+        className="flex h-full min-h-0 w-full min-w-0 max-w-none flex-col overflow-hidden border-2 border-[var(--cel-ink)] bg-[color:var(--color-surface)] shadow-[8px_8px_0px_0px_var(--cel-ink),0_25px_50px_-12px_rgba(0,0,0,0.4)]"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"

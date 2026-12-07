@@ -1,12 +1,14 @@
 /*
-@cypher schema=1 source_sha256=3afc5841a83a906aed152450e6133d84e1a0b8549b9c136ce5dfd23bcf1ba00c
+@cypher schema=1 source_sha256=067ed5c988d7f40ddfde4b383b3175ded0869e602e5a02c4fe1328ad97fc09c1
 MERGE (self:File {path:"frontend/src/components/settings/SkillsSettingsPanel.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/components/settings/SkillsSettingsPanel.test.tsx::SkillsSettingsPanel",kind:"test"})
 MERGE (panel:Symbol {id:"frontend/src/components/settings/SkillsSettingsPanel.tsx::SkillsSettingsPanel",kind:"component"})
+MERGE (modal:Symbol {id:"frontend/src/components/settings/SkillsSettingsPanel.tsx::Modal",kind:"component"})
 MERGE (readSkills:Symbol {id:"frontend/src/components/settings/SkillsSettingsPanel.tsx::readSkills",kind:"function"})
 MERGE (writeSkills:Symbol {id:"frontend/src/components/settings/SkillsSettingsPanel.tsx::writeSkills",kind:"function"})
 MERGE (self)-[:DEFINES]->(suite)
 MERGE (suite)-[:TESTS]->(panel)
+MERGE (suite)-[:TESTS]->(modal)
 MERGE (suite)-[:TESTS]->(readSkills)
 MERGE (suite)-[:TESTS]->(writeSkills)
 @endcypher
@@ -132,6 +134,31 @@ describe("SkillsSettingsPanel", () => {
       "官方技能目录尚未接入",
     );
     expect(screen.getByTestId("skills-add-submit")).toBeDisabled();
+  });
+
+  it("mounts skill dialogs inside the AppShell main area and fills that area", async () => {
+    const appMain = document.createElement("main");
+    appMain.dataset.testid = "app-main";
+    document.body.appendChild(appMain);
+
+    render(<SkillsSettingsPanel />);
+    fireEvent.click(screen.getByTestId("skills-add"));
+
+    const modal = await screen.findByTestId("skills-add-modal");
+    expect(appMain).toContainElement(modal);
+    expect(modal).toHaveClass("absolute", "inset-0", "w-full");
+    expect(modal.firstElementChild).toHaveClass("flex-1", "min-h-0", "overflow-y-auto");
+
+    appMain.remove();
+  });
+
+  it("falls back to a full viewport dialog when AppShell main is unavailable", async () => {
+    render(<SkillsSettingsPanel />);
+    fireEvent.click(screen.getByTestId("skills-add"));
+
+    const modal = await screen.findByTestId("skills-add-modal");
+    expect(modal.parentElement).toBe(document.body);
+    expect(modal).toHaveClass("fixed", "inset-0", "w-full");
   });
 
   it("rejects invalid JSON and missing name with an inline error", () => {
