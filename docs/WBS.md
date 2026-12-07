@@ -259,7 +259,7 @@
 | 10.2.3 | 依赖漏洞处置（4 advisory audit.toml 显式处置 + followup 计划; rusqlite 升级被 sqlx links 锁死） | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 10.3 | 发布编排 | Ulysses |  |  |  |  |  | 进行中 |
 | 10.3.1 | 统一发布编排 release.yml（预检与 draft Release） | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
-| 10.3.2 | release.yml 真实发布路径验证 (preflight 组件级全过 + 旧 tag fail-closed 实证; 真实 tag e2e 留正式 release) | Ulysses |  |  | 2026-11-14 |  | 85 | 进行中 |
+| 10.3.2 | release.yml 真实发布路径验证（preflight 组件级全过 + 旧 tag fail-closed 实证；v1.0.6 真实 tag 发布运行失败，见 2026-12-06 部署核对） | Ulysses |  |  | 2026-11-14 |  | 85 | 进行中 |
 | 10.3.3 | star-stable-release GitHub environment 与 required reviewers (environment + UlyssesLeoLee reviewer + main branch policy) | Ulysses |  |  | 2026-11-14 |  | 100 | 已完成 |
 | 10.3.4 | 桌面 SBOM 校验器与 cargo-sbom 输出格式适配 (validate_sbom.js 等价形态 DESCRIBES-A/B + 6 处内联 JS 替换) | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 10.4 | 稳定版发布闭环（v1.0.6，W0–W9） | Ulysses |  |  |  |  |  | 进行中 |
@@ -272,11 +272,11 @@
 | 10.4.7 | W6 Web / Vercel 发布闭环 | Ulysses |  |  |  |  |  | 进行中 |
 | 10.4.8 | W7 Star 容器与部署供应链 | Ulysses |  |  |  |  |  | 进行中 |
 | 10.4.9 | W8 Multipass / K3s 测试文档与两实例验收 | Ulysses |  |  |  |  |  | 进行中 |
-| 10.4.10 | W9 Release candidate 验证与审批门 |  |  |  |  |  | 0 | 未开始 |
+| 10.4.10 | W9 Release candidate 验证与审批门 |  |  |  |  |  | 0 | 未验收（外部 Release 已创建但无制品；W9 仍未闭合） |
 | 11 | 部署与运维 | Ulysses |  |  |  |  |  | 进行中 |
-| 11.1 | 本地 k3s 部署（star-api-rest、BFF、Envoy、kustomize） | Ulysses |  |  |  |  |  | 进行中 |
-| 11.2 | Helm chart（deploy/helm/star） | Ulysses |  |  |  |  |  | 进行中 |
-| 11.3 | GitOps（ArgoCD / Kargo / Rollouts） | Ulysses |  |  |  |  |  | 进行中 |
+| 11.1 | 本地 k3s 部署（star-api-rest、BFF、Envoy、kustomize） | Ulysses |  |  |  |  |  | 进行中（本机 Stage 0 受阻；见部署核对） |
+| 11.2 | Helm chart（deploy/helm/star） | Ulysses |  |  |  |  |  | 进行中（本机当前 shell 找不到 Helm CLI；见部署核对） |
+| 11.3 | GitOps（ArgoCD / Kargo / Rollouts） | Ulysses |  |  |  |  |  | 进行中（当前 K3s API 不可达；见部署核对） |
 | 11.4 | Vercel 前端生产部署 | Ulysses |  |  | 2026-11-11 |  | 100 | 已完成 |
 | 11.5 | Vercel 预览部署失败修复（rootDirectory=frontend + .vercelignore） | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 11.6 | Neon 数据库部署与运行证明 | Ulysses |  |  |  |  |  | 进行中 |
@@ -351,3 +351,10 @@
 | 2026-12-06 | Rust workspace lib 测试修复 `160f3c80` / WBS 集成候选 | 移除 `star-git-core` 分支生命周期测试对 reflog 的依赖，并完成 Rust 1.99.1 workspace `--lib` 测试（118 suites、3555 passed、0 failed、10 ignored）。完整测试使用隔离 Cargo target 以避免多 worktree 共用产物目录导致的 LNK1104；格式检查仍因文件中未改动的既有格式差异未通过。all-targets、clippy、release、独立 PostgreSQL、平台矩阵与产品验收仍按各自 WBS 行 OPEN / NOT_RUN。 |
 | 2026-12-06 | RustSec `10.2.2` 审计 / remediation 门禁 | `cargo audit` 在 `dev@8b861517` 检出 3 个可升级漏洞；`cargo deny check advisories` 失败。MAGOS 因两个活动 worktree 的未提交 Cargo.lock 和远端 Dependabot Cargo.lock 提交拒绝 lockfile lane；保护状态保留，未实施版本更新。10.2.2 维持 PARTIAL / OPEN，待这些锁文件变更集成/协调后升级并重新运行两个门禁。 |
 | 2026-12-06 | ULYS-154 `9.6` 当前覆盖率证据复核 | 本地 Windows 无 `cargo-tarpaulin`，无 `coverage/cobertura.xml`；已核对当前 workflow 仅运行在 `ubuntu-24.04`，而 `dev@01b95510` 比 `origin/dev` ahead 177 commits，未发现当前 HEAD 的 Linux artifact。9.6 保持 PARTIAL / OPEN 与表内 60% 历史进度；需在可访问 Linux runner 上测得当前基线后继续补到目标。 |
+
+### 2026-12-06 部署阶段核对
+
+- **稳定版 Release 实况：** GitHub 已有非 draft、非 prerelease 的 v1.0.6 Release，发布于 2026-11-16，tag 指向 80830732a016be8c87d467bcd6dc12d12c597990，但 Release 资产数为 0。该 tag 的 Publish Star Canvas services workflow 在 “Check and test the three Canvas crates” 失败，后续 build/publish 与 digest-pinned manifest jobs 均 skipped；tag commit 的 hosted CI、WASM Build、License & Advisory Gate 也记录为 failure，11-23 的 License & Advisory scheduled run 仍失败。Release 记录不等同于完成 W0–W9；W9 与稳定版验收保持 OPEN。详细稳定版 WBS 中“尚未创建 tag/release”的旧快照需后续同步，本记录只陈述已核实的外部状态。
+- **Vercel：** 只读 vercel list 显示最近 production deployment 为 READY（2026-12-03，main@9ae4173698920468ec8f121cec9f95560e26c91a）；当前远端 dev@2cd7b5819be321c062fe6d070d5c59a13347a99f 的 preview 在 2026-11-30 为 READY。它们不证明本地 dev@6a272d11、v1.0.6 的版本映射、应用健康、Neon 连接或数据库迁移已验收。
+- **本机 K3s：** Multipass 为 1.16.4+win、local.driver=hyperv，受控脚本要求 >=1.17.0 与 hcs，且该版本没有 wait-ready 命令；Stage 0 因此失败。Multipass inventory 仅有 informed-impala 一台 Stopped 实例、无 IPv4（按两实例上限尚有一个记录名额）。kubectl 的 default context 对 172.28.176.169:6443 收到 connection refused；本机当前 shell 找不到 Helm CLI。没有创建或启动 VM，也没有部署 workload。
+- **Neon 与发布集成：** 本轮未取得目标数据库连接、迁移、RLS/grants 或运行验收证据，11.6 继续 OPEN。当前 dev 工作树含未提交的其他改动；本次部署核对未构建、挂载或部署该脏工作树，也未 push/tag/修改远端 Release。
