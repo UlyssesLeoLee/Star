@@ -4,7 +4,7 @@
 //! can be returned by resources/list or read by resources/read. URI templates
 //! and the existing fixture handlers are not concrete resources.
 
-// @cypher schema=1 source_sha256=918773a781bb2ebda7a698aea7c6c590bc612d8883eac03018cddad2b2e761cd
+// @cypher schema=1 source_sha256=bc10873b947592116208dfd160ca53e18686c3288249767001e296b000ccec21
 // MERGE (self:File {path:"crates/star-mcp/src/resources.rs"})
 // MERGE (handler:Symbol {id:"crates/star-mcp/src/resources.rs::ResourcesHandler", kind:"struct"})
 // MERGE (list:Symbol {id:"crates/star-mcp/src/resources.rs::ResourcesHandler.list", kind:"method"})
@@ -13,10 +13,12 @@
 // MERGE (dynResource:Type {id:"crates/star-mcp/src/resources.rs::DynResource"})
 // MERGE (descriptor:Type {id:"crates/star-mcp/src/resources.rs::ResourceDescriptor"})
 // MERGE (parseUri:Symbol {id:"crates/star-mcp/src/resources.rs::parse_uri", kind:"function"})
+// MERGE (providerMatches:Symbol {id:"crates/star-mcp/src/resources.rs::provider_matches_descriptor", kind:"function"})
 // MERGE (contents:Symbol {id:"crates/star-mcp/src/resources.rs::contents", kind:"function"})
 // MERGE (listRpc:Symbol {id:"crates/star-mcp/src/resources.rs::handle_resources_list", kind:"function"})
 // MERGE (readRpc:Symbol {id:"crates/star-mcp/src/resources.rs::handle_resources_read", kind:"function"})
 // MERGE (tests:Symbol {id:"crates/star-mcp/src/resources.rs::tests", kind:"module"})
+// MERGE (providerSchemeTest:Symbol {id:"crates/star-mcp/src/resources.rs::tests::provider_uri_scheme_is_bound_to_its_list_and_read_source", kind:"function"})
 // MERGE (listEndpoint:Endpoint {id:"MCP resources/list"})
 // MERGE (readEndpoint:Endpoint {id:"MCP resources/read"})
 // MERGE (self)-[:DEFINES]->(handler)
@@ -24,16 +26,20 @@
 // MERGE (self)-[:DEFINES]->(dynResource)
 // MERGE (self)-[:DEFINES]->(descriptor)
 // MERGE (self)-[:DEFINES]->(parseUri)
+// MERGE (self)-[:DEFINES]->(providerMatches)
 // MERGE (self)-[:DEFINES]->(contents)
 // MERGE (self)-[:DEFINES]->(list)
 // MERGE (self)-[:DEFINES]->(read)
 // MERGE (self)-[:DEFINES]->(listRpc)
 // MERGE (self)-[:DEFINES]->(readRpc)
 // MERGE (self)-[:DEFINES]->(tests)
+// MERGE (self)-[:DEFINES]->(providerSchemeTest)
 // MERGE (list)-[:USES_TYPE]->(dynResource)
 // MERGE (list)-[:USES_TYPE]->(descriptor)
+// MERGE (list)-[:CALLS]->(providerMatches)
 // MERGE (read)-[:CALLS]->(parseUri)
 // MERGE (read)-[:CALLS]->(contents)
+// MERGE (read)-[:CALLS]->(providerMatches)
 // MERGE (read)-[:USES_TYPE]->(dynResource)
 // MERGE (listRpc)-[:CALLS]->(list)
 // MERGE (listRpc)-[:HANDLES]->(listEndpoint)
@@ -43,6 +49,8 @@
 // MERGE (tests)-[:TESTS]->(read)
 // MERGE (tests)-[:TESTS]->(listRpc)
 // MERGE (tests)-[:TESTS]->(readRpc)
+// MERGE (providerSchemeTest)-[:TESTS]->(list)
+// MERGE (providerSchemeTest)-[:TESTS]->(read)
 // MERGE (self)-[:IMPORTS]->(:ExternalService {name:"async_trait"})
 // MERGE (self)-[:IMPORTS]->(:ExternalService {name:"serde"})
 // MERGE (self)-[:IMPORTS]->(:ExternalService {name:"serde_json"})
@@ -190,14 +198,21 @@ impl ResourcesHandler {
     #[allow(dead_code)]
     pub fn list(&self) -> Vec<Value> {
         let mut seen = std::collections::HashSet::new();
-        self.domains
-            .iter()
-            .flat_map(|provider| provider.list_resources())
-            .filter(|descriptor| {
-                is_concrete_descriptor(descriptor) && seen.insert(descriptor.uri.clone())
-            })
-            .filter_map(|descriptor| serde_json::to_value(descriptor).ok())
-            .collect()
+        let mut resources = Vec::new();
+        for provider in &self.domains {
+            for descriptor in provider.list_resources() {
+                if !provider_matches_descriptor(provider.as_ref(), &descriptor)
+                    || !is_concrete_descriptor(&descriptor)
+                    || !seen.insert(descriptor.uri.clone())
+                {
+                    continue;
+                }
+                if let Ok(resource) = serde_json::to_value(descriptor) {
+                    resources.push(resource);
+                }
+            }
+        }
+        resources
     }
 
     /// Read only an exact concrete URI previously listed by a provider.
@@ -216,10 +231,11 @@ impl ResourcesHandler {
         }
 
         for provider in &self.domains {
-            let descriptor = provider
-                .list_resources()
-                .into_iter()
-                .find(|candidate| candidate.uri == uri && is_concrete_descriptor(candidate));
+            let descriptor = provider.list_resources().into_iter().find(|candidate| {
+                candidate.uri == uri
+                    && is_concrete_descriptor(candidate)
+                    && provider_matches_descriptor(provider.as_ref(), candidate)
+            });
             if let Some(descriptor) = descriptor {
                 return match provider.read_json(path).await {
                     Ok(Some(data)) => Ok(contents(
@@ -240,12 +256,31 @@ impl ResourcesHandler {
     }
 
     fn supports_scheme(&self, scheme: &str) -> bool {
-        matches!(scheme, "workspace" | "worktree" | "agent" | "decision")
-            || self
-                .domains
-                .iter()
-                .any(|provider| provider.uri_pattern().split("://").next() == Some(scheme))
+        ["workspace", "worktree", "agent", "decision"]
+            .iter()
+            .any(|supported| supported.eq_ignore_ascii_case(scheme))
+            || self.domains.iter().any(|provider| {
+                provider
+                    .uri_pattern()
+                    .split_once("://")
+                    .is_some_and(|(provider_scheme, _)| {
+                        provider_scheme.eq_ignore_ascii_case(scheme)
+                    })
+            })
     }
+}
+
+fn provider_matches_descriptor(
+    provider: &dyn DynResource,
+    descriptor: &ResourceDescriptor,
+) -> bool {
+    let Some((provider_scheme, _)) = provider.uri_pattern().split_once("://") else {
+        return false;
+    };
+    let Ok((descriptor_scheme, _)) = parse_uri(&descriptor.uri) else {
+        return false;
+    };
+    !provider_scheme.is_empty() && provider_scheme.eq_ignore_ascii_case(descriptor_scheme)
 }
 
 fn is_concrete_descriptor(descriptor: &ResourceDescriptor) -> bool {
@@ -399,6 +434,37 @@ mod tests {
         ResourcesHandler::with_domains(crate::handlers::all_domain_handlers())
     }
 
+    struct FixedResourceProvider {
+        uri_pattern: &'static str,
+        uri: &'static str,
+    }
+
+    #[async_trait::async_trait]
+    impl Resource for FixedResourceProvider {
+        type Data = Value;
+
+        fn uri_pattern(&self) -> &str {
+            self.uri_pattern
+        }
+
+        fn cache_ttl_sec(&self) -> u32 {
+            60
+        }
+
+        fn list_resources(&self) -> Vec<ResourceDescriptor> {
+            vec![ResourceDescriptor {
+                uri: self.uri.to_string(),
+                name: "fixed fixture".to_string(),
+                description: None,
+                mime_type: Some("application/json".to_string()),
+            }]
+        }
+
+        async fn read(&self, id: &str) -> Result<Option<Self::Data>, ResourceError> {
+            Ok(Some(json!({ "id": id, "source": "fixture" })))
+        }
+    }
+
     #[test]
     fn disconnected_provider_lists_no_concrete_resources() {
         assert!(handler().list().is_empty());
@@ -418,6 +484,25 @@ mod tests {
                 .iter()
                 .any(|resource| resource["uri"] == forbidden));
         }
+    }
+
+    #[tokio::test]
+    async fn provider_uri_scheme_is_bound_to_its_list_and_read_source() {
+        let mismatched = ResourcesHandler::with_domains(vec![Box::new(FixedResourceProvider {
+            uri_pattern: "worktree://{id}",
+            uri: "agent://agent-1/state",
+        })]);
+
+        assert!(mismatched.list().is_empty());
+        assert!(mismatched.read("agent://agent-1/state").await.is_err());
+
+        let valid = ResourcesHandler::with_domains(vec![Box::new(FixedResourceProvider {
+            uri_pattern: "worktree://{id}",
+            uri: "WORKTREE://wt-1",
+        })]);
+        assert_eq!(valid.list()[0]["uri"], "WORKTREE://wt-1");
+        let contents = valid.read("WORKTREE://wt-1").await.unwrap();
+        assert_eq!(contents["contents"][0]["uri"], "WORKTREE://wt-1");
     }
 
     #[tokio::test]

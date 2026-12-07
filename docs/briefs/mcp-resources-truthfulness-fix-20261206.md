@@ -13,17 +13,19 @@ Fix the stale HTTP resource-list contract test and startup documentation after t
 ## Boundaries
 
 - Do not add mock/sample resources or imply that live owner-backed resource providers are connected.
-- Do not change transport authorization, provider contracts, or unrelated MCP behavior.
+- Do not change transport authorization or add a resource provider. A provider may list/read only concrete descriptors whose URI scheme matches its declared `uri_pattern` scheme.
+- Prompt booleans must control their rendered guidance: `include_validation=false` omits validation checklist guidance and `include_trace=false` omits trace context.
 - Preserve current prompt/resource implementation and its existing specification changes.
 
 ## Acceptance
 
-- `cargo test -p star-mcp --all-targets -j 4` passes.
-- `cargo fmt -p star-mcp -- --check` passes.
+- `cargo +1.99.1 test -p star-mcp --bin star-mcp --locked -j 4` passes, including regression coverage for the prompt boolean semantics and provider scheme binding.
+- `cargo +1.99.1 fmt -p star-mcp -- --check` passes.
 - `git diff --check` passes.
 - Cypher Graph Guardian passes for changed Rust sources.
-- Review confirms only the registered MCP paths changed. Owner-backed resources, templates, external acceptance, and runtime authorization remain open WBS items.
+- Full `cargo +1.99.1 test -p star-mcp --all-targets --locked -j 4` was attempted; three existing CLI integration tests fail or hang (`star_mcp_version_exits_zero`, `star_mcp_help_exits_zero`, `star_mcp_unknown_flag_exits_nonzero`). Their parser/version mismatch is unchanged by this lane, so the full all-targets gate remains OPEN.
+- Review confirms only the registered MCP paths changed. Owner-backed resources, `resources/templates/list`, current protocol-version negotiation/result metadata, external acceptance, and runtime authorization remain open WBS items.
 
 ## Review context
 
-Parent graph search found `test_http_post_resources_list` at `crates/star-mcp/src/transport_http.rs:426-445`, `ResourcesHandler` at `crates/star-mcp/src/resources.rs:45-52`, and `main` at `crates/star-mcp/src/main.rs:100-133`. Graph index generation is stale (`2026-11-15T15:38:24Z`); coverage marks all candidate Rust paths `metadata_changed` and the spec path excluded under `docs/`. Direct source was read in the registered MCP worktree. The test still asserted four sample URIs while the current contract returns an empty list without a provider; main.rs still described those URIs and logged a fixed resource count.
+CodeGraph reports results from the different main checkout, and Codebase Memory calls fail with `Transport closed`; its coverage result therefore could not be retrieved. Direct source and commit diffs were read in the registered MCP worktree. The earlier test asserted four sample URIs while the current contract returns an empty list without a provider; main.rs described those URIs and logged a fixed resource count. Independent review found and the lane corrected prompt boolean semantics plus provider-to-URI-scheme binding. Full MCP 2026-07-28 conformance remains unverified and is explicitly open.

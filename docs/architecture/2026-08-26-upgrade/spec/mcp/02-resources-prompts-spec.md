@@ -236,9 +236,18 @@ resources / prompts 操作的 6 字段 Error 行为（per agent-api/v1 §3.14 + 
 5. **decision 类型的 supersede 链**：decision 不可改写只能 supersede，但 URI 表未定义 `decision://.../superseded-by:...` 跳转关系，Phase 2+ 需补 supersede 关系 URI。
 6. **与 agent-api/v1 §3.21 Decision schema 对齐**：上面 1.5 提到的 Decision 字段（`decision_id` / `kind` / ...）需以 [agent-api/01 §3.21](../agent-api/01-schema.md) 落盘版本为准，**目前仅引用 ADR-0018 历史记录**（per F-21 强化交叉引用原则，Phase 2+ 需重新对齐）。
 
+## H.7. v0.2 当前实现状态与未关闭契约
+
+- `prompts/list` 与 `prompts/get` 提供本地 guidance 模板，不执行工具、不读取项目数据，也不代表执行或验证已发生。`include_validation=false` 必须省略验证清单指导；`include_trace=false` 必须省略 trace，即使调用方提供了 trace。
+- `resources/list` 仅发布 provider 明确列出的具体 URI；URI scheme 必须与该 provider 的 `uri_pattern` scheme 相符。`resources/read` 仅读取同一 provider 列出的精确 URI。现有 domain fixture 未列出 concrete resources，所以当前返回空列表且不读取 fixture 示例。
+- 当前尚未接入 owner-backed resource provider、授权运行态校验或独立 provider acceptance；不得把 URI 模板、fixture 或空列表描述成已接通资源。
+- `resources/templates/list` 尚未实现。MCP `2026-07-28` schema 要求 prompt/resource results 带 `resultType`；`prompts/list`、`resources/list`、`resources/read` 与 resource templates list 还要求 `ttlMs` 和 `cacheScope`。当前 response 未实现这些字段。transport 初始化目前固定返回 `2025-06-27`，而官方协议版本协商示例列出 `2026-07-28` 和 `2025-11-25`；版本协商、`server/discover` 和兼容性验收仍 OPEN。详见 [MCP 2026-07-28 schema](https://modelcontextprotocol.io/specification/2026-07-28/schema) 与 [versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)。
+- 因此本节仅记录当前契约切片与明确缺口，WBS §5.2.4 仍为进行中，不能据此标记 MCP Prompts/Resources 阶段完成。
+
 ## 7. 修订历史
 
 | 版本 | 日期 | 修订人 | 修订内容 | 触发 |
 |---|---|---|---|---|
 | v0.1 | 2026-08-27 | Mavis（接手 agent per DEC-008）| 初版：4 类 Resources（workspace/worktree/agent/decision）+ 5 个 Prompts（submit/review/context/workflow/debug）+ URI 命名表 + prompts 列表 + stdio/Streamable HTTP 集成 + 6 项已知缺口；显式标 "MVP 不实现（Level 1-2 不含），Phase 2+ 评估" 守 mcp/01 §4-§5 + F-28 修复 | Phase E spec 子代理任务（per parent 19:39 JST 代签授权）|
 | v0.2 | 2026-12-04 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 与 MCP 2026-07-28 PromptArgument 合约对齐；prompt 参数与校验改为当前 spec；声明模板只提供 guidance；资源 mock 与示例从 list/read 面移除；保留 v0.1 设计为历史材料并记录 owner/provider、templates/list 与外部验收缺口 | WBS §5.2.4 本地 MCP Prompts/Resources 契约切片 |
+| v0.3 | 2026-12-06 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 明确 prompt 布尔参数实际语义；资源 descriptor 与 provider `uri_pattern` scheme 绑定；同步记录当前 fixture 空列表事实及 MCP 2026-07-28 response metadata、protocol negotiation、`resources/templates/list` 与 owner-backed provider 缺口 | WBS §5.2.4 truthfulness lane 复核与官方 schema 对照 |

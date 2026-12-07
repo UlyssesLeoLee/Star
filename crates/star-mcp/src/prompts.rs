@@ -3,7 +3,7 @@
 //! The prompt argument descriptors follow MCP 2026-07-28: name, description,
 //! and required. Validation of value types stays local to prompts/get.
 
-// @cypher schema=1 source_sha256=7c771342b40c9d5b45b67fd28f9ef275895b5b23cf1b53885f0440fac2320111
+// @cypher schema=1 source_sha256=17906ea0a4c3da3a12bb11c8912fbc228a9155ef4022e4371d892d2dbf68e8c8
 // MERGE (self:File {path:"crates/star-mcp/src/prompts.rs"})
 // MERGE (handler:Symbol {id:"crates/star-mcp/src/prompts.rs::PromptsHandler", kind:"struct"})
 // MERGE (list:Symbol {id:"crates/star-mcp/src/prompts.rs::PromptsHandler.list", kind:"method"})
@@ -16,6 +16,7 @@
 // MERGE (listRpc:Symbol {id:"crates/star-mcp/src/prompts.rs::handle_prompts_list", kind:"function"})
 // MERGE (getRpc:Symbol {id:"crates/star-mcp/src/prompts.rs::handle_prompts_get", kind:"function"})
 // MERGE (tests:Symbol {id:"crates/star-mcp/src/prompts.rs::tests", kind:"module"})
+// MERGE (booleanOptionsTest:Symbol {id:"crates/star-mcp/src/prompts.rs::tests::false_boolean_options_disable_validation_and_trace_guidance", kind:"function"})
 // MERGE (listEndpoint:Endpoint {id:"MCP prompts/list"})
 // MERGE (getEndpoint:Endpoint {id:"MCP prompts/get"})
 // MERGE (self)-[:DEFINES]->(handler)
@@ -29,6 +30,7 @@
 // MERGE (self)-[:DEFINES]->(listRpc)
 // MERGE (self)-[:DEFINES]->(getRpc)
 // MERGE (self)-[:DEFINES]->(tests)
+// MERGE (self)-[:DEFINES]->(booleanOptionsTest)
 // MERGE (listRpc)-[:CALLS]->(list)
 // MERGE (getRpc)-[:CALLS]->(get)
 // MERGE (get)-[:CALLS]->(getSubmit)
@@ -38,6 +40,7 @@
 // MERGE (get)-[:CALLS]->(getDebug)
 // MERGE (listRpc)-[:HANDLES]->(listEndpoint)
 // MERGE (getRpc)-[:HANDLES]->(getEndpoint)
+// MERGE (booleanOptionsTest)-[:TESTS]->(get)
 // MERGE (tests)-[:TESTS]->(list)
 // MERGE (tests)-[:TESTS]->(get)
 // MERGE (self)-[:IMPORTS]->(:ExternalService {name:"serde_json"})
@@ -172,11 +175,16 @@ impl PromptsHandler {
         let worktree_id = required_string_arg(args, "worktree_id")?;
         let force = optional_bool_arg(args, "force")?.unwrap_or(false);
         let include_validation = optional_bool_arg(args, "include_validation")?.unwrap_or(true);
+        let validation_guidance = if include_validation {
+            "按项目要求列出需要执行的验证，并记录实际运行的检查与证据。"
+        } else {
+            "不要生成验证清单，也不要暗示验证已运行或相关要求已豁免。"
+        };
         let description = format!("Submission preparation guidance for worktree '{worktree_id}'");
         let user_text = format!(
             "请为 worktree '{worktree_id}' 准备提交检查清单。\n\n\
              - force 请求：{force}。这不会覆盖当前授权、策略或强制验证门。\n\
-             - include_validation：{include_validation}。按项目要求列出需要执行的验证，并记录实际结果。\n\
+             - include_validation：{include_validation}。{validation_guidance}\n\
              - 汇总待检查的变更、提交说明和任何缺少的证据。\n\
              - 提交、创建合并请求或通知评审前，先确认调用方授权，并在执行后核对真实回执。\n\n\
              此模板只提供指导；它没有调用工具，也不表示提交或验证已经发生。"
@@ -252,12 +260,17 @@ impl PromptsHandler {
         let error_code = required_error_code_arg(args, "error_code")?;
         let retry_count = optional_u64_arg(args, "retry_count", u64::MAX)?.unwrap_or(0);
         let include_trace = optional_bool_arg(args, "include_trace")?.unwrap_or(false);
+        let trace_guidance = if include_trace {
+            "仅在调用方提供且当前授权允许时纳入 trace 信息。"
+        } else {
+            "即使调用方提供 trace，也必须省略；不要读取或披露 trace 信息。"
+        };
         let description = format!("Evidence-based troubleshooting guidance for '{error_code}'");
         let user_text = format!(
             "请基于错误证据整理排查步骤。\n\n\
              - 错误码：{error_code}\n\
              - 已重试次数：{retry_count}\n\
-             - include_trace：{include_trace}。只有调用方提供且当前授权允许时才纳入 trace 信息。\n\
+             - include_trace：{include_trace}。{trace_guidance}\n\
              - 检查错误的 source、retriable 状态和恢复提示；不确定时保留未知，不要自动重试或泄露敏感日志。\n\n\
              此模板只提供指导；它没有读取日志、检查运行状态或触发重试。"
         );
@@ -605,6 +618,32 @@ mod tests {
             )
             .await
             .is_ok());
+    }
+
+    #[tokio::test]
+    async fn false_boolean_options_disable_validation_and_trace_guidance() {
+        let handler = PromptsHandler::new();
+        let submit = handler
+            .get(
+                "submit",
+                &json!({ "worktree_id": "wt-1", "include_validation": false }),
+            )
+            .await
+            .unwrap();
+        let submit_text = submit["messages"][0]["content"]["text"].as_str().unwrap();
+        assert!(submit_text.contains("不要生成验证清单"));
+        assert!(!submit_text.contains("按项目要求列出需要执行的验证"));
+
+        let debug = handler
+            .get(
+                "debug",
+                &json!({ "error_code": "RESOURCE_NOT_FOUND", "include_trace": false }),
+            )
+            .await
+            .unwrap();
+        let debug_text = debug["messages"][0]["content"]["text"].as_str().unwrap();
+        assert!(debug_text.contains("即使调用方提供 trace，也必须省略"));
+        assert!(!debug_text.contains("只有调用方提供且当前授权允许时才纳入 trace"));
     }
 
     #[tokio::test]
