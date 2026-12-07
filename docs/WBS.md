@@ -1,6 +1,6 @@
 # Star WBS
 
-> **状态核对基线：** 审核复核源码基线为本地 `dev@879d1679c0b7a58c7884f43dc0b2e546bbdb5fbf`（2026-12-06）；范围涵盖用户提交的 Worktree/Remote、Prototype、App Matrix、Team 与弹窗反馈。本记录只核对对应 UI 源码与 WBS 状态，不构成全仓代码或目标环境重审。当前文档 lane 从 `dev@879d1679` 创建。Project Owner 最新审查修订 `90c850f5` 仍只在未集成 lane，不属于当前 dev 源码基线。Memory source-management SRS/BD/DD/TD v0.5/v0.7/v0.6/v0.4 首次集成于 `70eb4dea`；Context SRS/BD/DD/TD v0.5 集成于 `2bb32bce`。Memory Phase 10 的 42 passed / 9 ignored adapter 测试是 `dev@25fd807f` 的历史 evidence，未在本轮源码基线上重跑。本轮文档修订不代表 CLI/GUI/Host/Runtime/Memory module 的实现或产品验收；已完成的前端局部修复也不代表相关 WBS 父项或全体验收通过。其他范围按各自行内和修订记录标注的 evidence baseline 核对。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
+> **状态核对基线：** 审核复核源码基线为本地 `dev@879d1679c0b7a58c7884f43dc0b2e546bbdb5fbf`（2026-12-06）；范围涵盖用户提交的 Worktree/Remote、Prototype、App Matrix、Team 与弹窗反馈。本记录只核对对应 UI 源码与 WBS 状态，不构成全仓代码或目标环境重审。当前文档 lane 从 `dev@879d1679` 创建。Project Owner lane 当前 HEAD `9bcf7c15` 仍只在 lane，较 `dev` ahead 6 / behind 64；`crates/star-pg-adapter/Cargo.toml` 与活动依赖 lane 的 manifest 重叠，且 lane 保留 Cargo.lock 修改和未跟踪 brief，尚未进入当前 dev 源码基线。Memory source-management SRS/BD/DD/TD v0.5/v0.7/v0.6/v0.4 首次集成于 `70eb4dea`；Context SRS/BD/DD/TD v0.5 集成于 `2bb32bce`。Memory Phase 10 的 42 passed / 9 ignored adapter 测试是 `dev@25fd807f` 的历史 evidence，未在本轮源码基线上重跑。本轮文档修订不代表 CLI/GUI/Host/Runtime/Memory module 的实现或产品验收；已完成的前端局部修复也不代表相关 WBS 父项或全体验收通过。其他范围按各自行内和修订记录标注的 evidence baseline 核对。本表是项目级索引；行内“已完成”只代表该行列出的范围，不代表整体验收、生产运行或稳定版发布通过。关闭需保留对应需求、设计、代码、测试、环境与结果证据；未运行或环境未知时保持 OPEN / NOT_RUN（见 [需求索引](requirements/README.md)）。
 
 | 编号 | 任务 | 负责人 | 预定开始 | 预定结束 | 实际结束 | 工数(人日) | 进度% | 状态 |
 |---|---|---|---|---|---|---|---|---|
@@ -92,7 +92,7 @@
 | 5.3.2 | REST 真实业务接入与非 mock 端到端部署 | Ulysses |  |  |  |  |  | 进行中 |
 | 5.3.3 | Google OIDC 基础登录、/auth/me 与管理员状态端点（既有范围） | Ulysses |  |  | 2026-11-11 |  | 100 | 该行范围已完成；不代表多租户/多用户 Phase 11 验收 |
 | 5.3.4 | 工作区本地文件只读桥接 API（白名单根与路径逃逸防护） | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
-| 5.3.5 | Google 多租户/多用户 Identity Owner：个人租户首次开户、邀请加入团队、membership 生命周期与请求级 currentness | Ulysses |  |  |  |  |  | PARTIAL；Project Owner currentness code slice 仅在 lane-local `90c850f5`，未集成到当前 `dev@879d1679`；其 fail-closed、数据库/RLS/grants、授权写 fencing、OAuth 与 AC-GTA 门禁仍 OPEN |
+| 5.3.5 | Google 多租户/多用户 Identity Owner：个人租户首次开户、邀请加入团队、membership 生命周期与请求级 currentness | Ulysses |  |  |  |  |  | PARTIAL；Project Owner lane 当前 HEAD `9bcf7c15` 含请求级 currentness 与 Google route 授权修复；该分支 6 commits ahead / 64 behind `dev@879d1679`，尚未集成且仍有依赖 manifest 重叠。ProjectWrite 写路径当前 fail closed / 503；目标数据库/RLS/grants、可信 bootstrap/backfill、OAuth 与 AC-GTA 门禁仍 OPEN |
 | 5.4 | Star CLI（domain-cli / star-cli） | Ulysses |  |  | 2026-08-27 |  | 100 | 已完成 |
 | 5.5 | 基础服务 | Ulysses |  |  |  |  |  | 进行中 |
 | 5.5.1 | Saga / EventBus / TaskQueue / Cache / SSE / Webhook / Quota / Telemetry 等基础服务 crate | Ulysses |  |  | 2026-09-07 |  | 100 | 已完成 |
@@ -187,8 +187,8 @@
 | 8.2.7 | 项目页上下两块标签页（Tabs + FilterBar） | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
 | 8.3 | Project / Run / Worktree 页面 | Ulysses |  |  |  |  |  | 进行中 |
 | 8.3.1 | Project → Run → Worktree → Branch 导航与 Run Apps 标签页 | Ulysses |  |  |  |  |  | 进行中；界面与安全边界修复按子项核对，Run owner/生产接线仍 OPEN |
-| 8.3.1.1 | Worktree 与 Remote 文件视图的 IDE 内容来源/context boundary | Ulysses |  |  |  |  |  | PARTIAL / OPEN；当前 dev 源码复核未发现 Worktree 页面挂载全局 `nemaTasks`/`IdeFileWorkspace`，Remote 文件页以 `FileBrowser runtimeId={id}` 为主视图；既有 `c208ebb4` 修复已落地。独立 IDE 文件工作流、真实 owner/API 与浏览器验收仍须逐项验证 |
-| 8.3.1.2 | Project/Lane/App Matrix 等子窗口响应式尺寸与中心主区适配 | Ulysses |  |  |  |  |  | PARTIAL / OPEN；既有 `a0b881af`、`f5b4c4ce`、`5b17a069`、`b19cf4a2` 及 Architecture Graph `9ab04afe`、Refactor dialogs `e67e3472`、Waterfall task `5792a029` 已覆盖若干弹窗。候选 lane `codex/ui-dialog-main-area-followup-20261206` 已提交 `042ba23c`：SkillsSettingsPanel 与 NewTabModal 改为适配中心主区，20/20 聚焦测试、typecheck、CGG、diff-check 通过；该提交尚未集成 dev。`StartFromPicker.tsx` 仍由用户保留的 Team lane 声明；其余弹窗、目标视口/浏览器验收和 Team 排版仍 OPEN，不释放或覆盖登记 |
+| 8.3.1.1 | Worktree 与 Remote 文件视图的 IDE 内容来源/context boundary | Ulysses |  |  |  |  |  | PARTIAL / OPEN；当前 dev 源码复核未发现 Worktree 页面挂载全局 `nemaTasks`/`IdeFileWorkspace`，Remote 文件页以 `FileBrowser runtimeId={id}` 为主视图；既有 `c208ebb4` 修复已落地。Remote FileBrowser 的远程文件 read_req 仍未实现，候选 lane `e1291a74` 已在点击文件时明确显示未接入，连接失败也不标为实时；独立 IDE 文件工作流、真实 owner/API 与浏览器验收仍须逐项验证 |
+| 8.3.1.2 | Project/Lane/App Matrix 等子窗口响应式尺寸与中心主区适配 | Ulysses |  |  |  |  |  | PARTIAL / OPEN；既有 `a0b881af`、`f5b4c4ce`、`5b17a069`、`b19cf4a2` 及 Architecture Graph `9ab04afe`、Refactor dialogs `e67e3472`、Waterfall task `5792a029` 已覆盖若干弹窗。候选 lane `codex/ui-dialog-main-area-followup-20261206` 已提交 `042ba23c`：SkillsSettingsPanel 与 NewTabModal 改为适配中心主区；lane 曾报告 20/20 聚焦测试、typecheck、CGG、diff-check 通过。本轮独立重跑因 worktree 缺少 node_modules、依赖解析在测试收集前失败，故未复验该报告；该提交尚未集成 dev。Sandbox 接入弹窗与 Remote FileBrowser 预览弹窗仍在未集成 lane `codex/ui-runtime-file-modals-main-area-20261206`；本轮在 HEAD `e1291a74` 独立运行 FileBrowser 与 Sandbox 两个聚焦测试文件，6/6 通过，`npm run typecheck` 与 `git diff --check` 通过；CGG 仅有 lane 先前报告，未在本轮重跑。`StartFromPicker.tsx` 仍由用户保留的 Team lane 声明；其余弹窗、目标视口/浏览器验收和 Team 排版仍 OPEN，不释放或覆盖登记 |
 | 8.3.2 | Git 绑定面板与 Worktree 本地目录 / 远端 branch 自动识别 | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
 | 8.3.3 | 本地文件夹桥接前端（LocalFolderBrowser） | Ulysses |  |  | 2026-11-12 |  | 100 | 已完成 |
 | 8.4 | IPA 技能体系与文件即任务 | Ulysses |  |  |  |  |  | 进行中 |
@@ -228,7 +228,7 @@
 | 9 | 测试实施与质量保证 | Ulysses |  |  |  |  |  | 进行中 |
 | 9.1 | Rust 单元测试（workspace --lib） | Ulysses |  |  |  |  | 99 | 进行中 |
 | 9.2 | 前端 Vitest 单元测试 | Ulysses |  |  | 2026-11-12 |  | 100 | 历史计划项完成；本轮未运行全量 Vitest，最新聚焦结果见 9.2.1 |
-| 9.2.1 | AppMatrix/Sidebar/ProjectRunTree/WorktreePreview/registry/Lane settings 与响应式弹窗聚焦回归 | Ulysses |  |  | 2026-12-06 |  | 100 | 集成基线 `dev@5792a029` 的 9 个聚焦 Vitest 文件 41/41 通过；候选 lane `042ba23c` 另在未集成 worktree 内通过 20/20 SkillsSettingsPanel/agent-windows 聚焦测试、TypeScript typecheck、CGG 与 diff-check，不计入 dev 集成结果。全量 Vitest、构建与 Playwright 未运行 |
+| 9.2.1 | AppMatrix/Sidebar/ProjectRunTree/WorktreePreview/registry/Lane settings 与响应式弹窗聚焦回归 | Ulysses |  |  | 2026-12-06 |  | 100 | 集成基线 `dev@5792a029` 的 9 个聚焦 Vitest 文件 41/41 通过；候选 lane `042ba23c` 曾报告 20/20 SkillsSettingsPanel/agent-windows 聚焦测试、TypeScript typecheck、CGG 与 diff-check 通过，但本轮独立重跑因 worktree 缺少 node_modules、依赖解析在测试收集前失败，未复验。候选 lane HEAD `e1291a74` 本轮独立运行 FileBrowser 与 Sandbox 两个聚焦测试文件 6/6 通过，`npm run typecheck` 与 `git diff --check` 通过；worker 分别报告的 5/5 与 3/3、CGG 结果为 lane 报告证据。上述候选结果不计入 dev 集成结果。全量 Vitest、构建与 Playwright 未运行 |
 | 9.3 | Playwright E2E 与 UAT 固定数据 | Ulysses |  |  | 2026-09-07 |  | 100 | 已完成 |
 | 9.4 | star-flash-mock 回归与跨项目 mock 切换校验 | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 9.5 | 覆盖率基线（tarpaulin，advisory） | Ulysses |  |  | 2026-09-28 |  | 100 | 已完成 |
@@ -341,3 +341,5 @@
 | 2026-12-06 | 核对集成基线 `dev@5792a029` | 集成 Architecture Graph、Refactor、Waterfall 三类弹窗至 AppShell 中心主区；集成后 3 个新测试文件 9/9 通过，TypeScript typecheck 通过；9.2.1 累计 9 个聚焦文件 41/41。全体弹窗覆盖、全量 Vitest/构建/Playwright、Prototype 导航、Team 重设计与目标环境验收仍 OPEN / NOT_RUN。 |
 | 2026-12-06 | 审核复核源码基线 `dev@879d1679` | 对照用户 Standards/Spec 反馈核验当前源码：Worktree/Remote 的全局 `nemaTasks` 注入与错误默认视图已由 `c208ebb4` 修复；App Matrix 独立目的地状态已集成；Prototype 页面明确标注示例与未接入操作，但 Matrix/侧栏/i18n 导航仍不完整；Team 版式及部分弹窗仍 OPEN。Skills/New Tab 修复提交 `042ba23c` 在 lane 中通过 20/20 聚焦测试、typecheck、CGG、diff-check，尚未集成 dev。保留用户要求保留的 MAGOS 登记；未运行全量前端或目标环境验收。 |
 | 2026-12-06 | 核对 `dev@879d1679` 与 Project Owner lane `90c850f5` | 记录 W/T/M 审查修订及 7/7、4/4 聚焦单测；该 lane 尚未集成，且与活动 `memory-adapter-contract-dependency` lane 共享 manifest 依赖边，故 5.3.5/9.13 保持 PARTIAL/OPEN。目标 PostgreSQL、RLS/grants、OAuth/browser、fencing 与 AC-GTA 仍 NOT_RUN。 |
+
+| 2026-12-06 | 复核 dev@879d1679 与 UI/Project Owner lanes | Worktree/Remote 全局本地任务挂载、App Matrix 目的地集合混用、ACME Studio/未使用 ChevronDown 与 Prototype 示例未标注等审核发现，经当前源码核对均已修复或不再复现；Prototype 当前在 App Matrix 可达且示例/未接入操作有明确标记，侧栏入口仍由保留中的 Context/Memory lane 声明。Team 排版仍 OPEN 且登记保留。Remote/Sandbox 候选 HEAD `e1291a74` 本轮独立测试 6/6、typecheck 与 diff-check 通过；Skills/NewTab 候选 `042ba23c` 的 20/20 为 lane 报告，本轮独立重跑在测试收集前因依赖缺失失败。候选 UI 提交未集成 dev。Project Owner lane 当前 HEAD `9bcf7c15`、6 ahead / 64 behind，仍有 manifest 重叠、dirty Cargo.lock/brief、fail-closed ProjectWrite 及数据库/RLS/OAuth/AC-GTA 门禁。全量弹窗/浏览器和目标环境验收仍 OPEN / NOT_RUN。 |
