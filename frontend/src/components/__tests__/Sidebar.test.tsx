@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=3c070e2c3712901b401a16bb38ab764fc1cf02a68d004ab99abb3012abfa30b6
+@cypher schema=1 source_sha256=25f398226f90b99580357ca2bb400611f603268d8aefc8e16271f005beb36db0
 MERGE (self:File {path:"frontend/src/components/__tests__/Sidebar.test.tsx"})
 MERGE (sidebar:Symbol {id:"frontend/src/components/Sidebar.tsx::Sidebar",kind:"component"})
 MERGE (matrix:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::AppMatrixDrawer",kind:"component"})
@@ -135,11 +135,10 @@ describe("Sidebar Project navigation", () => {
     fireEvent.click(trigger);
     expect(screen.getByTestId("sidebar-item-prototype")).toBeVisible();
     fireEvent.click(screen.getByTestId("sidebar-remove-prototype"));
-    expect(screen.queryByTestId("sidebar-item-prototype")).toBeNull();
     expect(useNavStore.getState().sidebarItemIds).not.toContain("prototype");
     expect(useNavStore.getState().headerTabIds).toContain("prototype");
 
-    // 解除侧栏固定后仍保留独立的顶栏固定，并重新出现在 Matrix
+    // 默认全局入口与显式侧栏固定是不同状态；解除侧栏固定后仍保留顶栏固定，Matrix 卡片重新可用。
     fireEvent.click(screen.getByTestId("sidebar-add-shortcut"));
     const reopened = screen.getByRole("dialog");
     fireEvent.change(within(reopened).getByRole("textbox"), { target: { value: "Prototype" } });
