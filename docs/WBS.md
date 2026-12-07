@@ -365,3 +365,9 @@
 - **Stage Preview：** 使用 `vercel deploy . --project prj_JwakhvVKrF3LcUzCzG30RhGicrHe --scope lidian727 --environment=preview --yes --json` 从干净 lane `codex/deployment-wbs-status-20261206@910567b34b1b8e3d087fe805657c94fe067a8070` 发布。Vercel 返回 deployment `dpl_6b6S5b9p7aVE4YYUi7tcp65QW14N`，`readyState=READY`，target=preview，URL 为 https://star-fuieyaag6-lidian727.vercel.app。该提交的应用代码基线是 `dev@6a272d119a1287d876dfab6ab9d351385ae41dd6`；主 `D:\Star` 未提交改动不在部署输入中。
 - **打包检查：** `vercel deploy --dry --json` 解析到 760 个文件、22 个忽略项；路径检查未见 `.env`、`.vercel`、`.git` 或私钥文件。命中的 `credentials.*` 是仓库源码/测试路径；本检查只看路径，不声称扫描了文件内容或证明无 secret。此次使用 Vercel CLI 65.11.0。Vercel inspect 的 gitSource/meta 为空，因此将本地 lane commit 作为输入快照记录，不声称平台端独立确认了 source SHA。
 - **验收边界：** 只确认 Vercel build/deployment 达到 READY；未执行页面/API/auth/租户数据健康检查，未运行数据库迁移或 Neon/RLS/grants 验收，未改动生产域名且未执行 promote、`--prod`、push、tag 或 Release 操作。现有 production deployment 保持不变；v1.0.6、W6 与 W9 继续 OPEN / NO-GO。
+
+### 2026-12-07 Preview 运行可达性复核
+
+- **Preview URL：** 对记录的 `https://star-fuieyaag6-lidian727.vercel.app` 发起只读 GET，Vercel 返回 HTTP 200；响应头 `server=Vercel`，HTML title 为 `Star — Vibe Coding Work Management`。这只证明页面入口当前可达并返回 HTML，不证明客户端水合、API、Google 登录、租户隔离、Neon/RLS、数据迁移或业务流程健康；本轮未刷新 Vercel 控制面 deployment 状态。
+- **Production / 发布动作：** 本轮未触发部署或 promote，未改环境变量、push、tag 或 Release。Production 最近一次平台状态证据仍是 2026-12-03 的 READY `main@9ae4173698920468ec8f121cec9f95560e26c91a`；本轮没有重新读取平台列表，因此该记录是最后核实快照，不代表当前实时状态。
+- **验收边界：** 此次只增加 Preview 页面可达性证据，不关闭 W6/W9 或 11.6；Neon/RLS/grants、认证、多租户 API、目标环境部署、完整 E2E 与生产健康验收仍 OPEN / NOT_RUN。
