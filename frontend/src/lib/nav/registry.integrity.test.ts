@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=970e49d1cd3c5bfb8ac109cc956555093355b2b9cc327ca4551854a7fadd300c
+@cypher schema=1 source_sha256=517c0d2093f5f9012e1f0b595086f4097c447f6d84b1278af3fd1da95438b024
 MERGE (self:File {path:"frontend/src/lib/nav/registry.integrity.test.ts"})
 MERGE (hrefs:Symbol {id:"frontend/src/lib/nav/registry.integrity.test.ts::every_registry_href_resolves_to_a_real_route",kind:"test"})
 MERGE (dupes:Symbol {id:"frontend/src/lib/nav/registry.integrity.test.ts::registry_has_no_duplicate_ids_or_codes",kind:"test"})
@@ -11,10 +11,17 @@ MERGE (japanese:File {path:"frontend/src/lib/i18n/ja.ts"})
 MERGE (chinese:File {path:"frontend/src/lib/i18n/zh-CN.ts"})
 MERGE (navGroups:Symbol {id:"frontend/src/lib/nav/registry.ts::NAV_GROUPS",kind:"constant"})
 MERGE (matrixGroups:Symbol {id:"frontend/src/lib/nav/registry.ts::MODULE_GROUPS",kind:"constant"})
+MERGE (allModules:Symbol {id:"frontend/src/lib/nav/registry.ts::ALL_MODULES",kind:"constant"})
+MERGE (collectRoutes:Symbol {id:"frontend/src/lib/nav/registry.integrity.test.ts::collectRoutes",kind:"function"})
+MERGE (routeMatches:Symbol {id:"frontend/src/lib/nav/registry.integrity.test.ts::routeMatches",kind:"function"})
 MERGE (self)-[:DEFINES]->(hrefs)
+MERGE (hrefs)-[:CALLS]->(collectRoutes)
+MERGE (hrefs)-[:CALLS]->(routeMatches)
 MERGE (self)-[:DEFINES]->(dupes)
 MERGE (self)-[:DEFINES]->(matrix)
 MERGE (self)-[:DEFINES]->(prototypeNavigation)
+MERGE (self)-[:DEFINES]->(collectRoutes)
+MERGE (self)-[:DEFINES]->(routeMatches)
 MERGE (self)-[:IMPORTS]->(registry)
 MERGE (self)-[:IMPORTS]->(english)
 MERGE (self)-[:IMPORTS]->(japanese)
@@ -26,6 +33,9 @@ MERGE (prototypeNavigation)-[:TESTS]->(japanese)
 MERGE (prototypeNavigation)-[:TESTS]->(chinese)
 MERGE (prototypeNavigation)-[:TESTS]->(navGroups)
 MERGE (prototypeNavigation)-[:TESTS]->(matrixGroups)
+MERGE (prototypeNavigation)-[:TESTS]->(allModules)
+MERGE (prototypeNavigation)-[:CALLS]->(collectRoutes)
+MERGE (prototypeNavigation)-[:CALLS]->(routeMatches)
 @endcypher
 */
 // per 2026-11-12 用户发令 (导航完善): 每个导航按钮必须指向真实存在的路由。
@@ -65,13 +75,20 @@ function routeMatches(route: string, pathname: string): boolean {
 }
 
 describe("导航 registry 完整性 (per 2026-11-12 用户发令)", () => {
-  it("prototype has sidebar and localized matrix coverage", () => {
+  it("prototype has sidebar, route, and localized matrix coverage", () => {
     const canvasGroup = MODULE_GROUPS.find((group) => group.id === "canvas");
+    const prototype = ALL_MODULES.find((module) => module.id === "prototype");
     expect(canvasGroup?.tabs).toContain("prototype");
-    expect(NAV_GROUPS.view).toContain("prototype");
+    expect(NAV_GROUPS["home-personal"]).toContain("prototype");
     expect(en.appMatrix.groups.canvas.description).toContain("Prototype");
     expect(ja.appMatrix.groups.canvas.description).toContain("プロトタイプ");
     expect(zhCN.appMatrix.groups.canvas.description).toContain("原型");
+    expect(prototype).toBeDefined();
+    if (!prototype) return;
+
+    expect(prototype.href).toBe("/prototype");
+    const routes = collectRoutes(join(process.cwd(), "src", "app"));
+    expect(routes.some((route) => routeMatches(route, prototype.href.split("?")[0]))).toBe(true);
   });
 
   it("every registry href resolves to a real route", () => {

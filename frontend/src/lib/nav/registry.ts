@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=fa448dee7f2d0699177ef8b76e34af93fc8a3f041fe0ff9a5be63e9019577bee
+@cypher schema=1 source_sha256=95b69c5c5299adb1ba536bea56a68203550c89f47c17d3331a19f75c064cb531
 MERGE (self:File {path:"frontend/src/lib/nav/registry.ts"})
 MERGE (allModules:Symbol {id:"frontend/src/lib/nav/registry.ts::ALL_MODULES",kind:"constant"})
 MERGE (matrixGroups:Symbol {id:"frontend/src/lib/nav/registry.ts::MODULE_GROUPS",kind:"constant"})
@@ -520,7 +520,7 @@ export const NAV_GROUPS: Record<NavGroupId, string[]> = {
   // 侧栏收敛为 项目列表(LANE树) + 全局组(收件箱/Agent中心/分析) + 管理(4子组)
   "home-core": ["review", "settings"],
   // 全局组 (per artifact: 左栏底部 全局)
-  "home-personal": ["inbox", "agents", "analytics"],
+  "home-personal": ["inbox", "agents", "analytics", "prototype"],
   // 项目与工作流类
   project: ["projects", "issues", "worktree", "review"],
   // 视图: 保留的子视图与专项看板

@@ -1,29 +1,35 @@
 # Restore Prototype Navigation Coverage
 
 ## Objective
+Expose the existing Prototype module through an actual visible sidebar entry and describe it accurately in every localized App Matrix Canvas group.
 
-Expose the existing Prototype module through the documented sidebar navigation and describe it accurately in every localized App Matrix Canvas group.
+## Owner and isolation
+- Branch: `codex/context-memory-ui-20261205`.
+- Worktree: `D:/Star/.worktrees/context-memory-ui-20261205`.
+- Base: `dev` at the lane's recorded base.
+- Use only paths in this registered lane manifest.
+- Do not rebase, merge, clean, or change other lanes.
 
-## Evidence
-
-CodeGraph project `STAR-D-Star` is at stale fast generation `2026-11-15T15:38:24Z`. Search found `NAV_GROUPS` and `MODULE_GROUPS` in `frontend/src/lib/nav/registry.ts`; coverage reports that file as `metadata_changed`, while the i18n subtree and registry test are excluded. Direct source inspection confirms `prototype` exists in `ALL_MODULES` and `MODULE_GROUPS.canvas.tabs`, but is absent from `NAV_GROUPS`; the `canvas` group descriptions in `en.ts`, `ja.ts`, and `zh-CN.ts` omit Prototype.
+## Current evidence
+- `SidebarShortcuts.tsx` reads user-pinned modules from `sidebarItemIds` and its default global entries only from `NAV_GROUPS["home-personal"]`.
+- No current UI consumer reads `NAV_GROUPS.view`; adding Prototype there alone does not render a visible sidebar entry.
+- The Prototype module route and Canvas `MODULE_GROUPS` membership already exist. This task restores a real sidebar link and keeps the localized Canvas descriptions.
+- Codebase Memory MCP coverage calls returned `Transport closed`; CodeGraph showed the current `SidebarShortcuts` source. Candidate-lane registry content must be checked directly because CodeGraph is rooted at `D:/Star`.
 
 ## Scope
-
-- Add `prototype` to the sidebar's existing `view` group in `frontend/src/lib/nav/registry.ts`.
-- Include Prototype in the Canvas/App Matrix group description in `frontend/src/lib/i18n/en.ts`, `ja.ts`, and `zh-CN.ts`.
-- Add a focused registry integrity assertion that the module is available in both the curated matrix group and sidebar navigation, and localized descriptions name it.
-- Add `scripts/automation/ui_prototype_nav_restore.py` as a deterministic, idempotent apply/check entry point.
-
-## Boundaries
-
-- Preserve the existing `/prototype` route and `MODULE_GROUPS` membership.
-- Do not change Team, Settings, App Matrix control behavior, page content, shared i18n `dictionary.ts`, or the automation registry.
-- Keep all changes within the MAGOS manifest for `codex/context-memory-ui-20261205`.
+- Put Prototype in the registry group actually consumed by the sidebar global shortcut list (`home-personal`); remove it from `view` if the registry integrity rules require unique group membership.
+- Retain the existing `view` membership: current registry data already repeats `review` across `home-core` and `project`, and no integrity test requires unique navigation-group membership.
+- Keep the existing route and Canvas `MODULE_GROUPS` membership.
+- Update the integrity assertion and `scripts/automation/ui_prototype_nav_restore.py --check` to verify the consumed sidebar group, not the unused `view` entry.
+- Preserve the English, Japanese, and Simplified Chinese Canvas descriptions.
+- Do not modify `SidebarShortcuts.tsx` or files outside the registered manifest.
 
 ## Acceptance
+- Prototype is rendered by the current sidebar shortcut path when not separately pinned.
+- The integrity test verifies `NAV_GROUPS["home-personal"]` includes Prototype and its route resolves.
+- Localized Canvas descriptions include Prototype in all three locales.
+- Focused registry test, automation `--check`, frontend typecheck, CypherGraph Guardian, and `git diff --check` pass.
+- Commit only registered files with author `Ulysses <ulysses@mavis.local>` and include `scripts/automation/ui_prototype_nav_restore.py` in the commit message.
 
-- Prototype appears in the sidebar `view` group and remains in `MODULE_GROUPS.canvas`.
-- The localized `canvas` group description names Prototype in English, Japanese, and Simplified Chinese.
-- The focused registry test, automation `--check`, frontend typecheck, Cypher Graph Guardian, and `git diff --check` pass.
-- Commit only the registered files with author `Ulysses <ulysses@mavis.local>` and include `scripts/automation/ui_prototype_nav_restore.py` in the commit message.
+## Read COMMENTS
+- Check for task comments addressed to this task before editing; none were included in the original dispatch context.

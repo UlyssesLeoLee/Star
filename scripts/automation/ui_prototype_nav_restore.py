@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# @cypher schema=1 source_sha256=054706407ba73207770e80763edbe1a18e455801f980739035966634c12e1c10
+# @cypher schema=1 source_sha256=396f404738b59c8470436c930bdc0ac41acbf5f8d584feef856689ebdc58d212
 # MERGE (self:File {path:"scripts/automation/ui_prototype_nav_restore.py"})
 # MERGE (main:Symbol {id:"scripts/automation/ui_prototype_nav_restore.py::main",kind:"function"})
 # MERGE (apply:Symbol {id:"scripts/automation/ui_prototype_nav_restore.py::apply_changes",kind:"function"})
@@ -25,7 +25,7 @@
 # MERGE (verify)-[:READS]->(japanese)
 # MERGE (verify)-[:READS]->(chinese)
 # @endcypher
-"""Apply and verify Prototype navigation coverage and localized group copy."""
+"""Apply and verify Prototype sidebar and localized matrix coverage."""
 from __future__ import annotations
 
 import argparse
@@ -51,6 +51,11 @@ REPLACEMENTS: tuple[tuple[str, str, str], ...] = (
         "frontend/src/lib/nav/registry.ts",
         '  view: ["timeline", "backlog", "refactor"],',
         '  view: ["timeline", "backlog", "refactor", "prototype"],',
+    ),
+    (
+        "frontend/src/lib/nav/registry.ts",
+        '  "home-personal": ["inbox", "agents", "analytics"],',
+        '  "home-personal": ["inbox", "agents", "analytics", "prototype"],',
     ),
     (
         "frontend/src/lib/i18n/en.ts",
@@ -85,9 +90,26 @@ REPLACEMENTS: tuple[tuple[str, str, str], ...] = (
     ),
     (
         "frontend/src/lib/nav/registry.integrity.test.ts",
+        'MERGE (matrixGroups:Symbol {id:"frontend/src/lib/nav/registry.ts::MODULE_GROUPS",kind:"constant"})\n',
+        'MERGE (matrixGroups:Symbol {id:"frontend/src/lib/nav/registry.ts::MODULE_GROUPS",kind:"constant"})\n'
+        'MERGE (allModules:Symbol {id:"frontend/src/lib/nav/registry.ts::ALL_MODULES",kind:"constant"})\n'
+        'MERGE (collectRoutes:Symbol {id:"frontend/src/lib/nav/registry.integrity.test.ts::collectRoutes",kind:"function"})\n'
+        'MERGE (routeMatches:Symbol {id:"frontend/src/lib/nav/registry.integrity.test.ts::routeMatches",kind:"function"})\n',
+    ),
+    (
+        "frontend/src/lib/nav/registry.integrity.test.ts",
+        'MERGE (self)-[:DEFINES]->(hrefs)\n',
+        'MERGE (self)-[:DEFINES]->(hrefs)\n'
+        'MERGE (hrefs)-[:CALLS]->(collectRoutes)\n'
+        'MERGE (hrefs)-[:CALLS]->(routeMatches)\n',
+    ),
+    (
+        "frontend/src/lib/nav/registry.integrity.test.ts",
         'MERGE (self)-[:DEFINES]->(matrix)\n',
         'MERGE (self)-[:DEFINES]->(matrix)\n'
-        'MERGE (self)-[:DEFINES]->(prototypeNavigation)\n',
+        'MERGE (self)-[:DEFINES]->(prototypeNavigation)\n'
+        'MERGE (self)-[:DEFINES]->(collectRoutes)\n'
+        'MERGE (self)-[:DEFINES]->(routeMatches)\n',
     ),
     (
         "frontend/src/lib/nav/registry.integrity.test.ts",
@@ -106,7 +128,10 @@ REPLACEMENTS: tuple[tuple[str, str, str], ...] = (
         'MERGE (prototypeNavigation)-[:TESTS]->(japanese)\n'
         'MERGE (prototypeNavigation)-[:TESTS]->(chinese)\n'
         'MERGE (prototypeNavigation)-[:TESTS]->(navGroups)\n'
-        'MERGE (prototypeNavigation)-[:TESTS]->(matrixGroups)\n',
+        'MERGE (prototypeNavigation)-[:TESTS]->(matrixGroups)\n'
+        'MERGE (prototypeNavigation)-[:TESTS]->(allModules)\n'
+        'MERGE (prototypeNavigation)-[:CALLS]->(collectRoutes)\n'
+        'MERGE (prototypeNavigation)-[:CALLS]->(routeMatches)\n',
     ),
     (
         "frontend/src/lib/nav/registry.integrity.test.ts",
@@ -125,13 +150,20 @@ REPLACEMENTS: tuple[tuple[str, str, str], ...] = (
         "frontend/src/lib/nav/registry.integrity.test.ts",
         'describe("导航 registry 完整性 (per 2026-11-12 用户发令)", () => {',
         'describe("导航 registry 完整性 (per 2026-11-12 用户发令)", () => {\n'
-        '  it("prototype has sidebar and localized matrix coverage", () => {\n'
+        '  it("prototype has sidebar, route, and localized matrix coverage", () => {\n'
         '    const canvasGroup = MODULE_GROUPS.find((group) => group.id === "canvas");\n'
+        '    const prototype = ALL_MODULES.find((module) => module.id === "prototype");\n'
         '    expect(canvasGroup?.tabs).toContain("prototype");\n'
-        '    expect(NAV_GROUPS.view).toContain("prototype");\n'
+        '    expect(NAV_GROUPS["home-personal"]).toContain("prototype");\n'
         '    expect(en.appMatrix.groups.canvas.description).toContain("Prototype");\n'
         '    expect(ja.appMatrix.groups.canvas.description).toContain("プロトタイプ");\n'
         '    expect(zhCN.appMatrix.groups.canvas.description).toContain("原型");\n'
+        '    expect(prototype).toBeDefined();\n'
+        '    if (!prototype) return;\n'
+        '\n'
+        '    expect(prototype.href).toBe("/prototype");\n'
+        '    const routes = collectRoutes(join(process.cwd(), "src", "app"));\n'
+        '    expect(routes.some((route) => routeMatches(route, prototype.href.split("?")[0]))).toBe(true);\n'
         '  });\n',
     ),
 )
@@ -198,7 +230,7 @@ def verify_changes() -> None:
              if read_normalized(REPO / relative_path)[0] != expected]
     if stale:
         raise RemediationError("Prototype navigation is not current: " + ", ".join(stale))
-    print(f"PASS: Prototype navigation and localized labels verified ({len(contents)} files)")
+    print(f"PASS: Prototype sidebar, route, and localized matrix verified ({len(contents)} files)")
 
 
 def main() -> int:
