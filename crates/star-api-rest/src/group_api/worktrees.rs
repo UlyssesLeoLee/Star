@@ -1,4 +1,4 @@
-//! @cypher schema=1 source_sha256=71997016c92720e912ca05ec6f53ca0f6434dc861f6a3b293f4650a8197d0b4a
+//! @cypher schema=1 source_sha256=51cd1543deb3578355e0487f01d92a43b1f65522bd7d9b213bfe9833938759d6
 //! Cypher structural manifest.
 //! MERGE (self:File {path:"crates/star-api-rest/src/group_api/worktrees.rs"});
 //! CREATE
@@ -9,11 +9,11 @@
 //!   (rt)-[:CALLS]->(li),(rt)-[:CALLS]->(lm),(rt)-[:CALLS]->(pl),(rt)-[:CALLS]->(co),(li)-[:CALLS]->(cu),(li)-[:CALLS]->(ec),(pl)-[:CALLS]->(au),(pl)-[:CALLS]->(val),(pl)-[:CALLS]->(rh),(pl)-[:CALLS]->(rm),(co)-[:CALLS]->(au),(co)-[:CALLS]->(rm);
 //! MATCH (lm:Function {name:"list_project_members"})
 //! CREATE (va:Function {name:"validate_actor",type:"function"}),(rs:Function {name:"require_scope",type:"function"}),(st:Function {name:"set_tenant",type:"function"}),(ab:Function {name:"active_binding",type:"function"}),
-//!        (lm)-[:CALLS]->(va),(lm)-[:CALLS]->(rs);
+//!        (lm)-[:CALLS]->(va);
 //! CYPHER STRUCTURE MANIFEST ADDENDUM
 //! MATCH (m:Module {name:"worktrees",type:"module"}),(rt:Function {name:"router",type:"function"});
 //! CREATE (projects:Function {name:"list_authorized_projects",type:"function",language:"rust",visibility:"private",complexity:"moderate"}),(projectsQuery:Class {name:"AuthorizedProjectsQuery",type:"class",language:"rust"});
-//! CREATE (m)-[:CONTAINS]->(projects),(m)-[:CONTAINS]->(projectsQuery),(rt)-[:CALLS]->(projects),(projects)-[:CALLS]->(validate_actor),(projects)-[:CALLS]->(require_scope);
+//! CREATE (m)-[:CONTAINS]->(projects),(m)-[:CONTAINS]->(projectsQuery),(rt)-[:CALLS]->(projects),(projects)-[:CALLS]->(validate_actor);
 //! CYPHER STRUCTURAL MANIFEST ADDENDUM
 //! MATCH (m:Module {name:"worktrees",type:"module"}),(li:Function {name:"list_project_worktrees",type:"function"}),(wp:Function {name:"worktree_projection",type:"function"}),(observerTrait:Interface {name:"WorktreeGitLockObserver",type:"interface"});
 //! CREATE (observations:Function {name:"observe_git_locks",type:"function",language:"rust",visibility:"private",complexity:"moderate"}),(observe:Function {name:"observe_git_lock",type:"function",language:"rust",visibility:"private",complexity:"simple"}),(bounded:Function {name:"observe_git_lock_with_timeout",type:"function",language:"rust",visibility:"private",complexity:"moderate"}),(testModule:Module {name:"git_lock_observation_tests",type:"module",language:"rust"}),(test:Class {name:"TestGitLockObserver",type:"class",language:"rust"}),(testObserve:Function {name:"TestGitLockObserver::observe",type:"function",language:"rust"}),(query:Function {name:"query",type:"function",language:"rust",visibility:"private"}),(missing:Function {name:"missing_provider_or_runtime_returns_unknown",type:"function",language:"rust",visibility:"private"}),(unavailable:Function {name:"unavailable_provider_returns_unknown",type:"function",language:"rust",visibility:"private"}),(stale:Function {name:"stale_or_unstamped_provider_result_is_unknown",type:"function",language:"rust",visibility:"private"}),(fresh:Function {name:"fresh_provider_result_preserves_git_lock_state",type:"function",language:"rust",visibility:"private"}),(timeoutTest:Function {name:"slow_provider_times_out_to_unknown",type:"function",language:"rust",visibility:"private"}),(batchTest:Function {name:"batch_observations_preserve_order_and_unknown_missing_runtime",type:"function",language:"rust",visibility:"private"});
@@ -53,12 +53,12 @@
 //! CREATE (createLane)-[:WRITES]->(laneTable),(updateLane)-[:WRITES]->(laneTable),(deleteLane)-[:WRITES]->(laneTable),(attachWt)-[:WRITES]->(bindingTable),(attachWt)-[:WRITES]->(laneTable),(listLaneWt)-[:READS]->(bindingTable),(listLanes)-[:READS]->(laneTable);
 //! CYPHER STRUCTURAL MANIFEST ADDENDUM (Project Owner currentness)
 //! MATCH (m:Module {name:"worktrees",type:"module"}),(li:Function {name:"list_project_worktrees",type:"function"}),(lm:Function {name:"list_project_members",type:"function"}),(projects:Function {name:"list_authorized_projects",type:"function"}),(pl:Function {name:"create_management_plan",type:"function"}),(co:Function {name:"confirm_management_plan",type:"function"}),(authorizeLane:Function {name:"authorize_lane_project",type:"function"});
-//! CREATE (ownerCurrent:Function {name:"authorize_project_current",type:"function",language:"rust",visibility:"private"}),(ownerMemberLookup:Function {name:"lookup_current_project_member",type:"function",language:"rust",visibility:"private"}),(ownerError:Function {name:"map_project_owner_error",type:"function",language:"rust",visibility:"private"}),(ownerRepo:Class {name:"PgProjectOwnerRepository",type:"struct",language:"rust"}),(ownerRepoAuth:Function {name:"PgProjectOwnerRepository.authorize_current",type:"function",language:"rust"}),(ownerRepoProjects:Function {name:"PgProjectOwnerRepository.list_authorized_projects",type:"function",language:"rust"}),(ownerRepoMembers:Function {name:"PgProjectOwnerRepository.list_project_members",type:"function",language:"rust"}),(ownerRepoMemberLookup:Function {name:"PgProjectOwnerRepository.lookup_project_member",type:"function",language:"rust"}),(ownerPort:Interface {name:"ProjectOwnerCurrentnessPort",type:"interface",language:"rust"}),(domainOwner:File {path:"crates/domain-project/src/project_owner.rs"}),(pgOwner:File {path:"crates/star-pg-adapter/src/repository/project_owner.rs"});
-//! CREATE (m)-[:CONTAINS]->(ownerCurrent),(m)-[:CONTAINS]->(ownerMemberLookup),(m)-[:CONTAINS]->(ownerError),(self)-[:IMPORTS]->(domainOwner),(self)-[:IMPORTS]->(pgOwner),(li)-[:CALLS]->(ownerCurrent),(pl)-[:CALLS]->(ownerCurrent),(pl)-[:CALLS]->(ownerMemberLookup),(co)-[:CALLS]->(ownerCurrent),(co)-[:CALLS]->(ownerMemberLookup),(ownerCurrent)-[:CALLS]->(ownerRepoAuth),(ownerCurrent)-[:CALLS]->(ownerError),(ownerMemberLookup)-[:CALLS]->(ownerRepoMemberLookup),(ownerMemberLookup)-[:CALLS]->(ownerError),(projects)-[:CALLS]->(ownerRepoProjects),(projects)-[:CALLS]->(ownerError),(lm)-[:CALLS]->(ownerRepoMembers),(lm)-[:CALLS]->(ownerError),(authorizeLane)-[:CALLS]->(ownerCurrent),(ownerRepo)-[:IMPLEMENTS]->(ownerPort);
+//! CREATE (ownerCurrent:Function {name:"authorize_project_current",type:"function",language:"rust",visibility:"private"}),(ownerMemberLookup:Function {name:"lookup_current_project_member",type:"function",language:"rust",visibility:"private"}),(ownerError:Function {name:"map_project_owner_error",type:"function",language:"rust",visibility:"private"}),(validateCurrent:Function {name:"validate_project_currentness_receipt",type:"function",language:"rust",visibility:"private"}),(ownerRepo:Class {name:"PgProjectOwnerRepository",type:"struct",language:"rust"}),(ownerRepoAuth:Function {name:"PgProjectOwnerRepository.authorize_current",type:"function",language:"rust"}),(ownerRepoProjects:Function {name:"PgProjectOwnerRepository.list_authorized_projects",type:"function",language:"rust"}),(ownerRepoMembers:Function {name:"PgProjectOwnerRepository.list_project_members",type:"function",language:"rust"}),(ownerRepoMemberLookup:Function {name:"PgProjectOwnerRepository.lookup_project_member",type:"function",language:"rust"}),(ownerPort:Interface {name:"ProjectOwnerCurrentnessPort",type:"interface",language:"rust"}),(domainOwner:File {path:"crates/domain-project/src/project_owner.rs"}),(pgOwner:File {path:"crates/star-pg-adapter/src/repository/project_owner.rs"});
+//! CREATE (m)-[:CONTAINS]->(ownerCurrent),(m)-[:CONTAINS]->(ownerMemberLookup),(m)-[:CONTAINS]->(ownerError),(self)-[:IMPORTS]->(domainOwner),(self)-[:IMPORTS]->(pgOwner),(li)-[:CALLS]->(ownerCurrent),(pl)-[:CALLS]->(ownerCurrent),(pl)-[:CALLS]->(ownerMemberLookup),(co)-[:CALLS]->(ownerCurrent),(co)-[:CALLS]->(ownerMemberLookup),(ownerCurrent)-[:CALLS]->(validateCurrent),(ownerCurrent)-[:CALLS]->(ownerRepoAuth),(ownerCurrent)-[:CALLS]->(ownerError),(ownerMemberLookup)-[:CALLS]->(ownerRepoMemberLookup),(ownerMemberLookup)-[:CALLS]->(ownerError),(projects)-[:CALLS]->(ownerRepoProjects),(projects)-[:CALLS]->(ownerError),(lm)-[:CALLS]->(ownerRepoMembers),(lm)-[:CALLS]->(ownerError),(lm)-[:CALLS]->(rm),(authorizeLane)-[:CALLS]->(ownerCurrent),(ownerRepo)-[:IMPLEMENTS]->(ownerPort);
 //! CYPHER STRUCTURAL MANIFEST ADDENDUM
-//! MATCH (m:Module {name:"worktrees",type:"module"}),(lm:Function {name:"list_project_members",type:"function"}),(ownerCurrent:Function {name:"authorize_project_current",type:"function"}),(ownerError:Function {name:"map_project_owner_error",type:"function"});
-//! CREATE (membersQuery:Class {name:"ProjectMembersQuery",type:"class",language:"rust"}),(memberCursorWire:Class {name:"ProjectMemberCursorWireV1",type:"class",language:"rust"}),(decodeMemberCursor:Function {name:"decode_project_member_cursor",type:"function",language:"rust",visibility:"private"}),(encodeMemberCursor:Function {name:"encode_project_member_cursor",type:"function",language:"rust",visibility:"private"}),(writeFence:Function {name:"project_owner_write_fence_unavailable",type:"function",language:"rust",visibility:"private"}),(memberCursorTests:Module {name:"project_member_cursor_tests",type:"module",language:"rust"}),(cursorRoundTrip:Function {name:"member_cursor_round_trips_and_is_bound_to_request_scope",type:"function",language:"rust",visibility:"private"}),(cursorRejects:Function {name:"member_cursor_rejects_wrong_version_oversized_and_malformed_values",type:"function",language:"rust",visibility:"private"}),(writeFenceTest:Function {name:"project_writes_are_unavailable_without_a_resource_owner_fence",type:"function",language:"rust",visibility:"private"}),(cursorErrorsTest:Function {name:"bootstrap_and_stale_cursor_errors_are_distinct",type:"function",language:"rust",visibility:"private"}),(domainCursor:Class {name:"ProjectOwnerMemberCursorV1",type:"class",language:"rust"}),(ownerPortError:Class {name:"ProjectOwnerPortError",type:"enum",language:"rust"});
-//! CREATE (m)-[:CONTAINS]->(membersQuery),(m)-[:CONTAINS]->(memberCursorWire),(m)-[:CONTAINS]->(decodeMemberCursor),(m)-[:CONTAINS]->(encodeMemberCursor),(m)-[:CONTAINS]->(writeFence),(m)-[:CONTAINS]->(memberCursorTests),(memberCursorTests)-[:CONTAINS]->(cursorRoundTrip),(memberCursorTests)-[:CONTAINS]->(cursorRejects),(memberCursorTests)-[:CONTAINS]->(writeFenceTest),(memberCursorTests)-[:CONTAINS]->(cursorErrorsTest),(lm)-[:USES_TYPE]->(membersQuery),(lm)-[:CALLS]->(decodeMemberCursor),(lm)-[:CALLS]->(encodeMemberCursor),(decodeMemberCursor)-[:USES_TYPE]->(memberCursorWire),(decodeMemberCursor)-[:USES_TYPE]->(domainCursor),(encodeMemberCursor)-[:USES_TYPE]->(domainCursor),(ownerCurrent)-[:CALLS]->(writeFence),(ownerError)-[:HANDLES]->(ownerPortError),(cursorRoundTrip)-[:TESTS]->(decodeMemberCursor),(cursorRoundTrip)-[:TESTS]->(encodeMemberCursor),(cursorRejects)-[:TESTS]->(decodeMemberCursor),(writeFenceTest)-[:TESTS]->(writeFence),(cursorErrorsTest)-[:TESTS]->(ownerError);
+//! MATCH (m:Module {name:"worktrees",type:"module"}),(lm:Function {name:"list_project_members",type:"function"}),(ownerCurrent:Function {name:"authorize_project_current",type:"function"}),(ownerError:Function {name:"map_project_owner_error",type:"function"}),(rm:Function {name:"require_manager_role",type:"function"}),(validateCurrent:Function {name:"validate_project_currentness_receipt",type:"function"});
+//! CREATE (membersQuery:Class {name:"ProjectMembersQuery",type:"class",language:"rust"}),(memberCursorWire:Class {name:"ProjectMemberCursorWireV1",type:"class",language:"rust"}),(decodeMemberCursor:Function {name:"decode_project_member_cursor",type:"function",language:"rust",visibility:"private"}),(encodeMemberCursor:Function {name:"encode_project_member_cursor",type:"function",language:"rust",visibility:"private"}),(writeFence:Function {name:"project_owner_write_fence_unavailable",type:"function",language:"rust",visibility:"private"}),(memberCursorTests:Module {name:"project_member_cursor_tests",type:"module",language:"rust"}),(cursorRoundTrip:Function {name:"member_cursor_round_trips_and_is_bound_to_request_scope",type:"function",language:"rust",visibility:"private"}),(cursorRejects:Function {name:"member_cursor_rejects_wrong_version_oversized_and_malformed_values",type:"function",language:"rust",visibility:"private"}),(writeFenceTest:Function {name:"project_writes_are_unavailable_without_a_resource_owner_fence",type:"function",language:"rust",visibility:"private"}),(cursorErrorsTest:Function {name:"bootstrap_and_stale_cursor_errors_are_distinct",type:"function",language:"rust",visibility:"private"}),(memberDisclosure:Function {name:"project_member_disclosure_requires_project_admin",type:"function",language:"rust",visibility:"private"}),(domainCursor:Class {name:"ProjectOwnerMemberCursorV1",type:"class",language:"rust"}),(ownerPortError:Class {name:"ProjectOwnerPortError",type:"enum",language:"rust"}),(writeFenceOrderTests:Module {name:"project_owner_write_fence_tests",type:"module",language:"rust"}),(writeFenceOrder:Function {name:"denied_owner_write_is_forbidden_before_fence_unavailable",type:"function",language:"rust",visibility:"private"});
+//! CREATE (m)-[:CONTAINS]->(membersQuery),(m)-[:CONTAINS]->(memberCursorWire),(m)-[:CONTAINS]->(decodeMemberCursor),(m)-[:CONTAINS]->(encodeMemberCursor),(m)-[:CONTAINS]->(writeFence),(m)-[:CONTAINS]->(memberCursorTests),(memberCursorTests)-[:CONTAINS]->(cursorRoundTrip),(memberCursorTests)-[:CONTAINS]->(cursorRejects),(memberCursorTests)-[:CONTAINS]->(writeFenceTest),(memberCursorTests)-[:CONTAINS]->(cursorErrorsTest),(lm)-[:USES_TYPE]->(membersQuery),(lm)-[:CALLS]->(decodeMemberCursor),(lm)-[:CALLS]->(encodeMemberCursor),(decodeMemberCursor)-[:USES_TYPE]->(memberCursorWire),(decodeMemberCursor)-[:USES_TYPE]->(domainCursor),(encodeMemberCursor)-[:USES_TYPE]->(domainCursor),(ownerCurrent)-[:CALLS]->(writeFence),(ownerError)-[:HANDLES]->(ownerPortError),(cursorRoundTrip)-[:TESTS]->(decodeMemberCursor),(cursorRoundTrip)-[:TESTS]->(encodeMemberCursor),(cursorRejects)-[:TESTS]->(decodeMemberCursor),(writeFenceTest)-[:TESTS]->(writeFence),(cursorErrorsTest)-[:TESTS]->(ownerError),(memberCursorTests)-[:CONTAINS]->(memberDisclosure),(memberDisclosure)-[:TESTS]->(rm),(m)-[:CONTAINS]->(writeFenceOrderTests),(writeFenceOrderTests)-[:CONTAINS]->(writeFenceOrder),(writeFenceOrder)-[:TESTS]->(validateCurrent);
 //! CYPHER STRUCTURAL MANIFEST ADDENDUM
 //! MATCH (memberCursorTests:Module {name:"project_member_cursor_tests",type:"module"});
 //! CREATE (pageDefault:Function {name:"member_page_default_preserves_the_bounded_historical_limit",type:"function",language:"rust",visibility:"private"});
@@ -304,7 +304,6 @@ async fn list_authorized_projects(
     Query(query): Query<AuthorizedProjectsQuery>,
 ) -> Result<impl axum::response::IntoResponse, GroupApiError> {
     validate_actor(&actor)?;
-    require_scope(&actor, "project:read")?;
     let limit = query.limit.unwrap_or(100).clamp(1, 200);
     let cursor = query
         .cursor
@@ -348,7 +347,6 @@ async fn list_project_worktrees(
     Query(query): Query<IndexQuery>,
 ) -> Result<Json<Value>, GroupApiError> {
     validate_actor(&actor)?;
-    require_scope(&actor, "project:read")?;
     let project_id = Uuid::parse_str(&project_id).map_err(|_| GroupApiError::bad_request())?;
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
     let cursor = query.cursor.as_deref().map(decode_cursor).transpose()?;
@@ -470,7 +468,6 @@ async fn list_project_members(
     Query(page_query): Query<ProjectMembersQuery>,
 ) -> Result<Json<Value>, GroupApiError> {
     validate_actor(&actor)?;
-    require_scope(&actor, "project:read")?;
     let project_id = Uuid::parse_str(&project_id).map_err(|_| GroupApiError::bad_request())?;
     let authorization = ProjectOwnerAuthorizationQueryV1::new(
         actor.user_id,
@@ -495,6 +492,8 @@ async fn list_project_members(
     if !page.receipt.authorizes(&authorization) {
         return Err(GroupApiError::forbidden());
     }
+    let role = page.receipt.role().ok_or_else(GroupApiError::forbidden)?;
+    require_manager_role(role.as_str())?;
     let next_cursor = page
         .next_cursor
         .map(encode_project_member_cursor)
@@ -571,9 +570,6 @@ async fn authorize_project_current(
     project_id: Uuid,
     capability: ProjectOwnerCapabilityV1,
 ) -> Result<ProjectOwnerCurrentnessReceiptV1, GroupApiError> {
-    if capability == ProjectOwnerCapabilityV1::ProjectWrite {
-        return Err(project_owner_write_fence_unavailable());
-    }
     let query = ProjectOwnerAuthorizationQueryV1::new(
         actor.user_id,
         actor.tenant_id,
@@ -586,8 +582,18 @@ async fn authorize_project_current(
         .authorize_current(query)
         .await
         .map_err(map_project_owner_error)?;
-    if !receipt.authorizes(&query) {
+    validate_project_currentness_receipt(receipt, &query)
+}
+
+fn validate_project_currentness_receipt(
+    receipt: ProjectOwnerCurrentnessReceiptV1,
+    query: &ProjectOwnerAuthorizationQueryV1,
+) -> Result<ProjectOwnerCurrentnessReceiptV1, GroupApiError> {
+    if !receipt.authorizes(query) {
         return Err(GroupApiError::forbidden());
+    }
+    if query.capability() == ProjectOwnerCapabilityV1::ProjectWrite {
+        return Err(project_owner_write_fence_unavailable());
     }
     Ok(receipt)
 }
@@ -1733,7 +1739,6 @@ async fn create_lane(
     Json(body): Json<CreateLaneBody>,
 ) -> Result<impl axum::response::IntoResponse, GroupApiError> {
     validate_actor(&actor)?;
-    require_scope(&actor, "project:write")?;
     let project_id = Uuid::parse_str(&project_id).map_err(|_| GroupApiError::bad_request())?;
     let name = validate_lane_name(&body.name)?;
     validate_lane_description(&body.description)?;
@@ -1796,7 +1801,6 @@ async fn list_project_lanes(
     Query(query): Query<LaneListQueryParams>,
 ) -> Result<impl axum::response::IntoResponse, GroupApiError> {
     validate_actor(&actor)?;
-    require_scope(&actor, "project:read")?;
     let project_id = Uuid::parse_str(&project_id).map_err(|_| GroupApiError::bad_request())?;
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
     let cursor = query
@@ -1873,7 +1877,6 @@ async fn get_lane(
     Path((project_id, lane_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, GroupApiError> {
     validate_actor(&actor)?;
-    require_scope(&actor, "project:read")?;
     let project_id = Uuid::parse_str(&project_id).map_err(|_| GroupApiError::bad_request())?;
     let lane_id = Uuid::parse_str(&lane_id).map_err(|_| GroupApiError::bad_request())?;
     let mut tx = state
@@ -1918,7 +1921,6 @@ async fn update_lane(
     Json(body): Json<UpdateLaneBody>,
 ) -> Result<Json<Value>, GroupApiError> {
     validate_actor(&actor)?;
-    require_scope(&actor, "project:write")?;
     let project_id = Uuid::parse_str(&project_id).map_err(|_| GroupApiError::bad_request())?;
     let lane_id = Uuid::parse_str(&lane_id).map_err(|_| GroupApiError::bad_request())?;
     let name = body.name.as_deref().map(validate_lane_name).transpose()?;
@@ -1997,7 +1999,6 @@ async fn delete_lane(
     Path((project_id, lane_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, GroupApiError> {
     validate_actor(&actor)?;
-    require_scope(&actor, "project:write")?;
     let project_id = Uuid::parse_str(&project_id).map_err(|_| GroupApiError::bad_request())?;
     let lane_id = Uuid::parse_str(&lane_id).map_err(|_| GroupApiError::bad_request())?;
     let mut tx = state
@@ -2038,7 +2039,6 @@ async fn attach_worktree_to_lane(
     Json(body): Json<AttachLaneWorktreeBody>,
 ) -> Result<Json<Value>, GroupApiError> {
     validate_actor(&actor)?;
-    require_scope(&actor, "project:write")?;
     let project_id = Uuid::parse_str(&project_id).map_err(|_| GroupApiError::bad_request())?;
     let lane_id = Uuid::parse_str(&lane_id).map_err(|_| GroupApiError::bad_request())?;
     if body.worktree_id.is_nil() {
@@ -2139,7 +2139,6 @@ async fn list_lane_worktrees(
     Query(query): Query<LaneListQueryParams>,
 ) -> Result<Json<Value>, GroupApiError> {
     validate_actor(&actor)?;
-    require_scope(&actor, "project:read")?;
     let project_id = Uuid::parse_str(&project_id).map_err(|_| GroupApiError::bad_request())?;
     let lane_id = Uuid::parse_str(&lane_id).map_err(|_| GroupApiError::bad_request())?;
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
@@ -2212,7 +2211,6 @@ async fn list_worktree_branches(
     Path(worktree_id): Path<String>,
 ) -> Result<Json<Value>, GroupApiError> {
     validate_actor(&actor)?;
-    require_scope(&actor, "project:read")?;
     let worktree_id = Uuid::parse_str(&worktree_id).map_err(|_| GroupApiError::bad_request())?;
 
     let mut tx = state
@@ -2264,7 +2262,6 @@ async fn create_worktree_branch(
     Json(body): Json<CreateWorktreeBranchBody>,
 ) -> Result<(StatusCode, Json<Value>), GroupApiError> {
     validate_actor(&actor)?;
-    require_scope(&actor, "project:write")?;
     let worktree_id = Uuid::parse_str(&worktree_id).map_err(|_| GroupApiError::bad_request())?;
     let branch_name = validate_branch_name(&body.branch)
         .map_err(|_| GroupApiError::bad_request())?
@@ -2639,6 +2636,51 @@ mod authorized_projects_query_tests {
 }
 
 #[cfg(test)]
+mod project_owner_write_fence_tests {
+    use super::*;
+
+    fn write_query() -> ProjectOwnerAuthorizationQueryV1 {
+        ProjectOwnerAuthorizationQueryV1::new(
+            Uuid::from_u128(1),
+            Uuid::from_u128(2),
+            Uuid::from_u128(3),
+            ProjectOwnerCapabilityV1::ProjectWrite,
+        )
+        .expect("valid ProjectWrite query")
+    }
+
+    fn write_receipt(
+        query: ProjectOwnerAuthorizationQueryV1,
+        allowed: bool,
+    ) -> ProjectOwnerCurrentnessReceiptV1 {
+        ProjectOwnerCurrentnessReceiptV1::from_owner_result(
+            1,
+            allowed,
+            query.actor_id(),
+            query.tenant_id(),
+            query.project_id(),
+            query.capability(),
+            Some(4),
+            Some(7),
+            Some(domain_project::project_owner::ProjectOwnerRoleV1::ProjectAdmin),
+            Utc::now(),
+        )
+    }
+
+    #[test]
+    fn denied_owner_write_is_forbidden_before_fence_unavailable() {
+        let query = write_query();
+        let denied = validate_project_currentness_receipt(write_receipt(query, false), &query)
+            .expect_err("a denied current ProjectWrite must be forbidden");
+        assert_eq!(denied.status, StatusCode::FORBIDDEN);
+
+        let allowed = validate_project_currentness_receipt(write_receipt(query, true), &query)
+            .expect_err("an authorized write still needs the resource-owner fence");
+        assert_eq!(allowed.status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+}
+
+#[cfg(test)]
 mod project_member_cursor_tests {
     use super::*;
 
@@ -2725,6 +2767,19 @@ mod project_member_cursor_tests {
         let error = project_owner_write_fence_unavailable();
         assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(error.code, "project_owner_currentness_fence_unavailable");
+    }
+
+    #[test]
+    fn project_member_disclosure_requires_project_admin() {
+        assert!(require_manager_role("project_admin").is_ok());
+        for role in ["developer", "viewer"] {
+            assert_eq!(
+                require_manager_role(role)
+                    .expect_err("non-admin role must not read Project membership")
+                    .status,
+                StatusCode::FORBIDDEN
+            );
+        }
     }
 
     #[test]

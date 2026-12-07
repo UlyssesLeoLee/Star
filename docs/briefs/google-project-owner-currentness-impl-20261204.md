@@ -73,3 +73,9 @@ AC-GTA-01..13 and Project Owner production acceptance remain OPEN/NOT_RUN until 
 - Focused Rust 1.99.1 checks after the remediation: `cargo +1.99.1 test -p domain-project --lib project_owner::tests --locked -j 4` passed (7/7) and `cargo +1.99.1 test -p star-api-rest --lib project_owner_error_tests --locked -j 4` passed (4/4). Existing workspace warnings remain.
 - CypherGraph Guardian passed for the changed Rust source. The SQL Cypher header digest was recomputed and `validate_file` passed for the migration. `git diff --check` passed. These checks do not parse or execute the SQL migration.
 - No PostgreSQL/Neon database was available for migration, RLS, grant, or concurrent-generation verification. Google OAuth/browser acceptance, trusted bootstrap/backfill, owner-fenced downstream writes, and the previously reported legacy membership reads remain OPEN/NOT_RUN. CodeGraph MCP and coverage calls returned `Transport closed`, so graph coverage is UNKNOWN.
+
+### Google JWT route gates and member-list disclosure (2026-12-06)
+
+- Removed Project `project:read` / `project:write` JWT-scope gates from Project, Worktree, Lane, and Branch handlers. Each route now relies on its existing Project Owner currentness query; the route does not widen Google JWT claims. ProjectWrite is checked against current owner facts before the handler returns the existing unavailable response while the resource-owner fence is absent.
+- The member-list response contains user IDs, Project roles, and authorization generations, so it is now limited to a current `project_admin` role using the existing manager-role guard. The broader disclosure policy remains a product requirement gap; this conservative restriction must not be relaxed without an explicit requirement.
+- Focused source-level evidence is local only. Google OAuth/browser, target PostgreSQL/RLS, trusted bootstrap/backfill, downstream revocation fencing, and production acceptance remain OPEN/NOT_RUN.
