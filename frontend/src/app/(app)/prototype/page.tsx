@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=bd3ecb791416003f82b0053f42e8dee8ed880f6f1477bf7afc09ea0f68a5175d
+@cypher schema=1 source_sha256=57110272a8e507eb5cd318bbf0b31091aec38bdd19c2c087bcd00c3164a911d6
 MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})
 MERGE (checkGemArcStatus:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::checkGemArcStatus",kind:"function"})
@@ -37,7 +37,6 @@ import {
   Layers,
   Palette,
   Settings2,
-  GitBranch,
   Key,
 } from "lucide-react";
 import { clsx } from "clsx";
@@ -58,34 +57,38 @@ const PIPELINE = ["建模", "校验", "推演", "构建", "验证", "导出"] as
 export default function PrototypePage() {
   const [genType] = useState("ui");
   const [device, setDevice] = useState<"mobile" | "desktop">("mobile");
-  const [dataSource, setDataSource] = useState<"remote" | "local">("remote");
-  const [gemarcHealth, setGemarcHealth] = useState<{
-    source: "remote" | "local";
-    status: "checking" | "up" | "down";
-  }>({ source: "remote", status: "checking" });
-  const selectedGemarcStatus =
-    gemarcHealth.source === dataSource ? gemarcHealth.status : "checking";
+  const [gemarcStatus, setGemarcStatus] = useState<
+    "checking" | "not_connected" | "authorization_required" | "unknown"
+  >("checking");
 
-  // 只读连接器健康状态；它不表示 Star 项目授权或生成能力已接通。
+  // 只识别明确的未接入响应；旧连接器健康数据不代表 Star 项目授权。
   const checkGemArcStatus = useCallback(() => {
     let active = true;
-    const source = dataSource;
-    setGemarcHealth({ source, status: "checking" });
     fetch("/api/gemarc", { method: "GET" })
-      .then((r) => r.json())
-      .then((d: { local?: { status?: string }; remote?: { status?: string } }) => {
-        const localUp = d?.local?.status === "ok";
-        const remoteUp = d?.remote?.status === "ok";
-        const selectedUp = source === "local" ? localUp : remoteUp;
-        if (active) setGemarcHealth({ source, status: selectedUp ? "up" : "down" });
+      .then(async (response) => {
+        const d = (await response.json().catch(() => null)) as {
+          status?: string;
+          error?: { code?: string };
+          local?: { status?: string };
+          remote?: { status?: string };
+        } | null;
+        const isNotConnected =
+          d?.status === "not_connected" ||
+          d?.error?.code === "GEMARC_NOT_CONNECTED" ||
+          d?.local?.status === "not_connected" ||
+          d?.remote?.status === "not_connected";
+        if (!active) return;
+        setGemarcStatus(
+          isNotConnected ? "not_connected" : response.ok ? "authorization_required" : "unknown",
+        );
       })
       .catch(() => {
-        if (active) setGemarcHealth({ source, status: "down" });
+        if (active) setGemarcStatus("unknown");
       });
     return () => {
       active = false;
     };
-  }, [dataSource]);
+  }, []);
 
   useEffect(() => checkGemArcStatus(), [checkGemArcStatus]);
 
@@ -163,7 +166,7 @@ export default function PrototypePage() {
               className="w-full rounded-xl border border-line bg-bg-card p-3.5 text-sm text-ink focus:border-accent focus:outline-none shadow-soft"
             />
             <p data-testid="prototype-example-generation-note" className="text-xs text-ink-dim">
-              静态提示词示例；不会提交到外部连接器或 Star。连接器在线只代表连接状态，不代表当前项目已获授权。
+              静态提示词示例；不会提交到外部连接器或 Star。连接器状态不代表当前项目已获授权。
             </p>
             <div className="flex items-center gap-2">
               <span className="text-xs text-ink-dim flex-1">生成操作未接入</span>
@@ -333,22 +336,19 @@ export default function PrototypePage() {
 
         <span className="flex items-center gap-1.5">
           <span className="text-ink-dim">连接器状态</span>
-          <button
-            type="button"
-            onClick={() => setDataSource("remote")}
-            className={clsx("px-2 py-0.5 rounded border", dataSource === "remote" ? "border-accent bg-accent/10 text-accent" : "border-line text-ink-dim")}
+          <span
+            data-testid="prototype-gemarc-status"
+            data-status={gemarcStatus}
+            aria-live="polite"
+            className="flex items-center gap-1 text-[10px] font-mono text-ink-mute"
           >
-            远端 GemArc 服务状态
-          </button>
-          <button
-            type="button"
-            onClick={() => setDataSource("local")}
-            className={clsx("px-2 py-0.5 rounded border flex items-center gap-1", dataSource === "local" ? "border-accent bg-accent/10 text-accent" : "border-line text-ink-dim")}
-          >
-            <GitBranch size={11} /> 本地 GemArc 服务状态
-          </button>
-          <span data-testid="prototype-gemarc-status" className={clsx("flex items-center gap-1 text-[10px] font-mono", selectedGemarcStatus === "up" ? "text-ok" : selectedGemarcStatus === "down" ? "text-err" : "text-ink-mute")}>
-            {selectedGemarcStatus === "up" ? "● GemArc MCP 在线" : selectedGemarcStatus === "down" ? "○ GemArc MCP 离线" : "… GemArc 检测中"}
+            {gemarcStatus === "checking"
+              ? "… GemArc 接入状态读取中"
+              : gemarcStatus === "not_connected"
+                ? "○ GemArc 未接入"
+                : gemarcStatus === "authorization_required"
+                  ? "○ Star 项目授权未接入"
+                  : "○ 接入状态未确认；生成能力未接入"}
           </span>
         </span>
 
