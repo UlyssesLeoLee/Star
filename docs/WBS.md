@@ -252,7 +252,7 @@
 | 10.1.4 | 分支保护 ruleset（main 需 PR 与必需检查，dev 禁删除与强推） | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 10.1.5 | WASM Build 修复（graph-core 的 tokio / mio、uuid 随机源、relationship-engine-wasm 依赖） | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 10.1.6 | p1e-integration clippy 修复（terminal-stack 文档注释缩进） | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
-| 10.1.7 | PreToolUse guard CI 通过（pytest 与 lint） | Ulysses |  |  |  |  |  | 进行中 |
+| 10.1.7 | PreToolUse guard CI 通过（pytest 与 lint） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；2026-12-06 基于 `dev@825e85aa` 在隔离临时副本以 Windows / Python 3.11.15 运行 workflow pytest 命令：341 passed / 1 skipped，guardian 覆盖率 87.09%（门槛 85%）；T1 smoke 全部通过（p50 0.117 ms、p99 0.286 ms），pyflakes exit 0。smoke 写入的 audit log 留在临时副本。workflow 还要求 Ubuntu/macOS 与 Python 3.10/3.12 矩阵；当前 dev 未取得对应 hosted CI 证据，故不关闭 |
 | 10.2 | 供应链门禁 | Ulysses |  |  |  |  |  | 进行中 |
 | 10.2.1 | 许可门禁（cargo-deny licenses / bans / sources） | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 10.2.2 | 漏洞门禁（cargo-audit 与 deny advisories） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；2026-12-06 在 `dev@8b861517` 使用 RustSec DB（1617 advisories）运行 `cargo audit`，发现 `cookie 0.18.2`（RUSTSEC-2026-0594，需 >=0.18.3）、`curve25519-dalek 5.0.0`（RUSTSEC-2026-0620，需 >=5.1.0）、`url 2.5.8`（RUSTSEC-2026-0592，需 >=2.5.9）3 项漏洞；另有 6 项已允许 warning。`cargo deny check advisories` exit 1（advisories FAILED）。Cargo.lock remediation 尚未开始：MAGOS 拒绝 `Cargo.lock` lane，命中 `codex/memory-adapter-contract-dependency-20261204`、`codex/project-owner-currentness-20261204` 的未提交改动及 `origin/dependabot/cargo/rust-dependencies-6d508c54f5` 的已提交改动；未 override、释放或修改其工作。修复及复验仍 OPEN |
