@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# @cypher schema=1 source_sha256=90f87964737ad716b3a8b358aecdd1636698aed12f1ded3c77d29097d5e9f649
+# @cypher schema=1 source_sha256=c31ce089fdd732710e00bd76c8a0da507604ed96a77312920cf4a418fdf6c63b
 # MERGE (self:File {path:"scripts/automation/ui_modal_layout.py"})
 # MERGE (rewrite:Symbol {id:"scripts/automation/ui_modal_layout.py::rewrite_owned_sources",kind:"function"})
 # MERGE (main:Symbol {id:"scripts/automation/ui_modal_layout.py::main",kind:"function"})
@@ -378,7 +378,9 @@ def _append_audit(path: Path, *, root: Path, action: str, files: list[str], erro
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
-    parser.add_argument("--write", action="store_true", help="write validated transformations")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="validate transformations without writing component sources")
+    mode.add_argument("--write", action="store_true", help="write validated transformations")
     parser.add_argument("--audit-log", type=Path, required=True, help="append JSONL audit events outside the target root")
     args = parser.parse_args()
 
@@ -402,6 +404,8 @@ def main() -> int:
             for relative in changed:
                 (root / relative).write_bytes(transformed[relative])
             action = "write"
+        elif args.check:
+            action = "check"
         else:
             action = "dry-run"
         changed_names = [relative.as_posix() for relative in changed]
