@@ -1,10 +1,10 @@
 # BD-CANVAS-WORKFLOW-001
 
-> **无限画布 — 自动化流程域 (Automation Flow Domain) 基本設計書 v1.0.4** (per 日本 IPA SEC 標準 / 基本設計書 テンプレート)
+> **无限画布 — 自动化流程域 (Automation Flow Domain) 基本設計書 v1.0.5** (per 日本 IPA SEC 標準 / 基本設計書 テンプレート)
 >
-> - 状态: 🟡 v1.0.4 — **群组集成补充待评审** (原 v1.0.3 基线及 2026-09-13 的 5 角色签字记录保留；本次补充未签字/未审批；原有业务 TBD 仍按 §9.3 追踪)
+> - 状态: 🟡 v1.0.5 — Automation Flow 视觉编辑归属 Canvas 同一无限 viewport 的设计边界已按用户指示明确；Group Shell 集成补充及其余业务 TBD 仍待评审；既有签字不覆盖本次更新
 > - 目标阶段: 基本設計 → 詳細設計 → 実装 → テスト → リリース
-> - 上位要件: [`docs/requirements/SRS-CANVAS-WORKFLOW-001.md`](../requirements/SRS-CANVAS-WORKFLOW-001.md) **v1.2** (54 项 FR；v1.2 将 W15 聊天栏对齐 Group Shell 共享底栏、范围和目标 Worktree 授权)
+> - 上位要件: [`docs/requirements/SRS-CANVAS-WORKFLOW-001.md`](../requirements/SRS-CANVAS-WORKFLOW-001.md) **v1.3** (54 项 FR；v1.3 明确 Flow editor 使用 Canvas 文档同一无限 viewport，`/workflow` 保留状态流转语义)
 > - **历史溯源说明 (per 守门 #1 禁回溯叙事)**: 原 v1.1 基线于 2026-09-12 在 `agent/sonnet/ulys-15` 落档，并由本 BD 原分支 `agent/sonnet/ulys-28` 通过 commit `8023a34` 引入。该说明仅记录原基线来源；本次 v1.2 需求及 v1.0.4 设计补充按当前工作树文档同步，不推断其他分支或远端状态。
 > - 上位总册: [`docs/requirements/SRS-CANVAS-001.md`](../requirements/SRS-CANVAS-001.md) **v1.4** (已将自动化流程列为第 3 核心) + [`docs/design/BD-CANVAS-001.md`](./BD-CANVAS-001.md) **v0.2** (Group Shell、Worktree 同级应用与共享上下文边界)
 > - 平行专题 BD: [`docs/design/BD-CANVAS-AGENT-001.md`](./BD-CANVAS-AGENT-001.md) (专题 1: agent 管理 46 项) + [`docs/design/BD-CANVAS-GAMIFY-001.md`](./BD-CANVAS-GAMIFY-001.md) (专题 2: 游戏化 32 项) — 本 BD 为**专题 3: 自动化流程**, 与前两者并列并纳入总册三核心索引
@@ -20,7 +20,7 @@
 
 ## §0 目的 (Purpose)
 
-本文档基于 [`SRS-CANVAS-WORKFLOW-001.md`](../requirements/SRS-CANVAS-WORKFLOW-001.md) v1.2 的需求, 定义 **无限画布 — 自动化流程域 (Automation Flow Domain)** 的基本設計。自动化流程仍是 Worktree 下 Canvas 应用中的能力；本专题不把聊天栏、WorkItem 或插件权限另建成自己的副本:
+本文档基于 [`SRS-CANVAS-WORKFLOW-001.md`](../requirements/SRS-CANVAS-WORKFLOW-001.md) v1.3 的需求, 定义 **无限画布 — 自动化流程域 (Automation Flow Domain)** 的基本設計。自动化流程仍是 Worktree 下 Canvas 应用中的能力；本专题不把聊天栏、WorkItem 或插件权限另建成自己的副本:
 
 - 系统架构 (UI / API / 数据流 / LangGraph 路由层) 覆盖 W1-W15 54 项
 - 组件一览 + 画面设计 (Flow 编辑器 / 模板选择器 / 执行历史面板 / 标签绑定管理面板；共享聊天栏由 Group Shell 提供)
@@ -33,7 +33,7 @@
 - 需求→设计→测试→验收追溯矩阵 (54 项 FR 全覆盖)
 - 5 角色签字栏 + 修订履历
 
-**关于 SRS 中【已知缺口】/【待定】/【风险 #1-#11】的处理原则 (per issue 明确指示 + 守门 #11 缺标比错标)**: 本 BD **不**对 SRS 标注为"待 Design Doc 决策"的事项自行拍板 (例如: Flow 编辑器是否复用主画布 viewport、join 超时策略、webhook 签名轮换细节、detached 是否需人工确认、动态路由可复现性要求等)。本 BD 在相应章节给出**候选方案**并明确标注为**【TBD】**, 附影响面说明, 汇总于 §9.2; 最终选型需 5 域 Lead / Ulysses 拍板后回填。
+**关于 SRS 中【已知缺口】/【待定】/【风险 #1-#11】的处理原则 (per issue 明确指示 + 守门 #11 缺标比错标)**: 本 BD **不**对 SRS 标注为"待 Design Doc 决策"的事项自行拍板 (例如: join 超时策略、webhook 签名轮换细节、detached 是否需人工确认、动态路由可复现性要求等)。本 BD 在相应章节给出**候选方案**并明确标注为**【TBD】**, 附影响面说明, 汇总于 §9.2; 最终选型需 5 域 Lead / Ulysses 拍板后回填。
 
 ---
 
@@ -216,7 +216,7 @@
 ├─────────────────────────────────────────────────────────────────┤
 │ UI Tier (Worktree 同级应用, frontend/src/)                       │
 │  - CanvasView.tsx: 新增 6 个 flow element kind 渲染分支            │
-│  - Flow 编辑器组件 (页面路径待定,【TBD】复用主画布 viewport 或独立子画布) │
+│  - Canvas 内 Flow 图形编辑（复用当前 Canvas 文档无限 viewport；工具面板为上下文组件，不独立成页） │
 │  - 模板选择器组件 (W14.1, 挂载于 "+ Flow" 入口旁)                    │
 │  - Canvas 向 Group Shell 注册 Flow/EntityRef 上下文，不拥有聊天栏   │
 │  - CommandBar.tsx (⌘K) 与 Group Shell 聊天栏职责分离               │
@@ -280,7 +280,7 @@ Flow.tags 变更 (含 W15 聊天栏/模板套用间接触发)
 
 | 组件 | 说明 | 对应 FR |
 |---|---|---|
-| Flow 编辑器 (新组件, 页面路径待定) | 节点拖拽画布, 复用或独立于 `CanvasView.tsx` viewport 【TBD, 见 SRS 风险 #1】 | W1-W10 |
+| Canvas 内 Flow 图形编辑（Canvas 文档内的上下文组件） | Flow nodes/edges 使用同一 Canvas 无限 viewport、范围选择、授权及平移/缩放/选择；palette/inspector 为 Canvas 内部面板，不新增低代码独立 route | W1-W10 |
 | 模板选择器 (新组件) | "+ Flow" 入口旁弹出, 展示 3 套内置模板 + 自定义模板 | W14 |
 | Group Shell 共享聊天栏 (外壳组件, 本 BD 不实现) | 各 Worktree 同级应用间固定共享；Canvas 注册 Flow/EntityRef 上下文与 scope 所需目标 | W15.1/W15.4 |
 | 执行历史面板 (新组件) | 独立面板 (非画布 element), 类比 `/automation` 页 | W9 |
@@ -302,8 +302,8 @@ Flow.tags 变更 (含 W15 聊天栏/模板套用间接触发)
 
 | 项目 | 内容 |
 |---|---|
-| 显示条件 | 用户点击工具栏 "+ Flow" (FR-W1.3) 或从 Flow 列表进入已有 Flow |
-| 画面构成 | Group Shell 外壳 (含共享底部聊天栏和 `WORKTREE`/`GLOBAL` 选择器) + 顶部 Flow 工具栏 (Active/Inactive 开关 FR-W10.1, 版本下拉 FR-W10.2, "+ Flow" 入口) + 中央节点画布 + 右侧节点配置侧栏 (双击呼出, SCR-WF-06)；画布 viewport 复用方式仍按 SRS 风险 #1 追踪 |
+| 显示条件 | 用户点击 Canvas 工具栏 "+ Flow" (FR-W1.3)，或从 `/automation` Flow 列表选择已有 Flow 后跳转至其所属 Canvas 文档的 Flow 模式 |
+| 画面构成 | Group Shell 外壳 (含共享底部聊天栏和 `WORKTREE`/`GLOBAL` 选择器) + 顶部 Flow 工具栏 (Active/Inactive 开关 FR-W10.1, 版本下拉 FR-W10.2, "+ Flow" 入口) + 中央节点画布 + 右侧节点配置侧栏 (双击呼出, SCR-WF-06)；Flow 节点、连线、平移/缩放、选择与授权上下文必须复用当前 Canvas 文档的同一无限 viewport，不得另建独立 Flow viewport；共享交互与授权验收仍 OPEN，见 SRS AC-W1.3-VIEWPORT-SHARED 与 WBS 8.5.5。 |
 | 输入项目 | 节点拖拽位置 / connector 连线 / 双击节点触发详情 |
 | 权限控制 (前端显示 vs 后端) | 前端: 无 Flow 编辑权限时隐藏"+ Flow"/编辑操作按钮; 后端: RBAC 校验写操作 (per §8.2), 前端隐藏不能替代后端校验 |
 | 画面迁移 | 工具栏 "+ Flow" → 新建空 Flow (本画面); 模板选择器确认套用 (SCR-WF-02) → 返回本画面 (已预置节点); 执行历史 tab → SCR-WF-04 |
@@ -868,11 +868,11 @@ W15 的 Group Shell 共享栏不直接调用 L1 Agent；消息与执行请求经
 
 ### 9.3 TBD 追踪矩阵 (全量汇总, 按来源分类)
 
-> 本表汇总本 BD 全文出现的所有【TBD】/【安全确认必要】标记, 以及 SRS §10 已知风险 #1-#11 的继承状态。任何一项在本 BD 中均未被擅自假设或裁决。
+> 本表汇总本 BD 全文仍待决的【TBD】/【安全确认必要】事项及 SRS §10 已知风险 #1-#11 的继承状态。T-01 的产品边界已定：Flow 必须使用当前 Canvas 文档的同一无限 viewport；其 UI 集成、坐标/选择/平移缩放/授权上下文共享及 AC-W1.3-VIEWPORT-SHARED 验证仍 OPEN。除已明确决定的部分外，任何待决项均不自行假设或裁决。
 
 | # | 来源 | 内容 | 影响 | 归属阶段 |
 |---|---|---|---|---|
-| T-01 | SRS 风险#1 | Flow 编辑器复用主画布 viewport 还是独立子画布 (FR-W1.3) | 影响 W1-W10 全部 UI 实装路径, 本 BD §3 画面设计按"独立子画布"假设草拟, 待拍板后可能需重画 SCR-WF-01~06 | Design Doc 阶段拍板 |
+| T-01 | SRS 风险#1（产品方向已确定；剩余为实现风险） | 产品决定：Flow 必须使用当前 Canvas 文档的同一无限 viewport；现有 WorkflowBuilder 尚未证明实现该要求 (FR-W1.3) | 影响 W1-W10 UI 实装；需集成 Canvas 文档坐标、选择及授权，不得退化成独立低代码模块 | 产品方向已明确；共享 viewport 实现及 AC-W1.3-VIEWPORT-SHARED 验证仍 OPEN |
 | T-02 | SRS 风险#2 | 后端真实持久化引擎缺失, v1 为前端 mock | Execution 无法跨会话可靠恢复, 真实生产使用前必须补齐; 本 BD §4 DDL 按"真实后端"设计, 但落地时序取决于此风险解决时间点 | P0 阻塞项, 需真实后端设计 |
 | T-03 | SRS 风险#3 | "从失败节点重跑"(API-WF-04) 对非幂等动作 (`create_worktree`) 的安全性未澄清 | 可能导致重复创建 worktree | Design Doc 评估幂等性标记机制 |
 | T-04 | SRS 风险#4 | 两个 Flow 标签表达式重叠命中同一标签组合 | 用户可能得到 2 张语义重复的任务卡 | v1 不做去重, P1 观察后决定 |
@@ -943,7 +943,7 @@ W15 的 Group Shell 共享栏不直接调用 L1 Agent；消息与执行请求经
 
 **本文档为 ULYS-28 issue 委托的设计文档交付物, 由 agent Sonnet 撰写。5 个角色（Ulysses/5 域 Lead/PM/SRE/Dev Lead）均已由项目所有者 Say世意（D-Boy）本人确认签字（2026-09-13，非代签）, 状态由 Draft 转为已签字。§9.3 TBD 追踪矩阵中的全部 35 项为设计层面的候选方案标注, 不因签字栏完成而自动裁决, 仍需在详细设计阶段逐项拍板。**
 
-**签字范围说明**: 上述签字记录只对应 v1.0.3 及之前的设计基线。v1.0.4 群组集成补充尚未评审或签字；历史签字不代表对本次新增的 GroupContext、scope/target、插件 capability 边界或新增接口细节的批准。
+**签字范围说明**: 上述签字记录只对应 v1.0.3 及之前的设计基线。v1.0.4 群组集成补充与 v1.0.5 Canvas/Flow viewport 边界更新尚未评审或签字；历史签字不代表对新增的 GroupContext、scope/target、插件 capability 边界、接口细节或本次 UI 归属决策的批准。
 
 ## §12 修订履历 (Revision History)
 
@@ -954,10 +954,11 @@ W15 的 Group Shell 共享栏不直接调用 L1 Agent；消息与执行请求经
 | v1.0.2 | 2026-09-13 | §11 签字栏: 剩余 4 角色（5 域 Lead/PM/SRE/Dev Lead）由 Say世意（D-Boy）本人确认签字, 签字日期统一 2026-09-13, 非代签; 5 角色全部签字完成; 未改动正文其他章节, §9.3 TBD 矩阵 35 项状态不变（仍待详细设计阶段逐项拍板） | Sonnet (agent), per D-Boy 确认 |
 | v1.0.3 | 2026-09-13 | 修正头部"修订人/审批"字段遗留文案（原文仍写"5 角色均 Draft/待拍板", 与已完成的 §11 签字栏矛盾）, 更新为与 §11/§12 一致的"5 角色均已确认签字"; 未改动正文其他章节 | Sonnet (agent) |
 | v1.0.4 | 2026-09-28 | 群组集成补充：Worktree 下同级应用定位；Canvas 使用 Group Shell 共享聊天栏；补充 WORKTREE/GLOBAL、Flow Worktree 归属、GroupContext、GLOBAL 逐目标授权、插件 manifest capability 校验及与 SubAgentRegistry 的边界；修正 Transaction 审计分类和已解决风险引用。原 v1.0.3 签字仅适用于此前基线，本补充待评审 | Mavis 接手审核 |
+| v1.0.5 | 2026-12-07 | 按用户明确方向确定 Automation Flow 编辑/编排使用 Canvas 文档同一无限 viewport；§9.3 明确 T-01 是该已定产品要求下的实现/验证风险；viewport 验收对应 AC-W1.3-VIEWPORT-SHARED 与 DD TST-WF-003 UI/E2E；/workflow 保留 WorkItem 状态流转语义 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 |
 
 ## 附录
 
-- 附录 A：本文档所引用的上位文档 —— `docs/requirements/SRS-CANVAS-WORKFLOW-001.md` (v1.2；原 v1.1 基线来源记录见头部历史溯源说明)。
+- 附录 A：本文档所引用的上位文档 —— `docs/requirements/SRS-CANVAS-WORKFLOW-001.md` (v1.3；原 v1.1 基线来源记录见头部历史溯源说明)。
 - 附录 B：本文档所引用的同级文档 —— `docs/design/BD-CANVAS-AGENT-001.md`（5-tier 架构/5-View 体系/WebSocket 通道均直接复用其既定设计, 本 BD 不重复定义）、`docs/design/BD-CANVAS-GAMIFY-001.md`（章节结构参照）。
 - 附录 C：本文档所引用的总册文档 —— `docs/design/BD-CANVAS-001.md` v0.2（Group Shell 与 Worktree 同级应用边界）。
 - 附录 D：与本 BD 配套的测试设计文档 —— 【TBD, 尚未创建, 建议依据 §10 追溯矩阵与 `ipa-test-case` skill 后续产出】。

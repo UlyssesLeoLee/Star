@@ -1,8 +1,10 @@
 # G03 画布与图谱
 
-> 状态摘要: 统一画布 `/canvas/[id]` 已接入白板、Git 提交图、流程编辑器与 Agent 画布等子页签, 但原型中的 IPA 层、游戏化层、分支导航与流程执行能力仍未实现。Worktree 关系图、架构图查看器与代码结构图谱仅有视图、库级或 mock 构件, 后端接口、持久化与用户入口多数缺失。
+> 状态摘要: 统一画布 `/canvas/[id]` 已挂载白板、Git 提交图、FlowBuilder 与 Agent 画布等子页签；FlowBuilder 尚未接入 Canvas 文档同一无限 viewport。`/workflow` 是 WorkItem 状态流转页面，不是低代码 Automation Flow 编辑器。IPA 层、游戏化层、分支导航与流程执行能力仍未实现。Worktree 关系图、架构图查看器与代码结构图谱仅有视图、库级或 mock 构件, 后端接口、持久化与用户入口多数缺失。
 
 > 代码基线: 68ac4b8f; 核对方法: git reads at the baseline (paths and grep); 核对日期 2026-12-01.
+
+> **2026-12-07 架构边界补充（定向源核对，不代表完整重审）**：用户明确要求低代码 Automation Flow 的图形设计/编排由 Canvas 无限画布实现，不作为独立模块。当前源 `frontend/src/app/canvas/[id]/page.tsx` 在 Canvas 内挂载 Flow tab，但 `WorkflowBuilder.tsx` 自有 `viewport` 状态与 SVG 平移/缩放视图，尚未证明与 Canvas 文档共享 viewport；所以仅有 Canvas 子页签不满足最终集成验收。`frontend/src/app/workflow/page.tsx` 内容是 WorkItem 状态流转配置，当前标题“低代码流程”与其语义不符，须修正文案。CodeGraph/coverage 查询在本次任务中返回 `Transport closed`，上述状态来自精确源码读取。
 
 ## 1. 目标与边界
 
@@ -18,9 +20,9 @@
 
 | 类别 | 范围内 | 范围外 |
 |---|---|---|
-| 画布页面 | `/canvas`、`/canvas/[id]`、`/canvas/worktree-graph`、`/relation`、`/workflow` (低代码流程独立页) | 白板 17 列看板模板 (看板组); `/agent-relationships` (Agent 图组) |
+| 画布/Flow 页面 | `/canvas`、`/canvas/[id]`、`/canvas/worktree-graph`、`/relation`；Automation Flow 编辑入口在 `/canvas/[id]` 内 | `/workflow` 是 WorkItem 状态流转页面，不是低代码 Flow 编辑器；白板 17 列看板模板 (看板组); `/agent-relationships` (Agent 图组) |
 | Worktree 图模型与风险 | 11 类 Node、13 类 Edge、风险引擎 V1–V3、冲突预测、N-hop、搜索 DSL | Git 底层执行细节、Agent 执行引擎、CRDT 算法、L5 符号 AST |
-| 流程编辑 | 流程节点、端口与连线、控制节点、本地模拟 | 工作流状态机守卫与 review kind (工作流域组); 工作流模板的 Transition 模型 |
+| 流程编辑 | Automation Flow 节点、端口与连线、控制节点、本地模拟；最终须使用 Canvas 文档同一无限 viewport | WorkItem 状态流转守卫与 review kind (状态流转域); 工作流模板的 Transition 模型 |
 | 架构图查看器 | ArchGraphModal、`/api/graph/*` mock、图类型投影 | LLM 推断实现细节 (仅作需求引用) |
 | 代码结构图谱 | tree-sitter 解析、图 JSON、diff 叠加、图视图 | IDE 跳转服务端实现 (仅列为需求) |
 | 游戏化 | 弹幕 Roguelike 前端逻辑 (当前不可达) | 游戏服务端 (已退役) |
@@ -63,7 +65,7 @@
 | FR-03-18 | Git 画布数据来自 store 的 worktrees 与 PR 列表 | P1 | 🟡 | `frontend/src/app/canvas/components/GitCanvas.tsx:51-57`, `:73-79`; 无远端仓库数据 |
 | FR-03-19 | 关系图页签: 渲染 Agent 关系视图, 并深链到 Worktree 关系图 | P1 | ✅ | `frontend/src/app/canvas/[id]/page.tsx:691`, `:703` |
 | FR-03-20 | Agent 画布页签 (AgentViewPage canvas-only 变体) | P1 | ✅ | `frontend/src/app/canvas/[id]/page.tsx:688` |
-| FR-03-21 | 流程页签: 挂载 WorkflowBuilder | P0 | 🟡 | `frontend/src/app/canvas/[id]/page.tsx:706`, `:709`; 执行能力见 FR-03-27 至 FR-03-80 |
+| FR-03-21 | Canvas 内低代码流程编辑入口与共享无限 viewport | P0 | 🟡 | `/canvas/[id]` 挂载 Flow tab (`:706-709`)，但 `WorkflowBuilder.tsx:154,507-523` 自有 SVG viewport 状态；尚未接入 Canvas 文档同一 viewport；执行能力见 FR-03-27 至 FR-03-80 |
 | FR-03-22 | 原型 IPA 层: V 字模型按工程阶段分区排布流程, 颜色表示任务卡状态 | P1 | ⬜ | 画布子页签中无 IPA 层 (`frontend/src/app/canvas/[id]/page.tsx:84`); IPA 技能看板挂载于 `frontend/src/app/(app)/kanban/page.tsx:1059` 与 `frontend/src/app/(app)/projects/ProjectsClient.tsx:763` |
 | FR-03-23 | 原型分支导航: 分支选择器与“任务、画布、协同、沙盒、原型”页签 | — | ❓ | 画布页顶部为范围条 (`frontend/src/app/canvas/[id]/page.tsx:728`), 未检出分支导航; `frontend/src/lib/nav/navStore.ts:127` 注释与 `frontend/src/components/__tests__/AppHeader.test.tsx:64` 记载顶栏含“任务、画布、协同、沙盒、原型”, 渲染未核实, 确认方式: `git grep -n "协同" 68ac4b8f -- frontend/src/components/AppHeader.tsx` |
 | FR-03-24 | 右侧聊天栏与 Team 入口 (原型“聊”“T”折叠入口) | — | 🟡 | 全局右侧聊天栏 `frontend/src/components/AppShell.tsx:21`, `:55-59`, `:77`; Team 入口未核实 |
@@ -490,13 +492,13 @@
 
 **与文档设计的差距**: FR-03-121 的着色与 domain-relation 词表不一致 (`frontend/src/app/relation/page.tsx:53-55`)。
 
-### 4.7.5 /workflow
+### 4.7.5 /workflow（WorkItem 状态流转设置）
 
 **文件**: `frontend/src/app/workflow/page.tsx` (页面 `:1-30` 所在)
 
 **布局**: 根布局侧栏 `frontend/src/app/layout.tsx:81`, 子内容 `:96`; 页面不导入 AppShell。
 
-**组件树**: `WorkflowPage` → 页头“低代码流程” → 工作流列表 (`data-testid="workflow-page"`, `frontend/src/app/workflow/page.tsx:1-30` 区域)。本页展示 workflow 状态机 (状态与守卫), 不是流程画布 (流程画布在 `/canvas/[id]` 的“流程”页签)。
+**组件树**: `WorkflowPage` → 当前页头“低代码流程” → WorkItem 状态流转规则列表 (`data-testid="workflow-page"`)。代码语义是 project 状态机（状态、transition/guard 与 Schedule rules），并非 Automation Flow 图形编辑器；“低代码流程”标题是误导文案，待 UI lane 修正为“WorkItem 状态流转”。
 
 **状态矩阵**:
 
@@ -512,7 +514,7 @@
 
 **原型对照**: 无对应原型元素 (原型 2 的流程层在 `/canvas/[id]` 内)。
 
-**与文档设计的差距**: 本页与 W1–W15 的流程画布不是同一对象, 流程画布需求应在 `/canvas/[id]` 的“流程”页签实现 (FR-03-21)。
+**与文档设计的差距**: `/workflow` 不是 W1–W15 的 Automation Flow 编辑器，只是 WorkItem 状态流转页；其标题“低代码流程”需改名。Canvas 内现有 FlowBuilder 页签仍拥有独立 SVG viewport（见 2026-12-07 定向源核对），尚不满足同一 Canvas 文档无限 viewport 需求，FR-03-21 保持 PARTIAL / OPEN，直到统一 viewport 与范围授权验收通过。
 
 ## 5. 当前实现
 
