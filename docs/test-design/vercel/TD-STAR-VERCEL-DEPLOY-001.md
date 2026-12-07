@@ -28,7 +28,7 @@
 
 | 状态 | 含义 |
 |---|---|
-| NOT_RUN | 尚未执行；所有 T-001..T-049 均以此状态开始 |
+| NOT_RUN | 尚未执行；所有 T-001..T-070 均以此状态开始 |
 | PASS | 已在指定目标环境按预期实测，证据可复核 |
 | FAIL | 实际结果违反预期；保留日志、请求 ID 和环境信息，不隐藏副作用 |
 | BLOCKED | 实际执行前置检查后，由缺少的 Owner、账户、provider、测试数据或决策阻断 |
@@ -335,3 +335,4 @@ No exit criterion is satisfied by this test design alone.
 | v0.8 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 明确双门预激活流程、隔离验收环境与 Production fail-closed；将数据面覆盖扩展至对象、搜索、消费者、备份/恢复，并新增 T-067；全部 NOT_RUN。 | 用户要求门禁覆盖完整用户租户体系且避免生产门禁自循环 |
 | v0.9 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 补强 T-056/T-067 的默认关闭路由拒绝验证；要求 Preview/Production 使用不同 DB identity/branch；新增 T-068 生命周期转移清单与 T-069 从源码、路由和存储面交叉核验的全产品域覆盖清单，更新 FR/AC/GAP/VCD traceability。全部用例仍 NOT_RUN。 | 用户要求门禁覆盖完整用户租户管理与所有产品域隔离 |
 | v0.10 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 修正 auth function switch 仅保护对应 function routes 的语义，增加 T-070 验证真实 Preview rewrite、Vercel route 与 Owner 独立授权链，取消以 Axum fallback 证明通用 Star API 被关闭的说法。所有用例仍 NOT_RUN。 | 独立审查发现 auth function fallback 与通用 Star API rewrite 分离 |
+| v0.11 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 修正执行状态图例，使新增 T-050..T-070 与原 T-001..T-049 一样明确从 NOT_RUN 开始；未变更任何测试结果或环境验收状态。 | 独立测试设计复核发现状态图例滞后于测试矩阵 |
