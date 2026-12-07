@@ -1,4 +1,4 @@
-//! @cypher schema=1 source_sha256=34936538d8c5279c29e1dd03398f438b4dcd56328ff45012c15817e5cecc013c
+//! @cypher schema=1 source_sha256=71997016c92720e912ca05ec6f53ca0f6434dc861f6a3b293f4650a8197d0b4a
 //! Cypher structural manifest.
 //! MERGE (self:File {path:"crates/star-api-rest/src/group_api/worktrees.rs"});
 //! CREATE
@@ -53,8 +53,8 @@
 //! CREATE (createLane)-[:WRITES]->(laneTable),(updateLane)-[:WRITES]->(laneTable),(deleteLane)-[:WRITES]->(laneTable),(attachWt)-[:WRITES]->(bindingTable),(attachWt)-[:WRITES]->(laneTable),(listLaneWt)-[:READS]->(bindingTable),(listLanes)-[:READS]->(laneTable);
 //! CYPHER STRUCTURAL MANIFEST ADDENDUM (Project Owner currentness)
 //! MATCH (m:Module {name:"worktrees",type:"module"}),(li:Function {name:"list_project_worktrees",type:"function"}),(lm:Function {name:"list_project_members",type:"function"}),(projects:Function {name:"list_authorized_projects",type:"function"}),(pl:Function {name:"create_management_plan",type:"function"}),(co:Function {name:"confirm_management_plan",type:"function"}),(authorizeLane:Function {name:"authorize_lane_project",type:"function"});
-//! CREATE (ownerCurrent:Function {name:"authorize_project_current",type:"function",language:"rust",visibility:"private"}),(ownerError:Function {name:"map_project_owner_error",type:"function",language:"rust",visibility:"private"}),(ownerRepo:Class {name:"PgProjectOwnerRepository",type:"struct",language:"rust"}),(ownerRepoAuth:Function {name:"PgProjectOwnerRepository.authorize_current",type:"function",language:"rust"}),(ownerRepoProjects:Function {name:"PgProjectOwnerRepository.list_authorized_projects",type:"function",language:"rust"}),(ownerRepoMembers:Function {name:"PgProjectOwnerRepository.list_project_members",type:"function",language:"rust"}),(ownerPort:Interface {name:"ProjectOwnerCurrentnessPort",type:"interface",language:"rust"}),(domainOwner:File {path:"crates/domain-project/src/project_owner.rs"}),(pgOwner:File {path:"crates/star-pg-adapter/src/repository/project_owner.rs"});
-//! CREATE (m)-[:CONTAINS]->(ownerCurrent),(m)-[:CONTAINS]->(ownerError),(self)-[:IMPORTS]->(domainOwner),(self)-[:IMPORTS]->(pgOwner),(li)-[:CALLS]->(ownerCurrent),(pl)-[:CALLS]->(ownerCurrent),(co)-[:CALLS]->(ownerCurrent),(ownerCurrent)-[:CALLS]->(ownerRepoAuth),(ownerCurrent)-[:CALLS]->(ownerError),(projects)-[:CALLS]->(ownerRepoProjects),(projects)-[:CALLS]->(ownerError),(lm)-[:CALLS]->(ownerRepoMembers),(lm)-[:CALLS]->(ownerError),(authorizeLane)-[:CALLS]->(ownerCurrent),(ownerRepo)-[:IMPLEMENTS]->(ownerPort);
+//! CREATE (ownerCurrent:Function {name:"authorize_project_current",type:"function",language:"rust",visibility:"private"}),(ownerMemberLookup:Function {name:"lookup_current_project_member",type:"function",language:"rust",visibility:"private"}),(ownerError:Function {name:"map_project_owner_error",type:"function",language:"rust",visibility:"private"}),(ownerRepo:Class {name:"PgProjectOwnerRepository",type:"struct",language:"rust"}),(ownerRepoAuth:Function {name:"PgProjectOwnerRepository.authorize_current",type:"function",language:"rust"}),(ownerRepoProjects:Function {name:"PgProjectOwnerRepository.list_authorized_projects",type:"function",language:"rust"}),(ownerRepoMembers:Function {name:"PgProjectOwnerRepository.list_project_members",type:"function",language:"rust"}),(ownerRepoMemberLookup:Function {name:"PgProjectOwnerRepository.lookup_project_member",type:"function",language:"rust"}),(ownerPort:Interface {name:"ProjectOwnerCurrentnessPort",type:"interface",language:"rust"}),(domainOwner:File {path:"crates/domain-project/src/project_owner.rs"}),(pgOwner:File {path:"crates/star-pg-adapter/src/repository/project_owner.rs"});
+//! CREATE (m)-[:CONTAINS]->(ownerCurrent),(m)-[:CONTAINS]->(ownerMemberLookup),(m)-[:CONTAINS]->(ownerError),(self)-[:IMPORTS]->(domainOwner),(self)-[:IMPORTS]->(pgOwner),(li)-[:CALLS]->(ownerCurrent),(pl)-[:CALLS]->(ownerCurrent),(pl)-[:CALLS]->(ownerMemberLookup),(co)-[:CALLS]->(ownerCurrent),(co)-[:CALLS]->(ownerMemberLookup),(ownerCurrent)-[:CALLS]->(ownerRepoAuth),(ownerCurrent)-[:CALLS]->(ownerError),(ownerMemberLookup)-[:CALLS]->(ownerRepoMemberLookup),(ownerMemberLookup)-[:CALLS]->(ownerError),(projects)-[:CALLS]->(ownerRepoProjects),(projects)-[:CALLS]->(ownerError),(lm)-[:CALLS]->(ownerRepoMembers),(lm)-[:CALLS]->(ownerError),(authorizeLane)-[:CALLS]->(ownerCurrent),(ownerRepo)-[:IMPLEMENTS]->(ownerPort);
 //! CYPHER STRUCTURAL MANIFEST ADDENDUM
 //! MATCH (m:Module {name:"worktrees",type:"module"}),(lm:Function {name:"list_project_members",type:"function"}),(ownerCurrent:Function {name:"authorize_project_current",type:"function"}),(ownerError:Function {name:"map_project_owner_error",type:"function"});
 //! CREATE (membersQuery:Class {name:"ProjectMembersQuery",type:"class",language:"rust"}),(memberCursorWire:Class {name:"ProjectMemberCursorWireV1",type:"class",language:"rust"}),(decodeMemberCursor:Function {name:"decode_project_member_cursor",type:"function",language:"rust",visibility:"private"}),(encodeMemberCursor:Function {name:"encode_project_member_cursor",type:"function",language:"rust",visibility:"private"}),(writeFence:Function {name:"project_owner_write_fence_unavailable",type:"function",language:"rust",visibility:"private"}),(memberCursorTests:Module {name:"project_member_cursor_tests",type:"module",language:"rust"}),(cursorRoundTrip:Function {name:"member_cursor_round_trips_and_is_bound_to_request_scope",type:"function",language:"rust",visibility:"private"}),(cursorRejects:Function {name:"member_cursor_rejects_wrong_version_oversized_and_malformed_values",type:"function",language:"rust",visibility:"private"}),(writeFenceTest:Function {name:"project_writes_are_unavailable_without_a_resource_owner_fence",type:"function",language:"rust",visibility:"private"}),(cursorErrorsTest:Function {name:"bootstrap_and_stale_cursor_errors_are_distinct",type:"function",language:"rust",visibility:"private"}),(domainCursor:Class {name:"ProjectOwnerMemberCursorV1",type:"class",language:"rust"}),(ownerPortError:Class {name:"ProjectOwnerPortError",type:"enum",language:"rust"});
@@ -63,6 +63,10 @@
 //! MATCH (memberCursorTests:Module {name:"project_member_cursor_tests",type:"module"});
 //! CREATE (pageDefault:Function {name:"member_page_default_preserves_the_bounded_historical_limit",type:"function",language:"rust",visibility:"private"});
 //! CREATE (memberCursorTests)-[:CONTAINS]->(pageDefault);
+//! CYPHER STRUCTURAL MANIFEST ADDENDUM
+//! MATCH (m:Module {name:"worktrees",type:"module"}),(ownerMemberLookup:Function {name:"lookup_current_project_member"}),(pl:Function {name:"create_management_plan"}),(co:Function {name:"confirm_management_plan"});
+//! CREATE (memberLookupQuery:Class {name:"ProjectOwnerMemberLookupQueryV1",type:"class",language:"rust"}),(memberLookupResult:Class {name:"ProjectOwnerMemberLookupResultV1",type:"class",language:"rust"});
+//! CREATE (m)-[:CONTAINS]->(memberLookupQuery),(m)-[:CONTAINS]->(memberLookupResult),(ownerMemberLookup)-[:USES_TYPE]->(memberLookupQuery),(ownerMemberLookup)-[:USES_TYPE]->(memberLookupResult);
 //! @endcypher
 
 use axum::{
@@ -83,7 +87,8 @@ use domain_hook::{
 use domain_project::project_owner::{
     PROJECT_OWNER_MAX_PAGE_SIZE_V1, ProjectOwnerAuthorizationQueryV1, ProjectOwnerCapabilityV1,
     ProjectOwnerCurrentnessPort, ProjectOwnerCurrentnessReceiptV1, ProjectOwnerMemberCursorV1,
-    ProjectOwnerMemberListQueryV1, ProjectOwnerPortError, ProjectOwnerProjectListQueryV1,
+    ProjectOwnerMemberListQueryV1, ProjectOwnerMemberLookupQueryV1, ProjectOwnerPortError,
+    ProjectOwnerProjectListQueryV1,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -587,6 +592,35 @@ async fn authorize_project_current(
     Ok(receipt)
 }
 
+/// Check a target member through the canonical Project Owner transaction.
+/// Callers must already hold the current Project resource fence; this lookup
+/// does not authorize a Worktree or make a Project write safe on its own.
+async fn lookup_current_project_member(
+    pool: &PgPool,
+    actor: &super::AuthUser,
+    project_id: Uuid,
+    target_actor_id: Uuid,
+) -> Result<bool, GroupApiError> {
+    let authorization = ProjectOwnerAuthorizationQueryV1::new(
+        actor.user_id,
+        actor.tenant_id,
+        project_id,
+        ProjectOwnerCapabilityV1::ProjectWrite,
+    )
+    .map_err(map_project_owner_error)?;
+    let query = ProjectOwnerMemberLookupQueryV1::new(authorization, target_actor_id)
+        .map_err(map_project_owner_error)?;
+    let owner = PgProjectOwnerRepository::new(pool.clone());
+    let result = owner
+        .lookup_project_member(query)
+        .await
+        .map_err(map_project_owner_error)?;
+    if !result.authorizes(&query) {
+        return Err(GroupApiError::forbidden());
+    }
+    Ok(result.is_current_member)
+}
+
 fn project_owner_write_fence_unavailable() -> GroupApiError {
     GroupApiError::feature_unavailable("project_owner_currentness_fence_unavailable")
 }
@@ -697,20 +731,13 @@ async fn create_management_plan(
         return Err(GroupApiError::conflict("version_conflict"));
     }
     if let Some(target_owner) = body.owner_user_id {
-        let has_membership = sqlx::query_as::<_, (Uuid,)>(
-            r#"
-            SELECT id FROM permission.project_role_binding
-            WHERE tenant_id = $1 AND project_id = $2 AND user_id = $3 AND valid_to IS NULL
-            FOR SHARE
-            "#,
+        let has_membership = lookup_current_project_member(
+            &state.resolver.pool,
+            &actor,
+            worktree.project_id,
+            target_owner,
         )
-        .bind(actor.tenant_id)
-        .bind(worktree.project_id)
-        .bind(target_owner)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| GroupApiError::internal())?
-        .is_some();
+        .await?;
         if !has_membership {
             return Err(GroupApiError::invalid_request(
                 "owner_must_be_project_member",
@@ -932,20 +959,13 @@ async fn confirm_management_plan(
         None
     };
     if let Some(target_owner) = plan.target_owner_user_id {
-        let has_membership = sqlx::query_as::<_, (Uuid,)>(
-            r#"
-            SELECT id FROM permission.project_role_binding
-            WHERE tenant_id = $1 AND project_id = $2 AND user_id = $3 AND valid_to IS NULL
-            FOR SHARE
-            "#,
+        let has_membership = lookup_current_project_member(
+            &state.resolver.pool,
+            &actor,
+            worktree.project_id,
+            target_owner,
         )
-        .bind(actor.tenant_id)
-        .bind(worktree.project_id)
-        .bind(target_owner)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| GroupApiError::internal())?
-        .is_some();
+        .await?;
         if !has_membership {
             return Err(GroupApiError::invalid_request("owner_membership_revoked"));
         }

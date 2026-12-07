@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=7f3df872400265e0d8caa287c0125b1b569a04bbd02ff0a9405515b926893861
+@cypher schema=1 source_sha256=fa4205d42b0e26f01ab211bf1ff94324952602f3c8da60740f4b5ba5ce7e3c8e
 MERGE (self:File {path:"crates/domain-project/src/project_owner.rs"})
 MERGE (query:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerAuthorizationQueryV1",kind:"struct"})
 MERGE (receipt:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerCurrentnessReceiptV1",kind:"struct"})
@@ -9,13 +9,18 @@ MERGE (query_new:Symbol {id:"crates/domain-project/src/project_owner.rs::Project
 MERGE (receipt_authorizes:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerCurrentnessReceiptV1.authorizes",kind:"method"})
 MERGE (list_query:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerProjectListQueryV1",kind:"struct"})
 MERGE (members_query:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberListQueryV1",kind:"struct"})
+MERGE (member_lookup_query:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberLookupQueryV1",kind:"struct"})
+MERGE (member_lookup_result:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberLookupResultV1",kind:"struct"})
 MERGE (member_cursor:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberCursorV1",kind:"struct"})
 MERGE (member_cursor_new:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberCursorV1.new",kind:"method"})
 MERGE (member_cursor_current:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberCursorV1.matches_current",kind:"method"})
 MERGE (member_query_new:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberListQueryV1.new",kind:"method"})
+MERGE (member_lookup_query_new:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberLookupQueryV1.new",kind:"method"})
+MERGE (member_lookup_result_authorizes:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberLookupResultV1.authorizes",kind:"method"})
 MERGE (page:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerProjectPageV1",kind:"struct"})
 MERGE (members_page:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerMemberPageV1",kind:"struct"})
 MERGE (port:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerCurrentnessPort",kind:"trait"})
+MERGE (port_member_lookup:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwnerCurrentnessPort.lookup_project_member",kind:"method"})
 MERGE (tests:Symbol {id:"crates/domain-project/src/project_owner.rs::tests",kind:"module"})
 MERGE (test_binding:Symbol {id:"crates/domain-project/src/project_owner.rs::tests.owner_receipt_is_actor_tenant_project_and_capability_bound",kind:"function"})
 MERGE (test_incomplete:Symbol {id:"crates/domain-project/src/project_owner.rs::tests.owner_receipt_requires_identity_and_authorization_generation",kind:"function"})
@@ -24,12 +29,16 @@ MERGE (test_roles:Symbol {id:"crates/domain-project/src/project_owner.rs::tests.
 MERGE (test_query:Symbol {id:"crates/domain-project/src/project_owner.rs::tests.project_owner_query_rejects_nil_subjects_and_out_of_range_limit",kind:"function"})
 MERGE (test_member_cursor:Symbol {id:"crates/domain-project/src/project_owner.rs::tests.member_cursor_is_bound_to_actor_tenant_project_and_owner_revisions",kind:"function"})
 MERGE (test_member_list:Symbol {id:"crates/domain-project/src/project_owner.rs::tests.member_list_rejects_cross_scope_cursor_write_scope_and_unbounded_page",kind:"function"})
+MERGE (test_member_lookup:Symbol {id:"crates/domain-project/src/project_owner.rs::tests.member_lookup_requires_project_write_and_a_non_nil_target",kind:"function"})
+MERGE (test_member_lookup_binding:Symbol {id:"crates/domain-project/src/project_owner.rs::tests.member_lookup_result_is_bound_to_request_and_target",kind:"function"})
 MERGE (self)-[:DEFINES]->(query)
 MERGE (self)-[:DEFINES]->(receipt)
 MERGE (self)-[:DEFINES]->(capability)
 MERGE (self)-[:DEFINES]->(role)
 MERGE (self)-[:DEFINES]->(list_query)
 MERGE (self)-[:DEFINES]->(members_query)
+MERGE (self)-[:DEFINES]->(member_lookup_query)
+MERGE (self)-[:DEFINES]->(member_lookup_result)
 MERGE (self)-[:DEFINES]->(member_cursor)
 MERGE (self)-[:DEFINES]->(page)
 MERGE (self)-[:DEFINES]->(members_page)
@@ -39,6 +48,11 @@ MERGE (query)-[:HAS_METHOD]->(query_new)
 MERGE (member_cursor)-[:HAS_METHOD]->(member_cursor_new)
 MERGE (member_cursor)-[:HAS_METHOD]->(member_cursor_current)
 MERGE (members_query)-[:HAS_METHOD]->(member_query_new)
+MERGE (member_lookup_query)-[:HAS_METHOD]->(member_lookup_query_new)
+MERGE (member_lookup_result)-[:HAS_METHOD]->(member_lookup_result_authorizes)
+MERGE (port)-[:HAS_METHOD]->(port_member_lookup)
+MERGE (port_member_lookup)-[:USES_TYPE]->(member_lookup_query)
+MERGE (port_member_lookup)-[:USES_TYPE]->(member_lookup_result)
 MERGE (members_query)-[:USES_TYPE]->(member_cursor)
 MERGE (members_page)-[:USES_TYPE]->(member_cursor)
 MERGE (receipt)-[:HAS_METHOD]->(receipt_authorizes)
@@ -49,8 +63,12 @@ MERGE (tests)-[:DEFINES]->(test_roles)
 MERGE (tests)-[:DEFINES]->(test_query)
 MERGE (tests)-[:DEFINES]->(test_member_cursor)
 MERGE (tests)-[:DEFINES]->(test_member_list)
+MERGE (tests)-[:DEFINES]->(test_member_lookup)
+MERGE (tests)-[:DEFINES]->(test_member_lookup_binding)
 MERGE (test_member_cursor)-[:TESTS]->(member_cursor_current)
 MERGE (test_member_list)-[:TESTS]->(member_query_new)
+MERGE (test_member_lookup)-[:TESTS]->(member_lookup_query_new)
+MERGE (test_member_lookup_binding)-[:TESTS]->(member_lookup_result_authorizes)
 @endcypher
 */
 //! Project Owner currentness contracts. Receipts are ephemeral Rust results issued
@@ -315,6 +333,43 @@ pub struct ProjectOwnerMemberListQueryV1 {
     limit: u16,
 }
 
+/// Bounded query for checking one target actor's current Project membership.
+/// The requesting actor must hold `project:write`; the owner rechecks that
+/// authority in the same transaction as the target membership read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProjectOwnerMemberLookupQueryV1 {
+    authorization: ProjectOwnerAuthorizationQueryV1,
+    target_actor_id: Uuid,
+}
+
+impl ProjectOwnerMemberLookupQueryV1 {
+    /// Bind a single target membership lookup to the requester's Project-write query.
+    pub fn new(
+        authorization: ProjectOwnerAuthorizationQueryV1,
+        target_actor_id: Uuid,
+    ) -> Result<Self, ProjectOwnerPortError> {
+        if authorization.capability() != ProjectOwnerCapabilityV1::ProjectWrite
+            || target_actor_id.is_nil()
+        {
+            return Err(ProjectOwnerPortError::InvalidInput);
+        }
+        Ok(Self {
+            authorization,
+            target_actor_id,
+        })
+    }
+
+    /// Authorization query that the owner must recheck in the membership transaction.
+    pub const fn authorization(self) -> ProjectOwnerAuthorizationQueryV1 {
+        self.authorization
+    }
+
+    /// Actor whose current membership is being checked.
+    pub const fn target_actor_id(self) -> Uuid {
+        self.target_actor_id
+    }
+}
+
 /// Opaque-page binding for one Project member-list authorization generation.
 /// A cursor is only a position hint; the owner must compare every binding with
 /// current facts in the same transaction that reads the page.
@@ -505,6 +560,25 @@ pub struct ProjectOwnerMemberPageV1 {
     pub next_cursor: Option<ProjectOwnerMemberCursorV1>,
 }
 
+/// One current Project membership lookup and the requester's exact owner receipt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectOwnerMemberLookupResultV1 {
+    /// Fresh authorization result for the requesting actor.
+    pub receipt: ProjectOwnerCurrentnessReceiptV1,
+    /// Target actor bound to the membership result.
+    pub target_actor_id: Uuid,
+    /// Whether the target has a current active Project authorization row.
+    pub is_current_member: bool,
+}
+
+impl ProjectOwnerMemberLookupResultV1 {
+    /// Verify both the requester's exact current authorization and target binding.
+    pub fn authorizes(&self, query: &ProjectOwnerMemberLookupQueryV1) -> bool {
+        self.target_actor_id == query.target_actor_id()
+            && self.receipt.authorizes(&query.authorization())
+    }
+}
+
 /// Stable fail-closed errors from the Project Owner port.
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
 pub enum ProjectOwnerPortError {
@@ -545,6 +619,12 @@ pub trait ProjectOwnerCurrentnessPort: Send + Sync {
         &self,
         query: ProjectOwnerMemberListQueryV1,
     ) -> Result<ProjectOwnerMemberPageV1, ProjectOwnerPortError>;
+
+    /// Reauthorize a Project writer and check one target membership in the same owner transaction.
+    async fn lookup_project_member(
+        &self,
+        query: ProjectOwnerMemberLookupQueryV1,
+    ) -> Result<ProjectOwnerMemberLookupResultV1, ProjectOwnerPortError>;
 }
 
 #[cfg(test)]
@@ -800,5 +880,65 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn member_lookup_requires_project_write_and_a_non_nil_target() {
+        let read_authorization = query(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            ProjectOwnerCapabilityV1::ProjectRead,
+        );
+        assert_eq!(
+            ProjectOwnerMemberLookupQueryV1::new(read_authorization, Uuid::new_v4()),
+            Err(ProjectOwnerPortError::InvalidInput),
+        );
+
+        let write_authorization = query(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            ProjectOwnerCapabilityV1::ProjectWrite,
+        );
+        assert_eq!(
+            ProjectOwnerMemberLookupQueryV1::new(write_authorization, Uuid::nil()),
+            Err(ProjectOwnerPortError::InvalidInput),
+        );
+        assert!(ProjectOwnerMemberLookupQueryV1::new(write_authorization, Uuid::new_v4()).is_ok());
+    }
+
+    #[test]
+    fn member_lookup_result_is_bound_to_request_and_target() {
+        let authorization = query(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            ProjectOwnerCapabilityV1::ProjectWrite,
+        );
+        let target_actor_id = Uuid::new_v4();
+        let lookup = ProjectOwnerMemberLookupQueryV1::new(authorization, target_actor_id)
+            .expect("valid lookup query");
+        let result = ProjectOwnerMemberLookupResultV1 {
+            receipt: allowed_receipt(&authorization),
+            target_actor_id,
+            is_current_member: true,
+        };
+
+        assert!(result.authorizes(&lookup));
+        let wrong_target = ProjectOwnerMemberLookupQueryV1::new(authorization, Uuid::new_v4())
+            .expect("valid lookup query");
+        assert!(!result.authorizes(&wrong_target));
+        let wrong_request = ProjectOwnerMemberLookupQueryV1::new(
+            query(
+                Uuid::new_v4(),
+                authorization.tenant_id(),
+                authorization.project_id(),
+                ProjectOwnerCapabilityV1::ProjectWrite,
+            ),
+            target_actor_id,
+        )
+        .expect("valid lookup query");
+        assert!(!result.authorizes(&wrong_request));
     }
 }

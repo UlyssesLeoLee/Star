@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=84f4fa5ff9089d463c4a94058eabfd7f6a6b4486b6b5495089bf79d12ca90836
+@cypher schema=1 source_sha256=dadd293ed1d7933685f53bb48932621a67fb0fa2216d4a72198aded0b59c6764
 MERGE (self:File {path:"crates/star-pg-adapter/src/repository/project_owner.rs"})
 MERGE (domain_owner:File {path:"crates/domain-project/src/project_owner.rs"})
 MERGE (repo:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::PgProjectOwnerRepository",kind:"struct"})
@@ -9,6 +9,7 @@ MERGE (port:Symbol {id:"crates/domain-project/src/project_owner.rs::ProjectOwner
 MERGE (authorize:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::PgProjectOwnerRepository.authorize_current",kind:"method"})
 MERGE (projects:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::PgProjectOwnerRepository.list_authorized_projects",kind:"method"})
 MERGE (members:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::PgProjectOwnerRepository.list_project_members",kind:"method"})
+MERGE (member_lookup:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::PgProjectOwnerRepository.lookup_project_member",kind:"method"})
 MERGE (scope:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::set_project_owner_scope",kind:"function"})
 MERGE (owner_tx:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::authorize_in_transaction",kind:"function"})
 MERGE (bootstrap_check:Symbol {id:"crates/star-pg-adapter/src/repository/project_owner.rs::ensure_bootstrap_ready",kind:"function"})
@@ -25,9 +26,14 @@ MERGE (bootstrap_test:Symbol {id:"crates/star-pg-adapter/src/repository/project_
 MERGE (self)-[:DEFINES]->(repo)
 MERGE (self)-[:IMPORTS]->(domain_owner)
 MERGE (repo)-[:HAS_METHOD]->(constructor)
+MERGE (repo)-[:HAS_METHOD]->(authorize)
+MERGE (repo)-[:HAS_METHOD]->(projects)
+MERGE (repo)-[:HAS_METHOD]->(members)
+MERGE (repo)-[:HAS_METHOD]->(member_lookup)
 MERGE (self)-[:DEFINES]->(authorize)
 MERGE (self)-[:DEFINES]->(projects)
 MERGE (self)-[:DEFINES]->(members)
+MERGE (self)-[:DEFINES]->(member_lookup)
 MERGE (self)-[:DEFINES]->(scope)
 MERGE (self)-[:DEFINES]->(bootstrap_check)
 MERGE (self)-[:DEFINES]->(bootstrap_status)
@@ -40,9 +46,12 @@ MERGE (projects)-[:CALLS]->(scope)
 MERGE (projects)-[:CALLS]->(positive)
 MERGE (members)-[:CALLS]->(scope)
 MERGE (members)-[:CALLS]->(owner_tx)
+MERGE (member_lookup)-[:CALLS]->(scope)
+MERGE (member_lookup)-[:CALLS]->(owner_tx)
 MERGE (authorize)-[:CALLS]->(bootstrap_check)
 MERGE (projects)-[:CALLS]->(bootstrap_check)
 MERGE (members)-[:CALLS]->(bootstrap_check)
+MERGE (member_lookup)-[:CALLS]->(bootstrap_check)
 MERGE (bootstrap_check)-[:CALLS]->(bootstrap_status)
 MERGE (bootstrap_check)-[:READS]->(bootstrap_event)
 MERGE (members)-[:USES_TYPE]->(cursor)
@@ -58,6 +67,7 @@ MERGE (projects)-[:READS]->(identity)
 MERGE (projects)-[:READS]->(authorization)
 MERGE (members)-[:READS]->(identity)
 MERGE (members)-[:READS]->(authorization)
+MERGE (member_lookup)-[:READS]->(authorization)
 @endcypher
 */
 //! PostgreSQL read adapter for canonical Project identity and current authorization.
@@ -68,9 +78,9 @@ use chrono::{DateTime, Utc};
 use domain_project::project_owner::{
     PROJECT_OWNER_API_VERSION_V1, ProjectOwnerAuthorizationQueryV1, ProjectOwnerCurrentnessPort,
     ProjectOwnerCurrentnessReceiptV1, ProjectOwnerMemberCursorV1, ProjectOwnerMemberListQueryV1,
-    ProjectOwnerMemberPageV1, ProjectOwnerMemberSummaryV1, ProjectOwnerPortError,
-    ProjectOwnerProjectListQueryV1, ProjectOwnerProjectPageV1, ProjectOwnerProjectSummaryV1,
-    ProjectOwnerRoleV1,
+    ProjectOwnerMemberLookupQueryV1, ProjectOwnerMemberLookupResultV1, ProjectOwnerMemberPageV1,
+    ProjectOwnerMemberSummaryV1, ProjectOwnerPortError, ProjectOwnerProjectListQueryV1,
+    ProjectOwnerProjectPageV1, ProjectOwnerProjectSummaryV1, ProjectOwnerRoleV1,
 };
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -300,6 +310,68 @@ impl ProjectOwnerCurrentnessPort for PgProjectOwnerRepository {
             receipt,
             members,
             next_cursor,
+        })
+    }
+
+    async fn lookup_project_member(
+        &self,
+        query: ProjectOwnerMemberLookupQueryV1,
+    ) -> Result<ProjectOwnerMemberLookupResultV1, ProjectOwnerPortError> {
+        let authorization = query.authorization();
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| ProjectOwnerPortError::Unavailable)?;
+        set_project_owner_scope(&mut tx, authorization.tenant_id(), authorization.actor_id())
+            .await?;
+        ensure_bootstrap_ready(&mut tx).await?;
+        let receipt = authorize_in_transaction(&mut tx, authorization).await?;
+        if !receipt.authorizes(&authorization) {
+            tx.commit()
+                .await
+                .map_err(|_| ProjectOwnerPortError::Unavailable)?;
+            return Ok(ProjectOwnerMemberLookupResultV1 {
+                receipt,
+                target_actor_id: query.target_actor_id(),
+                is_current_member: false,
+            });
+        }
+
+        let target = sqlx::query_as::<_, MemberListRow>(
+            r#"
+            SELECT actor_id, authorization_generation, role
+            FROM project_owner.project_authorization_revision
+            WHERE tenant_id = $1 AND project_id = $2 AND actor_id = $3
+              AND valid_to IS NULL AND status = 'active'
+            FOR SHARE
+            "#,
+        )
+        .bind(authorization.tenant_id())
+        .bind(authorization.project_id())
+        .bind(query.target_actor_id())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ProjectOwnerPortError::Unavailable)?;
+        let is_current_member = match target {
+            None => false,
+            Some(row) => {
+                if row.actor_id != query.target_actor_id() {
+                    return Err(ProjectOwnerPortError::InvalidOwnerResult);
+                }
+                positive_u64(row.authorization_generation)?;
+                ProjectOwnerRoleV1::parse(&row.role)
+                    .ok_or(ProjectOwnerPortError::InvalidOwnerResult)?;
+                true
+            }
+        };
+        tx.commit()
+            .await
+            .map_err(|_| ProjectOwnerPortError::Unavailable)?;
+        Ok(ProjectOwnerMemberLookupResultV1 {
+            receipt,
+            target_actor_id: query.target_actor_id(),
+            is_current_member,
         })
     }
 }
