@@ -1,9 +1,9 @@
 # DD-CANVAS-WORKFLOW-001
 
-> **无限画布 — 自动化流程域 (Automation Flow Domain) 詳細設計書 v1.0.3 (Draft)**
+> **无限画布 — 自动化流程域 (Automation Flow Domain) 詳細設計書 v1.0.5 (Draft)**
 >
-| 状態 | 🟡 v1.0.3 (Schedule Trigger 适配 Automation occurrence；原 Round 7 状态保留为历史记录) |
-> - 上位: `docs/design/BD-CANVAS-WORKFLOW-001.md` v1.0.4 / `docs/requirements/SRS-CANVAS-WORKFLOW-001.md` v1.2
+| 状態 | 🟡 v1.0.5 (T-01 viewport 产品边界已定；`/automation` 为列表/管理并跳转 Canvas；共享 UI 与授权实现仍 OPEN；原 Round 7 状态保留为历史记录) |
+> - 上位: `docs/design/BD-CANVAS-WORKFLOW-001.md` v1.0.5 / `docs/requirements/SRS-CANVAS-WORKFLOW-001.md` v1.3
 > - 群组总册: `docs/design/BD-CANVAS-001.md` v0.2 / `docs/requirements/SRS-CANVAS-001.md` v1.4
 > - 下游: 開発実装 / テスト設計 / Review
 > - 整合参考: `docs/design/DD-CANVAS-001.md` v? / `docs/design/DD-CANVAS-AGENT-001.md` v?
@@ -19,19 +19,19 @@
 |---|---|
 | 文書 ID | DD-CANVAS-WORKFLOW-001 |
 | 文書名 | 无限画布 — 自动化流程域 詳細設計書 |
-| 上位要件定義 | SRS-CANVAS-WORKFLOW-001 v1.2 |
-| 上位基本設計 | BD-CANVAS-WORKFLOW-001 v1.0.4 (群组集成补充待评审) |
-| 版数 | v1.0.3 (Draft) |
+| 上位要件定義 | SRS-CANVAS-WORKFLOW-001 v1.3 |
+| 上位基本設計 | BD-CANVAS-WORKFLOW-001 v1.0.5 (Canvas/Flow viewport boundary supplement; review pending) |
+| 版数 | v1.0.5 (Draft) |
 | ステータス | 🟡 Draft — Group Shell integration supplement pending review |
 | 対象モジュール | Flow Editor / Template Selector / Group Shell Chat Adapter / Execution History / Flow Tags Manager / Node Config Sidebar / RuleExecutor / LangGraph/L0 Router(本 DD の主担当スコープ) |
 | 非対象 | 既存 Canvas コア・Agent 詳細(参照のみ)/ 25 module コア(参照のみ)。これらは DD-CANVAS-001 / DD-CANVAS-AGENT-001 が担当。 |
 | 作成日 | 2026-09-30 (v1.0.3; initial v1.0 2026-09-14) |
 | 作成者 | ULYS-33 担当エージェント |
-| Review 狀態 | v1.0.3 schedule-source alignment review 待ち；旧 Round 7 结果仅适用于 v1.0.1 基线 |
+| Review 狀態 | v1.0.5 已修复首轮 Spec review 的 T-01 与 `/automation` 歧义；最终复审待完成；实现验收仍 OPEN |
 
 ## §1 文档目的
 
-本書は `BD-CANVAS-WORKFLOW-001` v1.0.4 で確定した 54 FR(W1〜W15、うち W14 に 3 セットの既定ワークフローテンプレート + Agent プレースホルダノード/エッジ/データフロー、W15 に LangGraph 知的制御 + Group Shell 共有底栏との接続)を **実装可能な粒度** にブレークダウンする。W15 はチャット入力アダプターを担当し、底栏 UI と session scope の所有者は Group Shell とする。
+本書は `BD-CANVAS-WORKFLOW-001` v1.0.5 で確定した 54 FR(W1〜W15、うち W14 に 3 セットの既定ワークフローテンプレート + Agent プレースホルダノード/エッジ/データフロー、W15 に LangGraph 知的制御 + Group Shell 共有底栏との接続)を **実装可能な粒度** にブレークダウンする。W15 はチャット入力アダプターを担当し、底栏 UI と session scope の所有者は Group Shell とする。
 
 具体的には:
 
@@ -64,6 +64,7 @@
 ### Out-of-Scope(本 DD が責任を負わない領域)
 
 - 既存 Canvas コア(描画エンジン、Viewport、選択、パン/ズーム 等)— DD-CANVAS-001 / DD-CANVAS-AGENT-001 を参照。本 DD は境界 IF のみ言及、内部実装は別 DD。
+- Automation Flow の Canvas viewport/route/画面実装— 上位 SRS/BD が要求する同一 Canvas 文書の無限 viewport を参照する。本 DD は domain/API を設計し、独立の低コード Workflow UI module は定義しない。
 - 既存 Agent 25 module コア — DD-CANVAS-AGENT-001 を参照。本 DD は Agent プレースホルダ活性化 IF とデータ受け渡しのみ言及。
 - 認証/認可 基盤(`auth` モジュール)— 既設として参照のみ。本 DD は RBAC 適用点と必要スコープを定義。
 - ストレージ / メッセージブローカー / キャッシュ 基盤 — 既設参照のみ。本 DD は 接続情報 / 失敗時振る舞い / トランザクション境界のみ定義。
@@ -116,8 +117,8 @@
 
 | 文書 ID | 版 | 該当章 | 入手経路 |
 |---|---|---|---|
-| SRS-CANVAS-WORKFLOW-001 | v1.1 | 全 54 FR(W1-W15) | `docs/requirements/SRS-CANVAS-WORKFLOW-001.md` |
-| BD-CANVAS-WORKFLOW-001 | v1.0.3 | §6 / §7 / §8 / §9.3 / §10 / §11 | `docs/design/BD-CANVAS-WORKFLOW-001.md`(本ワークツリー祖先 `3045dba3`) |
+| SRS-CANVAS-WORKFLOW-001 | v1.3 | 全 54 FR(W1-W15)；Automation Flow editor は Canvas 同一 viewport | `docs/requirements/SRS-CANVAS-WORKFLOW-001.md` |
+| BD-CANVAS-WORKFLOW-001 | v1.0.5 | §6 / §7 / §8 / §9.3 / §10 / §11；Canvas 同一 viewport boundary | `docs/design/BD-CANVAS-WORKFLOW-001.md`(本ワークツリー祖先 `3045dba3`) |
 | DD-CANVAS-001 | v? | Canvas コア境界 | `docs/design/DD-CANVAS-001.md` |
 | DD-CANVAS-AGENT-001 | v? | Agent 25 module 境界 | `docs/design/DD-CANVAS-AGENT-001.md` |
 | SRS-WORKFLOW-TEMPLATE-001 | v0.1 | W14 既定テンプレートの SRS(ULYS-34 成果) | `docs/requirements/SRS-WORKFLOW-TEMPLATE-001.md` |
@@ -330,7 +331,7 @@
 >
 > **粒度方針**:本 DD は Rust 風 pseudocode で `struct` + `pub fn` シグネチャまで記述し、本体ロジックは Round 3 で詳細展開する。trait / private method / 内部型は本 DD で定義せず、Rust の場合は実装段階で `impl` 内に閉じる。
 >
-> **TBD 継承**:BD §9.3 の T-01〜T-35 を本 §7 章で言及する場合、対応する FR / Class / Method のコメントに `【TBD: <T-NN>】` と付記する。
+> **TBD 継承**：BD §9.3 的 T-02〜T-35 等尚未决事项若在本 §7 章被引用，仍须在对应 FR / Class / Method 标注 `【TBD: <T-NN>】`。T-01 的产品 viewport 归属已确定；其共享实现与授权验收仍 OPEN，不再标为产品决策 TBD。
 
 ### §7.0 Module 一覧 (per BD §6.4 5 module 起点)
 
@@ -443,7 +444,7 @@ impl FlowEdgeOps {
 | `EdgeKind` enum: `normal | on_error` (per BD §4.2.4) |
 | `RoutingMode` enum: `static_cel | dynamic_agent` (per BD §4.2.3 + FR-W15.3) |
 
-> **【TBD: T-01】** FR-W1.3 の Flow エディタが主画布 viewport を复用するか 独立子画布を持つかは本 DD では判定せず、`MOD-WF-001` の責務はどちらでも実装可能なよう API 境界を分離。
+> **T-01 产品边界已定（实现仍 OPEN）**：FR-W1.3 的 Flow 编辑器必须在当前 Canvas 文档的同一无限 viewport 内运行；不允许独立子画布/viewport。`MOD-WF-001` 仍以 API 边界与 Canvas 渲染实现解耦，但坐标变换、选择、平移/缩放及授权上下文必须由当前 Canvas viewport 提供，并按 SRS AC-W1.3 验收。
 > **【TBD: T-02】** 後端実持久化引擎が v1 mock の場合、`FlowOps::create` 等の戻り値が session 跨ぎで復元できない可能性あり。実装段階で session-bound の取り扱い要決定。
 
 ### §7.2 `MOD-WF-002` NodeConfigSidebar (FR-W1.4 / W9.3 / W12.4)
@@ -2199,7 +2200,7 @@ ActivationGuard.pre_check(flow_id, tenant_id):
 |---|---|---|---|
 | FR-W1.1 | TST-WF-001 | 正常 + kind 非法 + 権限 + 並行作成 | kind=trigger/action/condition/... 作成可、不正値は 400、権限無は 403 |
 | FR-W1.2 | TST-WF-002 | 正常 + 自環 + 種類不正 + 跨 Flow | edge 作成可、自環は 400、跨 Flow は 400 |
-| FR-W1.3 | TST-WF-003 | 正常 + 権限 + 並行 + 失敗 rollback | Flow 作成可、失敗時 ROLLBACK |
+| FR-W1.3 / AC-W1.3-VIEWPORT-SHARED | TST-WF-003 (API + Canvas UI/E2E) | API: 正常 + 権限 + 並行 + 失敗 rollback；UI: 在同一 Canvas 文档创建/打开 Flow，验证节点/连线共享无限 viewport、坐标系、平移/缩放、选择与授权上下文；确认无独立 Flow viewport/route | Flow 创建可且失败时 ROLLBACK；UI 中 Flow 图形随 Canvas viewport 同步变换/选择、沿用文档授权，且不出现独立 viewport/route |
 | FR-W1.4 | TST-WF-004 | 正常 + データ読込失敗 + 編集中別 session 更新 | node 詳細表示可、JSON 過大時 truncate |
 | FR-W2.1 | TST-WF-005 | 正常 + 並行連打 + 権限 | execution 作成可、各 click で 1 実行 (T-22 debounce 待ち) |
 | FR-W2.2 | TST-WF-006 | 正常 + cron 非法 + TZ | scheduler 起動 OK、不正 cron は 400 |
@@ -2283,7 +2284,7 @@ ActivationGuard.pre_check(flow_id, tenant_id):
 
 | ID | 内容 (要約) | DD 段階の処理 | 影響範囲 | 確認担当 | 期限 | 状態 |
 |---|---|---|---|---|---|---|
-| T-01 | Flow editor viewport 复用 / 独立 (FR-W1.3) | API 境界を viewport 非依存に分離 (per §7.1) | W1-W10 UI 実装 | 5 域 Lead | Round 7 完了前 | **未決** |
+| T-01 | Flow editor must use the current Canvas document’s same infinite viewport (FR-W1.3) | 产品边界已定：Flow editor 必须复用当前 Canvas 文档同一无限 viewport，并共享坐标、选择、平移/缩放及授权上下文 | W1-W10 UI 实装与 AC-W1.3-VIEWPORT-SHARED / TST-WF-003 UI/E2E 验收 | — | 实现/验收完成前 | **决策已定；实现/验证 OPEN** |
 | T-02 | 後端実持久化 engine 欠如 (v1) | 8 表 DDL は「実後端」前提で作成 | Execution 跨 session 復旧 | SRE | P0 阻塞、並行設計 | **未決 (阻塞)** |
 | T-03 | Resume (FR-W9.2) 非冪等 action 安全性 | flow_node に `idempotency_required` フラグ追加検討 (Round 7 決定) | W9.2 + W3 action 一部 | Dev Lead | Round 7 完了前 | **未決** |
 | T-04 | Tag 重複命中 (FR-W11.x) | v1 は重複許可、P1 観察 | W11 | PM | P1 完了後 | **保留** |
@@ -2458,12 +2459,14 @@ ActivationGuard.pre_check(flow_id, tenant_id):
 | v1.0.1 | 2026-09-14 | Round 7 補強: ADR-0046 実在パス確認反映 (RV-MAJ-01 / RV-OPN-01 / RV-MIN-04 解消), §7.11/§7.12/§13.1/§14.2.1/§14.2.4/§14.5 を更新, TMO 7 ノード・7 协议・8 API 端点・State 5 字段を §7.11/§7.12 外部 IF に実值反映, 重大指摘 4→3 / 確認事項 12→11 / 軽微 4→3 | MinimaxM3 (agent) |
 | v1.0.2 | 2026-09-28 | 增补 Worktree 群组 / Group Shell 接入、Flow Worktree ownership、scope-aware chat/run schema、canonical WorkItem 深链、GLOBAL 逐目标授权和 Transaction/Work 分层；不覆盖旧版评审记录 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 |
 | v1.0.3 | 2026-09-30 | Schedule Trigger 改为消费 `domain-automation` 的唯一 AutomationOccurrence；移除 Workflow 自有 CronScheduler/计划表的设计 authority，ExecutionScheduler 只负责 DAG readiness，并为 dispatch 固定 occurrence ID、fencing token 与幂等语义 | 统一 Schedule Loop owner，避免 Automation、Workflow/LangGraph、star-scheduler 重复调度 |
+| v1.0.4 | 2026-12-07 | 对齐上位 SRS v1.3 / BD v1.0.5：Automation Flow editor 使用 Canvas 文档同一无限 viewport，Flow domain/API 不新增独立低代码 Workflow UI 模块 | 用户明确确定可视化流程界面归属 Canvas；UI 集成验收仍由上位设计与 WBS 追踪 |
+| v1.0.5 | 2026-12-07 | 根据独立 Spec review 明确 T-01 的产品要求为同一 Canvas viewport，实施/验证仍 OPEN；AC-W1.3-VIEWPORT-SHARED 映射至 TST-WF-003 Canvas UI/E2E 观点评估仍 OPEN；`/automation` 的 Flow 图形编辑入口仅链接到所属 Canvas 文档内 Flow 编辑器，不在该页编辑节点/连线 | 修复 viewport 决策歧义与编辑入口歧义 |
 
 ---
 
 ## §16 Worktree Group / Group Shell 详细设计补充 (v1.0.2)
 
-本节落实 SRS v1.2、BD v1.0.4 的群组集成。Canvas Workflow 是 Worktree 群组内 Infinite Canvas 的自动化能力；它不拥有 Worktree 导航、共享底栏、WorkItem lifecycle 或插件入口。
+本节落实 SRS v1.3、BD v1.0.5 的群组集成与 Canvas Flow UI 归属边界。Canvas Workflow 是 Worktree 群组内 Infinite Canvas 的自动化能力；它不拥有 Worktree 导航、共享底栏、WorkItem lifecycle 或插件入口。
 
 ### 16.1 Ownership 与数据契约
 

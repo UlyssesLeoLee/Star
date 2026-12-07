@@ -1,6 +1,6 @@
 # SRS-CANVAS-WORKFLOW-001
 
-> **2026-11-24 现行适用说明**：Lane Workflow 是独立应用，画布中的工作流编辑通过同一授权上下文关联；历史前端模拟不证明持久化、受控执行或生产接入。 统合边界与状态说明见 [要件总索引](README.md)。
+> **2026-12-07 现行适用说明**：低代码 Automation Flow 的可视化编辑与编排必须在 Canvas 文档的无限画布视口内完成，不得作为独立低代码 Workflow 模块或路由发布。`/workflow` 专指 WorkItem 状态流转页面；Automation Flow 与该状态机是不同领域。Automation Flow 仍使用当前 Canvas/Lane 上下文与授权边界；历史前端模拟不证明持久化、受控执行或生产接入。统合边界与状态说明见 [要件总索引](README.md)。
 # SRS-CANVAS-WORKFLOW-001
 
 > ⚠️ **现状纠正 (2026-11-15)**: 任务看板功能已收敛为独立权威文档 —
@@ -23,7 +23,7 @@
 | 平行专题 | `SRS-CANVAS-AGENT-001` (专题 1: agent 管理) / `SRS-CANVAS-GAMIFY-001` (专题 2: 游戏化) |
 | 触发 issue | ULYS-15 "agent无限画布功能强化" |
 | 撰写者 | Sonnet (agent, per Multica ULYS-15 assignment) |
-| 版本 | v1.2 |
+| 版本 | v1.3 |
 | 状态 | Draft — 待 5 域 Lead / Ulysses 拍板 |
 
 ### 0.2 修订履历 (本 SRS)
@@ -33,6 +33,7 @@
 | v1.0 | 2026-09-12 | 初版: W1-W13 子能力 (42 项 FR), 覆盖 n8n 式节点图 + 标签绑定任务卡 + backlog/sprint 联动 | ULYS-15 issue 委托 (人类创建者需求文档委托, 非 Ulysses 直接拍板 — 待 §11 签字栏正式拍板) |
 | v1.1 | 2026-09-12 | 新增 W14 (默认工作流模板库: AAA 游戏资产管线 / spec 式 / superpowers 式) + W15 (LangGraph 智能控制 + 底部聊天栏), 共 +12 项 FR (42→54), +6 用户故事 (28→34); 同步更新 §1.3.2/§1.4/§1.5/§7/§8/§9/§10 | ULYS-15 issue 创建者 2 条追评委托: 评论 `01a09566-3f2d-7dc0-81c6-1ff46b89f056` (2026-09-12T11:35:01Z, 三套默认模板 + agent 占位预置) 与评论 `01a09567-5720-7500-a870-9cff243e8102` (2026-09-12T11:36:12Z, LangGraph 智能控制 + 补齐底部聊天栏, 创建者声明为"之前提过的需求") |
 | v1.2 | 2026-09-28 | 将 W15 聊天栏定位为 Group Shell 共享底栏，补充 WORKTREE/GLOBAL 范围、目标 Worktree 授权、Flow 归属和插件 capability 校验；FR 总数保持 54 | Mavis 接手审核 — 渡口群组集成同步 |
+| v1.3 | 2026-12-07 | 明确低代码 Automation Flow 编辑/编排在 Canvas 文档的同一无限画布 viewport 内，不新增独立低代码 Workflow 模块/路由；新增 AC-W1.3-VIEWPORT-SHARED 共享视口验收并映射至 DD TST-WF-003 UI/E2E；`/workflow` 保留 WorkItem 状态流转语义；`/automation` 仅链接到所属 Canvas 文档内的 Flow 编辑器 | 用户明确要求低代码流程由无限画布界面实现 |
 
 ### 0.3 撤回记录 (per 守门 #1 禁回溯叙事)
 
@@ -236,9 +237,15 @@ issue 创建者在 v1.0 交付后追加 2 条评论, 均在原 issue 范围内, 
 | 词 | 指代 | 数据类型 | 用途 | 页面 |
 |---|---|---|---|---|
 | 状态流转工作流 (Status-Transition Workflow, 既有 V0.1) | WorkItem 状态机 (todo→in_progress→review→done) | `Workflow` / `WorkflowState` / `WorkflowTransition` (`ids.ts` §8) | 定义 1 个 project 的 work-item 状态迁移规则 (state.category + transition.trigger/guard) | `/workflow` |
-| **自动化流程 (Automation Flow, 本 SRS 新增)** | n8n 式可执行节点图 | 本 SRS 新增 `automation_flow` / `FlowNode` / `FlowEdge` | 编排"当 X 发生, 做 Y, 若 Z 则..." 的自动化逻辑 | 画布 (`/board` 或独立 `/canvas/automation`, per §8.2 待定) |
+| **自动化流程 (Automation Flow, 本 SRS 新增)** | 可执行节点图 | 本 SRS 新增 `automation_flow` / `FlowNode` / `FlowEdge` | 编排"当 X 发生, 做 Y, 若 Z 则..." 的自动化逻辑 | Canvas 文档内的无限画布视图（当前入口 `/canvas/[id]` 的 Flow 上下文；同一 Canvas viewport、scope 与授权，不新增独立低代码路由） |
 
 **规则**: 本 SRS 全文使用"**自动化流程 / Flow**"指代新概念, 从不使用裸词"workflow"以避免歧义; 若中文语境需要, 统一称"自动化流程", 不称"工作流" (后者留给既有状态机概念)。
+
+**UI 归属与验收条件（2026-12-07 用户明确）**：
+1. Flow 图形节点、连线、选择与编辑必须在当前 Canvas 文档的无限 viewport 中完成，并复用同一文档的平移/缩放、选择、范围与授权上下文。
+2. “流程”可以是 Canvas 内部的模式/入口、组件或属性面板，但不得有独立的低代码 Workflow 页面/模块，也不得另建脱离当前 Canvas 文档的 Flow viewport。
+3. `/workflow` 仅用于 WorkItem 状态流转；其页面标题和入口必须明确标识“状态流转”，不得将其标为低代码流程。`/automation` 可以保留 Automation domain/API 的列表与运维入口，但不能成为另一套 Flow 图形编辑器。
+4. 现有 `WorkflowBuilder` 仅挂载在 Canvas 页签不能单独通过验收；需证明其图形交互实际使用 Canvas 文档 viewport 与同一授权范围。
 
 ---
 
@@ -322,7 +329,7 @@ STAR 平台已有 `automation` module (`frontend/src/app/automation/page.tsx`, p
 | 项 | 内容 |
 |---|---|
 | ID | FR-WORKFLOW-W1.3 |
-| 描述 | 工具栏 (`CanvasView.tsx` line 376) 新增 "+ Flow" 按钮, 点击后进入 Flow 编辑模式 (子画布或独立 canvas, per §8.2 待定), 可从空白开始拖节点 |
+| 描述 | 工具栏 (`CanvasView.tsx` line 376) 新增 "+ Flow" 按钮, 点击后在当前 Canvas 文档的同一无限 viewport 中进入 Flow 编辑模式（不创建子画布或独立路由）, 可从空白开始拖节点 |
 | 接口依赖 | 复用 V0.1 工具栏 UI 组件 |
 | 业务规则 | — |
 | 优先级 | P0 |
@@ -330,8 +337,9 @@ STAR 平台已有 `automation` module (`frontend/src/app/automation/page.tsx`, p
 **用户故事**: US-W1
 
 **验收标准**: AC-W1.3 — 点击 "+ Flow" 创建 1 个空 `automation_flow` 记录并进入编辑
+**补充验收标准**: AC-W1.3-VIEWPORT-SHARED（Canvas 共享无限视口）— 在 Canvas 文档 D 中创建/打开 Flow 后，Flow 节点与连线必须在 D 的同一无限 viewport、坐标系和当前授权范围内呈现；对 Canvas 内容执行平移/缩放时 Flow 图形同步变换，且 Flow 节点/连线使用同一选择上下文；不得创建独立 Flow viewport 或路由。
 
-**已知缺口**: Flow 编辑是独立子画布还是复用主画布同一 viewport, 待 Design Doc 决策 (见 §10)
+**实现缺口**: 产品边界已确定为复用当前 Canvas 文档的无限 viewport；Canvas element/Flow node 坐标和选择状态的共享实现与授权回归仍 OPEN，见 §10。
 
 #### 4.1.4 FR-W1.4 双击流程节点跳转 / 展开详情
 
@@ -1305,8 +1313,8 @@ Flow.tags 变更
 | 组件 | 新增 Props / 依赖 |
 |---|---|
 | `CanvasView.tsx` | 新增 4-6 个 element kind 渲染分支 (per W1.1, W4.3, W5.1) |
-| `/automation` 页 | 新增 "Flow" tab (列表 + 编辑入口) + "Flow Tags" tab (per W12.4) |
-| 新增 Flow 编辑器组件 (页面路径待定) | 节点拖拽画布, 复用 `CanvasView.tsx` viewport/pan/zoom 基座还是独立组件, 待 Design Doc 决策 (见 §10) |
+| `/automation` 页面 | 提供 Flow 列表与 Flow Tags 运维/管理入口；Flow 图形编辑入口仅为跳转链接，选择 Flow 后链接到其所属 Canvas 文档内的 Flow 编辑器。本页不得绘制或编辑 Flow 节点/连线，也不承载 Flow 编辑器 |
+| Canvas 内 Flow 图形编辑与属性面板 | Flow 节点/连线复用当前 Canvas 文档的无限 viewport、平移/缩放/选择及授权上下文；不新增独立低代码编辑路由 |
 | Group Shell 共享聊天栏 (v1.2 集成) | Group Shell 跨 Canvas、Multica、Jira 等价任务视图与 Task Card 提供同一底栏；Canvas 仅注册当前 Worktree/Flow/EntityRef 上下文，不拥有栏体或会话状态 |
 | 新增模板选择器组件 (**v1.1 新增**) | 挂载于 "+ Flow" 入口旁 (per 既有 FR-W7.2 入口), per W14.1 |
 
@@ -1383,7 +1391,7 @@ Flow.tags 变更
 
 | 编号 | 风险/问题 | 影响 | 状态 |
 |---|---|---|---|
-| 风险 #1 | Flow 编辑器是复用主画布 viewport 还是独立子画布 (FR-W1.3) | 影响 W1-W10 全部 UI 实装路径 | 待 Design Doc 阶段拍板 |
+| 风险 #1 | 现有 FlowBuilder 尚未证明与 Canvas 文档共享无限 viewport (FR-W1.3) | 影响 W1-W10 全部 UI 实装路径 | 用户方向已明确为同一 Canvas viewport；当前实现须完成共享坐标/选择/授权并按 AC-W1.3-VIEWPORT-SHARED 验收，未验收前保持 OPEN |
 | 风险 #2 | 后端真实持久化引擎缺失 (v1 前端 mock, per §3.2) | Execution 无法跨会话可靠恢复, 真实生产使用前必须补齐 | P0 阻塞, 需真实后端设计 |
 | 风险 #3 | FR-W9.2 "从失败节点重跑"对非幂等动作 (`create_worktree`) 的安全性未澄清 | 可能导致重复创建 worktree | 待 Design Doc 评估幂等性标记机制 |
 | 风险 #4 | 两个 Flow 的标签表达式重叠命中同一标签组合 (per §6.2 异常场景) | 用户可能得到 2 张语义重复的任务卡 | v1 不做去重, 留 P1 观察真实使用情况后决定是否需要冲突检测 |
