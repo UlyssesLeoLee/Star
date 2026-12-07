@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=0ef2f4f8a2515578998a59f1c6634d34ce53b138f270e7c06d20dea45c4962bd
+@cypher schema=1 source_sha256=2b3aa4aae3f21a843eecc851de126d1a9abf7b37842bd0c7e7bd6e5127f70416
 MERGE (self:File {path:"frontend/src/components/remote/FileBrowser.tsx"})
 MERGE (component:Symbol {id:"frontend/src/components/remote/FileBrowser.tsx::FileBrowser",kind:"component"})
 MERGE (portalRoot:Variable {id:"frontend/src/components/remote/FileBrowser.tsx::portalRoot",kind:"state"})
@@ -206,7 +206,7 @@ export function FileBrowser({ runtimeId, hostname }: FileBrowserProps) {
         setPreview({
           open: true,
           name: entry.name,
-          content: `Binary file: ${entry.name}\n\n不支持预览,请使用 download 按钮下载到本地。`,
+          content: `文件类型暂不支持预览：${entry.name}\n\n远程下载功能尚未接入。`,
         });
       }
       return;
@@ -329,7 +329,9 @@ export function FileBrowser({ runtimeId, hostname }: FileBrowserProps) {
         <button
           type="button"
           data-testid="files-download"
-          className="flex-1 flex items-center justify-center gap-1.5 py-1.5 border-2 border-[var(--cel-ink)] text-[11px] font-mono text-ink-dim hover:text-ink cel-btn-3d shadow-[2px_2px_0px_0px_var(--cel-ink)]"
+          disabled
+          title="远程下载尚未接入"
+          className="flex-1 flex items-center justify-center gap-1.5 py-1.5 border-2 border-[var(--cel-ink)] text-[11px] font-mono text-ink-mute cursor-not-allowed opacity-60"
         >
           <Download size={12} /> 下载
         </button>

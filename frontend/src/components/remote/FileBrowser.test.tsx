@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=918b20db9663c735b9e8b2b7c521139e76e83503dbfeb0f53fd5546fc2726f27
+@cypher schema=1 source_sha256=8e16ad6932071b8fd30aeadb4fc1a7b7b1182b67a0d1ea926964910d1c6a3a28
 MERGE (self:File {path:"frontend/src/components/remote/FileBrowser.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/components/remote/FileBrowser.test.tsx::FileBrowser preview modal bounds",kind:"test_suite"})
 MERGE (appMainTest:Symbol {id:"frontend/src/components/remote/FileBrowser.test.tsx::portals_preview_into_app_main",kind:"test"})
@@ -97,6 +97,7 @@ describe("FileBrowser preview modal bounds", () => {
     expect(await screen.findByText("不可用")).toBeInTheDocument();
     expect(screen.getByTestId("files-runtime-mode")).toHaveTextContent("不可用");
     expect(screen.getByTestId("files-runtime-mode")).not.toHaveTextContent("实时");
+    expect(screen.getByTestId("files-download")).toBeDisabled();
     expect(socketUrls).toHaveLength(1);
     expect(socketUrls[0]).toMatch(/^ws:\/\/localhost(?::\d+)?\/v1\/remote\/files\/runtime-42$/);
 
