@@ -1,21 +1,21 @@
 # BD-STAR-VERCEL-DEPLOY-001 — Vercel Web Hosting Basic Design
 
-> **STAR Vercel 部署基本设计 v0.3**
-> **状态：草案，未批准；VCD-0 OPEN；实现/部署状态：NOT_RUN**
-> **上游：** `docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md` v0.4、`docs/adr/vercel/ADR-STAR-VERCEL-DEPLOY-001.md` v0.2（草案）
+> **STAR Vercel 部署基本设计 v0.5**
+> **状态：草案，未批准；VCD-0 OPEN；本地 OAuth 源码候选已落地；Vercel target build/runtime 与 production acceptance NOT_RUN**
+> **上游：** `docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md` v0.6、`docs/adr/vercel/ADR-STAR-VERCEL-DEPLOY-001.md` v0.2（草案）
 > **计划基线：** `docs/implementation-plans/WBS-RUN-LIFECYCLE-EXECUTION-CLOSURE-20261019.md` v4.19
 > **决策所有者：** 架构师（Mavis 接手审核）
 > **日期：** 2026-10-24
 
 ## §0 文档目的与状态
 
-定义 Star Web 呈现面使用 Vercel 的候选边界、组件职责、请求/发布流程、环境信任边界、能力门和需求追踪。此基本设计不授权生产部署，不证明平台能力，不新增 SRS 需求或验收阈值。Vercel 只是一条可选呈现/BFF 托管路径；现有 Star Owners、数据事实、后台消费者和执行设施维持权威。
+定义 Star Web 呈现面使用 Vercel 的候选边界、组件职责、请求/发布流程、环境信任边界、能力门和需求追踪。生产 OAuth 需求由 SRS v0.5 增补并由 v0.6 记录候选实现状态；本设计按现有 SRS 标识追踪，不另增需求或验收编号，也不授权生产部署。Vercel 只是一条可选呈现/BFF 托管路径；现有 Star Owners、数据事实、后台消费者和执行设施维持权威。
 
 ### 0.1 证据分类
 
 | 分类 | 本设计如何使用 |
 |---|---|
-| SRS 需求 | 仅使用 `SRS-STAR-VERCEL-DEPLOY-001.md` v0.4 的 FR-VC-001..021、NFR-VC-01..08、AC-VC-001..013、GAP-01..11。 |
+| SRS 需求 | 使用 `SRS-STAR-VERCEL-DEPLOY-001.md` v0.6 的 FR-VC-001..022、NFR-VC-01..08、AC-VC-001..014、GAP-01..12。 |
 | WBS 门 | 使用 VCD-0..VCD-4 与依赖关系；不从本设计文字宣称任何阶段完成。 |
 | 平台事实 | 按 SRS §2.2、附录 B 与兼容性审查记录；Rust Runtime 的专属资格与限制仍为未知，须在目标账号/套餐验证。 |
 | 设计决定 | 以本 ADR 草案与 `AGENTS.md` 的 Owner、Hook、Worktree、资源、隔离和 Multipass 约束为边界；仍待 VCD-0 批准。 |
@@ -78,6 +78,16 @@ Vercel UI may read only the capabilities exposed by the authenticated Star API. 
 | Star consumer / Runtime / Infrastructure | 既有权威执行面 | 消费持久事件；管理任务执行、Hooks、工作区、Schedule、BI 与受控 Multipass/K3s 生命周期。 | 不接受 Vercel 函数直接管理宿主、任意 shell 或集群凭据。 |
 
 部署形态不预先指定目标 Vercel 账号、套餐、区域、构建形态或 PostgreSQL 服务商。Rust 构建使用仓外独立 `Cargo.toml` 或预构建方案只能作为 VCD-2 评估候选；未通过 GAP-10 构建根验证前不创建生产 Rust Project。
+
+### 2.1 Production Google OAuth
+
+OAuth 的生产呈现面仍是现有 Next.js Project，目标 origin 为 https://star-ca.vercel.app。Google auth 使用独立 Vercel Rust Project，Root Directory 为 vercel-auth-api，并显式允许 Build Step 读取 Root Directory 外的 path dependency 源码；它不与 Next.js Project 混用 framework preset。
+
+前端通过 STAR_GOOGLE_AUTH_API_ORIGIN 将 /api/v1/auth/* 与 /api/v1/admin/status 同源重写至 Rust auth Project。一般 Star API 路径仍只可使用独立配置的 STAR_API_BACKEND_ORIGIN；Vercel Production/Preview 不回退到 loopback。任一 Vercel 环境配置 NEXT_PUBLIC_GOOGLE_CLIENT_ID 却没有该环境专属的 auth API origin 时，前端构建失败。
+
+Rust function 从 crates/star-api-rest/src/auth/mod.rs 编译现有 auth 模块，并装配 auth::google::router；不依赖包含 Local Runtime 的完整 star-api-rest crate，也不复制 Google token 验证、成员当前性、个人租户、邀请与 session 逻辑。服务端要求 GOOGLE_CLIENT_ID、STAR_AUTH_DATABASE_URL、JWT_PRIVATE_KEY_PEM、JWT_PUBLIC_KEY_PEM、显式 JWT_ISSUER 和 JWT_AUDIENCE；每个 function 实例的数据库 pool 上限为 1。function 不运行 schema migration，不持有业务缓存/队列，也不自行写授权表。
+
+Google Console 的 Authorized JavaScript origins 必须精确含 https://star-ca.vercel.app。GIS popup credential flow 不需要为此增加 redirect URI。Production 与 Preview 的 auth API、数据库角色/URL、JWT 私钥和 deployment protection 分开配置；生产 DB/RLS/grants 与身份/Owner gate 未通过前不接受 production login。
 
 ## §3 主要流程
 
@@ -188,14 +198,14 @@ Vercel 无权创建或管理本地 VM、Multipass instance、K3s cluster、sandb
 
 ## §8 验收门与状态
 
-所有 SRS 的 `AC-VC-001..013` 当前均为 **NOT_RUN**。执行顺序为 WBS 的 VCD-1（受保护前端）、VCD-2（隔离 Rust 可行性；可与适用项并行，但不能越过 VCD-0）、VCD-3（条件式 Owner-backed adapter）、VCD-4（运维/Cron/成本/BI 闭环）。VCD-3 要求 VCD-1、VCD-2 PASS、WLD-0，产生事件还要求 WLD-6；VCD-4 按 WBS 所列 WLD-3/WLD-6 和 VCD-1/可选 VCD-3 的依赖执行。
+所有 SRS 的 `AC-VC-001..014` 当前均为 **NOT_RUN**。执行顺序为 WBS 的 VCD-1（受保护前端）、VCD-2（隔离 Rust 可行性；可与适用项并行，但不能越过 VCD-0）、VCD-3（条件式 Owner-backed adapter）、VCD-4（运维/Cron/成本/BI 闭环）。VCD-3 要求 VCD-1、VCD-2 PASS、WLD-0，产生事件还要求 WLD-6；VCD-4 按 WBS 所列 WLD-3/WLD-6 和 VCD-1/可选 VCD-3 的依赖执行。
 
 | 阶段 | 交付与既有验收引用 | 当前状态 |
 |---|---|---|
 | VCD-0 | ADR + BD + DD + TD 与现行 SRS 及 WBS 互相一致；追踪本节矩阵并处理三份兼容性审查结论。 | OPEN；本文档草案，未批准。 |
 | VCD-1 | 受保护、可回滚的真实前端/BFF；`AC-VC-001..006`、`AC-VC-013`。 | NOT_RUN。 |
 | VCD-2 | 隔离 Rust runtime/build/account/plan proof；`AC-VC-007..011` 与 `GAP-01..04/GAP-09..11`。 | NOT_RUN；未知即不启用 Rust 路径。 |
-| VCD-3 | 满足 WLD-0/WLD-6 的 allowlisted endpoint 与 owner 回执；`AC-VC-008..010`、`AC-VC-012`。 | NOT_RUN；依赖门未证明。 |
+| VCD-3 | 满足 WLD-0/WLD-6 的 allowlisted endpoint 与 owner 回执；`AC-VC-008..010`、`AC-VC-012`、`AC-VC-014`（production OAuth 另需 Console origin 与 Preview 隔离证据）。 | NOT_RUN；依赖门未证明。 |
 | VCD-4 | 运行、成本、Cron 和回滚 reconciliation；`AC-VC-005/011/012/013`、`FR-VC-014/015`。 | NOT_RUN。 |
 
 ### 8.1 SRS 与架构约束追踪矩阵
@@ -210,8 +220,10 @@ Vercel 无权创建或管理本地 VM、Multipass instance、K3s cluster、sandb
 | FR-VC-009..012 | §§2、3.2、4、6.3 | AC-VC-009、010、012 |
 | FR-VC-013..015 | §§3.3、5、7 | AC-VC-005、012 |
 | FR-VC-016..021 | §§3.4、4、5、7 | AC-VC-003、005、006、013 |
+| FR-VC-022 | §2.1、§8 | AC-VC-014；TD T-050..T-056；OAuth source/build/hosted gates remain NOT_RUN |
 | NFR-VC-01 | §§3.2、6.1.1、7、8 | SRS p95 < 2 s；VCD-1/VCD-2 按操作族测量端到端响应。现有 AC-VC-001/007 不构成 p95 通过证据；专门的测量及结果仍待执行（NOT_RUN）。 |
 | NFR-VC-02..08 | §6 | AC-VC-001、003、004、007、009、011、012 |
+| GAP-12 | §§2.1、8 | AC-VC-014; TD T-050..T-056; Production origin, Vercel config, Owner/DB/RLS and Preview isolation remain OPEN |
 | GAP-01、GAP-03、GAP-09..11 | §§6.2、6.3、8 | AC-VC-007、011；VCD-2 |
 | GAP-02 | §§3.3、6.3 | AC-VC-005、007；VCD-2 |
 | GAP-04、GAP-06 | §6.3 | AC-VC-009、010；VCD-2 / WLD owner review |
@@ -234,7 +246,7 @@ Vercel 无权创建或管理本地 VM、Multipass instance、K3s cluster、sandb
 
 - 采纳受保护 Preview/Production、同源 BFF、fail-closed/no-mock、Star Owner 持久事实、Cron 唤醒/对账、长连接与执行面分离的兼容意见。
 - 不纳入第二 Owner、第二数据库权威、独立迁移权威、独立 worker/scheduler、Vercel VM/Agent execution provider 或未批准的扩展 ID。
-- 以 SRS v0.4 的 ID 范围为唯一 Vercel 需求/验收编号来源。通用 Functions WebSocket GA 与 Rust Runtime Beta/未知能力严格区分。
+- 以 SRS v0.6 的现有 FR/NFR/AC/GAP ID 为唯一 Vercel 需求/验收编号来源。通用 Functions WebSocket GA 与 Rust Runtime Beta/未知能力严格区分。
 - Cron rollback 的官方语义按当前兼容审查：目标 deployment 的 Cron definitions 恢复，项目级 Disable Cron Jobs 状态保留。仍需运行后检查有效定义并由 Star Schedule owner 对账。
 
 ## §11 修订历史
@@ -244,3 +256,5 @@ Vercel 无权创建或管理本地 VM、Multipass instance、K3s cluster、sandb
 | v0.1 | 2026-10-24 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 基于 SRS v0.4、WBS v4.18 和 VCD0-BASIC-ADR/DD/TD 三份兼容性审查创建；所有部署/账号/runtime/生产门保持 NOT_RUN，VCD-0 OPEN。 |
 | v0.2 | 2026-10-24 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 明确 Engineering Run 可脱离远端宿主 Branch 身份创建、授权、列出和管理，远端关联仅为可选元数据；将 NFR-VC-01 的 p95 < 2 s 计时范围、异步完成边界、测量证据和 NOT_RUN 状态写入基本设计。未执行平台或运行时验证，VCD-0 仍 OPEN。 |
 | v0.3 | 2026-10-24 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 明确 chat SSE 可选 Next.js route 只是候选路径，尚未选定；将其与 SRS/ADR/DD/TD 及真实 session、授权、Origin/跨站防护、streaming、生命周期契约一致性列为启用前门。未执行验证，VCD-0 仍 OPEN。 |
+| v0.4 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 增加生产 Google OAuth 的独立 Rust auth Project、同源 auth 路由、配置 fail-closed、Owner 复用与 Preview 数据隔离边界。所有 hosted/runtime/DB/RLS 验收仍 OPEN/NOT_RUN。 | 用户明确目标为 https://star-ca.vercel.app；Vercel Runtime 与 monorepo Root Directory 官方文档复核 |
+| v0.5 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 同步 SRS v0.6 与 OAuth 实施状态/验收追踪，记录 Vercel Rust 包直接编译既有 auth 模块以避免引入无关 Local Runtime 依赖；所有 hosted、Owner/RLS、Console 与 Preview gate 仍 OPEN/NOT_RUN。 | Rust Cargo link-conflict 复核与追踪自审 |

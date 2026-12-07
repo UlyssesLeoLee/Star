@@ -1,0 +1,26 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "routes": [
+    {
+      "src": "/api/v1/auth/(?<path>.*)",
+      "dest": "/api/auth",
+      "transforms": [
+        { "type": "request.path", "op": "set", "args": "/api/v1/auth/$path" }
+      ]
+    },
+    {
+      "src": "/api/v1/admin/status",
+      "dest": "/api/auth",
+      "transforms": [
+        { "type": "request.path", "op": "set", "args": "/api/v1/admin/status" }
+      ]
+    },
+    {
+      "src": "/healthz",
+      "dest": "/api/auth",
+      "transforms": [
+        { "type": "request.path", "op": "set", "args": "/healthz" }
+      ]
+    }
+  ]
+}

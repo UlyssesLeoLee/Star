@@ -1,9 +1,9 @@
 # TD-STAR-VERCEL-DEPLOY-001
 
-> **STAR Vercel 部署测试设计 v0.4**
+> **STAR Vercel 部署测试设计 v0.6**
 >
 > - 状态：Draft；测试计划，不是测试结果；所有下列用例初始状态均为 NOT_RUN
-> - 需求基线：`docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md` v0.4
+> - 需求基线：`docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md` v0.6
 > - 基本设计：`docs/basic-design/vercel/BD-STAR-VERCEL-DEPLOY-001.md`
 > - 详细设计：`docs/detailed-design/vercel/DD-STAR-VERCEL-DEPLOY-001.md`
 > - ADR：`docs/adr/vercel/ADR-STAR-VERCEL-DEPLOY-001.md`
@@ -176,6 +176,22 @@ T-049 当前状态为 **NOT_RUN**。Star Gateway 的浏览器凭证握手方式�
 
 以上矩阵中的握手、Origin 规则、数据格式和生命周期目标均必须来自批准的 Gateway 契约；矩阵不替代契约，也不凭空补出 wire-level 细节。任一协议契约缺失、获准/不获准 Origin 无法确定，或必需拒绝行为不可观察时，相关项及 T-049 整体继续 NOT_RUN，VCD-0 继续 OPEN。
 
+### 4.8 Production Google OAuth（FR-VC-022 / AC-VC-014）
+
+以下用例均保持 NOT_RUN；本地编译或 Vercel build 不能代替 hosted OAuth、Owner/RLS 或 Preview 隔离验收。
+
+| Test | 目的 / 断言 | 证据 | 状态 |
+|---|---|---|---|
+| T-050 | 隔离 Vercel Rust Project 以 Root Directory vercel-auth-api 构建；路径依赖可读取，Rust 1.99.1/runtime build 成功，release function package 不超过当前保守上限。 | Vercel build/deployment ID、toolchain、artifact size、配置 revision | NOT_RUN |
+| T-051 | Google Console 仅在用户授权的 Web client 上精确加入 https://star-ca.vercel.app；生产 GIS popup 返回 ID token，错误/未授权 origin 不得登录。 | Console origin 截图/变更记录、浏览器网络记录 | NOT_RUN |
+| T-052 | 正确 audience/有效 ID token 通过 Google JWKS 验证，创建或读取个人 tenant membership 并返回 Star session；错误签名、过期、错误 audience、未验证 email 均拒绝且不创建授权事实。 | 脱敏 API 记录、Owner transaction/RLS 证据 | NOT_RUN |
+| T-053 | /api/v1/auth/me 检查当前 membership id 与 generation；撤销成员关系后旧 Star JWT 立即失败。 | owner-backed 正负请求与 DB transaction evidence | NOT_RUN |
+| T-054 | Next.js 只将 auth 与 admin-status 路径重写到 auth API origin；其它 API 只去 Star API origin；Vercel 环境缺上游时不走 loopback，任一环境配置 client ID 却没有该环境 auth origin 时构建失败。 | 构建日志、路由请求记录、负向配置构建 | NOT_RUN |
+| T-055 | Preview 使用隔离 client/env/database/JWT key；来自 Preview 的登录或写入不能触达 Production 数据。 | Preview deployment ID、独立凭据指纹、DB/RLS 与网络拒绝证据 | NOT_RUN |
+| T-056 | 缺少任一必要 JWT/Google/DB 配置时 auth function 不启动或拒绝请求；日志不含 token、PEM、数据库 URL、Google subject/email。 | 脱敏日志与 missing-env 负向请求 | NOT_RUN |
+
+Traceability: FR-VC-022 → AC-VC-014 → T-050..T-056. No test is marked passed by this design update.
+
 ## 5. AC 与 SRS FR 全量追踪
 
 ### 5.1 Acceptance Criteria
@@ -195,6 +211,7 @@ T-049 当前状态为 **NOT_RUN**。Star Gateway 的浏览器凭证握手方式�
 | AC-VC-011 | T-030, T-032 | NOT_RUN |
 | AC-VC-012 | T-022, T-027, T-040..T-041 | NOT_RUN |
 | AC-VC-013 | T-043..T-044 | NOT_RUN |
+| AC-VC-014 | T-050..T-056 | NOT_RUN |
 
 ### 5.2 Functional Requirements
 
@@ -221,6 +238,7 @@ T-049 当前状态为 **NOT_RUN**。Star Gateway 的浏览器凭证握手方式�
 | FR-VC-019 | T-012, T-048 |
 | FR-VC-020 | T-035, T-047 |
 | FR-VC-021 | T-014..T-016, T-019, T-043..T-044 |
+| FR-VC-022 | T-050..T-056 |
 
 ## 6. NFR and GAP closure matrix
 
@@ -252,6 +270,7 @@ T-049 当前状态为 **NOT_RUN**。Star Gateway 的浏览器凭证握手方式�
 | GAP-09 | Rust Runtime Beta lifecycle and capability support remain unknown until official update or account test | T-034/T-035; UNKNOWN |
 | GAP-10 | Compare approved Cargo build-root candidates and prove access to actual domain crate | T-029; NOT_RUN |
 | GAP-11 | Full target-plan matrix for duration, streaming/WS, concurrency, RSS, logs/metrics, payload/package and rollback | T-030..T-035, T-046; NOT_RUN |
+| GAP-12 | Production origin, Vercel env, Owner/DB/RLS and Preview isolation | T-050..T-056; NOT_RUN |
 
 ## 7. Schedule deterministic evidence requirements
 
@@ -271,7 +290,7 @@ If no durable Owner path, receipt API, binding, reservation or safe fixture exis
 - **VCD-0 (OPEN):** canonical SRS/ADR/basic/detail/test documents align; no invented SRS IDs or alternate Owner/DB/worker/scheduler/VM architecture; every test state is honestly recorded.
 - **VCD-1:** AC-VC-001..006 and AC-VC-013 have actual required CI/hosted/identity/isolation evidence. Preview has no production secrets/data or Owner side effects.
 - **VCD-2:** AC-VC-007..011 and GAP-01/02/03/04/10/11 are evidenced in the target plan; Rust-specific unknowns are resolved only by scoped official evidence or reproducible runtime tests. If a blocking limit fails, Rust control-plane deployment remains on Star runtime.
-- **VCD-3:** only after VCD-2 PASS plus WLD-0/WLD-6 and concrete Owner/API/session/data/recovery review; AC-VC-012 proves the actual Owner-to-consumer receipt path without a new owner.
+- **VCD-3:** only after VCD-2 PASS plus WLD-0/WLD-6 and concrete Owner/API/session/data/recovery review; AC-VC-012 proves the actual Owner-to-consumer receipt path without a new owner, and AC-VC-014 stays NOT_RUN until production OAuth and Preview isolation evidence exists.
 - **VCD-4:** rollback, schedule reconciliation, observability, cost alerts and operational recovery are rehearsed and recorded; no invented performance, coverage or rollback time thresholds.
 
 No exit criterion is satisfied by this test design alone.
@@ -293,3 +312,5 @@ No exit criterion is satisfied by this test design alone.
 | v0.2 | 2026-10-24 | Ulysses — Mavis review | Added T-049 for authorized Preview access to terminal/session, file, ARG, Canvas and chat SSE through the Star-owned Gateway, including current authorization, revocation, unavailable-path and recovery assertions; updated FR/AC traceability. All tests remain NOT_RUN and VCD-0 remains OPEN; no runtime or deployment proof. |
 | v0.3 | 2026-10-24 | Ulysses — Mavis review | Revised T-049 per independent review R2: removed remote file-browser WS; made the unresolved Star-authorized handshake and Preview Origin contract an explicit execution gate; added protocol-specific positive event/round-trip evidence and credential redaction; removed unsupported duplicate-side-effect claims; retained NOT_RUN and VCD-0 OPEN. No runtime or deployment proof. |
 | v0.4 | 2026-10-24 | Ulysses — Mavis review | Addressed independent T-049 R3 findings: added noVNC as a separate authorized Gateway channel with positive data-flow, identity/Origin rejection, revocation, outage/recovery and traceability coverage; made rejected/disallowed Preview Origin a mandatory negative check after the unresolved Gateway contract gate; aligned the document header with the revision history. Handshake/Origin/wire details remain unresolved; all tests remain NOT_RUN and VCD-0 remains OPEN. No runtime or deployment proof. |
+| v0.5 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 新增生产 Google OAuth 的 T-050..T-056 与 FR-VC-022/AC-VC-014 追踪，覆盖独立 Rust project、Google origin、Owner/currentness、路由、fail-closed、Preview 隔离与日志脱敏；所有用例 NOT_RUN。 | 用户明确目标为 https://star-ca.vercel.app |
+| v0.6 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 同步 SRS v0.6；补全 AC-VC-014、FR-VC-022 与 GAP-12 的全量测试追踪，保持所有 hosted OAuth 用例 NOT_RUN。 | 追踪矩阵自审与 Cargo 依赖修正 |

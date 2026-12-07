@@ -2,24 +2,24 @@
 
 > **2026-11-24 现行适用说明**：关于仓库配置的调查结论只适用于其原检查时点；当前存在 frontend/vercel.json，文件存在本身不证明部署、目标数据库或线上验收成功。 统合边界与状态说明见 [要件总索引](README.md)。
 
-> **STAR Vercel 部署需求说明 v0.4**
+> **STAR Vercel 部署需求说明 v0.6**
 >
-> - 状态: Requirements Baseline（Draft，未批准，0 实现；v0.4 = 修正 Functions WebSocket GA 范围并同步 VCD-0 兼容性评审结论，详见附录 C）
-> - 目标阶段: 需求定义 → 基本设计 (Phase 1 前端; Phase 2 Rust HTTP adapter 为可行性门后的候选)
+> - 状态: Requirements Baseline（Draft；生产 OAuth 候选源码在隔离 lane 编写；生产部署、Google Console 配置和线上验收仍 NOT_RUN）
+> - 目标阶段: 生产 Google OAuth 增量；仅在 VCD-2、Owner/DB/RLS 与环境隔离门通过后启用 Rust auth adapter
 > - 核心语言: TypeScript (前端) + Rust (后端)
 > - 核心运行时: Next.js 16 App Router (前端) + 可选 Vercel Rust Runtime Beta (HTTP adapter, Phase 2 候选)
 > - 范围拍板: 2026-10-24 用户拍板 — **① 分阶段** (先前端上 Vercel, 再把 Rust 控制面搬上去) + 落档本 SRS 正式文档
 > - 上游: `AGENTS.md` (守门 #1-#17 + 守门派生 v1-v26) / `docs/requirements/SRS-STAR-CLI-001.md` v1.0 (SRS 模板) / `docs/requirements/SRS-STAR-OPS-001.md` v0.1 (IPA 章节映射范式) / `docs/deployment/BFF-DEPLOYMENT-001.md` v0.1 (既有 BFF 部署资产) / `docs/automation-design.md` v2.64 (守门 #19 适用范围判定)
-> - 下游: 基本设计 `BD-STAR-VERCEL-DEPLOY-001.md`、详细设计与测试设计尚未在当前 dev 文档树建立；纳入总 WBS 的 VC-0 后再进入实施任务卡
+> - 下游: `BD-STAR-VERCEL-DEPLOY-001.md` v0.5、`DD-STAR-VERCEL-DEPLOY-001.md` v0.5、`TD-STAR-VERCEL-DEPLOY-001.md` v0.6；部署门仍由总 WBS 跟踪
 > - 修订人: Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手**审核**
 > - 审批: 架构师 (Mavis 接手 agent per DEC-008)
-> - 日期: 2026-10-24
+> - 日期: 2026-12-07
 
 ---
 
 ## §0 文档目的
 
-本文档定义 STAR 项目（`D:/Star`）**部署到 Vercel** 的软件需求规格，覆盖 (a) 部署平面切分与范围边界 (b) 平台能力基线 (c) 可执行需求条目 FR-VC-001..FR-VC-021 (d) 非功能需求 NFR-VC-01..NFR-VC-08 (e) 降级与 fail-closed 矩阵 (f) 验收标准 AC-VC-001..AC-VC-013 (g) 已知缺口与待验证项。
+本文档定义 STAR 项目（`D:/Star`）**部署到 Vercel** 的软件需求规格，覆盖 (a) 部署平面切分与范围边界 (b) 平台能力基线 (c) 可执行需求条目 FR-VC-001..FR-VC-022 (d) 非功能需求 NFR-VC-01..NFR-VC-08 (e) 降级与 fail-closed 矩阵 (f) 验收标准 AC-VC-001..AC-VC-014 (g) 已知缺口与待验证项。
 
 **触发**（per 2026-10-24 用户提问「如果我都想把这个项目部署在 vercel 你认为修改用的要件定义是什么样的？」+ 拍板 `ask_36f7d8462d9773f241c35533`）：范围 = ① 分阶段，落档 = `docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md`。
 
@@ -58,6 +58,14 @@
 
 ---
 
+### §0.1 生产 Google OAuth 增量目标（2026-12-07）
+
+- 目标生产站点：https://star-ca.vercel.app/。Google Identity Services 使用现有浏览器 popup/credential 流程；浏览器只向同源 /api/v1/auth/* 发送 Google ID token。
+- 服务端复用 crates/star-api-rest/src/auth/google.rs 与 PgGoogleTenantAuthRepository；Rust Owner 校验 Google ID token、创建/解析个人租户成员关系并签发 Star JWT。不得在 Next.js/TypeScript 复制身份或授权逻辑。
+- Vercel 前端 Production 使用 NEXT_PUBLIC_GOOGLE_CLIENT_ID；Rust auth Project 使用同一值的服务端 GOOGLE_CLIENT_ID。GIS ID-token 流程不需要在浏览器或仓库保存 client secret。
+- Rust auth Project 只能用专用 STAR_AUTH_DATABASE_URL、与 Star API 当前契约一致的 JWT 密钥/issuer/audience。部署函数不执行迁移；Preview 不得共享 Production 数据库凭据或 JWT 私钥。
+- Google Cloud Console 必须将 https://star-ca.vercel.app 精确加入 Authorized JavaScript origins。当前代码、Vercel env、目标数据库/RLS 权限与 Console origin 均未完成生产验证；本增量不代表已上线。
+
 ## §1 章节映射
 
 需求章节用 IPA 模板 + 状态列：`✅ 已实测` / `⬜ 待实施` / `⛔ 待验证` / `❌ 范围外`。
@@ -66,11 +74,11 @@
 |---|---|---|---|
 | §2 | 业务目标与平台约束基线 | ✅ | 2026-10-24 实测 + Vercel 官方文档检索 |
 | §3 | 范围与边界（平面切分 / 两阶段 / 排除清单） | ✅ | 用户拍板 ① 分阶段 |
-| §4 | FR 列表（FR-VC-001..021） | ⬜ | 0 实现, 全部待 Phase 1/2 落地 |
+| §4 | FR 列表（FR-VC-001..022） | ⬜ | 隔离 lane 已添加候选实现；线上部署、Rust runtime、Owner/RLS 与 OAuth origin 仍待验证 |
 | §5 | NFR（NFR-VC-01..08） | ⬜ | 数值已由平台限额反推定档 |
 | §6 | 降级与 fail-closed 矩阵 | ⬜ | 随 Phase 1 实施 |
-| §7 | 验收（AC-VC-001..013） | ⬜ | 全部未开始 |
-| §8 | 已知缺口与待验证项（GAP-01..11） | ⛔ | 11 项待验证, 不得当已实现 |
+| §7 | 验收（AC-VC-001..014） | ⬜ | 全部未开始 |
+| §8 | 已知缺口与待验证项（GAP-01..12） | ⛔ | 12 项待验证, 不得当已实现 |
 | §9 | 风险与依赖（R-01..R-08） | ✅ | 风险识别完成 |
 | §10 | 角色与责任 + 签字栏 | ✅ | Mavis 接手审核 |
 
@@ -142,7 +150,7 @@ Phase 1 的「同源 BFF 改造」是 Phase 2 的前置件, 两阶段复用同�
 
 ## §4 FR 列表
 
-阶段标注: `P1` = Phase 1 交付; `P2` = Phase 2 交付。状态统一 `⬜ 待实施`（本 SRS 0 实现）。
+阶段标注: `P1` = Phase 1 交付; `P2` = Phase 2 交付。Production OAuth 候选源码仅存在于隔离 lane；所有 hosted/deployment acceptance 仍为 NOT_RUN。
 
 ### 4.1 拓扑与工程（FR-VC-001..004）
 
@@ -191,6 +199,12 @@ Phase 1 的「同源 BFF 改造」是 Phase 2 的前置件, 两阶段复用同�
 | FR-VC-021 | Preview/Production 环境隔离: Preview 必须有访问保护、独立数据与独立凭据；不得继承 Production secret/数据库角色、写入权限或 Schedule 触发权限。来自未信任分支/Agent 的 Preview 不得对生产 Owner 产生副作用；Production Promotion 仅允许受保护审批流程 | P1 | 分别尝试未授权访问、跨环境凭据使用、Owner 写入与 Cron 调用均 fail closed；验证 Preview 不能访问生产数据，Promotion 留有身份和审计记录 | ⬜ |
 
 ---
+
+### 4.6 Production Google OAuth（FR-VC-022）
+
+| ID | 需求 | 阶段 | 验收方式 | 状态 |
+|---|---|---|---|---|
+| FR-VC-022 | 在 https://star-ca.vercel.app/ 提供 Google Identity Services 登录；前端同源调用现有 Rust Google identity owner；Rust function 仅复用既有验证、个人租户成员关系与 Star JWT 签发逻辑。Production 与 Preview 凭据/数据库隔离，缺少上游、Owner、RLS、JWT 或 OAuth origin 配置时 fail closed；不在客户端暴露密钥。 | P2 条件实施 | AC-VC-014 与 VCD-2、Owner/DB/RLS、Preview 隔离门 | OPEN |
 
 ## §5 NFR
 
@@ -241,6 +255,12 @@ Phase 1 的「同源 BFF 改造」是 Phase 2 的前置件, 两阶段复用同�
 
 ---
 
+### 7.1 Production Google OAuth Acceptance
+
+| ID | 验收标准 | 验收方式 | 阶段 | 状态 |
+|---|---|---|---|---|
+| AC-VC-014 | Production origin 已获 Google Console 授权；部署后的 GIS 登录经 Star Rust owner 验证 ID token、返回个人租户 Star session，/api/v1/auth/me 复验当前成员关系；错误 token、错误 audience、缺失配置或 owner 不可用时拒绝；Preview 不可访问 Production 凭据/数据。 | Console 配置记录、部署 ID、脱敏请求/响应、owner/RLS 负向证据 | P2 | NOT_RUN |
+
 ## §8 已知缺口与待验证项
 
 | ID | 缺口 | 影响 | 验证方式 | 状态 |
@@ -258,6 +278,8 @@ Phase 1 的「同源 BFF 改造」是 Phase 2 的前置件, 两阶段复用同�
 | GAP-11 | Rust Runtime 仍为 Beta，官方 Rust 页面虽称运行在 Fluid Compute，但专属 feature-support 表中 Fluid compute、Active CPU、Streaming、`waitUntil`、日志与请求指标均未给出值；Rust 专属 duration、memory、并发与 WebSocket 映射也未形成可依赖的契约 | Phase 2 不得从 Node/Python/通用 Function 数据推导 Rust 服务承诺；未确认前只允许无敏感数据、无业务写入的隔离 spike | 对照官方 Rust runtime、limits 与 WebSocket 文档，并通过目标计划最小部署实测：duration/streaming/WS、并发、RSS/冷启动、日志/指标、请求体/包体限制及回滚；差异回写 BD/DD/测试设计 | ⛔ |
 
 ---
+
+| GAP-12 | Production OAuth 当前无法启用：目标 origin 未在截图所示授权列表中；Production 前端缺少 Google Client ID 与 auth API origin；独立 auth runtime、STAR_AUTH_DATABASE_URL、JWT key pair/issuer/audience、owner migrations/grants/RLS 与 Production/Preview 数据隔离未验证。 | 不能安全接受登录或签发可被目标 API 接受的 session。 | 完成 Console origin、独立 Rust Project/VCD-2、Owner/DB/RLS/密钥与 Preview 隔离验证后，按 AC-VC-014 实测；未经证明不得打开登录按钮。 | OPEN |
 
 ## §9 风险与依赖
 
@@ -338,3 +360,5 @@ Phase 1 的「同源 BFF 改造」是 Phase 2 的前置件, 两阶段复用同�
 | **v0.2** | **2026-10-24** | **Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手**审核** | **自审修订 (5 项)**: (1) **修正 crate 计数** — 原写「~130 crate」为估数, 实测 members 数组 = 116 条 / **111 唯一 crate**（含 5 组重复声明: `leads` / `shared-task` / `star-canvas` / `star-scheduler` / `star-workflow`）, §0/§2.2/§5/§8/§9 全部改为实测值; (2) **新增 GAP-10（Phase 2 可行性关键项）** — 仓根 `Cargo.toml` 实测为**虚拟 manifest**（无 `[package]`）, 而 Rust Runtime 要求项目根为带 `[[bin]]` 的 package manifest → FR-VC-002 改为「先裁决候选 A（git integration + Root Directory 子目录 + path deps）/ 候选 B（CI 预构建 + Build Output API v3 + `--prebuilt`）」, §2.2 构建行 + 附录 A 同步; (3) **FR-VC-004 对齐既有 `[profile.release]`**（`Cargo.toml:293-295` lto=thin / codegen-units=1）并标注构建根不继承 workspace profile; (4) **补实现级证据** — FR-VC-007 追加 `group/[...path]/route.ts` 逐条行号（既有安全约束确已实现, 非仅设计文档）, GAP-08 追加 `FASTAPI_BASE` 默认 `127.0.0.1:8080` 证据（函数形态必然 502）; (5) **并发写入事件** — 自审期间检测到本文件被并发进程追加了 1 行同主题 GAP-10 草案（措辞不同, 含 `⇒` 标记, 非本会话所写）, 导致 §8 出现 2 条 GAP-10; 已**合并为单条**并保留其实质内容（构建根放仓根 → builder 无 package 可用 / 放子目录 → path deps 是否随部署上传未确认 + 二选一 spike 判据）, 未删除其任何信息 | 交付前自审（用户 2026-10-24 指令「自审」）; 全部结论均以当日实测为准, 未沿用记忆 |
 | **v0.3** | **2026-10-24** | **Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核** | 基于 Vercel 官方文档复核修订平台能力边界：当时将 Functions WebSocket 记录为 Public Beta（该表述由 v0.4 按 2026-10-20 官方 GA 公告纠正），但 Rust Runtime 的 Streaming/能力矩阵仍留空；将 Rust maxDuration/内存/并发/WebSocket 映射列为实测缺口；修正 Cron best-effort、可能漏发/重复/重叠、失败不自动重试及 Instant Rollback 恢复 Cron 定义；将 5GB Large Functions 范围限定为 Node.js/Python，Rust 按 250MB 保守预算；删除未有官方证据的 `iad1` 固定默认推断；新增 GAP-11 与 FR/AC Preview 环境隔离门，并将基本/详细/测试设计缺失、Phase 1 与有条件 Phase 2 交由总 WBS 跟进。本文仍为 Draft，0 实现。 | 用户要求审核 Vercel 版本设计并纳入 WBS；基于 2026-10-24 Vercel 官方 Rust、Functions limits、WebSocket、Cron、Large Functions 与 Deployment Protection 页面复核 |
 | **v0.4** | **2026-10-24** | **Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核** | **纠正 v0.3 的平台快照：通用 Functions WebSocket 已于 2026-10-20 GA；Rust Runtime 仍为 Beta，专属 feature 表为空且没有 WebSocket 项，Rust 能力继续保持未确认。补充官方 GA 公告与现行 WebSocket 文档引用；VCD-0 兼容性审查报告确认候选设计只能选择性吸收，未批准的第二 Owner/数据库/worker/scheduler/VM 执行拓扑仍排除。部署、账户、Rust runtime 与生产能力均未验证，实施状态仍为 0。** | **2026-10-24 当前官方 Vercel 文档复核及 VCD-0 basic/ADR、detailed、test 兼容性审查。** |
+| **v0.5** | **2026-12-07** | **Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核** | 增加生产域 https://star-ca.vercel.app/ 的 Google GIS OAuth 要件、FR-VC-022/AC-VC-014/GAP-12 与 fail-closed 门；明确复用现有 Rust identity owner、独立 auth runtime/DB/JWT 配置以及 Preview 隔离。无远端环境变更或生产验收声明。 | 用户明确目标为目前生产 Vercel URL；对现有部署与后端配置进行只读核对 |
+| **v0.6** | **2026-12-07** | **Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核** | 记录隔离 lane 中的候选实现状态，修正当前 FR/GAP 章节矩阵，并保持 Production OAuth、部署及线上验收为 NOT_RUN；同步下游设计版本。 | 本地 Cargo 依赖审查与设计追踪同步 |

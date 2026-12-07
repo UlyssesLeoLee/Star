@@ -1,9 +1,9 @@
 # DD-STAR-VERCEL-DEPLOY-001
 
-> **STAR Vercel 部署详细设计 v0.3**
+> **STAR Vercel 部署详细设计 v0.5**
 >
-> - 状态：Draft；VCD-0 设计输入，未批准、未实施、未部署
-> - 需求基线：`docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md` v0.4
+> - 状态：Draft；VCD-0 OPEN；OAuth function 源码候选已落地；Vercel runtime/deployment、Owner/RLS 与 production acceptance NOT_RUN
+> - 需求基线：`docs/requirements/SRS-STAR-VERCEL-DEPLOY-001.md` v0.6
 > - 基本设计：`docs/basic-design/vercel/BD-STAR-VERCEL-DEPLOY-001.md`
 > - ADR：`docs/adr/vercel/ADR-STAR-VERCEL-DEPLOY-001.md`
 > - 工作计划：`docs/implementation-plans/WBS-RUN-LIFECYCLE-EXECUTION-CLOSURE-20261019.md` 的 VCD-0..VCD-4
@@ -64,6 +64,30 @@ Rust 函数不是当前部署目标。只有 VCD-2 目标账户和套餐可行�
 长生命周期连接保持在 Star 自有 Gateway/执行面，不进入 Vercel BFF 的代理或持久状态路径。TD T-049 覆盖五类浏览器连接：terminal PTY/session WebSocket、noVNC 桌面会话、ARG WebSocket、Canvas WebSocket 与 chat SSE。前四类的 Gateway 数据路径、凭证握手、Preview Origin allow/deny、当前 Project/Run/capability 授权、撤权传播、协议事件/帧、heartbeat、关闭/重连生命周期及可审计证据，均须由真实 Star Gateway 契约确认。当前文档集没有足以确定这些协议细节的已批准契约，本设计不推定 issuer、token/cookie 形式、握手消息、Origin 值、URL 或 wire format。
 
 SRS FR-VC-013 允许 chat SSE 经 Next Route Handler 透传；TD T-049 则要求按最终批准的路由验证 chat SSE，其中允许采用 SRS 已列出的 Next Route Handler 路径。**路由选择仍未批准**，且必须在 SRS/ADR/BD/DD/TD 中统一，并证明该路由的真实 session、当前授权/撤权、Origin、streaming、关闭/重连及审计契约。不得把 T-049 解读为 chat SSE 必须经 Gateway，也不得自行发明协议。选定路由且完成对应契约验证前，Vercel chat SSE 保持 unavailable；不启用未批准的 BFF/Function/Gateway 路径或隐式回退。T-049 保持 NOT_RUN，VCD-0 保持 OPEN。
+
+### 2.4 Production Google OAuth execution slice
+
+**请求路径**
+
+1. Browser loads GIS using build-time NEXT_PUBLIC_GOOGLE_CLIENT_ID and posts the returned ID token to same-origin /api/v1/auth/google.
+2. Next.js rewrite sends /api/v1/auth/* and /api/v1/admin/status to STAR_GOOGLE_AUTH_API_ORIGIN. It does not accept a client-selected upstream. Other API paths use only STAR_API_BACKEND_ORIGIN; Vercel Production and Preview never use 127.0.0.1. Any Vercel environment that sets NEXT_PUBLIC_GOOGLE_CLIENT_ID must also set that environment's auth API origin or the build fails.
+3. Rust api/auth.rs mounts the existing GoogleAuthState router with PgGoogleTenantAuthRepository. It validates required environment configuration before serving, connects through a one-connection pool, and returns failure without printing configuration values if setup is incomplete.
+4. Google token verification, personal tenant resolution, invitations, session issue and current-membership checks remain the existing source module under crates/star-api-rest/src/auth and the Postgres Owner adapter; no auth behavior is copied into the Vercel function.
+
+**Runtime project**
+
+| Setting | Value / rule |
+|---|---|
+| Vercel project Root Directory | vercel-auth-api; enable access to files outside the Root Directory for ../crates/* path dependencies. |
+| Function route | api/auth.rs; explicit /api/v1/auth/*, /api/v1/admin/status and /healthz route mappings select the function and use request.path transforms so Axum sees the matching Star route. |
+| Frontend auth upstream | STAR_GOOGLE_AUTH_API_ORIGIN, HTTPS origin only in Vercel environments; same-origin browser calls remain unchanged. |
+| General API upstream | STAR_API_BACKEND_ORIGIN; separate owner-backed service. Missing Production value leaves non-auth routes unavailable, never loopback. |
+| Google audience | Frontend NEXT_PUBLIC_GOOGLE_CLIENT_ID and server GOOGLE_CLIENT_ID must be the same configured web client. |
+| DB | STAR_AUTH_DATABASE_URL, least-privileged existing Owner role; no DDL grants and no migration execution in the function. |
+| JWT | Required private/public PEM, explicit issuer and audience; signing pair must match the Star API verifier. No fallback local defaults. |
+| Preview | Separate non-production DB credential, client registration or disabled login; no Production database/private key. |
+
+This local adapter remains an implementation candidate until VCD-2 confirms the target toolchain, package size/runtime and request routing, and Owner/DB/RLS plus environment isolation gates pass. It does not expose group, task, Project, Worktree or execution routes. A successful login alone does not establish that unrelated app APIs are available.
 
 ## 3. 请求、授权和 BFF 安全边界
 
@@ -228,7 +252,7 @@ chat SSE 的最终部署路由仍未批准：SRS FR-VC-013 允许 Next Route Han
 
 ## 11. 需求、验收与验证追踪
 
-此追踪矩阵只引用 SRS v0.4 现有标识；不新增/扩展 SRS 的 FR、NFR、AC 或 GAP。相应测试用例及执行状态见 `docs/test-design/vercel/TD-STAR-VERCEL-DEPLOY-001.md`。
+此追踪矩阵覆盖 SRS v0.6 的现有 FR、NFR、AC 与 GAP 标识；详细设计不另创建需求编号。相应测试用例及执行状态见 `docs/test-design/vercel/TD-STAR-VERCEL-DEPLOY-001.md`。
 
 ### 11.1 FR
 
@@ -255,6 +279,7 @@ chat SSE 的最终部署路由仍未批准：SRS FR-VC-013 允许 Next Route Han
 | FR-VC-019 | §4、§10 | T-012/T-048 |
 | FR-VC-020 | §9 | T-035/T-047 |
 | FR-VC-021 | §1.2、§4、§10 | AC-VC-013；T-043/T-044 |
+| FR-VC-022 | §2.4、§12 | AC-VC-014；TD T-050..T-056；deployment/origin/Owner/RLS gates OPEN |
 
 ### 11.2 NFR, AC and GAP
 
@@ -284,6 +309,7 @@ chat SSE 的最终部署路由仍未批准：SRS FR-VC-013 允许 Next Route Han
 | AC-VC-011 | §5.1、§9 | T-030/T-032 |
 | AC-VC-012 | §3.3、§6 | T-022/T-027/T-040..T-041 |
 | AC-VC-013 | §1.2、§4、§10 | T-043..T-044 |
+| AC-VC-014 | §2.4、§12 | TD T-050..T-056；NOT_RUN until hosted OAuth and isolation evidence |
 
 | SRS gap | 本设计位置 | 后续证据追踪 |
 |---|---|---|
@@ -298,6 +324,7 @@ chat SSE 的最终部署路由仍未批准：SRS FR-VC-013 允许 Next Route Han
 | GAP-09 | §2.2、§5.1 | TD T-034/T-035 |
 | GAP-10 | §2.2、§5.1 | TD T-029 |
 | GAP-11 | §2.2、§5.1、§9 | TD T-030..T-035 |
+| GAP-12 | §2.4、§12 | TD T-050..T-056；Console origin, Vercel env, Owner/DB/RLS and Preview isolation remain OPEN |
 
 ## 12. Open decisions and release gates
 
@@ -323,3 +350,5 @@ chat SSE 的最终部署路由仍未批准：SRS FR-VC-013 允许 Next Route Han
 | v0.1 | 2026-10-24 | Ulysses — Mavis 接手审核 | 基于 SRS v0.4 和 VCD-0/DD/TD 兼容性报告建立单一 Vercel Web/BFF 详细设计，明确 Star Owner/执行权威、隔离环境、条件式 Rust 证明、Cron 边界、失败恢复和追踪；无实现或部署声明。 |
 | v0.2 | 2026-10-24 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 按独立 DD R2 补齐 FR-VC-009..012 到既有 Star Owner/数据面/迁移治理的条件式责任映射及未获批准时的 fail-closed 门禁；将 T-049 Gateway 握手、Preview Origin、当前授权/撤权、协议数据流/lifecycle 与 chat SSE 路由差异纳入架构、能力边界、追踪和开放门禁。保持 Draft、VCD-0 OPEN，所有执行/部署/运行验证 NOT_RUN；未发明协议或映射。 |
 | v0.3 | 2026-10-24 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 对齐 T-049 的五类浏览器连接（含 noVNC），并澄清 SRS 允许 chat SSE 使用 Next Route Handler、测试按批准路由执行；最终路由及其真实 session/授权/Origin/streaming/lifecycle 契约仍未批准，故 VCD-0 和 T-049 保持 OPEN/NOT_RUN。未推定 Gateway wire contract，未实施或部署。 |
+| v0.4 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 细化生产 OAuth 同源路径、独立 Rust auth Project、配置项、DB pool 上限与无回退规则；明确 Hosted API 仅覆盖已有 Google identity router，且 VCD-2/Owner/DB/RLS/Preview gate 未通过前不得宣称生产可用。 | 用户明确目标为 https://star-ca.vercel.app；Vercel Rust 与 monorepo 官方文档复核 |
+| v0.5 | 2026-12-07 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 同步 SRS v0.6 与 OAuth 追踪矩阵；确定独立 Vercel function 直接编译现有 auth 源模块，避免完整 star-api-rest 的 rusqlite/SQLx SQLite link 冲突。Hosted runtime、owner、RLS、origin 与 Preview 验收仍 NOT_RUN。 | 本地 Cargo 依赖构建发现与追踪自审 |
