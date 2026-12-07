@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# @cypher schema=1 source_sha256=8a24d0e12d6f3f4d2cbcba12ea9298b89473f9ae879ad83cbaef400164e80d8d
+# @cypher schema=1 source_sha256=9a8446bffabe98479bf170a3163288b8bcc8877dd2528611b55b6104eb3466ef
 # MERGE (self:File {path:"scripts/automation/ui_app_matrix_sidebar_crossbar_regression.py"})
 # MERGE (target:File {path:"frontend/src/components/__tests__/Sidebar.test.tsx"})
 # MERGE (patch:Symbol {id:"scripts/automation/ui_app_matrix_sidebar_crossbar_regression.py::patch_source",kind:"function"})
@@ -44,11 +44,12 @@ PATCHES = (
         "    expect(within(dialog).queryByTestId(\"matrix-card-prototype\")).toBeNull();\n",
     ),
     (
-        "    expect(useNavStore.getState().sidebarItemIds).not.toContain(\"prototype\");\n\n"
-        "    // 从导航移除后重新回到 Matrix\n",
+        "    fireEvent.click(screen.getByTestId(\"sidebar-remove-prototype\"));\n"
         "    expect(useNavStore.getState().sidebarItemIds).not.toContain(\"prototype\");\n"
-        "    expect(useNavStore.getState().headerTabIds).toContain(\"prototype\");\n\n"
-        "    // 解除侧栏固定后仍保留独立的顶栏固定，并重新出现在 Matrix\n",
+        "    expect(useNavStore.getState().headerTabIds).toContain(\"prototype\");\n",
+        "    fireEvent.click(screen.getByTestId(\"sidebar-remove-prototype\"));\n"
+        "    expect(useNavStore.getState().sidebarItemIds).not.toContain(\"prototype\");\n"
+        "    expect(useNavStore.getState().headerTabIds).toContain(\"prototype\");\n"
     ),
     (
         "    expect(button).toHaveAttribute(\"aria-pressed\", \"false\");\n"
