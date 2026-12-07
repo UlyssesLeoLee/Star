@@ -1,8 +1,16 @@
 /*
-@cypher schema=1 source_sha256=5da05aee701207cbd3ebd1182495ef42a8572bdf01c5151f608b26a2d1d73f05
+@cypher schema=1 source_sha256=11a6a9715364c4235a5cc1f70fe3073de0f58fdb96f0a94e454e100b66a47457
 MERGE (self:File {path:"frontend/src/app/(app)/sandbox/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/sandbox/page.tsx::SandboxPage",kind:"component"})
+MERGE (portalRoot:Variable {id:"frontend/src/app/(app)/sandbox/page.tsx::portalRoot",kind:"state"})
+MERGE (appMain:DomBoundary {id:"data-testid=app-main",kind:"portal-host"})
+MERGE (createPortal:ExternalService {name:"react-dom/createPortal"})
+MERGE (useEffect:ExternalService {name:"react/useEffect"})
 MERGE (self)-[:DEFINES]->(page)
+MERGE (page)-[:USES]->(portalRoot)
+MERGE (page)-[:USES]->(appMain)
+MERGE (page)-[:CALLS]->(createPortal)
+MERGE (page)-[:CALLS]->(useEffect)
 @endcypher
 */
 // =====================================================================
@@ -14,6 +22,7 @@ MERGE (self)-[:DEFINES]->(page)
 "use client";
 
 import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   Plus,
   Boxes,
@@ -91,6 +100,12 @@ const OP_TASKS = [
 ];
 
 export default function SandboxPage() {
+  const [modalHost, setModalHost] = useState<{ target: HTMLElement; inAppMain: boolean } | null>(null);
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setModalHost({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
+
   // 后端门面数据 (per WBS-BACKEND-SUPPORT-001 W2: sandtree/argo API)
   const storeApi = useStore();
   const worktreeGroupApi = useWorktreeGroupApi();
@@ -235,11 +250,26 @@ export default function SandboxPage() {
       </aside>
 
       {/* 接入实体机对话框 (per 2c mockup) */}
-      {attachOpen && (
-        <div data-testid="sandbox-attach-dialog" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setAttachOpen(false)}>
-          <div className="w-96 rounded-xl border border-line bg-bg-card p-4 shadow-soft" onClick={(e) => e.stopPropagation()}>
+      {attachOpen && modalHost && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="接入实体机"
+          data-testid="sandbox-attach-dialog"
+          data-modal-host={modalHost.inAppMain ? "app-main" : "viewport"}
+          className={clsx(modalHost.inAppMain ? "absolute" : "fixed", "inset-0 z-50 flex min-h-0 min-w-0 items-center justify-center overflow-hidden bg-black/50 p-2 sm:p-3")}
+          onClick={() => setAttachOpen(false)}
+        >
+          <div
+            data-testid="sandbox-attach-dialog-content"
+            className={clsx(
+              "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-bg-card p-4 shadow-soft",
+              modalHost.inAppMain ? "h-full w-full max-h-full max-w-none" : "h-auto max-h-full w-full max-w-md",
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 className="mb-3 text-sm font-bold text-ink">接入实体机</h3>
-            <div className="space-y-2.5">
+            <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto">
               <label className="block">
                 <span className="mb-1 block text-[10px] text-ink-mute">主机地址</span>
                 <input
@@ -281,12 +311,13 @@ export default function SandboxPage() {
                 凭据与探测由宿主后端执行 — 当前登记本地记录, 后端接入后走真实验证。
               </p>
             </div>
-            <div className="mt-3 flex justify-end gap-2">
+            <div className="mt-3 flex shrink-0 justify-end gap-2">
               <button type="button" onClick={() => setAttachOpen(false)} className="rounded-lg border border-line px-3 py-1.5 text-xs text-ink-dim">取消</button>
               <button type="button" onClick={submitAttach} disabled={!attachForm.host.trim()} data-testid="sandbox-attach-submit" className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">接入</button>
             </div>
           </div>
-        </div>
+        </div>,
+        modalHost.target,
       )}
       {attachDone && (
         <div data-testid="sandbox-attach-done" className="fixed top-20 right-4 z-50 rounded-lg border border-ok/50 bg-ok/10 px-3 py-2 text-xs text-ok">

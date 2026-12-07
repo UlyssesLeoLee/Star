@@ -1,3 +1,18 @@
+/*
+@cypher schema=1 source_sha256=88e92987118b222e41578bade6eab8ecfe4afd48d04d82753abd7e9041a0b90c
+MERGE (self:File {path:"frontend/src/components/remote/FileBrowser.tsx"})
+MERGE (component:Symbol {id:"frontend/src/components/remote/FileBrowser.tsx::FileBrowser",kind:"component"})
+MERGE (portalRoot:Variable {id:"frontend/src/components/remote/FileBrowser.tsx::portalRoot",kind:"state"})
+MERGE (appMain:DomBoundary {id:"data-testid=app-main",kind:"portal-host"})
+MERGE (createPortal:ExternalService {name:"react-dom/createPortal"})
+MERGE (useEffect:ExternalService {name:"react/useEffect"})
+MERGE (self)-[:DEFINES]->(component)
+MERGE (component)-[:USES]->(portalRoot)
+MERGE (component)-[:USES]->(appMain)
+MERGE (component)-[:CALLS]->(createPortal)
+MERGE (component)-[:CALLS]->(useEffect)
+@endcypher
+*/
 // Star Mobile Remote File Browser (per 2026-09-01 PHASE-MOBILE-PWA v0.2)
 //
 // SFTP 风格, 走 Star BFF WebSocket JSON 协议 (契约见 lib/remote/wsClient.ts)
@@ -5,6 +20,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   ChevronLeft,
   Folder,
@@ -82,6 +98,7 @@ function formatTime(iso: string): string {
 }
 
 export function FileBrowser({ runtimeId, hostname }: FileBrowserProps) {
+  const [portalRoot, setPortalRoot] = useState<{ target: HTMLElement; inAppMain: boolean } | null>(null);
   const [cwd, setCwd] = useState("/home/user/dev");
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
@@ -89,6 +106,11 @@ export function FileBrowser({ runtimeId, hostname }: FileBrowserProps) {
   const [mockMode, setMockMode] = useState(false);
   const wsRef = useState<WebSocket | null>(null);
   const pendingReqs = useState<Map<string, (msg: FilesMessage) => void>>(new Map())[0];
+
+  useEffect(() => {
+    const appMain = document.querySelector<HTMLElement>('[data-testid="app-main"]');
+    setPortalRoot({ target: appMain ?? document.body, inAppMain: appMain !== null });
+  }, []);
 
   const connectAndList = useCallback(
     async (path: string) => {
@@ -303,13 +325,22 @@ export function FileBrowser({ runtimeId, hostname }: FileBrowserProps) {
       </div>
 
       {/* File preview modal */}
-      {preview.open && (
+      {preview.open && portalRoot && createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`文件预览：${preview.name}`}
+          data-testid="file-preview-modal"
+          data-modal-host={portalRoot.inAppMain ? "app-main" : "viewport"}
+          className={clsx(portalRoot.inAppMain ? "absolute" : "fixed", "inset-0 z-50 flex min-h-0 min-w-0 items-center justify-center overflow-hidden bg-black/60 p-2 backdrop-blur-sm sm:p-3")}
           onClick={() => setPreview({ open: false, name: "", content: "" })}
         >
           <div
-            className="relative w-full md:max-w-2xl max-h-[80vh] bg-bg-soft border-t-2 md:border-2 border-[var(--cel-ink)] p-4 overflow-y-auto shadow-[0_-8px_0px_0px_var(--cel-ink)] md:shadow-[8px_8px_0px_0px_var(--cel-ink),0_25px_50px_-12px_rgba(0,0,0,0.4)]"
+            data-testid="file-preview-modal-content"
+            className={clsx(
+              "relative flex min-h-0 min-w-0 flex-col overflow-hidden border-2 border-[var(--cel-ink)] bg-bg-soft p-4 shadow-[8px_8px_0px_0px_var(--cel-ink),0_25px_50px_-12px_rgba(0,0,0,0.4)]",
+              portalRoot.inAppMain ? "h-full w-full max-h-full max-w-none" : "h-auto max-h-full w-full max-w-2xl",
+            )}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-3">
@@ -322,11 +353,12 @@ export function FileBrowser({ runtimeId, hostname }: FileBrowserProps) {
                 关闭
               </button>
             </div>
-            <pre className="text-[11px] font-mono text-ink-dim whitespace-pre-wrap leading-relaxed">
+            <pre className="min-h-0 flex-1 overflow-y-auto text-[11px] font-mono text-ink-dim whitespace-pre-wrap leading-relaxed">
 {preview.content}
             </pre>
           </div>
-        </div>
+        </div>,
+        portalRoot.target,
       )}
     </div>
   );
