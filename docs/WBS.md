@@ -269,7 +269,7 @@
 | 10.4.4 | W3 BOM、签名与 provenance | Ulysses |  |  |  |  |  | 进行中 |
 | 10.4.5 | W4 强制 CI 与 Action / 工具完整性 | Ulysses |  |  |  |  |  | 进行中 |
 | 10.4.6 | W5 桌面发行闭环 | Ulysses |  |  |  |  |  | 进行中 |
-| 10.4.7 | W6 Web / Vercel 发布闭环 | Ulysses |  |  |  |  |  | 进行中 |
+| 10.4.7 | W6 Web / Vercel 发布闭环 | Ulysses |  |  |  |  |  | PARTIAL / OPEN；2026-12-07 从干净部署 lane `codex/deployment-wbs-status-20261206@910567b3` 发布 Vercel Preview，状态 READY；输入工作树基于 `dev@6a272d11`。Preview 已更新，生产未提升；W6 生产/来源映射、应用与消费者健康、Neon/Owner 集成及回滚验收仍 OPEN / NOT_RUN |
 | 10.4.8 | W7 Star 容器与部署供应链 | Ulysses |  |  |  |  |  | 进行中 |
 | 10.4.9 | W8 Multipass / K3s 测试文档与两实例验收 | Ulysses |  |  |  |  |  | 进行中 |
 | 10.4.10 | W9 Release candidate 验证与审批门 |  |  |  |  |  | 0 | 未验收（外部 Release 已创建但无制品；W9 仍未闭合） |
@@ -277,7 +277,7 @@
 | 11.1 | 本地 k3s 部署（star-api-rest、BFF、Envoy、kustomize） | Ulysses |  |  |  |  |  | 进行中（本机 Stage 0 受阻；见部署核对） |
 | 11.2 | Helm chart（deploy/helm/star） | Ulysses |  |  |  |  |  | 进行中（本机当前 shell 找不到 Helm CLI；见部署核对） |
 | 11.3 | GitOps（ArgoCD / Kargo / Rollouts） | Ulysses |  |  |  |  |  | 进行中（当前 K3s API 不可达；见部署核对） |
-| 11.4 | Vercel 前端生产部署 | Ulysses |  |  | 2026-11-11 |  | 100 | 已完成 |
+| 11.4 | Vercel 前端生产部署 | Ulysses |  |  | 2026-11-11 |  | 100 | 已完成（production deployment 仍 READY，最后核实为 2026-12-03、`main@9ae41736`；2026-12-07 新版仅部署至 Preview，未提升生产） |
 | 11.5 | Vercel 预览部署失败修复（rootDirectory=frontend + .vercelignore） | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 11.6 | Neon 数据库部署与运行证明 | Ulysses |  |  |  |  |  | 进行中 |
 | 12 | 项目治理 | Ulysses |  |  |  |  |  | 进行中 |
@@ -358,3 +358,9 @@
 - **Vercel：** 只读 vercel list 显示最近 production deployment 为 READY（2026-12-03，main@9ae4173698920468ec8f121cec9f95560e26c91a）；当前远端 dev@2cd7b5819be321c062fe6d070d5c59a13347a99f 的 preview 在 2026-11-30 为 READY。它们不证明本地 dev@6a272d11、v1.0.6 的版本映射、应用健康、Neon 连接或数据库迁移已验收。
 - **本机 K3s：** Multipass 为 1.16.4+win、local.driver=hyperv，受控脚本要求 >=1.17.0 与 hcs，且该版本没有 wait-ready 命令；Stage 0 因此失败。Multipass inventory 仅有 informed-impala 一台 Stopped 实例、无 IPv4（按两实例上限尚有一个记录名额）。kubectl 的 default context 对 172.28.176.169:6443 收到 connection refused；本机当前 shell 找不到 Helm CLI。没有创建或启动 VM，也没有部署 workload。
 - **Neon 与发布集成：** 本轮未取得目标数据库连接、迁移、RLS/grants 或运行验收证据，11.6 继续 OPEN。当前 dev 工作树含未提交的其他改动；本次部署核对未构建、挂载或部署该脏工作树，也未 push/tag/修改远端 Release。
+
+### 2026-12-07 Vercel 阶段更新
+
+- **Stage Preview：** 使用 `vercel deploy . --project prj_JwakhvVKrF3LcUzCzG30RhGicrHe --scope lidian727 --environment=preview --yes --json` 从干净 lane `codex/deployment-wbs-status-20261206@910567b34b1b8e3d087fe805657c94fe067a8070` 发布。Vercel 返回 deployment `dpl_6b6S5b9p7aVE4YYUi7tcp65QW14N`，`readyState=READY`，target=preview，URL 为 https://star-fuieyaag6-lidian727.vercel.app。该提交的应用代码基线是 `dev@6a272d119a1287d876dfab6ab9d351385ae41dd6`；主 `D:\Star` 未提交改动不在部署输入中。
+- **打包检查：** `vercel deploy --dry --json` 解析到 760 个文件、22 个忽略项；路径检查未见 `.env`、`.vercel`、`.git` 或私钥文件。命中的 `credentials.*` 是仓库源码/测试路径；本检查只看路径，不声称扫描了文件内容或证明无 secret。此次使用 Vercel CLI 65.11.0。Vercel inspect 的 gitSource/meta 为空，因此将本地 lane commit 作为输入快照记录，不声称平台端独立确认了 source SHA。
+- **验收边界：** 只确认 Vercel build/deployment 达到 READY；未执行页面/API/auth/租户数据健康检查，未运行数据库迁移或 Neon/RLS/grants 验收，未改动生产域名且未执行 promote、`--prod`、push、tag 或 Release 操作。现有 production deployment 保持不变；v1.0.6、W6 与 W9 继续 OPEN / NO-GO。
