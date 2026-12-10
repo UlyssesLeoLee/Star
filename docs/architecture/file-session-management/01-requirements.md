@@ -90,14 +90,14 @@ Worktree (git worktree)
 
 **核心原则**：左导航 (Sidebar) 是**结构性骨架层**，优先级高于任何内容面板。底部终端 / dock 面板 / 抽屉可以滑动到导航下方，但**绝不允许**绘制在导航之上。
 
-#### 0.5.1 当前代码现状 (代码实证, 2026-11-16)
+#### 0.5.1 当前代码现状 (代码实证, 2026-12-10)
 
 | 位置 | 现状 | 问题 |
 |------|------|------|
-| `frontend/src/app/layout.tsx:76-78` | `flex min-h-screen` → `Sidebar` 与内容列是 **flex 兄弟节点**，流式布局不重叠 | ✅ 根层正确 |
-| `frontend/src/components/Sidebar.tsx:118` | `sticky top-0 h-screen ... z-40` | ✅ 已为 `z-40`，高于内容级 dock (L3 `z-[35]`)，与 §0.5.2 一致 |
-| `frontend/src/app/layout.tsx:80-88` | 内容列 `relative`，**无 z-index**；高度与滚动由内联 style `height: 100dvh; overflowY: auto` 设置 | ⚠️ 无显式层级，靠 DOM 顺序兜底 |
-| `frontend/src/app/worktree/[id]/group/page.tsx:3399` | `group-chat-bar` = `fixed bottom-3 left-[calc(var(--sidebar-w,256px)_+_232px)] z-[55]`（`2xl` 下偏移为 252px；`right` 随右侧面板为 `348px`（`2xl` 为 `356px`）/ `52px`） | ⚠️ 左边界已改读 `var(--sidebar-w)`，`17rem` 魔法数字已移除；但 `232px` / `252px` 偏移仍为硬编码，INV-LAYOUT-03 仅部分满足；`z-[55]` 未登记在 §0.5.2 层级表中 |
+| `frontend/src/app/layout.tsx:79-83` | `flex min-h-screen` → `Sidebar` 与内容列是 **flex 兄弟节点**，流式布局不重叠 | ✅ 根层正确 |
+| `frontend/src/components/Sidebar.tsx:68` | `sticky top-0 z-40 ... h-dvh` | ✅ 已为 `z-40`，高于内容级 dock (L3 `z-[35]`)，与 §0.5.2 一致 |
+| `frontend/src/app/layout.tsx:83-91` | 内容列 `relative`，**无 z-index**；高度与滚动由内联 style `height: 100dvh; overflowY: auto` 设置 | ⚠️ 无显式层级，靠 DOM 顺序兜底 |
+| `frontend/src/app/worktree/[id]/group/page.tsx:3410` | `group-chat-bar` = `fixed bottom-3 left-[calc(var(--sidebar-w,256px)_+_232px)] z-[55]`（`2xl` 下偏移为 252px；`right` 随右侧面板为 `348px`（`2xl` 为 `356px`）/ `52px`） | ⚠️ 左边界已改读 `var(--sidebar-w)`，`17rem` 魔法数字已移除；但 `232px` / `252px` 偏移仍为硬编码，INV-LAYOUT-03 仅部分满足；`z-[55]` 未登记在 §0.5.2 层级表中 |
 
 **根因**：`position: fixed` **逃逸 flex 流**，以 viewport 为定位基准，因此天然会横跨侧栏区域。当前 `group-chat-bar` 不横跨侧栏，是因为其左边界 = `var(--sidebar-w)` + 232px，依赖偏移量与侧栏宽度保持同步，而不是因为 fixed 定位本身受到约束。
 
