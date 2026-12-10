@@ -25,6 +25,8 @@ import { I18nProvider } from "@/lib/i18n";
 import { useStore } from "@/lib/store";
 import { useNavStore } from "@/lib/nav/navStore";
 import { useChatStore } from "@/lib/chat/chatStore";
+import { useInstructionStore } from "@/lib/instructions/store";
+import { inheritAllBinding } from "@/lib/instructions/types";
 import type { WorkItem } from "@/types/ids";
 
 function renderDrawer(overrides: Partial<WorkItemDetailDrawerProps> = {}) {
@@ -160,6 +162,34 @@ describe("task CLI entry", () => {
     expect(url.searchParams.get("work_item_id")).toBe(task.id);
     expect(url.searchParams.get("scope")).toBe("WORKTREE");
     expect(url.searchParams.get("cli")).toBe("1");
+  });
+
+  it("删除任务卡时清除其指令绑定, 被引用的配置随即可以删除", () => {
+    useStore.setState({ workItems: [task] });
+    window.localStorage.clear();
+    useInstructionStore.setState({ systemPrompts: [], bindings: {}, persistenceError: null });
+    const created = useInstructionStore.getState().createSystemPrompt({
+      name: "删除联动配置",
+      description: "",
+      content: "正文",
+      enabled: true,
+      defaultForKinds: [],
+    });
+    if (!created.ok) throw new Error("fixture: createSystemPrompt");
+    const bound = useInstructionStore.getState().setTaskBinding(task.id, 0, {
+      ...inheritAllBinding(),
+      systemPrompt: { mode: "profile", profileId: created.value.id },
+    });
+    if (!bound.ok) throw new Error("fixture: setTaskBinding");
+    expect(useInstructionStore.getState().removeSystemPrompt(created.value.id, 1).ok).toBe(false);
+
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderDrawer({ open: { kind: "view", workItemId: task.id } });
+    fireEvent.click(screen.getByTestId("work-item-drawer-delete"));
+    confirm.mockRestore();
+
+    expect(useInstructionStore.getState().bindings[task.id]).toBeUndefined();
+    expect(useInstructionStore.getState().removeSystemPrompt(created.value.id, 1).ok).toBe(true);
   });
 
   it("does not offer a CLI session without a bound Worktree", () => {

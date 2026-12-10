@@ -47,6 +47,8 @@ import {
   Boxes,
   Zap,
   Network,
+  Brain,
+  MessageSquareText,
 } from "lucide-react";
 
 export type ModuleCategory =
@@ -269,6 +271,28 @@ export const ALL_MODULES: ModuleDefinition[] = [
       icon: SlidersHorizontal,
       isCore: true,
     },
+  {
+    id: "instructions",
+    label: "Instruction Profiles",
+    code: "INS",
+    href: "/settings/instructions/system-prompts",
+    category: "system",
+    categoryLabel: "System Extensions",
+    description: "系统提示词、函数调用与每轮引导的自定义配置（仅本浏览器保存，执行未接入）",
+    icon: MessageSquareText,
+    isCore: false,
+  },
+  {
+    id: "memory",
+    label: "Memory",
+    code: "MEM",
+    href: "/memory",
+    category: "agent",
+    categoryLabel: "Agent",
+    description: "记忆草稿：压缩上限、备忘日历与 IPA 流程手账（本地草稿，未接入记忆所有者）",
+    icon: Brain,
+    isCore: false,
+  },
   {
     id: "remote",
     label: "Remote Control",
@@ -520,7 +544,7 @@ export const NAV_GROUPS: Record<NavGroupId, string[]> = {
   // 侧栏收敛为 项目列表(LANE树) + 全局组(收件箱/Agent中心/分析) + 管理(4子组)
   "home-core": ["review", "settings"],
   // 全局组 (per artifact: 左栏底部 全局)
-  "home-personal": ["inbox", "agents", "analytics", "prototype"],
+  "home-personal": ["inbox", "agents", "analytics", "prototype", "memory"],
   // 项目与工作流类
   project: ["projects", "issues", "worktree", "review"],
   // 视图: 保留的子视图与专项看板
@@ -536,6 +560,7 @@ export const NAV_GROUPS: Record<NavGroupId, string[]> = {
     "workflow",
     "agent-windows",
     "advanced-settings",
+    "instructions",
     "developer-console",
     "admin",
   ],

@@ -76,6 +76,8 @@ import { agentKindDisplayLabel } from "@/lib/agent/types";
 import { openWorkItemDocument, DOCUMENT_KIND_META } from "@/lib/documents";
 import { searchIpaSkills } from "@/lib/ipa-skills/search";
 import { IPA_SKILL_BY_ID } from "@/lib/ipa-skills/catalog";
+import { TaskInstructionBindingSection } from "@/components/instructions/TaskInstructionBindingSection";
+import { useInstructionStore } from "@/lib/instructions/store";
 import { useWorktreeGroupApi } from "@/lib/group/groupProjection";
 import { useRunDirectory } from "@/lib/run/runDirectorySession";
 import type { CloudBranch } from "@/lib/run/runDirectoryApi";
@@ -443,6 +445,8 @@ export function WorkItemDetailDrawer({
     if (!currentWi) return;
     if (typeof window !== "undefined" && !window.confirm(`删除任务卡 "${currentWi.title}"?`)) return;
     removeWorkItem(currentWi.id);
+    // 删除任务卡时一并清除其指令绑定: 否则孤儿绑定会永久阻止所选配置被删除, 且界面无法解除。
+    useInstructionStore.getState().forgetTaskBinding(currentWi.id);
     onClose();
   };
   // 跨 branch 互传: 仅服务端卡 (有 worktree_id + lifecycle_version) 可用;
@@ -998,6 +1002,11 @@ export function WorkItemDetailDrawer({
               </button>
             </div>
           </div>
+
+          {/* 7. 指令绑定 (FR-IP-040/041/050): 仅已有任务卡 (view 模式) */}
+          {open.kind === "view" && currentWi && (
+            <TaskInstructionBindingSection key={currentWi.id} workItemId={currentWi.id} kind={currentWi.kind} />
+          )}
           </div>
           )}
           {activeTab === "cli" && (

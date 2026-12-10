@@ -459,6 +459,8 @@ export const en: Dictionary = {
     analytics: { label: "Analytics", categoryLabel: "Work Management", description: "Engineering effectiveness dashboard, burndown chart and telemetry" },
     settings: { label: "Settings", categoryLabel: "System / Meta", description: "Tenant global config, team members, security and permissions" },
     "advanced-settings": { label: "Advanced Settings", categoryLabel: "System Extensions", description: "Unified Skills, Hooks, MCP and Plugins settings" },
+    "instructions": { label: "Instruction Profiles", categoryLabel: "System Extensions", description: "Custom system prompts, function calling and per-turn guidance (this browser only; execution not connected)" },
+    "memory": { label: "Memory", categoryLabel: "Agent", description: "Memory drafts: compression cap, memo calendar and IPA process journal (local drafts; not connected to the memory owner)" },
     remote: { label: "Remote Control", categoryLabel: "System / Meta", description: "Mobile connection to desktop / terminal / files" },
     kanban: { label: "Kanban Board", categoryLabel: "Work Management", description: "4-state swimlane drag-and-drop task board" },
     timeline: { label: "Timeline & Gantt", categoryLabel: "Work Management", description: "Gantt chart scheduling, milestones and calendar timeline" },

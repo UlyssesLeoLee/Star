@@ -472,6 +472,8 @@ export const zhCN: Dictionary = {
     analytics: { label: "分析", categoryLabel: "工作管理", description: "工程效能大盘、燃尽图与遥测指标统计" },
     settings: { label: "系统设置", categoryLabel: "系统 / 治理", description: "租户全局配置、团队成员、安全与权限管理" },
     "advanced-settings": { label: "高级设置", categoryLabel: "系统扩展", description: "统一管理 Skills、Hooks、MCP 与 Plugins" },
+    "instructions": { label: "指令配置", categoryLabel: "系统扩展", description: "自定义系统提示词、函数调用与每轮引导（仅本浏览器保存，执行未接入）" },
+    "memory": { label: "记忆", categoryLabel: "Agent", description: "记忆草稿：压缩上限、备忘日历与 IPA 流程手账（本地草稿，未接入记忆所有者）" },
     remote: { label: "远程控制", categoryLabel: "系统 / 治理", description: "手机端远程连接 desktop / terminal / files" },
     kanban: { label: "看板", categoryLabel: "工作管理", description: "4 态泳道即时拖拽任务看板" },
     timeline: { label: "甘特图 / 时间线", categoryLabel: "工作管理", description: "甘特图排期、里程碑与日历时间线联动" },

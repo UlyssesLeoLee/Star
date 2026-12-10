@@ -460,6 +460,8 @@ export const ja: Dictionary = {
     analytics: { label: "效能分析", categoryLabel: "ワーク管理", description: "工程效能ダッシュボード・バーンダウン・テレメトリ" },
     settings: { label: "システム設定", categoryLabel: "システム / 治理", description: "テナント全局設定・チーム成员・セキュリティと権限管理" },
     "advanced-settings": { label: "詳細設定", categoryLabel: "システム拡張", description: "Skills、Hooks、MCP、Plugins をまとめて管理" },
+    "instructions": { label: "指示設定", categoryLabel: "システム拡張", description: "システムプロンプト、関数呼び出し、ターンごとのガイダンスを設定（このブラウザのみ、実行は未接続）" },
+    "memory": { label: "記憶", categoryLabel: "エージェント", description: "記憶の下書き：圧縮上限、メモカレンダー、IPA 手帳（ローカル下書き、記憶オーナーには未接続）" },
     remote: { label: "リモート制御", categoryLabel: "システム / 治理", description: "モバイルから desktop / terminal / files に接続" },
     kanban: { label: "カンバン", categoryLabel: "ワーク管理", description: "4 状態スイムレーン即時ドラッグタスクボード" },
     timeline: { label: "タイムライン / ガント", categoryLabel: "ワーク管理", description: "ガントチャート・里程碑とカレンダタイムライン联动" },

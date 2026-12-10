@@ -41,6 +41,8 @@ import {
   Check,
   Brain,
   SlidersHorizontal,
+  MessageSquareText,
+  HardDrive,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { IdentityPanel, ProfilePanel, PermissionPanel, TenantPanel } from "@/components/settings/IdentityPanels";
@@ -50,12 +52,15 @@ import { MemorySettingsPanel } from "@/components/settings/MemorySettingsPanel";
 import { HooksSettingsPanel } from "@/components/settings/HooksSettingsPanel";
 import { McpSettingsPanel } from "@/components/settings/McpSettingsPanel";
 import { SkillsSettingsPanel } from "@/components/settings/SkillsSettingsPanel";
+import { StoragePanel } from "@/components/storage/StoragePanel";
 
 interface NavItem {
   id: string;
   label: string;
   icon: React.ReactNode;
   href: string;
+  /** true: 直接跳转到 href (独立子路由); 否则以 ?tab= 在本页切换面板。 */
+  direct?: boolean;
 }
 
 const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
@@ -71,6 +76,7 @@ const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
     group: "Agent",
     items: [
       { id: "memory", label: "总记忆", icon: <Brain size={13} />, href: "" },
+      { id: "storage", label: "存储位置", icon: <HardDrive size={13} />, href: "" },
     ],
   },
   {
@@ -96,7 +102,8 @@ const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
       { id: "skills", label: "Skills", icon: <Sparkles size={13} />, href: "" },
       { id: "plugins", label: "Plugins", icon: <Plug size={13} />, href: "" },
       { id: "hooks", label: "Hooks", icon: <Plug size={13} />, href: "" },
-      { id: "advanced", label: "高级设置", icon: <SlidersHorizontal size={13} />, href: "/settings/advanced/hooks" },
+      { id: "advanced", label: "高级设置", icon: <SlidersHorizontal size={13} />, href: "/settings/advanced/hooks", direct: true },
+      { id: "instructions", label: "指令配置", icon: <MessageSquareText size={13} />, href: "/settings/instructions/system-prompts", direct: true },
     ],
   },
   {
@@ -172,6 +179,7 @@ const LEGACY_TAB_MAP: Record<string, { id: string; label: string }> = {
   flags: { id: "flags", label: "Feature Flags" },
   "cli-profiles": { id: "cli-profiles", label: "CLI 配置" },
   memory: { id: "memory", label: "总记忆" },
+  storage: { id: "storage", label: "存储位置" },
 };
 
 function SettingsInner() {
@@ -195,7 +203,7 @@ function SettingsInner() {
               {g.items.map((item) => (
                 <li key={item.id}>
                   <a
-                    href={item.id === "advanced" && item.href ? item.href : `/settings?tab=${item.id}`}
+                    href={item.direct && item.href ? item.href : `/settings?tab=${item.id}`}
                     data-testid={`settings-nav-${item.id}`}
                     className={clsx(
                       "flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors",
@@ -257,6 +265,8 @@ function SettingsInner() {
             <TenantPanel />
           ) : activeId === "memory" ? (
             <MemorySettingsPanel projects={useStore((s) => s.projects)} />
+          ) : activeId === "storage" ? (
+            <StoragePanel />
           ) : activeId === "hooks" ? (
             <HooksSettingsPanel />
           ) : activeId === "skills" ? (
