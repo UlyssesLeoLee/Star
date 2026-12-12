@@ -131,7 +131,10 @@ impl DefectStatus {
         matches_terminal_transition(from, to)?;
 
         let allowed = match (from, to) {
-            (Triage, Confirmed) | (Triage, PendingInfo) | (Triage, Duplicate) | (Triage, NoAction) => true,
+            (Triage, Confirmed)
+            | (Triage, PendingInfo)
+            | (Triage, Duplicate)
+            | (Triage, NoAction) => true,
             (PendingInfo, Triage) | (PendingInfo, Confirmed) => true,
             (Confirmed, InProgress) => true,
             (InProgress, PendingVerify) => true,
@@ -590,7 +593,10 @@ fn check_project_access(actor: &ActorContext, project_id: Uuid) -> Result<(), De
     if actor.can_access_project(project_id) {
         return Ok(());
     }
-    Err(DefectError::CrossProjectDenied(project_id, actor_tenant(actor)))
+    Err(DefectError::CrossProjectDenied(
+        project_id,
+        actor_tenant(actor),
+    ))
 }
 
 fn check_defect_write_capability(actor: &ActorContext) -> Result<(), DefectError> {
@@ -612,9 +618,8 @@ fn check_defect_verify_capability(
     defect_reporter_id: Uuid,
 ) -> Result<(), DefectError> {
     use star_context::roles::*;
-    let is_admin = actor.is_platform_admin()
-        || actor.has_role(TENANT_ADMIN)
-        || actor.has_role(PROJECT_ADMIN);
+    let is_admin =
+        actor.is_platform_admin() || actor.has_role(TENANT_ADMIN) || actor.has_role(PROJECT_ADMIN);
     let is_dev = actor.has_role(DEVELOPER);
     if !is_admin && !is_dev {
         return Err(DefectError::PermissionDenied(
@@ -729,7 +734,10 @@ impl DefectCommandPort for InMemoryDefectService {
     ) -> Result<Defect, DefectError> {
         check_defect_write_capability(actor)?;
         if cmd.tenant_id != actor_tenant(actor) {
-            return Err(DefectError::CrossTenantDenied(cmd.tenant_id, actor_tenant(actor)));
+            return Err(DefectError::CrossTenantDenied(
+                cmd.tenant_id,
+                actor_tenant(actor),
+            ));
         }
         check_project_access(actor, cmd.project_id)?;
 
@@ -745,58 +753,67 @@ impl DefectCommandPort for InMemoryDefectService {
         }
 
         let now = Utc::now();
-        let defect = Defect {
-            id: DefectId::new(),
-            tenant_id: cmd.tenant_id,
-            project_id: cmd.project_id,
-            lane_id: cmd.lane_id,
-            worktree_id: cmd.worktree_id,
-            branch_id: cmd.branch_id,
-            branch_name: cmd.branch_name,
-            title: cmd.title,
-            phenomenon: cmd.phenomenon,
-            expected_result: cmd.expected_result,
-            actual_result: cmd.actual_result,
-            reproduction_steps: cmd.reproduction_steps,
-            impact_scope: cmd.impact_scope,
-            discovery_stage: cmd.discovery_stage.as_ref().map(|s| s.as_str()).map(|s| {
-                match s {
-                    "requirements" => DiscoveryStage::Requirements,
-                    "design" => DiscoveryStage::Design,
-                    "implementation" => DiscoveryStage::Implementation,
-                    "unit_test" => DiscoveryStage::UnitTest,
-                    "integration_test" => DiscoveryStage::IntegrationTest,
-                    "system_test" => DiscoveryStage::SystemTest,
-                    "release_post" => DiscoveryStage::ReleasePost,
-                    _ => DiscoveryStage::Unknown,
-                }
-            }),
-            severity: cmd.severity.as_deref().map(|s| match s {
-                "S1" => DefectSeverity::S1,
-                "S2" => DefectSeverity::S2,
-                "S3" => DefectSeverity::S3,
-                "S4" => DefectSeverity::S4,
-                _ => DefectSeverity::Unknown,
-            }).unwrap_or(DefectSeverity::Unknown),
-            priority: cmd.priority.as_deref().map(|s| match s {
-                "P0" => DefectPriority::P0,
-                "P1" => DefectPriority::P1,
-                "P2" => DefectPriority::P2,
-                "P3" => DefectPriority::P3,
-                _ => DefectPriority::Unscheduled,
-            }).unwrap_or(DefectPriority::Unscheduled),
-            status: DefectStatus::Triage,
-            reporter_id: cmd.reporter_id,
-            assignee_id: None,
-            environment: cmd.environment,
-            labels: cmd.labels,
-            discovery_version: cmd.discovery_version,
-            fix_version: None,
-            lifecycle_version: 1,
-            created_at: now,
-            updated_at: now,
-            deleted_at: None,
-        };
+        let defect =
+            Defect {
+                id: DefectId::new(),
+                tenant_id: cmd.tenant_id,
+                project_id: cmd.project_id,
+                lane_id: cmd.lane_id,
+                worktree_id: cmd.worktree_id,
+                branch_id: cmd.branch_id,
+                branch_name: cmd.branch_name,
+                title: cmd.title,
+                phenomenon: cmd.phenomenon,
+                expected_result: cmd.expected_result,
+                actual_result: cmd.actual_result,
+                reproduction_steps: cmd.reproduction_steps,
+                impact_scope: cmd.impact_scope,
+                discovery_stage: cmd.discovery_stage.as_ref().map(|s| s.as_str()).map(
+                    |s| match s {
+                        "requirements" => DiscoveryStage::Requirements,
+                        "design" => DiscoveryStage::Design,
+                        "implementation" => DiscoveryStage::Implementation,
+                        "unit_test" => DiscoveryStage::UnitTest,
+                        "integration_test" => DiscoveryStage::IntegrationTest,
+                        "system_test" => DiscoveryStage::SystemTest,
+                        "release_post" => DiscoveryStage::ReleasePost,
+                        _ => DiscoveryStage::Unknown,
+                    },
+                ),
+                severity: cmd
+                    .severity
+                    .as_deref()
+                    .map(|s| match s {
+                        "S1" => DefectSeverity::S1,
+                        "S2" => DefectSeverity::S2,
+                        "S3" => DefectSeverity::S3,
+                        "S4" => DefectSeverity::S4,
+                        _ => DefectSeverity::Unknown,
+                    })
+                    .unwrap_or(DefectSeverity::Unknown),
+                priority: cmd
+                    .priority
+                    .as_deref()
+                    .map(|s| match s {
+                        "P0" => DefectPriority::P0,
+                        "P1" => DefectPriority::P1,
+                        "P2" => DefectPriority::P2,
+                        "P3" => DefectPriority::P3,
+                        _ => DefectPriority::Unscheduled,
+                    })
+                    .unwrap_or(DefectPriority::Unscheduled),
+                status: DefectStatus::Triage,
+                reporter_id: cmd.reporter_id,
+                assignee_id: None,
+                environment: cmd.environment,
+                labels: cmd.labels,
+                discovery_version: cmd.discovery_version,
+                fix_version: None,
+                lifecycle_version: 1,
+                created_at: now,
+                updated_at: now,
+                deleted_at: None,
+            };
 
         let audit_event = AuditEvent {
             event_type: "defect.created".into(),
@@ -824,10 +841,16 @@ impl DefectCommandPort for InMemoryDefectService {
             }),
         })?;
 
-        self.defects.write().unwrap().insert(defect.id, defect.clone());
+        self.defects
+            .write()
+            .unwrap()
+            .insert(defect.id, defect.clone());
 
         if let Some(key) = cmd.idempotency_key {
-            self.idempotency_records.write().unwrap().insert(key, defect.id);
+            self.idempotency_records
+                .write()
+                .unwrap()
+                .insert(key, defect.id);
         }
 
         Ok(defect)
@@ -860,7 +883,10 @@ impl DefectCommandPort for InMemoryDefectService {
             .ok_or_else(|| DefectError::NotFound(defect_id.as_uuid().to_string()))?;
 
         if defect.tenant_id != actor_tenant(actor) {
-            return Err(DefectError::CrossTenantDenied(defect.tenant_id, actor_tenant(actor)));
+            return Err(DefectError::CrossTenantDenied(
+                defect.tenant_id,
+                actor_tenant(actor),
+            ));
         }
         check_project_access(actor, defect.project_id)?;
 
@@ -918,7 +944,10 @@ impl DefectCommandPort for InMemoryDefectService {
         })?;
 
         if let Some(key) = cmd.idempotency_key {
-            self.idempotency_records.write().unwrap().insert(key, defect_id);
+            self.idempotency_records
+                .write()
+                .unwrap()
+                .insert(key, defect_id);
         }
 
         Ok(result)
@@ -937,7 +966,10 @@ impl DefectCommandPort for InMemoryDefectService {
             .clone();
 
         if defect.tenant_id != actor_tenant(actor) {
-            return Err(DefectError::CrossTenantDenied(defect.tenant_id, actor_tenant(actor)));
+            return Err(DefectError::CrossTenantDenied(
+                defect.tenant_id,
+                actor_tenant(actor),
+            ));
         }
         check_project_access(actor, defect.project_id)?;
         check_defect_verify_capability(actor, defect.reporter_id)?;
@@ -1008,7 +1040,10 @@ impl DefectCommandPort for InMemoryDefectService {
         drop(defects);
 
         if let Some(key) = cmd.idempotency_key {
-            self.idempotency_records.write().unwrap().insert(key, defect_id);
+            self.idempotency_records
+                .write()
+                .unwrap()
+                .insert(key, defect_id);
         }
 
         let audit_event = AuditEvent {
@@ -1056,7 +1091,10 @@ impl DefectQueryPort for InMemoryDefectService {
             .get(&defect_id)
             .ok_or_else(|| DefectError::NotFound(defect_id.as_uuid().to_string()))?;
         if defect.tenant_id != actor_tenant(actor) {
-            return Err(DefectError::CrossTenantDenied(defect.tenant_id, actor_tenant(actor)));
+            return Err(DefectError::CrossTenantDenied(
+                defect.tenant_id,
+                actor_tenant(actor),
+            ));
         }
         check_project_access(actor, defect.project_id)?;
         Ok(defect.clone())
@@ -1092,7 +1130,10 @@ impl DefectQueryPort for InMemoryDefectService {
                 .clone()
         };
         if defect.tenant_id != actor_tenant(actor) {
-            return Err(DefectError::CrossTenantDenied(defect.tenant_id, actor_tenant(actor)));
+            return Err(DefectError::CrossTenantDenied(
+                defect.tenant_id,
+                actor_tenant(actor),
+            ));
         }
         check_project_access(actor, defect.project_id)?;
         let verifications = self.verifications.read().unwrap();
