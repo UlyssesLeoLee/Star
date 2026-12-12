@@ -16,8 +16,7 @@ name: CI
 #   markdownlint / cargo-doc / cargo-bench-no-run
 #   ci-gate        聚合门禁: 分支 ruleset 只需要求这一个检查名
 #
-# 约束沿用 AGENTS.md: Rust 1.99.1 与 rust-toolchain.toml 对齐; -j 4 修正
-# Windows 资源耗尽误诊 (§4.1 v19); 守门 #1 v20: check 带 --all-features。
+# Rust toolchain baseline 由 rust-toolchain.toml / Cargo.toml 定义；本文件是 CI 检查的事实来源。
 #
 # 为什么 --exclude star-desktop: 它是 tauri 应用, 编译需要 glib/webkit2gtk
 # 等系统库 (run 43329468929: glib-2.0 not found)。它由 desktop-rust job
@@ -65,6 +64,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Enforce agent-context budget
+        run: |
+          bytes="$(wc -c < AGENTS.md | tr -d ' ')"
+          if [ "$bytes" -gt 8192 ]; then
+            echo "::error::AGENTS.md is ${bytes} bytes; limit is 8192."
+            exit 1
+          fi
 
       - name: Detect changed areas
         id: detect
