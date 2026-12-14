@@ -289,7 +289,7 @@ redis = { version = "1.7", default-features = false, features = ["tokio-comp", "
 # git2: libgit2 Rust binding (per DD-WORKTREE-CANVAS-001 §10 + D-GIT-001 + NFR-REL-001 Git 不可变)
 # notify: cross-platform fs file watcher (per DD §11 Git Observer fsnotify)
 git2 = "0.21"
-notify = "8"
+notify = "9"
 # tempfile: 测试用临时目录 (per 守门 #11 缺标比错标 — 阶段 1 测试用)
 tempfile = "3"
 # libgit2-sys 锁版本 (per issue 风险段: libgit2 跨平台差异 — 锁 libgit2-sys 0.18+)
