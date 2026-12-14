@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=7325fc285672b5b206a34a2f85592a9608fa806c2ab481040dabab05b4d4b1e6
+@cypher schema=1 source_sha256=342af65790924a6488dfa89eea673ffa8fed0e830473ee730356fb4ee8d7dcdf
 MERGE (self:File {path:"frontend/src/app/layout.tsx"})
 MERGE (appMatrix:Symbol {id:"frontend/src/components/nav/AppMatrixDrawer.tsx::AppMatrixDrawer",kind:"component"})
 MERGE (self)-[:IMPORTS]->(appMatrix)
@@ -20,6 +20,7 @@ import { PwaBoot } from "@/components/PwaBoot";
 import { PwaUpdateToast } from "@/components/PwaUpdateToast";
 import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
 import { OnboardingGuard } from "@/components/OnboardingGuard";
+import { AuthGate } from "@/components/auth/AuthGate";
 
 // ── 3 套字体策略 (per 9/5 14:41 JST 用户拍板 q2-fonts_opt1) ──
 //
@@ -76,44 +77,47 @@ export default function RootLayout({
       <body className="min-h-screen bg-[color:var(--color-surface)] text-[color:var(--color-text)] antialiased transition-colors">
         <I18nProvider>
           <Providers>
-            <div className="flex min-h-screen">
-              <Suspense fallback={<aside className="hidden md:flex shrink-0 w-64 border-r-2 border-black bg-bg-soft/95" />}>
-                <Sidebar />
-              </Suspense>
-              <div
-                className="flex-1 flex flex-col min-w-0 md:pb-0 relative"
-                style={{
-                  // <768px: viewport 高度 - MobileHeader - Bottom Nav, 自带滚动
-                  height: "100dvh",
-                  overflowY: "auto",
-                  paddingBottom: "calc(4rem + env(safe-area-inset-bottom))",
-                }}
-              >
-                {/* <768px: MobileHeader 顶栏 (per 2026-09-01 PHASE-MOBILE-PWA)
-                    ≥768px: AppHeader 顶栏由各 page 内部 AppShell 提供,
-                    此处 RootLayout 不重复 mount,避免双顶栏 */}
-                <MobileHeader />
-                {children}
+            <AuthGate
+              publicFallback={
+                <div className="min-h-screen">{children}</div>
+              }
+            >
+              <div className="flex min-h-screen">
+                <Suspense fallback={<aside className="hidden md:flex shrink-0 w-64 border-r-2 border-black bg-bg-soft/95" />}>
+                  <Sidebar />
+                </Suspense>
+                <div
+                  className="flex-1 flex flex-col min-w-0 md:pb-0 relative"
+                  style={{
+                    // <768px: viewport 高度 - MobileHeader - Bottom Nav, 自带滚动
+                    height: "100dvh",
+                    overflowY: "auto",
+                    paddingBottom: "calc(4rem + env(safe-area-inset-bottom))",
+                  }}
+                >
+                  {/* <768px: MobileHeader 顶栏 (per 2026-09-01 PHASE-MOBILE-PWA)
+                      ≥768px: AppHeader 顶栏由各 page 内部 AppShell 提供,
+                      此处 RootLayout 不重复 mount,避免双顶栏 */}
+                  <MobileHeader />
+                  {children}
+                </div>
               </div>
-            </div>
-            {/* <768px 底部 5 域快捷导航 (per 2026-09-01 PHASE-MOBILE-PWA)
-                fixed bottom-0 + z-[9999] 保证不被 inbox 列表等内 stacking 拦截,
-                main 区域 height: 100dvh + overflowY auto 让 list 自身滚动 */}
-            <MobileBottomNav />
-            <AppMatrixDrawer />
-            {/* PWA Service Worker 注册 (production only) */}
-            <PwaBoot />
-            {/* PWA 更新提示 toast (监听 star:pwa-updated) */}
-            <PwaUpdateToast />
-            {/* PWA install prompt (beforeinstallprompt + iOS 引导) */}
-            <PwaInstallPrompt />
-            {/* \u9996\u6b21\u542f\u52a8 onboarding \u5f15\u5bfc (per ADR-0042, 2026-09-02 08:01 JST 4 \u62cd\u677f) */}
-            <OnboardingGuard />
-            {/* Global toast: GanttBar 拖拽冲突 / Board 列删除 / 主题切换等全局反馈
-                - 暗色模式背景, 适配 next-themes
-                - duration 4000 (默认), Gantt 冲突可单独传 duration:1500
-                - position top-right 不挡 Sidebar + MainWorkArea
-                per 2026-08-29 19:24 JST 实装 */}
+              {/* <768px 底部 5 域快捷导航 (per 2026-09-01 PHASE-MOBILE-PWA)
+                  fixed bottom-0 + z-[9999] 保证不被 inbox 列表等内 stacking 拦截,
+                  main 区域 height: 100dvh + overflowY auto 让 list 自身滚动 */}
+              <MobileBottomNav />
+              <AppMatrixDrawer />
+              {/* PWA Service Worker 注册 (production only) */}
+              <PwaBoot />
+              {/* PWA 更新提示 toast (监听 star:pwa-updated) */}
+              <PwaUpdateToast />
+              {/* PWA install prompt (beforeinstallprompt + iOS 引导) */}
+              <PwaInstallPrompt />
+              {/* \u9996\u6b21\u542f\u52a8 onboarding \u5f15\u5bfc (per ADR-0042, 2026-09-02 08:01 JST 4 \u62cd\u677f) */}
+              <OnboardingGuard />
+              {/* CommandBar: ⌘K 全局命令面板消费组件 (per DRIFT-α-020 修复) */}
+              <CommandBar />
+            </AuthGate>
             <Toaster
               position="top-right"
               toastOptions={{
@@ -128,8 +132,6 @@ export default function RootLayout({
                 error: { iconTheme: { primary: "#ff3366", secondary: "#fff" } },
               }}
             />
-            {/* CommandBar: ⌘K 全局命令面板消费组件 (per DRIFT-α-020 修复) */}
-            <CommandBar />
           </Providers>
         </I18nProvider>
       </body>

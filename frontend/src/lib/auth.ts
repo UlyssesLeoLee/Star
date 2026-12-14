@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=3219928d8fa9b889c900fcca0f24a7eeebcf7bd6809705aa98a0e71af7172f99
+@cypher schema=1 source_sha256=3d8e543fd4ef4ba223e48fafc83170c14eb2486396f7632b01c06c51a40c7f4e
 MERGE (self:File {path:"frontend/src/lib/auth.ts"})
 MERGE (decodeJwt:Symbol {id:"frontend/src/lib/auth.ts::decodeJwtPayload",kind:"function"})
 MERGE (getSession:Symbol {id:"frontend/src/lib/auth.ts::getSession",kind:"function"})
@@ -24,7 +24,22 @@ MERGE (clearSession)-[:CALLS]->(dispatchSessionChanged)
 // 本地 JWT 存储 + claims 解码 (客户端只读解码, 验签由后端负责) + API 调用。
 
 const TOKEN_KEY = "star.access_token";
+const AUTO_LOGIN_KEY = "star.auth.auto_login";
+const TAB_SESSION_KEY = "star.auth.tab_session";
+export const SESSION_EXP_COOKIE = "star_auth_exp";
 const SESSION_CHANGED_EVENT = "star.auth.session.changed";
+
+export interface AutoLoginConfig {
+  enabled: boolean;
+  retentionDays: number;
+  expiresAtMs: number;
+}
+
+export interface SetSessionOptions {
+  autoLogin?: boolean;
+  retentionDays?: number;
+  nowMs?: number;
+}
 
 function dispatchSessionChanged(): void {
   if (typeof window !== "undefined") {
@@ -88,16 +103,73 @@ export function decodeJwtPayload(token: string): StarJwtPayload | null {
   }
 }
 
-export function getSession(): StarSession | null {
+export function getAutoLoginConfig(): AutoLoginConfig | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(AUTO_LOGIN_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AutoLoginConfig>;
+    if (
+      typeof parsed.enabled === "boolean" &&
+      typeof parsed.retentionDays === "number" &&
+      typeof parsed.expiresAtMs === "number"
+    ) {
+      return {
+        enabled: parsed.enabled,
+        retentionDays: parsed.retentionDays,
+        expiresAtMs: parsed.expiresAtMs,
+      };
+    }
+  } catch {
+    // Ignore malformed storage
+  }
+  return null;
+}
+
+function writeSessionCookie(expiresAtMs: number | null, persistent: boolean): void {
+  if (typeof document === "undefined") return;
+  if (expiresAtMs === null) {
+    document.cookie = `${SESSION_EXP_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+    return;
+  }
+  if (persistent) {
+    const maxAgeSec = Math.max(1, Math.floor((expiresAtMs - Date.now()) / 1000));
+    document.cookie = `${SESSION_EXP_COOKIE}=${expiresAtMs}; Path=/; Max-Age=${maxAgeSec}; SameSite=Lax`;
+  } else {
+    document.cookie = `${SESSION_EXP_COOKIE}=${expiresAtMs}; Path=/; SameSite=Lax`;
+  }
+}
+
+export function getSession(nowMs = Date.now()): StarSession | null {
   if (typeof window === "undefined") return null;
   const token = window.localStorage.getItem(TOKEN_KEY);
   if (!token) return null;
   const payload = decodeJwtPayload(token);
   if (!payload) return null;
-  if (payload.exp * 1000 < Date.now()) {
+  if (payload.exp * 1000 <= nowMs) {
     clearSession();
     return null;
   }
+
+  const autoCfg = getAutoLoginConfig();
+  if (autoCfg?.enabled) {
+    if (autoCfg.expiresAtMs <= nowMs) {
+      clearSession();
+      return null;
+    }
+  } else {
+    // Without auto-login, require active browser tab session
+    try {
+      const hasTabSession = window.sessionStorage.getItem(TAB_SESSION_KEY) === "1";
+      if (!hasTabSession) {
+        clearSession();
+        return null;
+      }
+    } catch {
+      // Ignore restricted sessionStorage
+    }
+  }
+
   return {
     token,
     payload,
@@ -105,19 +177,55 @@ export function getSession(): StarSession | null {
   };
 }
 
-export function setSessionToken(token: string): StarSession | null {
+export function setSessionToken(token: string, options: SetSessionOptions = {}): StarSession | null {
   const payload = decodeJwtPayload(token);
   if (!payload) return null;
+  const nowMs = options.nowMs ?? Date.now();
+  const autoLogin = options.autoLogin === true;
+  const retentionDays = Math.max(1, Math.min(30, options.retentionDays ?? 7));
+  const jwtExpMs = payload.exp * 1000;
+  const expiresAtMs = autoLogin
+    ? Math.min(jwtExpMs, nowMs + retentionDays * 86_400_000)
+    : jwtExpMs;
+
   window.localStorage.setItem(TOKEN_KEY, token);
+  if (autoLogin) {
+    window.localStorage.setItem(
+      AUTO_LOGIN_KEY,
+      JSON.stringify({ enabled: true, retentionDays, expiresAtMs } satisfies AutoLoginConfig),
+    );
+    try {
+      window.sessionStorage.setItem(TAB_SESSION_KEY, "1");
+    } catch {
+      // Ignore
+    }
+    writeSessionCookie(expiresAtMs, true);
+  } else {
+    window.localStorage.removeItem(AUTO_LOGIN_KEY);
+    try {
+      window.sessionStorage.setItem(TAB_SESSION_KEY, "1");
+    } catch {
+      // Ignore
+    }
+    writeSessionCookie(expiresAtMs, false);
+  }
+
   dispatchSessionChanged();
   return { token, payload, isAdmin: payload.platform_operator === true };
 }
 
 export function clearSession(): void {
   if (typeof window === "undefined") return;
-  if (window.localStorage.getItem(TOKEN_KEY) === null) return;
+  const hadToken = window.localStorage.getItem(TOKEN_KEY) !== null;
   window.localStorage.removeItem(TOKEN_KEY);
-  dispatchSessionChanged();
+  window.localStorage.removeItem(AUTO_LOGIN_KEY);
+  try {
+    window.sessionStorage.removeItem(TAB_SESSION_KEY);
+  } catch {
+    // Ignore
+  }
+  writeSessionCookie(null, false);
+  if (hadToken) dispatchSessionChanged();
 }
 
 /** 后端同源调用 (next.config.js rewrites /api/v1/* → 本地 8081; Vercel 上后端不可达时 502, UI 优雅降级)。 */

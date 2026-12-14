@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=48dcca1c5b1dcb950d0489a0454d650c0df0d55feedf3a4e6d0541ec3d869c89
+@cypher schema=1 source_sha256=7109f08d1dc8dc943d63b4fc2b313446b9b05c8f6f60aebe826cc15f80863b77
 MERGE (self:File {path:"frontend/src/app/page.tsx"})
 @endcypher
 */
@@ -26,8 +26,16 @@ MERGE (self:File {path:"frontend/src/app/page.tsx"})
 // before any HTML is generated.
 // =====================================================================
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { SESSION_EXP_COOKIE } from "@/lib/auth";
 
-export default function RootPage(): never {
-  redirect("/inbox");
+export const dynamic = "force-dynamic";
+
+export default async function RootPage(): Promise<never> {
+  const cookieStore = await cookies();
+  const rawExp = cookieStore.get(SESSION_EXP_COOKIE)?.value;
+  const expMs = rawExp ? Number(rawExp) : NaN;
+  const authed = Number.isFinite(expMs) && expMs > Date.now();
+  redirect(authed ? "/inbox" : "/login");
 }
