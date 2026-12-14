@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=d780ce26b480a7e28603315af88336704633ec4737f426f9c3a3329eabe905eb
+@cypher schema=1 source_sha256=ca9649634555248563fe6aa229074dfefe10ebb432653461b10fbccf9f1b6d6d
 MERGE (self:File {path:"frontend/src/app/canvas/[id]/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/canvas/[id]/page.tsx::CanvasDetailPage",kind:"component"})
 MERGE (canvasView:Symbol {id:"frontend/src/components/CanvasView.tsx::CanvasView",kind:"component"})
@@ -55,7 +55,7 @@ MERGE (page)-[:CALLS]->(createCanvasLocal)
 // =====================================================================
 
 import { Suspense, use, useCallback, useEffect, useMemo, useState } from "react";
-import { GitBranch, Network, Plus } from "lucide-react";
+import { GitBranch, Network, Plus, X } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { CanvasView } from "@/components/CanvasView";
 import { RelationshipView } from "@/app/(app)/agent-relationships/view/RelationshipView";
@@ -63,6 +63,8 @@ import { AgentViewPage } from "@/components/agent-view/AgentViewPage";
 import { WorkflowBuilder } from "@/components/agent-workflow/WorkflowBuilder";
 import { GitCanvas } from "../components/GitCanvas";
 import { LangGraphCanvas } from "@/components/canvas/LangGraphCanvas";
+import { IpaSkillWorkflowBoard } from "@/components/ipa-skills/IpaSkillWorkflowBoard";
+import { CanvasGameOverlay } from "@/components/canvas-game/CanvasGameOverlay";
 import { CanvasScopeSelector, type CanvasScope } from "@/components/canvas/CanvasScopeSelector";
 import { useNavStore } from "@/lib/nav/navStore";
 import { createCanvasLocal, resolveCanvasSource } from "@/lib/canvas-entry";
@@ -82,7 +84,10 @@ import {
 import { GroupApiError } from "@/lib/group/worktreeGroupApi";
 import type { CanvasElementKind, CanvasEntityRef } from "@/types/ids";
 
-const CANVAS_SUB_TABS = ["画布", "Agent 画布", "关系图", "流程", "Git 画布"] as const;
+const CANVAS_SUB_TABS = ["画布", "Agent 画布", "关系图", "流程", "IPA", "游戏化", "Git 画布"] as const;
+const OPTIONAL_CANVAS_TABS = ["验证", "BI", "Plugins"] as const;
+type OptionalCanvasTab = typeof OPTIONAL_CANVAS_TABS[number];
+type AnyCanvasTab = typeof CANVAS_SUB_TABS[number] | OptionalCanvasTab;
 
 // =====================================================================
 // 本页新文案 (i18n key 待父代理合并时补 dictionary/zh-CN/en/ja;
@@ -156,8 +161,10 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
   const i18n = useContext(I18nContext);
   const uiLang = uiLangOf(i18n?.language);
   const text = UI_TEXT[uiLang === "zh-CN" ? "zh" : uiLang];
-  const [activeTab, setActiveTab] = useState<typeof CANVAS_SUB_TABS[number]>("画布");
+  const [activeTab, setActiveTab] = useState<AnyCanvasTab>("画布");
   const [flowMode, setFlowMode] = useState<"langgraph" | "automation">("langgraph");
+  const [optionalTabs, setOptionalTabs] = useState<OptionalCanvasTab[]>([]);
+  const [addTabMenuOpen, setAddTabMenuOpen] = useState(false);
 
   // ?tab= 深链 (per 2026-11-15 Agent 中心并入: /agent-view → ?tab=agent)
   useEffect(() => {
@@ -165,12 +172,14 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
     const params = new URLSearchParams(window.location.search);
     const tab = params.get("tab");
     const mode = params.get("mode");
-    const map: Record<string, typeof CANVAS_SUB_TABS[number]> = {
+    const map: Record<string, AnyCanvasTab> = {
       board: "画布",
       langgraph: "流程",
       agent: "Agent 画布",
       relation: "关系图",
       flow: "流程",
+      ipa: "IPA",
+      game: "游戏化",
       git: "Git 画布",
     };
     if (tab && map[tab]) setActiveTab(map[tab]);
@@ -784,6 +793,65 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
           </div>
         );
       }
+      case "IPA": {
+        const activeWt = worktrees.find((w) => w.id === selectedWorktreeId);
+        return (
+          <div className="h-full overflow-y-auto p-4" data-testid="canvas-tab-ipa">
+            <IpaSkillWorkflowBoard
+              projectId={activeWt?.project_id ?? projects[0]?.id ?? "prj-001"}
+              tenantId={relationTenantId ?? "ten-001"}
+              selectedWorktreeId={selectedWorktreeId ?? undefined}
+              selectedBranch={activeWt?.branch}
+              onOpenTaskCard={(workItemId) => {
+                if (typeof window !== "undefined") {
+                  window.location.assign(`/work-item/${workItemId}`);
+                }
+              }}
+            />
+          </div>
+        );
+      }
+      case "游戏化": {
+        const seeds = (workItems ?? []).slice(0, 6).map((item, idx) => ({
+          id: item.id,
+          x: 160 + (idx % 3) * 260,
+          y: 140 + Math.floor(idx / 3) * 180,
+          kind: "work_item" as const,
+          difficulty: item.priority === "p0" ? 3 : item.priority === "p1" ? 2 : 1,
+        }));
+        return (
+          <div className="relative h-full overflow-hidden bg-bg" data-testid="canvas-tab-game">
+            <CanvasGameOverlay
+              seeds={seeds}
+              enabled
+              onExit={() => setActiveTab("画布")}
+            />
+          </div>
+        );
+      }
+      case "验证":
+      case "BI":
+      case "Plugins": {
+        const targetRoute =
+          activeTab === "验证" ? "/review" : activeTab === "BI" ? "/analytics" : "/settings?tab=plugins";
+        return (
+          <div
+            data-testid={`canvas-tab-optional-${activeTab}`}
+            className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"
+          >
+            <p className="text-sm font-semibold text-ink">{activeTab} · 扩展画布视图</p>
+            <p className="max-w-md text-xs text-ink-dim">
+              当前处于 Worktree/Lane 作用域上下文；实时数据受对应模块授权与后端服务约束。
+            </p>
+            <a
+              href={targetRoute}
+              className="rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/20"
+            >
+              前往完整 {activeTab} 页面
+            </a>
+          </div>
+        );
+      }
       case "Git 画布":
         return (
           <div className="h-full overflow-hidden" data-testid="canvas-tab-git">
@@ -871,7 +939,7 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
       )}
 
       {/* 无限画布标签切换 (无三选一, 直接呈现) */}
-      <div className="flex items-center gap-1 border-b border-line bg-bg-card px-3" data-testid="canvas-merged-tabs">
+      <div className="relative flex flex-wrap items-center gap-1 border-b border-line bg-bg-card px-3" data-testid="canvas-merged-tabs">
         {CANVAS_SUB_TABS.map((tab) => (
           <button
             key={tab}
@@ -887,6 +955,70 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
             {tab}
           </button>
         ))}
+        {optionalTabs.map((tab) => (
+          <span key={tab} className="inline-flex items-center -mb-px">
+            <button
+              type="button"
+              onClick={() => setActiveTab(tab)}
+              data-testid={`canvas-merged-tab-${tab}`}
+              className={`px-2.5 py-2 text-sm border-b-2 transition-colors ${
+                activeTab === tab
+                  ? "border-accent text-accent font-semibold"
+                  : "border-transparent text-ink-dim hover:text-ink"
+              }`}
+            >
+              {tab}
+            </button>
+            <button
+              type="button"
+              aria-label={`关闭 ${tab}`}
+              onClick={() => {
+                setOptionalTabs((prev) => prev.filter((t) => t !== tab));
+                if (activeTab === tab) setActiveTab("画布");
+              }}
+              className="p-0.5 text-ink-mute hover:text-ink"
+            >
+              <X size={11} />
+            </button>
+          </span>
+        ))}
+        <div className="relative ml-1">
+          <button
+            type="button"
+            data-testid="canvas-tab-add"
+            aria-label="添加可选页签"
+            onClick={() => setAddTabMenuOpen((v) => !v)}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-line bg-bg-soft text-ink-dim hover:border-accent hover:text-accent"
+          >
+            <Plus size={13} />
+          </button>
+          {addTabMenuOpen && (
+            <div
+              data-testid="canvas-tab-add-menu"
+              className="absolute left-0 top-9 z-30 w-40 rounded-lg border border-line bg-bg-card p-1 shadow-lg"
+            >
+              {OPTIONAL_CANVAS_TABS.map((opt) => {
+                const added = optionalTabs.includes(opt);
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    data-testid={`canvas-tab-add-option-${opt}`}
+                    onClick={() => {
+                      if (!added) setOptionalTabs((prev) => [...prev, opt]);
+                      setActiveTab(opt);
+                      setAddTabMenuOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs text-ink hover:bg-bg-soft"
+                  >
+                    <span>{opt}</span>
+                    <span className="text-[10px] text-ink-mute">{added ? "已打开" : "添加"}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       <main className="flex-1 overflow-hidden" key={canvasReloadKey}>

@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=9ae8fb8c4c2934aa65c6d0d71070c8e3b2901dfdd30fa50b4b6cd6a1fd25c886
+@cypher schema=1 source_sha256=1b9a061cd7164bb932c73997a7d99822fd1205cd0a459f5e1483d675cc1f8278
 MERGE (self:File {path:"frontend/src/app/(app)/analytics/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/analytics/page.tsx::AnalyticsPage",kind:"component"})
 MERGE (self)-[:DEFINES]->(page)
@@ -358,18 +358,17 @@ function AnalyticsPageInner() {
   const charts = useMemo(() => buildAnalyticsData(sprints, scopedWorkItems), [sprints, scopedWorkItems]);
 
   const kpiData = useMemo(() => {
-    const hasWorkItems = scopedWorkItems.length > 0;
+    const connected = biScope.kind === "ready";
     const completed = scopedWorkItems.filter((w) => w.status === "done").length;
-    const hasAgents = agents.length > 0;
     const totalTokens = agents.reduce((sum, a) => sum + (a.token_usage?.total || 0), 0);
-    const avgTokens = hasAgents ? Math.round(totalTokens / agents.length / 1000) : 0;
+    const avgTokens = agents.length > 0 ? Math.round(totalTokens / agents.length / 1000) : 0;
     const ipaSkills = scopedWorkItems.filter((w) => w.ipa_skill_ids && w.ipa_skill_ids.length > 0).length;
-    const ipaCoverage = hasWorkItems ? Math.round((ipaSkills / scopedWorkItems.length) * 100) : 0;
+    const ipaCoverage = scopedWorkItems.length > 0 ? Math.round((ipaSkills / scopedWorkItems.length) * 100) : 0;
     return [
       {
         label: "完成任务",
-        value: hasWorkItems ? `${completed} / ${scopedWorkItems.length}` : "—",
-        badge: hasWorkItems ? "本地估算" : "未接入",
+        value: connected && scopedWorkItems.length > 0 ? `${completed} / ${scopedWorkItems.length}` : "—",
+        badge: connected && scopedWorkItems.length > 0 ? "已接入" : "未接入",
         icon: CheckCircle2,
       },
       {
@@ -380,14 +379,14 @@ function AnalyticsPageInner() {
       },
       {
         label: "Agent 运行时长",
-        value: hasAgents ? `${avgTokens}K tokens 平均` : "—",
-        badge: hasAgents ? "本地估算" : "未接入",
+        value: connected && agents.length > 0 ? `${avgTokens}K tokens 平均` : "—",
+        badge: connected && agents.length > 0 ? "已接入" : "未接入",
         icon: Cpu,
       },
       {
         label: "IPA 技能覆盖",
-        value: hasWorkItems ? `${ipaCoverage}%` : "—",
-        badge: hasWorkItems ? "本地估算" : "未接入",
+        value: connected && scopedWorkItems.length > 0 ? `${ipaCoverage}%` : "—",
+        badge: connected && scopedWorkItems.length > 0 ? "已接入" : "未接入",
         icon: FileText,
       },
       {
