@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=f669dcaf1cd6d9cc584108115612a06cd8bb80db8af02e0fe31a41119cbda639
+@cypher schema=1 source_sha256=68e0a5e411717d214d90b323f18941eb17677e1c9024c9cc279e151a752c0271
 MERGE (self:File {path:"frontend/src/lib/i18n/zh-CN.ts"})
 MERGE (dictionary:File {path:"frontend/src/lib/i18n/dictionary.ts"})
 MERGE (self)-[:IMPORTS]->(dictionary)
@@ -952,6 +952,11 @@ export const zhCN: Dictionary = {
   inbox: {
     global: "全局",
     categoryAll: "全部",
+    categoryUnread: "未读",
+    categoryMentionUnavailable: "@我（未接入）",
+    categoryMentionHint: "未接入：@我 提及通知来源尚未接通",
+    categoryAuditUnavailable: "审计（未接入）",
+    categoryAuditHint: "未接入：审计类别通知来源尚未接通",
     categoryReview: "评审请求",
     categoryComment: "评论",
     categoryNotice: "通知",

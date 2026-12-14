@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=d407d65a78c185561abebb7fb9e981677d6b771cc553ec441086f8f5e313d96e
+@cypher schema=1 source_sha256=836da38de26d9e07146b4f12e5763d29876725d0e76e28db3809860b752219bf
 MERGE (self:File {path:"frontend/src/app/(app)/__tests__/panels.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/app/(app)/__tests__/panels.test.tsx::U4 minimal panels",kind:"suite"})
 MERGE (self)-[:DEFINES]->(suite)
@@ -107,15 +107,19 @@ describe("U4 minimal panels — render smoke", () => {
     expect(screen.getByTestId("agents-comms-placeholder")).toBeInTheDocument();
   });
 
-  it("renders /analytics without error (per 2026-11-14 参考 UI: 3 子 tab + KPI + IPA 阶段进度)", () => {
+  it("renders /analytics without error (per star-branch-workspace Analytics.dc.html: 6 KPI + IPA 阶段进度 + 待接入图表/排行)", () => {
     renderWithI18n(<AnalyticsPage />);
-    // 4 KPI 卡片 (真实 store 数据驱动)
+    // 6 KPI 卡片 (含 2 张待接入指标槽, 无伪造趋势百分比)
     expect(screen.getByTestId("analytics-kpi-0")).toBeInTheDocument();
     expect(screen.getByTestId("analytics-kpi-3")).toBeInTheDocument();
+    expect(screen.getByTestId("analytics-kpi-4")).toHaveTextContent("待接入指标 1");
+    expect(screen.getByTestId("analytics-kpi-5")).toHaveTextContent("待接入指标 2");
     expect(screen.getByText("完成任务")).toBeInTheDocument();
     expect(screen.getByText("IPA 技能覆盖")).toBeInTheDocument();
-    // IPA 阶段进度条 (P2 → P6.2)
+    // IPA 阶段进度条 + 待接入图表 1/2 + 待接入排行表
     expect(screen.getByTestId("analytics-ipa-phases")).toBeInTheDocument();
+    expect(screen.getByTestId("analytics-pending-charts")).toBeInTheDocument();
+    expect(screen.getByTestId("analytics-pending-ranking")).toHaveTextContent("待接入排行");
     expect(screen.getByText("需求定义")).toBeInTheDocument();
     expect(screen.getByText("集成测试")).toBeInTheDocument();
   });
@@ -138,6 +142,9 @@ describe("U4 minimal panels — render smoke", () => {
     expect(screen.getByTestId("settings-nav-profile")).toBeInTheDocument();
     expect(screen.getByTestId("settings-nav-mcp")).toBeInTheDocument();
     expect(screen.getByTestId("settings-nav-dev-mode")).toBeInTheDocument();
+    // AGENTS.md + Sitemap.dc.html: Hooks 位于高级设置，不作为普通设置树节点
+    expect(screen.queryByTestId("settings-nav-hooks")).not.toBeInTheDocument();
+    expect(screen.getByTestId("settings-nav-advanced")).toHaveAttribute("href", "/settings/advanced/hooks");
     // 默认面板 = MCP 服务器 (mockup 主区)
     expect(screen.getByTestId("mcp-servers-panel")).toBeInTheDocument();
     // MCP 服务器卡片 (官方目录)

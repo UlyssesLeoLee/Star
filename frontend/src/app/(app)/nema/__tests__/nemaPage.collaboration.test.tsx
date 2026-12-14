@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=1d1fa60d6ceb1d90a88ec951d11a1bf19a638ff58ff0cfca9b91e69eb115e3c4
+@cypher schema=1 source_sha256=5d6074a66357b64f54118609b6182256a9c15754992a45476758e261b58d87b1
 MERGE (self:File {path:"frontend/src/app/(app)/nema/__tests__/nemaPage.collaboration.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/app/(app)/nema/__tests__/nemaPage.collaboration.test.tsx::nema_page_collaboration",kind:"suite"})
 MERGE (page:File {path:"frontend/src/app/(app)/nema/page.tsx"})
@@ -18,7 +18,7 @@ MERGE (suite)-[:TESTS]->(register)
 //   - 编辑者状态绝不显示"正在编辑" (无真实 presence 源)
 // =====================================================================
 import { describe, it, expect, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import NemaPage from "../page";
 import { I18nProvider } from "@/lib/i18n";
@@ -67,5 +67,23 @@ describe("nema 页面共同编辑区块", () => {
     expect(screen.getByTestId("nema-remove-editor-alice")).toBeInTheDocument();
     expect(screen.getByTestId("nema-add-editor")).toBeInTheDocument();
     expect(screen.getByTestId("nema-edit-trail")).toBeInTheDocument();
+  });
+
+  it("右侧 3-Tab 协作面板可切换且未接入按钮保持禁用", async () => {
+    renderPage();
+    expect(screen.getByTestId("nema-side-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("nema-side-panel-groups")).toBeInTheDocument();
+    expect(screen.getByTestId("nema-side-invite-agent")).toBeDisabled();
+    expect(screen.getByTestId("nema-advance-merge")).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("nema-side-tab-merge"));
+    expect(screen.getByTestId("nema-side-panel-merge")).toBeInTheDocument();
+    expect(screen.getByTestId("nema-merge-pick-a1")).toBeDisabled();
+    expect(screen.getByTestId("nema-merge-pick-a2")).toBeDisabled();
+    expect(screen.getByTestId("nema-merge-manual")).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("nema-side-tab-verify"));
+    expect(screen.getByTestId("nema-side-panel-verify")).toBeInTheDocument();
+    expect(screen.getByTestId("nema-verify-certificate-note").textContent).toContain("签发验收证书未接入");
   });
 });

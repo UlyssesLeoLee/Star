@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=f6db98c4313b4243ae0177af771bc8a1c063fc7bcd4427c344379a1b4ffa22e5
+@cypher schema=1 source_sha256=9818bf20b742561207b0ebe38c62c0ff36061b7aa7123378c326767ee927397e
 MERGE (self:File {path:"frontend/src/app/canvas/[id]/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/canvas/[id]/page.tsx::CanvasDetailPage",kind:"component"})
 MERGE (canvasView:Symbol {id:"frontend/src/components/CanvasView.tsx::CanvasView",kind:"component"})
@@ -62,6 +62,7 @@ import { RelationshipView } from "@/app/(app)/agent-relationships/view/Relations
 import { AgentViewPage } from "@/components/agent-view/AgentViewPage";
 import { WorkflowBuilder } from "@/components/agent-workflow/WorkflowBuilder";
 import { GitCanvas } from "../components/GitCanvas";
+import { LangGraphCanvas } from "@/components/canvas/LangGraphCanvas";
 import { CanvasScopeSelector, type CanvasScope } from "@/components/canvas/CanvasScopeSelector";
 import { useNavStore } from "@/lib/nav/navStore";
 import { createCanvasLocal, resolveCanvasSource } from "@/lib/canvas-entry";
@@ -81,7 +82,7 @@ import {
 import { GroupApiError } from "@/lib/group/worktreeGroupApi";
 import type { CanvasElementKind, CanvasEntityRef } from "@/types/ids";
 
-const CANVAS_SUB_TABS = ["画布", "Agent 画布", "关系图", "流程", "Git 画布"] as const;
+const CANVAS_SUB_TABS = ["画布", "LangGraph", "Agent 画布", "关系图", "流程", "Git 画布"] as const;
 
 // =====================================================================
 // 本页新文案 (i18n key 待父代理合并时补 dictionary/zh-CN/en/ja;
@@ -163,6 +164,7 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
     const tab = new URLSearchParams(window.location.search).get("tab");
     const map: Record<string, typeof CANVAS_SUB_TABS[number]> = {
       board: "画布",
+      langgraph: "LangGraph",
       agent: "Agent 画布",
       relation: "关系图",
       flow: "流程",
@@ -174,6 +176,7 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
   const canvasElements = useStore((s) => s.canvasElements);
   const canvasConnectors = useStore((s) => s.canvasConnectors);
   const workItems = useStore((s) => s.workItems);
+  const agentSessions = useStore((s) => s.agentSessions) ?? [];
   const worktrees = useStore((s) => s.worktrees);
   const projects = useStore((s) => s.projects);
   const lanes = useStore((s) => s.lanes);
@@ -682,6 +685,30 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
       case "画布":
         // 无限画布核心: group 模式接授权真源, local 模式 store 通道降级
         return renderWhiteboard();
+      case "LangGraph": {
+        const activeWt = worktrees.find((w) => w.id === selectedWorktreeId);
+        const scopedItems = (workItems ?? [])
+          .filter((w) => !selectedWorktreeId || !w.worktree_id || w.worktree_id === selectedWorktreeId)
+          .map((w) => ({ id: w.id, title: w.title, status: w.status }));
+        const scopedAgents = agentSessions.map((a) => ({
+          id: a.id,
+          name: a.name,
+          status: a.status,
+        }));
+        return (
+          <div className="h-full overflow-hidden" data-testid="canvas-tab-langgraph">
+            <LangGraphCanvas
+              context={{
+                worktreeId: selectedWorktreeId,
+                laneId: selectedLaneId,
+                branch: activeWt?.branch ?? null,
+              }}
+              workItems={scopedItems}
+              agentSessions={scopedAgents}
+            />
+          </div>
+        );
+      }
       case "Agent 画布":
         return (
           <div className="h-full overflow-hidden" data-testid="canvas-tab-agent-canvas">

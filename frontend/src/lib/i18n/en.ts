@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=687159308470569a6f716c02fb0870a3fe86bf1763318daa217ec1a8e8d5d830
+@cypher schema=1 source_sha256=5d7198288224284e52b8340a64ac33499fc97709ed1e1c7b46b94597e4a3eeed
 MERGE (self:File {path:"frontend/src/lib/i18n/en.ts"})
 MERGE (dictionary:File {path:"frontend/src/lib/i18n/dictionary.ts"})
 MERGE (self)-[:IMPORTS]->(dictionary)
@@ -937,6 +937,11 @@ export const en: Dictionary = {
   inbox: {
     global: "Global",
     categoryAll: "All",
+    categoryUnread: "Unread",
+    categoryMentionUnavailable: "@Me (Not connected)",
+    categoryMentionHint: "Not connected: @mention notification source is not wired yet",
+    categoryAuditUnavailable: "Audit (Not connected)",
+    categoryAuditHint: "Not connected: audit notification source is not wired yet",
     categoryReview: "Review requests",
     categoryComment: "Comments",
     categoryNotice: "Notices",

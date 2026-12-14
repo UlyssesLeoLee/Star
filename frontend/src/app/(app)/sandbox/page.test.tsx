@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=2ad49629687c22a8f14a385606736f4d6fbf779b9a0eb0e150db6898339c34c5
+@cypher schema=1 source_sha256=75582c92b05589126a5e79c90adec50d1e9aaed48516d7676712255748d4cb6b
 MERGE (self:File {path:"frontend/src/app/(app)/sandbox/page.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/app/(app)/sandbox/page.test.tsx::SandboxPage modal bounds",kind:"test_suite"})
 MERGE (appMainTest:Symbol {id:"frontend/src/app/(app)/sandbox/page.test.tsx::portals_attach_dialog_into_app_main",kind:"test"})
@@ -80,5 +80,37 @@ describe("SandboxPage attach dialog bounds", () => {
 
     expect(await screen.findByTestId("sandbox-attached-list")).toHaveTextContent("host-01");
     expect(screen.getByTestId("sandbox-attach-done")).toBeInTheDocument();
+  });
+
+  it("switches selected host, renders all 5 sandbox tabs, and disables unconnected host controls", () => {
+    render(<SandboxPage />);
+
+    // 默认选中 star-k3s-1，未接入的宿主控制按钮均显式禁用
+    expect(screen.getByTestId("sandbox-current-name")).toHaveTextContent("star-k3s-1");
+    expect(screen.getByTestId("sandbox-new")).toBeDisabled();
+    expect(screen.getByTestId("sandbox-action-snapshot")).toBeDisabled();
+
+    // 切换左侧主机 → 右侧标题与健康状态联动
+    fireEvent.click(screen.getByTestId("sandbox-res-star-k3s-2"));
+    expect(screen.getByTestId("sandbox-current-name")).toHaveTextContent("star-k3s-2");
+    expect(screen.getByTestId("sandbox-current-health")).toHaveTextContent("已停止");
+
+    // 代码进入方式 3 选 1
+    fireEvent.click(screen.getByTestId("sandbox-bridge-bridge"));
+    expect(screen.getByTestId("sandbox-bridge-note")).toHaveTextContent("只同步选定路径");
+
+    // 概览 / 终端 / Docker / 观测 四个此前缺失的页签全部渲染且诚实标注预览或未接入
+    fireEvent.click(screen.getByTestId("sandbox-tab-概览"));
+    expect(screen.getByTestId("sandbox-panel-overview")).toHaveTextContent("虚拟机（Multipass）");
+
+    fireEvent.click(screen.getByTestId("sandbox-tab-终端"));
+    expect(screen.getByTestId("sandbox-panel-terminal")).toHaveTextContent("未接入：无真实测试输出");
+
+    fireEvent.click(screen.getByTestId("sandbox-tab-Docker"));
+    expect(screen.getByTestId("sandbox-panel-docker")).toHaveTextContent("star-api-rest");
+    expect(screen.getByTestId("sandbox-run-container")).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("sandbox-tab-观测"));
+    expect(screen.getByTestId("sandbox-panel-observe")).toHaveTextContent("CPU 使用");
   });
 });

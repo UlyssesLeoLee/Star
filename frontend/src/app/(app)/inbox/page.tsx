@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=b719edd45a006c4cea8a56d33ade3702cc8d839d2ef89c21e486642ce1e76731
+@cypher schema=1 source_sha256=ea61a5457dc4543fbbfdcf66d1c43fd157933715b3f68c6ef221558ef757a2aa
 MERGE (self:File {path:"frontend/src/app/(app)/inbox/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/inbox/page.tsx::InboxPage",kind:"component"})
 MERGE (notifApi:File {path:"frontend/src/lib/notifications/notificationsApi.ts"})
@@ -100,16 +100,17 @@ import {
 } from "@/components/status/StatusNotice";
 import { useTranslation } from "@/lib/i18n";
 
-type Category = "all" | "review" | "comment" | "notice";
-const CATEGORY_IDS = ["all", "review", "comment", "notice"] as const;
+type Category = "all" | "unread" | "mention" | "audit" | "comment" | "notice";
+type ItemBadgeKind = "review" | "comment" | "notice";
+const CATEGORY_IDS = ["all", "unread", "mention", "audit", "comment", "notice"] as const;
 
 const TYPE_TO_CATEGORY: Record<string, Category> = {
   all: "all",
-  review: "review",
+  unread: "unread",
+  review: "all",
   comment: "comment",
   notice: "notice",
   feedback: "notice",
-  audit: "notice",
   context: "notice",
   search: "all",
   chat: "all",
@@ -121,8 +122,8 @@ function resolveInitialCategory(): Category {
   return TYPE_TO_CATEGORY[typeParam] ?? "all";
 }
 
-// 分类映射: 优先按 kind 特征词, 兜底按 subject/body 文本 (沿用旧 mockup 归类规则)
-function categoryOf(n: Notification): Exclude<Category, "all"> {
+// 列表单条徽标映射: 优先按 kind 特征词, 兜底按 subject/body 文本
+function categoryOf(n: Notification): ItemBadgeKind {
   const text = `${n.kind} ${n.subject} ${n.body}`;
   if (/review|评审|PR\b/i.test(text)) return "review";
   if (/comment|评论/i.test(text)) return "comment";
@@ -292,8 +293,11 @@ export default function InboxPage() {
     }
   };
 
-  const categoryLabel = (cat: Category): string => {
+  const categoryLabel = (cat: Category | ItemBadgeKind): string => {
     switch (cat) {
+      case "unread": return t.inbox.categoryUnread;
+      case "mention": return t.inbox.categoryMentionUnavailable;
+      case "audit": return t.inbox.categoryAuditUnavailable;
       case "review": return t.inbox.categoryReview;
       case "comment": return t.inbox.categoryComment;
       case "notice": return t.inbox.categoryNotice;
@@ -301,9 +305,17 @@ export default function InboxPage() {
     }
   };
 
+  const categoryUnavailableReason = (cat: Category): string | null => {
+    if (cat === "mention") return t.inbox.categoryMentionHint;
+    if (cat === "audit") return t.inbox.categoryAuditHint;
+    return null;
+  };
+
   const visible = activeCategory === "all"
     ? notifs
-    : notifs.filter((n) => categoryOf(n) === activeCategory);
+    : activeCategory === "unread"
+      ? notifs.filter((n) => !n.read)
+      : notifs.filter((n) => categoryOf(n) === activeCategory);
   const unread = notifs.filter((n) => !n.read).length;
   const selected = notifs.find((n) => n.id === selectedId) ?? visible[0] ?? null;
 
@@ -356,25 +368,45 @@ export default function InboxPage() {
         </div>
       </header>
 
-      {/* 分类 tabs */}
-      <div data-testid="inbox-categories" className="border-b border-line bg-bg-card px-3 py-1 flex items-center gap-1.5">
-        {CATEGORY_IDS.map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            onClick={() => setActiveCategory(cat)}
-            data-testid={`inbox-category-${cat}`}
-            data-active={activeCategory === cat ? "true" : "false"}
-            className={clsx(
-              "ui-3d-tab px-3 py-2 text-sm border-b-2 -mb-px transition-all",
-              activeCategory === cat
-                ? "border-accent text-accent font-semibold"
-                : "border-transparent text-ink-dim hover:text-ink",
-            )}
-          >
-            {categoryLabel(cat)}
-          </button>
-        ))}
+      {/* 分类 tabs (对齐新版 Inbox.dc.html: 未读 · @我 · 审计 · 评论 · 通知 + 全部重置) */}
+      <div
+        role="tablist"
+        aria-label={t.pageTitles["/inbox"].title}
+        data-testid="inbox-categories"
+        className="border-b border-line bg-bg-card px-3 py-1 flex items-center gap-1.5 flex-wrap"
+      >
+        {CATEGORY_IDS.map((cat) => {
+          const unavailableHint = categoryUnavailableReason(cat);
+          const isUnavailable = unavailableHint !== null;
+          const isActive = activeCategory === cat;
+          return (
+            <button
+              key={cat}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              aria-disabled={isUnavailable}
+              disabled={isUnavailable}
+              title={unavailableHint ?? undefined}
+              onClick={() => {
+                if (isUnavailable) return;
+                setActiveCategory((prev) => (cat !== "all" && prev === cat ? "all" : cat));
+              }}
+              data-testid={`inbox-category-${cat}`}
+              data-active={isActive ? "true" : "false"}
+              className={clsx(
+                "ui-3d-tab px-3 py-2 text-sm border-b-2 -mb-px transition-all",
+                isUnavailable
+                  ? "border-transparent text-ink-mute opacity-60 cursor-not-allowed"
+                  : isActive
+                    ? "border-accent text-accent font-semibold"
+                    : "border-transparent text-ink-dim hover:text-ink",
+              )}
+            >
+              {categoryLabel(cat)}
+            </button>
+          );
+        })}
       </div>
 
       {loadState === "ready" && writeUnconfirmed && (

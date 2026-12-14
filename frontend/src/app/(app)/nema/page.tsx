@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=237b390b0c482698e888a0682cc4893e5ae7b330db4e598c297345f5a3f16661
+@cypher schema=1 source_sha256=84bda2648f471d96800a9deef59fbfef2a14a3ec156aecb57e2015063299ec7a
 MERGE (self:File {path:"frontend/src/app/(app)/nema/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/nema/page.tsx::NemaPage",kind:"component"})
 MERGE (load_profiles:Symbol {id:"frontend/src/app/(app)/nema/page.tsx::loadInterpreterProfiles",kind:"effect"})
@@ -138,6 +138,7 @@ export default function NemaPage() {
   const [newEditorName, setNewEditorName] = useState("");
   const [editTrail, setEditTrail] = useState<NemaEditTraceEntry[] | null>(null);
   const [collaborationError, setCollaborationError] = useState<string | null>(null);
+  const [sideTab, setSideTab] = useState<"groups" | "merge" | "verify">("groups");
 
   useEffect(() => {
     let active = true;
@@ -695,18 +696,190 @@ export default function NemaPage() {
         </section>
 
         {/* 操作按钮 */}
-        <div className="flex items-center gap-2">
-          <button type="button" data-testid="nema-advance-merge" className="btn-primary cel-btn-3d !min-h-[36px] text-xs !px-3.5 !py-2 flex items-center gap-1.5">
-            <Send size={12} /> 推进到 ③ 语义合并
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled
+            title="Nema 多 Agent 语义合并流转尚未接入后端"
+            data-testid="nema-advance-merge"
+            className="btn-primary cel-btn-3d !min-h-[36px] text-xs !px-3.5 !py-2 flex items-center gap-1.5 opacity-60 cursor-not-allowed"
+          >
+            <Send size={12} /> 推进到 ③ 语义合并 · 未接入
           </button>
-          <button type="button" className="btn cel-btn-3d !min-h-[36px] text-xs !px-3.5 !py-2 flex items-center gap-1.5">
-            <UserPlus size={12} /> 邀请 Agent 加入
+          <button
+            type="button"
+            disabled
+            title="Agent 协作邀请尚未接入后端"
+            data-testid="nema-invite-agent"
+            className="btn cel-btn-3d !min-h-[36px] text-xs !px-3.5 !py-2 flex items-center gap-1.5 opacity-60 cursor-not-allowed"
+          >
+            <UserPlus size={12} /> 邀请 Agent 加入 · 未接入
           </button>
-          <button type="button" className="btn cel-btn-3d !min-h-[36px] text-xs !px-3.5 !py-2 flex items-center gap-1.5">
-            <Terminal size={12} /> 在 CLI 中打开
+          <button
+            type="button"
+            disabled
+            title="CLI 直接打开尚未接入"
+            data-testid="nema-open-cli"
+            className="btn cel-btn-3d !min-h-[36px] text-xs !px-3.5 !py-2 flex items-center gap-1.5 opacity-60 cursor-not-allowed"
+          >
+            <Terminal size={12} /> 在 CLI 中打开 · 未接入
           </button>
         </div>
       </main>
+
+      {/* ============ 右: 3-Tab 协作面板 (per Docs.dc.html) ============ */}
+      <aside
+        data-testid="nema-side-panel"
+        aria-label="协作"
+        className="w-80 shrink-0 border-l border-line bg-bg-card flex flex-col overflow-hidden"
+      >
+        <div role="tablist" aria-label="协作视图" className="flex border-b border-line px-2 pt-2 gap-1">
+          {(
+            [
+              { id: "groups", label: "协作组" },
+              { id: "merge", label: "合并" },
+              { id: "verify", label: "验证" },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={sideTab === tab.id}
+              data-testid={`nema-side-tab-${tab.id}`}
+              onClick={() => setSideTab(tab.id)}
+              className={clsx(
+                "flex-1 text-xs py-2 px-2 rounded-t-lg border-b-2 transition-colors",
+                sideTab === tab.id
+                  ? "border-accent text-accent font-semibold bg-accent/5"
+                  : "border-transparent text-ink-dim hover:text-ink",
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs">
+          {sideTab === "groups" && (
+            <div data-testid="nema-side-panel-groups" className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-ink">协作组（示例）</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-bg border border-line text-ink-mute">预览</span>
+              </div>
+              <div className="rounded-lg border border-line bg-bg p-2.5 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-ink">
+                  <span>组 A · 主路径实现</span>
+                  <span className="text-ink-mute font-mono">3 成员</span>
+                </div>
+                <ul className="space-y-1 text-[11px] text-ink-dim">
+                  <li className="flex items-center justify-between">
+                    <span>Agent A1</span>
+                    <span className="text-ink-mute">示例</span>
+                  </li>
+                  <li className="flex items-center justify-between">
+                    <span>Agent A2</span>
+                    <span className="text-ink-mute">示例</span>
+                  </li>
+                  <li className="flex items-center justify-between">
+                    <span>林</span>
+                    <span className="text-ink-mute">示例</span>
+                  </li>
+                </ul>
+              </div>
+              <div className="rounded-lg border border-line bg-bg p-2.5 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-ink">
+                  <span>组 B · 边界测试</span>
+                  <span className="text-ink-mute font-mono">1 成员</span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-ink-dim">
+                  <span>Agent B1</span>
+                  <span className="text-ink-mute">未开始</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled
+                title="Agent 协作邀请尚未接入后端"
+                data-testid="nema-side-invite-agent"
+                className="w-full btn cel-btn-3d !min-h-[32px] text-xs opacity-60 cursor-not-allowed flex items-center justify-center gap-1.5"
+              >
+                <UserPlus size={12} /> 邀请 Agent 加入 · 未接入
+              </button>
+            </div>
+          )}
+
+          {sideTab === "merge" && (
+            <div data-testid="nema-side-panel-merge" className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-ink">语义合并候选（示例）</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-bg border border-line text-ink-mute">预览</span>
+              </div>
+              <div className="rounded-lg border border-line bg-bg p-2.5 space-y-1.5">
+                <div className="text-[11px] font-mono text-ink-dim">src/graph/bfs.rs · 候选对比</div>
+                <div className="text-[11px] text-ink-mute">
+                  A1：显式 path stack 判回边；A2：三色状态数组（待真实语义合并内核接入后可比对）
+                </div>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  disabled
+                  title="语义合并执行尚未接入后端"
+                  data-testid="nema-merge-pick-a1"
+                  className="btn cel-btn-3d !min-h-[32px] text-xs opacity-60 cursor-not-allowed"
+                >
+                  采用 A1 · 未接入
+                </button>
+                <button
+                  type="button"
+                  disabled
+                  title="语义合并执行尚未接入后端"
+                  data-testid="nema-merge-pick-a2"
+                  className="btn cel-btn-3d !min-h-[32px] text-xs opacity-60 cursor-not-allowed"
+                >
+                  采用 A2 · 未接入
+                </button>
+                <button
+                  type="button"
+                  disabled
+                  title="手动语义合并尚未接入后端"
+                  data-testid="nema-merge-manual"
+                  className="btn cel-btn-3d !min-h-[32px] text-xs opacity-60 cursor-not-allowed"
+                >
+                  手动合并 · 未接入
+                </button>
+              </div>
+            </div>
+          )}
+
+          {sideTab === "verify" && (
+            <div data-testid="nema-side-panel-verify" className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-ink">验证检查清单（示例）</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-bg border border-line text-ink-mute">预览</span>
+              </div>
+              <ul className="space-y-1.5 rounded-lg border border-line bg-bg p-2.5 text-[11px]">
+                <li className="flex items-center justify-between text-ink-dim">
+                  <span>语法校验（.nema strict v2）</span>
+                  <span className="text-ink-mute">预览</span>
+                </li>
+                <li className="flex items-center justify-between text-ink-dim">
+                  <span>单元测试门禁</span>
+                  <span className="text-ink-mute">未接入</span>
+                </li>
+                <li className="flex items-center justify-between text-ink-dim">
+                  <span>安全扫描</span>
+                  <span className="text-ink-mute">未接入</span>
+                </li>
+              </ul>
+              <p className="text-[11px] text-ink-mute" data-testid="nema-verify-certificate-note">
+                签发验收证书未接入，需后端独立验证流水线与签名服务就绪后启用。
+              </p>
+            </div>
+          )}
+        </div>
+      </aside>
     </div>
   );
 }

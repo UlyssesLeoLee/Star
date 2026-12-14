@@ -1,11 +1,8 @@
 /*
-@cypher schema=1 source_sha256=4456bb2b5d92161aefd32693f91b878d8523d22921cb8a7443c385bbad2a4879
+@cypher schema=1 source_sha256=7540877da111db7fa8640affdbac864f28a33647cc779070640150954fefa759
 MERGE (self:File {path:"frontend/src/app/(app)/settings/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/settings/page.tsx::SettingsPage",kind:"component"})
-MERGE (hooksSettingsPanel:Symbol {id:"frontend/src/components/settings/HooksSettingsPanel.tsx::HooksSettingsPanel",kind:"component"})
 MERGE (self)-[:DEFINES]->(page)
-MERGE (self)-[:IMPORTS]->(hooksSettingsPanel)
-MERGE (page)-[:CALLS]->(hooksSettingsPanel)
 MERGE (advancedEntry:Symbol {id:"frontend/src/app/(app)/settings/page.tsx::advanced_settings_nav_entry",kind:"component"})
 MERGE (self)-[:DEFINES]->(advancedEntry)
 @endcypher
@@ -49,7 +46,6 @@ import { IdentityPanel, ProfilePanel, PermissionPanel, TenantPanel } from "@/com
 import { IntegrationPanels } from "@/components/settings/IntegrationPanels";
 import { ModDirectory } from "@/components/settings/ModDirectory";
 import { MemorySettingsPanel } from "@/components/settings/MemorySettingsPanel";
-import { HooksSettingsPanel } from "@/components/settings/HooksSettingsPanel";
 import { McpSettingsPanel } from "@/components/settings/McpSettingsPanel";
 import { SkillsSettingsPanel } from "@/components/settings/SkillsSettingsPanel";
 import { StoragePanel } from "@/components/storage/StoragePanel";
@@ -101,8 +97,7 @@ const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
       { id: "mcp", label: "MCP 服务器", icon: <Server size={13} />, href: "" },
       { id: "skills", label: "Skills", icon: <Sparkles size={13} />, href: "" },
       { id: "plugins", label: "Plugins", icon: <Plug size={13} />, href: "" },
-      { id: "hooks", label: "Hooks", icon: <Plug size={13} />, href: "" },
-      { id: "advanced", label: "高级设置", icon: <SlidersHorizontal size={13} />, href: "/settings/advanced/hooks", direct: true },
+      { id: "advanced", label: "高级设置（含 Hooks）", icon: <SlidersHorizontal size={13} />, href: "/settings/advanced/hooks", direct: true },
       { id: "instructions", label: "指令配置", icon: <MessageSquareText size={13} />, href: "/settings/instructions/system-prompts", direct: true },
     ],
   },
@@ -185,18 +180,29 @@ const LEGACY_TAB_MAP: Record<string, { id: string; label: string }> = {
 function SettingsInner() {
   // 深链 ?tab= (client-only 解析; 不用 useSearchParams — dev 下双份 DOM)
   const [rawTab, setRawTab] = useState("");
+  const [navSearch, setNavSearch] = useState("");
+  const [devModePreview, setDevModePreview] = useState(false);
   useEffect(() => {
     if (typeof window === "undefined") return;
     setRawTab(new URLSearchParams(window.location.search).get("tab") ?? "");
   }, []);
   const resolved = LEGACY_TAB_MAP[rawTab] ?? { id: "mcp", label: "MCP 服务器" };
   const activeId = resolved.id;
+  const query = navSearch.trim().toLowerCase();
+  const filteredGroups = query
+    ? NAV_GROUPS.map((g) => ({
+        ...g,
+        items: g.items.filter(
+          (item) => item.label.toLowerCase().includes(query) || item.id.toLowerCase().includes(query),
+        ),
+      })).filter((g) => g.items.length > 0)
+    : NAV_GROUPS;
 
   return (
     <div data-testid="settings-page" className="flex h-full bg-bg">
       {/* 左导航 */}
       <aside data-testid="settings-nav" className="w-64 shrink-0 border-r border-line bg-bg-card overflow-y-auto p-3 space-y-4">
-        {NAV_GROUPS.map((g) => (
+        {filteredGroups.map((g) => (
           <div key={g.group}>
             <div className="text-[10px] font-mono uppercase tracking-wider text-ink-mute mb-1.5 px-1">{g.group}</div>
             <ul className="space-y-0.5">
@@ -223,17 +229,42 @@ function SettingsInner() {
       {/* 主区 */}
       <main className="flex-1 min-w-0 overflow-y-auto p-5">
         <div className="max-w-3xl space-y-4">
-          <div className="flex items-center gap-2 text-xs text-ink-mute">
+          <div className="flex items-center gap-2 text-xs text-ink-mute flex-wrap">
             <span className="font-semibold text-ink-dim">设置</span>
             <span>›</span>
             <span>{resolved.label}</span>
+            {devModePreview && (
+              <span className="rounded border border-warn/40 bg-warn/10 px-1.5 py-0.5 text-[10px] font-semibold text-warn">
+                开发者模式（界面预览）
+              </span>
+            )}
             <div className="flex-1" />
-            <button type="button" data-testid="settings-dev-mode-toggle" className="flex items-center gap-1 text-ink-dim hover:text-accent">
+            <button
+              type="button"
+              aria-pressed={devModePreview}
+              onClick={() => setDevModePreview((v) => !v)}
+              data-testid="settings-dev-mode-toggle"
+              className={clsx(
+                "flex items-center gap-1 px-2 py-1 rounded border transition-colors",
+                devModePreview
+                  ? "border-accent bg-accent/10 text-accent"
+                  : "border-transparent text-ink-dim hover:text-accent",
+              )}
+            >
               <Code2 size={12} /> 开发者模式
             </button>
-            <button type="button" className="flex items-center gap-1 text-ink-dim hover:text-accent">
-              <Search size={12} /> 搜索设置
-            </button>
+            <label className="flex items-center gap-1 rounded-lg border border-line bg-bg-soft px-2 py-1 text-ink-dim">
+              <Search size={12} />
+              <input
+                type="search"
+                value={navSearch}
+                onChange={(e) => setNavSearch(e.target.value)}
+                aria-label="搜索设置"
+                placeholder="搜索设置"
+                data-testid="settings-search-input"
+                className="w-32 bg-transparent text-xs text-ink focus:outline-none"
+              />
+            </label>
           </div>
 
           {(activeId === "hooks" || activeId === "mcp" || activeId === "skills" || activeId === "plugins") && (
@@ -268,7 +299,11 @@ function SettingsInner() {
           ) : activeId === "storage" ? (
             <StoragePanel />
           ) : activeId === "hooks" ? (
-            <HooksSettingsPanel />
+            <StubPanel
+              id="hooks"
+              label="Hooks 策略"
+              realHref="/settings/advanced/hooks"
+            />
           ) : activeId === "skills" ? (
             <SkillsSettingsPanel />
           ) : activeId === "scm" || activeId === "automation" || activeId === "webhooks" ||

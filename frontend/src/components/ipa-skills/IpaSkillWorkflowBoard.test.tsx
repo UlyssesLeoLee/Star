@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=9f2d5e404d630d5ca51a6c3b1011329159ff8fb1ddac2b512dfe15a0b74b7520
+@cypher schema=1 source_sha256=df3e1edb3ecb813b68c2b60905702f5e7f5c7bf40139524e4d9ac13b68923b7b
 MERGE (self:File {path:"frontend/src/components/ipa-skills/IpaSkillWorkflowBoard.test.tsx"})
 MERGE (allSkills:Symbol {id:"frontend/src/components/ipa-skills/IpaSkillWorkflowBoard.test.tsx::renders_all_catalog_skill_slots",kind:"test"})
 MERGE (phases:Symbol {id:"frontend/src/components/ipa-skills/IpaSkillWorkflowBoard.test.tsx::renders_phase_columns_with_counts",kind:"test"})
@@ -193,5 +193,31 @@ describe("IpaSkillWorkflowBoard — 项目界面 IPA 技能工作流拆分", () 
     );
     expect(screen.getByTestId("waterfall-board-title")).toHaveTextContent("ウォーターフォールフロー");
     expect(screen.getByText(/全工程/)).toBeInTheDocument();
+  });
+
+  it("supports filtering by linked cards and cross-cutting PX columns", () => {
+    const linkedSkill = IPA_SKILL_CATALOG[0];
+    const unlinkedSkill = IPA_SKILL_CATALOG[1];
+    useStore.getState().addWorkItem({
+      tenant_id: "ten-001",
+      project_id: "prj-001",
+      title: "FilteredLinkedTask",
+      kind: "task",
+      status: "todo",
+      priority: "p2",
+      reporter_id: "usr-001",
+      ipa_skill_ids: [linkedSkill.id],
+    });
+
+    renderWithI18n(<IpaSkillWorkflowBoard {...PROPS} />);
+    expect(screen.getByTestId("ipa-phase-column-PX-MG")).toBeInTheDocument();
+    expect(screen.getByTestId(`ipa-skill-slot-${unlinkedSkill.id}`)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("ipa-filter-show-cross"));
+    expect(screen.queryByTestId("ipa-phase-column-PX-MG")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("ipa-filter-only-cards"));
+    expect(screen.getByTestId(`ipa-skill-slot-${linkedSkill.id}`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`ipa-skill-slot-${unlinkedSkill.id}`)).toBeNull();
   });
 });

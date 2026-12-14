@@ -1,0 +1,105 @@
+{
+  "artboards": [
+    {
+      "file": "Sitemap.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "0 · 页面合并图"
+    },
+    {
+      "file": "Canvas.dc.html",
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "2 · Branch 工作区 · 统一画布",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "TasksIpa.dc.html",
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "1b · 任务 · IPA 看板",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Docs.dc.html",
+      "x": 6080,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "2b · 协同（文件即任务 · 多人多 Agent）",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Inbox.dc.html",
+      "x": 0,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "3 · 收件箱",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Analytics.dc.html",
+      "x": 3040,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "5 · 分析",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Settings.dc.html",
+      "x": 4560,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "6 · 设置",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Ops.dc.html",
+      "x": 6080,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "7 · 运维控制台（仅管理员）",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Sandbox.dc.html",
+      "x": 7600,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "2c · 沙盒",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Prototype.dc.html",
+      "x": 9120,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "2d · 原型",
+      "expand": "fill",
+      "is_interactive": true
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  }
+}

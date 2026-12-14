@@ -1,6 +1,6 @@
 // =====================================================================
 /*
-@cypher schema=1 source_sha256=8e8f6925ac205835f4f3daf2fec4cf580f3ac0a482defce59cbd0ca6586074d7
+@cypher schema=1 source_sha256=bbee14530f30bed7751d25c53ede2e2033bbd7f2a1fb07bca2cf6f3d03e8aa85
 MERGE (self:File {path:"frontend/src/lib/i18n/dictionary.ts"})
 MERGE (category:Type {id:"frontend/src/lib/i18n/dictionary.ts::CategoryDef",kind:"interface"})
 MERGE (module:Type {id:"frontend/src/lib/i18n/dictionary.ts::ModuleI18n",kind:"interface"})
@@ -827,6 +827,11 @@ export interface Dictionary {
   inbox: {
     global: string;                 // 面包屑 "全局"
     categoryAll: string;            // "全部"
+    categoryUnread: string;         // "未读"
+    categoryMentionUnavailable: string; // "@我（未接入）"
+    categoryMentionHint: string;
+    categoryAuditUnavailable: string;   // "审计（未接入）"
+    categoryAuditHint: string;
     categoryReview: string;         // "评审请求"
     categoryComment: string;        // "评论"
     categoryNotice: string;         // "通知"

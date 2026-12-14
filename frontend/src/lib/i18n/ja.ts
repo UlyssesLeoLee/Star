@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=99e7f1ef86e86fa95788247e3d2d0276d725096a47f8a3af36d3a04789fea9d1
+@cypher schema=1 source_sha256=7e816eef2adc8ba0d6fada754bc9b4077f92b9f5d83406fa2ef070e28f0985c1
 MERGE (self:File {path:"frontend/src/lib/i18n/ja.ts"})
 MERGE (dictionary:File {path:"frontend/src/lib/i18n/dictionary.ts"})
 MERGE (self)-[:IMPORTS]->(dictionary)
@@ -938,6 +938,11 @@ export const ja: Dictionary = {
   inbox: {
     global: "グローバル",
     categoryAll: "すべて",
+    categoryUnread: "未読",
+    categoryMentionUnavailable: "@自分（未接続）",
+    categoryMentionHint: "未接続：@メンション通知ソースは未接続です",
+    categoryAuditUnavailable: "監査（未接続）",
+    categoryAuditHint: "未接続：監査カテゴリ通知ソースは未接続です",
     categoryReview: "レビュー依頼",
     categoryComment: "コメント",
     categoryNotice: "通知",

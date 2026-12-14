@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=2a591ca0d01e6a556b7529f1dbb26c952d356ec5283a091c6e73ca4125f50dac
+@cypher schema=1 source_sha256=626a3e657e8108e5a1bc83ae414992c2e7d543ccad6a01decb8af1629f7a67e6
 MERGE (self:File {path:"frontend/src/components/ipa-skills/IpaSkillWorkflowBoard.tsx"})
 MERGE (board:Function {name:"IpaSkillWorkflowBoard", language:"typescript", visibility:"public"})
 MERGE (slot:Function {name:"IpaSkillSlot", language:"typescript", visibility:"private"})
@@ -254,6 +254,8 @@ export function IpaSkillWorkflowBoard({
   const navWorktreeId = useNavStore((s) => s.selectedWorktreeId);
   const navBranch = useNavStore((s) => s.selectedBranch);
   const gitBindings = useGitBindings();
+  const [onlyCards, setOnlyCards] = useState(false);
+  const [showCross, setShowCross] = useState(true);
 
   const effectiveWorktreeId = selectedWorktreeIdProp ?? navWorktreeId;
   const effectiveBranch = selectedBranchProp ?? navBranch;
@@ -334,6 +336,17 @@ export function IpaSkillWorkflowBoard({
 
   const humanGated = IPA_SKILL_CATALOG.filter((s) => s.hasHumanGate).length;
   const linkedWorkItems = workItems.filter((w) => (w.ipa_skill_ids?.length ?? 0) > 0);
+  const linkedSkillIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of linkedWorkItems) {
+      for (const id of item.ipa_skill_ids ?? []) ids.add(id);
+    }
+    return ids;
+  }, [linkedWorkItems]);
+  const visibleColumns = useMemo(
+    () => (showCross ? IPA_PHASE_COLUMNS : IPA_PHASE_COLUMNS.filter((col) => !col.phase.startsWith("PX-"))),
+    [showCross],
+  );
 
   const handleModalSubmit = async (payload: WaterfallTaskCreateSubmitPayload) => {
     const executionModeLabel = payload.processWithAi
@@ -433,6 +446,34 @@ export function IpaSkillWorkflowBoard({
         <span className="flex items-center gap-1">
           <FileText size={10} /> {t.ipaSkills.everySkillIsTaskCard}
         </span>
+        <div className="ml-auto flex items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="ipa-filter-only-cards"
+            aria-pressed={onlyCards}
+            onClick={() => setOnlyCards((v) => !v)}
+            className={`px-2 py-0.5 rounded border transition-colors ${
+              onlyCards
+                ? "border-accent bg-accent/15 text-accent font-semibold"
+                : "border-line bg-bg-soft/40 text-ink-dim hover:text-ink"
+            }`}
+          >
+            只看已建卡
+          </button>
+          <button
+            type="button"
+            data-testid="ipa-filter-show-cross"
+            aria-pressed={showCross}
+            onClick={() => setShowCross((v) => !v)}
+            className={`px-2 py-0.5 rounded border transition-colors ${
+              showCross
+                ? "border-accent bg-accent/15 text-accent font-semibold"
+                : "border-line bg-bg-soft/40 text-ink-dim hover:text-ink"
+            }`}
+          >
+            显示横断工程
+          </button>
+        </div>
       </div>
 
       {/* Directory warning or active indicator */}
@@ -501,19 +542,25 @@ export function IpaSkillWorkflowBoard({
       )}
 
       <div className="flex gap-3 overflow-x-auto pb-3" data-testid="ipa-phase-board">
-        {IPA_PHASE_COLUMNS.map((col) => (
-          <PhaseColumn
-            key={col.phase}
-            phase={col.phase}
-            ja={col.ja}
-            zh={col.zh}
-            skills={byPhase.get(col.phase) ?? []}
-            selectedId={selectedId}
-            onSelect={setSelectedId}
-            onRequestCreateTask={setCreatingSkill}
-            onOpenTaskCard={onOpenTaskCard}
-          />
-        ))}
+        {visibleColumns.map((col) => {
+          const phaseSkills = byPhase.get(col.phase) ?? [];
+          const filteredSkills = onlyCards
+            ? phaseSkills.filter((skill) => linkedSkillIds.has(skill.id))
+            : phaseSkills;
+          return (
+            <PhaseColumn
+              key={col.phase}
+              phase={col.phase}
+              ja={col.ja}
+              zh={col.zh}
+              skills={filteredSkills}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              onRequestCreateTask={setCreatingSkill}
+              onOpenTaskCard={onOpenTaskCard}
+            />
+          );
+        })}
       </div>
 
       <div className="text-[10px] font-mono text-ink-mute flex items-center gap-2">

@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=dca14120da8ff59736598cf88de4839c837f155e8dc1922d9168bae98ae07023
+@cypher schema=1 source_sha256=c5b2281bf1a95c2962604d83cc0806e3b45cdc64a611e1ecf41729e501328c8e
 MERGE (self:File {path:"frontend/src/app/(app)/analytics/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/analytics/page.tsx::AnalyticsPage",kind:"component"})
 MERGE (self)-[:DEFINES]->(page)
@@ -13,7 +13,7 @@ MERGE (self)-[:DEFINES]->(page)
 
 import { useEffect, useState, useMemo } from "react";
 import { useStore } from "@/lib/store";
-import { CheckCircle2, TrendingUp, Cpu, AlertTriangle, FileText, ListChecks, RefreshCw } from "lucide-react";
+import { CheckCircle2, TrendingUp, Cpu, AlertTriangle, FileText, ListChecks, RefreshCw, BarChart3 } from "lucide-react";
 import { useTranslation } from "@/lib/i18n";
 import { buildAnalyticsData } from "./chartData";
 import {
@@ -335,32 +335,76 @@ export default function AnalyticsPage() {
 function AnalyticsPageInner() {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<AnalyticsTab>("概览");
+  const [selectedProjectName, setSelectedProjectName] = useState<string>("Physis / GVPE");
+  const [selectedWindow, setSelectedWindow] = useState<string>("近 14 天");
   const biScope = useBiAnalyticsScope();
   const biStatus = scopeStatusLabel(biScope);
 
   const workItems = useStore((s) => s.workItems);
   const agents = useStore((s) => s.agentSessions);
   const sprints = useStore((s) => s.sprints);
-  const board = useStore((s) => s.board);
-  const identities = useStore((s) => s.identities);
+  const projects = useStore((s) => s.projects);
 
-  const charts = useMemo(() => buildAnalyticsData(sprints, workItems), [sprints, workItems]);
+  const projectOptions = useMemo(() => {
+    const names = projects.map((p) => p.name).filter(Boolean);
+    return names.length > 0 ? names : ["Physis / GVPE", "StarGate Dashboard", "Mobile Companion"];
+  }, [projects]);
+
+  const activeProject = projects.find((p) => p.name === selectedProjectName);
+  const scopedWorkItems = useMemo(
+    () => (activeProject ? workItems.filter((w) => w.project_id === activeProject.id) : workItems),
+    [activeProject, workItems],
+  );
+
+  const charts = useMemo(() => buildAnalyticsData(sprints, scopedWorkItems), [sprints, scopedWorkItems]);
 
   const kpiData = useMemo(() => {
-    const completed = workItems.filter((w) => w.status === "done").length;
-    const total = workItems.length || 1;
-    const completionRate = Math.round((completed / total) * 100);
+    const hasWorkItems = scopedWorkItems.length > 0;
+    const completed = scopedWorkItems.filter((w) => w.status === "done").length;
+    const hasAgents = agents.length > 0;
     const totalTokens = agents.reduce((sum, a) => sum + (a.token_usage?.total || 0), 0);
-    const avgTokens = agents.length > 0 ? Math.round(totalTokens / agents.length / 1000) : 0;
-    const ipaSkills = workItems.filter((w) => w.ipa_skill_ids && w.ipa_skill_ids.length > 0).length;
-    const ipaCoverage = workItems.length > 0 ? Math.round((ipaSkills / workItems.length) * 100) : 0;
+    const avgTokens = hasAgents ? Math.round(totalTokens / agents.length / 1000) : 0;
+    const ipaSkills = scopedWorkItems.filter((w) => w.ipa_skill_ids && w.ipa_skill_ids.length > 0).length;
+    const ipaCoverage = hasWorkItems ? Math.round((ipaSkills / scopedWorkItems.length) * 100) : 0;
     return [
-      { label: "完成任务", value: `${completed} / ${total}`, icon: CheckCircle2, trend: "+12%", trendUp: true, progress: completionRate },
-      { label: "验证通过率", value: `${completionRate}%`, icon: TrendingUp, trend: "+5%", trendUp: true, progress: completionRate },
-      { label: "Agent 运行时长", value: `${avgTokens}K tokens 平均`, icon: Cpu, trend: "-3%", trendUp: false, progress: Math.min(100, avgTokens) },
-      { label: "IPA 技能覆盖", value: `${ipaCoverage}%`, icon: FileText, trend: "+8%", trendUp: true, progress: ipaCoverage },
+      {
+        label: "完成任务",
+        value: hasWorkItems ? `${completed} / ${scopedWorkItems.length}` : "—",
+        badge: hasWorkItems ? "本地估算" : "未接入",
+        icon: CheckCircle2,
+      },
+      {
+        label: "验证通过率",
+        value: "—",
+        badge: "未接入",
+        icon: TrendingUp,
+      },
+      {
+        label: "Agent 运行时长",
+        value: hasAgents ? `${avgTokens}K tokens 平均` : "—",
+        badge: hasAgents ? "本地估算" : "未接入",
+        icon: Cpu,
+      },
+      {
+        label: "IPA 技能覆盖",
+        value: hasWorkItems ? `${ipaCoverage}%` : "—",
+        badge: hasWorkItems ? "本地估算" : "未接入",
+        icon: FileText,
+      },
+      {
+        label: "待接入指标 1",
+        value: "—",
+        badge: "未接入",
+        icon: BarChart3,
+      },
+      {
+        label: "待接入指标 2",
+        value: "—",
+        badge: "未接入",
+        icon: BarChart3,
+      },
     ];
-  }, [workItems, agents]);
+  }, [scopedWorkItems, agents]);
 
   const preview = (
     <p className="mb-2 flex items-center gap-1.5 rounded-lg border border-warn/40 bg-warn/10 px-3 py-1.5 text-[10px] text-warn">
@@ -407,15 +451,27 @@ function AnalyticsPageInner() {
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <select className="text-xs px-2 py-1.5 rounded border border-line bg-bg-soft text-ink" aria-label="项目">
-            <option>Physis / GVPE</option>
-            <option>StarGate Dashboard</option>
-            <option>Mobile Companion</option>
+          <select
+            value={selectedProjectName}
+            onChange={(e) => setSelectedProjectName(e.target.value)}
+            className="text-xs px-2 py-1.5 rounded border border-line bg-bg-soft text-ink"
+            aria-label="项目"
+          >
+            {projectOptions.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
           </select>
-          <select className="text-xs px-2 py-1.5 rounded border border-line bg-bg-soft text-ink" aria-label="时间范围">
-            <option>近 14 天</option>
-            <option>近 30 天</option>
-            <option>本季度</option>
+          <select
+            value={selectedWindow}
+            onChange={(e) => setSelectedWindow(e.target.value)}
+            className="text-xs px-2 py-1.5 rounded border border-line bg-bg-soft text-ink"
+            aria-label="时间范围"
+          >
+            <option value="近 14 天">近 14 天</option>
+            <option value="近 30 天">近 30 天</option>
+            <option value="本季度">本季度</option>
           </select>
         </div>
       </header>
@@ -455,17 +511,25 @@ function AnalyticsPageInner() {
               以下 KPI / 图表为本地估算 — 基于当前会话数据 (store 聚合), 非服务端 BI, 不可与授权数据核对。
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 [perspective:900px]">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 [perspective:900px]">
               {kpiData.map((kpi, i) => (
-                <CelCard3D key={i} data-testid={`analytics-kpi-${i}`} className="h-full" depthLayers>
+                <CelCard3D key={kpi.label} data-testid={`analytics-kpi-${i}`} className="h-full" depthLayers>
                   <div className="min-w-0 flex-1" style={{ transformStyle: "preserve-3d" }}>
-                    <div className="flex items-center gap-1.5" style={{ transform: "translateZ(1px)" }}>
-                      <kpi.icon size={14} className={i === 0 ? "text-ok" : i === 1 ? "text-accent" : i === 2 ? "text-info" : "text-warn"} />
+                    <div className="flex items-center gap-1.5 flex-wrap" style={{ transform: "translateZ(1px)" }}>
+                      <kpi.icon size={14} className={kpi.badge === "未接入" ? "text-ink-mute" : "text-accent"} />
                       <span className="text-xs font-mono font-bold uppercase tracking-wider text-ink-dim">{kpi.label}</span>
+                      <span
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                          kpi.badge === "未接入"
+                            ? "border-line bg-bg-soft text-ink-mute"
+                            : "border-warn/40 bg-warn/10 text-warn"
+                        }`}
+                      >
+                        {kpi.badge}
+                      </span>
                     </div>
                     <div className="mt-2 flex items-baseline gap-2" style={{ transform: "translateZ(2px)" }}>
                       <span className="text-2xl font-black font-mono text-ink">{kpi.value}</span>
-                      <span className={`text-xs font-mono font-bold ${kpi.trendUp ? "text-ok" : "text-err"}`}>{kpi.trend}</span>
                     </div>
                   </div>
                 </CelCard3D>
@@ -473,9 +537,14 @@ function AnalyticsPageInner() {
             </div>
 
             <section data-testid="analytics-ipa-phases" className="card">
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="text-sm font-black uppercase tracking-wider text-ink">IPA 阶段进度</h2>
-                <span className="anime-hud-tag">Branch: feat/relation-bfs</span>
+              <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+                <h2 className="text-sm font-black uppercase tracking-wider text-ink flex items-center gap-2">
+                  IPA 阶段进度
+                  <span className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                    预览
+                  </span>
+                </h2>
+                <span className="anime-hud-tag">Branch: feat/relation-bfs · 预览</span>
               </div>
               <div className="space-y-2">
                 {IPA_PHASES.map((phase) => {
@@ -496,53 +565,92 @@ function AnalyticsPageInner() {
               </div>
             </section>
 
+            {/* 新版 Analytics.dc.html: 双待接入图表槽 */}
+            <div data-testid="analytics-pending-charts" className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {["待接入图表 1", "待接入图表 2"].map((title, idx) => (
+                <section
+                  key={title}
+                  data-testid={`analytics-pending-chart-${idx + 1}`}
+                  className="bg-bg-card rounded-xl border border-line p-4"
+                >
+                  <h2 className="text-sm font-bold text-ink mb-3 flex items-center gap-2">
+                    {title}
+                    <span className="rounded border border-line bg-bg-soft px-1.5 py-0.5 text-[10px] font-medium text-ink-mute">
+                      未接入
+                    </span>
+                  </h2>
+                  <div className="h-40 rounded-lg border border-dashed border-line bg-bg-soft/40 flex items-center justify-center text-xs text-ink-mute">
+                    未接入
+                  </div>
+                </section>
+              ))}
+            </div>
+
+            {/* 新版 Analytics.dc.html: 待接入排行表 */}
+            <section data-testid="analytics-pending-ranking" className="bg-bg-card rounded-xl border border-line overflow-hidden">
+              <div className="px-4 py-3 border-b border-line flex items-center gap-2">
+                <h2 className="text-sm font-bold text-ink">待接入排行</h2>
+                <span className="rounded border border-line bg-bg-soft px-1.5 py-0.5 text-[10px] font-medium text-ink-mute">
+                  未接入
+                </span>
+              </div>
+              <div className="grid grid-cols-[64px_minmax(0,1fr)_minmax(0,1fr)_120px] gap-2.5 px-4 py-2.5 bg-bg-soft/60 text-xs text-ink-mute">
+                <span>排名</span>
+                <span>对象</span>
+                <span>指标</span>
+                <span>数值</span>
+              </div>
+              <div className="px-4 py-3 border-t border-line/60 text-xs text-ink-mute">未接入</div>
+            </section>
+
             <section data-testid="analytics-scope" className="bg-bg-card rounded-xl border border-line p-4">
-              <h2 className="text-sm font-bold text-ink mb-3">范围: Physis / GVPE</h2>
+              <h2 className="text-sm font-bold text-ink mb-3">范围: {selectedProjectName}</h2>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                 <div className="p-3 rounded-lg bg-bg-soft border border-line">
                   <span className="text-ink-dim">项目</span>
-                  <p className="font-mono text-ink mt-1">Physis / GVPE · StarGate Dashboard · Mobile Companion</p>
+                  <p className="font-mono text-ink mt-1">{selectedProjectName}</p>
                 </div>
                 <div className="p-3 rounded-lg bg-bg-soft border border-line">
                   <span className="text-ink-dim">时间范围</span>
-                  <p className="font-mono text-ink mt-1">近 14 天</p>
+                  <p className="font-mono text-ink mt-1">{selectedWindow}</p>
                 </div>
                 <div className="p-3 rounded-lg bg-bg-soft border border-line">
-                  <span className="text-ink-dim">当前 Branch</span>
+                  <span className="text-ink-dim">当前 Branch（预览）</span>
                   <p className="font-mono text-ink mt-1">feat/relation-bfs</p>
                 </div>
               </div>
             </section>
-                      </div>
-                    )}
+          </div>
+        )}
 
-                    {activeTab !== "概览" && activeTab !== "运维" && activeTab !== "审计日志" && (
-                      <div className="max-w-7xl mx-auto" data-testid={`analytics-chart-${activeTab}`}>
-                        {renderChart(activeTab)}
-                      </div>
-                    )}
+        {activeTab !== "概览" && activeTab !== "运维" && activeTab !== "审计日志" && (
+          <div className="max-w-7xl mx-auto" data-testid={`analytics-chart-${activeTab}`}>
+            {renderChart(activeTab)}
+          </div>
+        )}
 
-                    {activeTab === "运维" && (
+        {activeTab === "运维" && (
           <div className="space-y-4">
-            <section className="bg-bg-card rounded-xl border border-line p-4">
-              <h2 className="text-sm font-bold text-ink mb-3 flex items-center gap-2">运维指标 (对接 MetricsTab / LogAITab)
-                <span data-testid="analytics-ops-demo-badge" className="text-[10px] px-1.5 py-0.5 rounded border border-warn/40 bg-warn/10 text-warn">演示数据 — 未接入服务端指标</span>
-              </h2>
-              <p className="text-xs text-ink-dim">集成 /ops (运维控制台) 与 star-api-rest / canvas-engine 等服务指标</p>
-              <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-                {[
-                  { label: "API 可用性", value: "99.97%", color: "text-ok" },
-                  { label: "P95 延迟", value: "142ms", color: "text-info" },
-                  { label: "错误率", value: "0.03%", color: "text-ok" },
-                  { label: "事件积压", value: "12", color: "text-warn" },
-                ].map((m, i) => (
-                  <div key={i} className="p-3 rounded-lg bg-bg-soft border border-line">
-                    <span className="text-ink-dim">{m.label}</span>
-                    <p className={`font-mono text-ink ${m.color} mt-0.5`}>{m.value}</p>
-                  </div>
-                ))}
-              </div>
-            </section>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3" data-testid="analytics-ops-cards">
+              {[
+                { title: "集群", desc: "K3s local-a" },
+                { title: "指标", desc: "P95 延迟、错误率、队列深度" },
+                { title: "发布", desc: "金丝雀进度与回滚记录" },
+              ].map((card) => (
+                <section key={card.title} className="bg-bg-card rounded-xl border border-line p-4">
+                  <h2 className="text-sm font-bold text-ink mb-1.5 flex items-center gap-2">
+                    {card.title}
+                    <span
+                      data-testid={card.title === "指标" ? "analytics-ops-demo-badge" : undefined}
+                      className="text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg-soft text-ink-mute font-medium"
+                    >
+                      未接入
+                    </span>
+                  </h2>
+                  <p className="text-xs text-ink-dim">{card.desc}</p>
+                </section>
+              ))}
+            </div>
           </div>
         )}
 

@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=2791bfe5d4d41c6d7a97c507b992a4ce3ea025b87b734b5cace79212d87597b4
+@cypher schema=1 source_sha256=9f6b9d1c19710c1641d8c7639171454eb7eaba2e75cc72b555c525be7c11bb72
 MERGE (self:File {path:"frontend/src/app/(app)/inbox/__tests__/inbox.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/app/(app)/inbox/__tests__/inbox.test.tsx::inbox 真实通知 API",kind:"suite"})
 MERGE (page:File {path:"frontend/src/app/(app)/inbox/page.tsx"})
@@ -180,9 +180,22 @@ describe("inbox 真实通知 API", () => {
     expect(screen.queryByTestId("inbox-item-notif-1")).toBeNull();
     expect(screen.queryByTestId("inbox-item-notif-3")).toBeNull();
 
+    // 未读 tab 只显示 read=false 的 notif-1 / notif-3
+    fireEvent.click(screen.getByTestId("inbox-category-unread"));
+    expect(screen.getByTestId("inbox-item-notif-1")).toBeInTheDocument();
+    expect(screen.getByTestId("inbox-item-notif-3")).toBeInTheDocument();
+    expect(screen.queryByTestId("inbox-item-notif-2")).toBeNull();
+
+    // @我 / 审计 尚未接通后端分类来源 → 显式禁用并标注未接入
+    expect(screen.getByTestId("inbox-category-mention")).toBeDisabled();
+    expect(screen.getByTestId("inbox-category-mention")).toHaveTextContent("@我（未接入）");
+    expect(screen.getByTestId("inbox-category-audit")).toBeDisabled();
+    expect(screen.getByTestId("inbox-category-audit")).toHaveTextContent("审计（未接入）");
+
     // 全部 tab 恢复 3 条
     fireEvent.click(screen.getByTestId("inbox-category-all"));
     expect(screen.getByTestId("inbox-item-notif-1")).toBeInTheDocument();
+    expect(screen.getByTestId("inbox-item-notif-2")).toBeInTheDocument();
     expect(screen.getByTestId("inbox-item-notif-3")).toBeInTheDocument();
   });
 
