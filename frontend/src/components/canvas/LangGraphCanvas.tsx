@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=8b109daa8c42903072aa570d82cd84db901ad5c03175623750c3c5caa52b0fa6
+@cypher schema=1 source_sha256=bb4a1805ed2e0c29fd8d0ced00869f7fe47c7acb3efde835ba53891f4ec61fb2
 MERGE (self:File {path:"frontend/src/components/canvas/LangGraphCanvas.tsx"})
 MERGE (comp:Symbol {id:"frontend/src/components/canvas/LangGraphCanvas.tsx::LangGraphCanvas",kind:"component"})
 MERGE (model:File {path:"frontend/src/lib/langgraph/langGraphModel.ts"})
@@ -122,12 +122,6 @@ const KIND_META: Record<
     badgeBg: "#FEF2F2",
     badgeText: "#B91C1C",
   },
-  subgraph: {
-    label: "Subgraph",
-    border: "#0891B2",
-    badgeBg: "#ECFEFF",
-    badgeText: "#0E7490",
-  },
 };
 
 function computeEdgePath(
@@ -166,10 +160,6 @@ function nextUniqueNodeId(nodes: LangGraphNode[], kind: LangGraphNodeKind): stri
     seq += 1;
   }
   return `${kind}_${seq}`;
-}
-
-function storageKeyForContext(context?: LangGraphContextInput): string {
-  return `star.langgraph.v1.${context?.worktreeId || "default"}`;
 }
 
 function loadPersistedGraph(
@@ -494,6 +484,24 @@ export function LangGraphCanvas({
     }
   };
 
+  const [dragPreview, setDragPreview] = useState<{
+    nodeId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  const renderedGraph = useMemo<LangGraphDefinition>(() => {
+    if (!dragPreview) return graph;
+    return {
+      ...graph,
+      nodes: graph.nodes.map((n) =>
+        n.id === dragPreview.nodeId
+          ? { ...n, x: dragPreview.x, y: dragPreview.y }
+          : n,
+      ),
+    };
+  }, [graph, dragPreview]);
+
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag.kind) return;
@@ -504,16 +512,26 @@ export function LangGraphCanvas({
     } else if (drag.kind === "node" && drag.nodeId) {
       const worldX = Math.round(drag.startX + dx / viewport.zoom);
       const worldY = Math.round(drag.startY + dy / viewport.zoom);
-      mutateGraph((prev) => ({
-        ...prev,
-        nodes: prev.nodes.map((n) =>
-          n.id === drag.nodeId ? { ...n, x: worldX, y: worldY } : n,
-        ),
-      }));
+      setDragPreview({ nodeId: drag.nodeId, x: worldX, y: worldY });
     }
   };
 
   const handlePointerUp = () => {
+    const drag = dragRef.current;
+    if (
+      drag.kind === "node" &&
+      drag.nodeId &&
+      dragPreview &&
+      dragPreview.nodeId === drag.nodeId &&
+      (dragPreview.x !== drag.startX || dragPreview.y !== drag.startY)
+    ) {
+      const { nodeId, x, y } = dragPreview;
+      mutateGraph((prev) => ({
+        ...prev,
+        nodes: prev.nodes.map((n) => (n.id === nodeId ? { ...n, x, y } : n)),
+      }));
+    }
+    setDragPreview(null);
     dragRef.current.kind = null;
   };
 
@@ -567,7 +585,6 @@ export function LangGraphCanvas({
       tool: `Tool 节点 ${suffix}`,
       router: `条件路由 ${suffix}`,
       human_gate: `人工闸门 ${suffix}`,
-      subgraph: `子图 ${suffix}`,
     };
     const newNode: LangGraphNode = {
       id,
@@ -664,8 +681,8 @@ export function LangGraphCanvas({
   };
 
   const nodeById = useMemo(
-    () => new Map(graph.nodes.map((n) => [n.id, n] as const)),
-    [graph.nodes],
+    () => new Map(renderedGraph.nodes.map((n) => [n.id, n] as const)),
+    [renderedGraph.nodes],
   );
   const selectedNode = selectedNodeId ? nodeById.get(selectedNodeId) ?? null : null;
   const selectedEdge = selectedEdgeId
@@ -963,7 +980,7 @@ export function LangGraphCanvas({
             })}
 
             {/* 节点 */}
-            {graph.nodes.map((node) => {
+            {renderedGraph.nodes.map((node) => {
               const meta = KIND_META[node.kind];
               const isActive = activeCheckpoint?.activeNodeId === node.id;
               const isVisited = visitedNodeIds.has(node.id);

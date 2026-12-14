@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=c5b2281bf1a95c2962604d83cc0806e3b45cdc64a611e1ecf41729e501328c8e
+@cypher schema=1 source_sha256=9ae8fb8c4c2934aa65c6d0d71070c8e3b2901dfdd30fa50b4b6cd6a1fd25c886
 MERGE (self:File {path:"frontend/src/app/(app)/analytics/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/analytics/page.tsx::AnalyticsPage",kind:"component"})
 MERGE (self)-[:DEFINES]->(page)
@@ -335,7 +335,7 @@ export default function AnalyticsPage() {
 function AnalyticsPageInner() {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<AnalyticsTab>("概览");
-  const [selectedProjectName, setSelectedProjectName] = useState<string>("Physis / GVPE");
+  const [selectedProjectName, setSelectedProjectName] = useState<string>("");
   const [selectedWindow, setSelectedWindow] = useState<string>("近 14 天");
   const biScope = useBiAnalyticsScope();
   const biStatus = scopeStatusLabel(biScope);
@@ -346,8 +346,7 @@ function AnalyticsPageInner() {
   const projects = useStore((s) => s.projects);
 
   const projectOptions = useMemo(() => {
-    const names = projects.map((p) => p.name).filter(Boolean);
-    return names.length > 0 ? names : ["Physis / GVPE", "StarGate Dashboard", "Mobile Companion"];
+    return projects.map((p) => p.name).filter(Boolean);
   }, [projects]);
 
   const activeProject = projects.find((p) => p.name === selectedProjectName);
@@ -457,11 +456,15 @@ function AnalyticsPageInner() {
             className="text-xs px-2 py-1.5 rounded border border-line bg-bg-soft text-ink"
             aria-label="项目"
           >
-            {projectOptions.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
+            {projectOptions.length === 0 ? (
+              <option value="">暂无已授权项目</option>
+            ) : (
+              projectOptions.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))
+            )}
           </select>
           <select
             value={selectedWindow}

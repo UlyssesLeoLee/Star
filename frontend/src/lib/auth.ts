@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=1a98709e011e49a28588f9335a781be4d47ef950ac11d692171ce6ad4993e470
+@cypher schema=1 source_sha256=987de907a3c02cf3852dc466f28bc7dc0768458437fe5fb254c151ded5629573
 MERGE (self:File {path:"frontend/src/lib/auth.ts"})
 MERGE (decodeJwt:Symbol {id:"frontend/src/lib/auth.ts::decodeJwtPayload",kind:"function"})
 MERGE (getSession:Symbol {id:"frontend/src/lib/auth.ts::getSession",kind:"function"})
@@ -23,10 +23,12 @@ MERGE (clearSession)-[:CALLS]->(dispatchSessionChanged)
 // Google 登录客户端 (per 2026-11-11 用户发令)
 // 本地 JWT 存储 + claims 解码 (客户端只读解码, 验签由后端负责) + API 调用。
 
+import { SESSION_EXP_COOKIE } from "@/lib/authCookie";
+
 const TOKEN_KEY = "star.access_token";
 const AUTO_LOGIN_KEY = "star.auth.auto_login";
 const TAB_SESSION_KEY = "star.auth.tab_session";
-export const SESSION_EXP_COOKIE = "star_auth_exp";
+export { SESSION_EXP_COOKIE };
 const SESSION_CHANGED_EVENT = "star.auth.session.changed";
 
 export interface AutoLoginConfig {

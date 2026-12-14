@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=e66b723ec55a4acc0bb1cbd6839d14a5cc70562b4e9a82d2f4851b265c66ce1c
+@cypher schema=1 source_sha256=3a002d06a2d5a7b2f9e8eea018cce12de203d558223baa51b52b3e9bbd4ec56c
 MERGE (self:File {path:"frontend/src/lib/langgraph/langGraphSync.ts"})
 MERGE (commit:Symbol {id:"frontend/src/lib/langgraph/langGraphSync.ts::commitLangGraphRevision",kind:"function"})
 MERGE (lease:Symbol {id:"frontend/src/lib/langgraph/langGraphSync.ts::acquireLangGraphLease",kind:"function"})
@@ -81,12 +81,7 @@ export function commitLangGraphRevision(
   forceOverwrite = false,
 ): CommitRevisionResult {
   const current = readLangGraphRevision(storageKey);
-  if (
-    !forceOverwrite &&
-    current &&
-    current.version > baseVersion &&
-    current.actorId !== actorId
-  ) {
+  if (!forceOverwrite && current && current.version > baseVersion) {
     return { ok: false, conflict: current };
   }
 
@@ -115,7 +110,7 @@ export function acquireLangGraphLease(
   nowMs = Date.now(),
 ): AcquireLeaseResult {
   if (typeof window === "undefined") {
-    return { acquired: true, lease: { holderId, expiresAtMs: nowMs + ttlMs } };
+    return { acquired: false, holderId: "storage-unavailable", expiresAtMs: 0 };
   }
   try {
     const raw = window.localStorage.getItem(leaseKey);
@@ -138,7 +133,7 @@ export function acquireLangGraphLease(
     window.localStorage.setItem(leaseKey, JSON.stringify(lease));
     return { acquired: true, lease };
   } catch {
-    return { acquired: true, lease: { holderId, expiresAtMs: nowMs + ttlMs } };
+    return { acquired: false, holderId: "storage-unavailable", expiresAtMs: 0 };
   }
 }
 

@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=c86c4785927ee849dcefcb15b1f349379f324ba704052735bde73da6a65ca23b
+@cypher schema=1 source_sha256=8e058a0c983cd5f173ab16a1a2b57f135f601112fa2ae33b37ce9ffed24d5001
 MERGE (self:File {path:"frontend/src/components/auth/AuthGate.tsx"})
 MERGE (gate:Symbol {id:"frontend/src/components/auth/AuthGate.tsx::AuthGate",kind:"component"})
 MERGE (auth:File {path:"frontend/src/lib/auth.ts"})
@@ -19,15 +19,7 @@ import {
   subscribeToAuthSessionChanges,
   type StarSession,
 } from "@/lib/auth";
-
-const PUBLIC_PREFIXES = ["/login", "/invitations", "/offline"];
-
-export function isPublicClientPath(pathname: string | null): boolean {
-  if (!pathname) return false;
-  return PUBLIC_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
-}
+import { isPublicAuthPath } from "@/lib/authCookie";
 
 interface AuthGateProps {
   children: ReactNode;
@@ -37,7 +29,7 @@ interface AuthGateProps {
 export function AuthGate({ children, publicFallback }: AuthGateProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const isPublic = isPublicClientPath(pathname);
+  const isPublic = isPublicAuthPath(pathname);
 
   const [mounted, setMounted] = useState(false);
   const [session, setSession] = useState<StarSession | null>(null);

@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=1307ede6b1e4839e28f0fc6517dec4fee7352266ed16967ce09a318f1b95e191
+@cypher schema=1 source_sha256=68c7d05cbd613c123e6f9ee927109a4b786dc2f5d51e56c2892f7a3808118c6a
 MERGE (self:File {path:"frontend/src/proxy.ts"})
 MERGE (proxy:Symbol {id:"frontend/src/proxy.ts::proxy",kind:"function"})
 MERGE (self)-[:DEFINES]->(proxy)
@@ -15,25 +15,14 @@ MERGE (self)-[:DEFINES]->(proxy)
 // =====================================================================
 
 import { NextRequest, NextResponse } from "next/server";
+import {
+  hasValidSessionExp,
+  isPublicAuthPath,
+  SESSION_EXP_COOKIE,
+} from "@/lib/authCookie";
 
 const MOBILE_UA =
   /Android|iPhone|iPad|iPod|Mobile Safari|Windows Phone|BlackBerry|Opera Mini|Kindle/i;
-
-const SESSION_EXP_COOKIE = "star_auth_exp";
-const PUBLIC_PATHS = new Set(["/login", "/invitations/accept", "/offline"]);
-
-export function isPublicPath(pathname: string): boolean {
-  if (PUBLIC_PATHS.has(pathname)) return true;
-  if (pathname.startsWith("/invitations/")) return true;
-  return false;
-}
-
-export function hasValidSessionCookie(req: NextRequest, nowMs = Date.now()): boolean {
-  const raw = req.cookies.get(SESSION_EXP_COOKIE)?.value;
-  if (!raw) return false;
-  const expMs = Number(raw);
-  return Number.isFinite(expMs) && expMs > nowMs;
-}
 
 export function proxy(req: NextRequest) {
   const ua = req.headers.get("user-agent") ?? "";
@@ -50,7 +39,7 @@ export function proxy(req: NextRequest) {
   }
 
   const pathname = req.nextUrl.pathname;
-  const authed = hasValidSessionCookie(req);
+  const authed = hasValidSessionExp(req.cookies.get(SESSION_EXP_COOKIE)?.value);
 
   if (pathname === "/") {
     const dest = req.nextUrl.clone();
@@ -59,7 +48,7 @@ export function proxy(req: NextRequest) {
     return NextResponse.redirect(dest, 307);
   }
 
-  if (!isPublicPath(pathname) && !authed) {
+  if (!isPublicAuthPath(pathname) && !authed) {
     const loginUrl = req.nextUrl.clone();
     loginUrl.pathname = "/login";
     const nextTarget = `${pathname}${req.nextUrl.search}`;

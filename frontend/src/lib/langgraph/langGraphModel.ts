@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=d730b5b75ceeaa443289e1d78010f6344bf9ac3cf7eb92e2d020c5176d318dc7
+@cypher schema=1 source_sha256=6c9efa27b4ebf491a20b778b9ea8710ac8b7f52218bacdea304f06a256e68739
 MERGE (self:File {path:"frontend/src/lib/langgraph/langGraphModel.ts"})
 MERGE (build:Symbol {id:"frontend/src/lib/langgraph/langGraphModel.ts::buildStarBranchLangGraph",kind:"function"})
 MERGE (trace:Symbol {id:"frontend/src/lib/langgraph/langGraphModel.ts::runLangGraphTrace",kind:"function"})
@@ -22,8 +22,7 @@ export type LangGraphNodeKind =
   | "agent"
   | "tool"
   | "router"
-  | "human_gate"
-  | "subgraph";
+  | "human_gate";
 
 export type LangGraphExecStatus =
   | "idle"

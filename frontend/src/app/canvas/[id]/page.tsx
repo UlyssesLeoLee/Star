@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=4c7a84a53533a56672a07ce98c75c7b0d8b66b9f1dd80636d28aa9f372b8a7ec
+@cypher schema=1 source_sha256=d780ce26b480a7e28603315af88336704633ec4737f426f9c3a3329eabe905eb
 MERGE (self:File {path:"frontend/src/app/canvas/[id]/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/canvas/[id]/page.tsx::CanvasDetailPage",kind:"component"})
 MERGE (canvasView:Symbol {id:"frontend/src/components/CanvasView.tsx::CanvasView",kind:"component"})
@@ -724,6 +724,15 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
           name: a.name,
           status: a.status,
         }));
+        const selectFlowMode = (mode: "langgraph" | "automation") => {
+          setFlowMode(mode);
+          if (typeof window !== "undefined") {
+            const url = new URL(window.location.href);
+            url.searchParams.set("tab", "flow");
+            url.searchParams.set("mode", mode);
+            window.history.replaceState(null, "", url.toString());
+          }
+        };
         return (
           <div className="flex h-full flex-col overflow-hidden" data-testid="canvas-tab-flow">
             <div className="flex items-center gap-2 border-b border-line bg-bg-soft/60 px-3 py-1.5 text-xs">
@@ -731,15 +740,7 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
               <button
                 type="button"
                 data-testid="canvas-flow-mode-langgraph"
-                onClick={() => {
-                  setFlowMode("langgraph");
-                  if (typeof window !== "undefined") {
-                    const url = new URL(window.location.href);
-                    url.searchParams.set("tab", "flow");
-                    url.searchParams.set("mode", "langgraph");
-                    window.history.replaceState(null, "", url.toString());
-                  }
-                }}
+                onClick={() => selectFlowMode("langgraph")}
                 className={`rounded-md border px-2.5 py-1 text-[11px] transition-colors ${
                   flowMode === "langgraph"
                     ? "border-accent bg-accent/15 text-accent font-semibold"
@@ -751,15 +752,7 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
               <button
                 type="button"
                 data-testid="canvas-flow-mode-automation"
-                onClick={() => {
-                  setFlowMode("automation");
-                  if (typeof window !== "undefined") {
-                    const url = new URL(window.location.href);
-                    url.searchParams.set("tab", "flow");
-                    url.searchParams.set("mode", "automation");
-                    window.history.replaceState(null, "", url.toString());
-                  }
-                }}
+                onClick={() => selectFlowMode("automation")}
                 className={`rounded-md border px-2.5 py-1 text-[11px] transition-colors ${
                   flowMode === "automation"
                     ? "border-accent bg-accent/15 text-accent font-semibold"

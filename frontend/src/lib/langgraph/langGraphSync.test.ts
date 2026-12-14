@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=47aa7f55eca64ec6ace9dbd08b33e714843322a851b1dc7f9184bc5dfb9a9668
+@cypher schema=1 source_sha256=8743da6d47b71095c88858ccc648d36efaacd50ad05f21b22572d8082ad1205d
 MERGE (self:File {path:"frontend/src/lib/langgraph/langGraphSync.test.ts"})
 MERGE (suite:Symbol {id:"frontend/src/lib/langgraph/langGraphSync.test.ts::langGraphSync",kind:"suite"})
 MERGE (sync:File {path:"frontend/src/lib/langgraph/langGraphSync.ts"})
@@ -42,6 +42,12 @@ describe("langGraphSync", () => {
       expect(conflict.conflict.actorId).toBe("tab-A");
       expect(conflict.conflict.version).toBe(1);
     }
+
+    // Same actor with stale baseVersion=0 is also rejected (no silent overwrite)
+    const sameActorStale = commitLangGraphRevision(key, 0, "tab-A", graphB, {
+      test_passed: true,
+    });
+    expect(sameActorStale.ok).toBe(false);
 
     // Explicit resolution with forceOverwrite=true succeeds and advances version
     const resolved = commitLangGraphRevision(
