@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=6b6ac5d1bde89a71cb4be41ad2a4df1891e19cc011b01895328ceca64ef9235c
+@cypher schema=1 source_sha256=417f30f250f0140784f2616027467760f30d919df982628bc771d22eabc9bc26
 MERGE (self:File {path:"frontend/src/app/(app)/settings/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/settings/page.tsx::SettingsPage",kind:"component"})
 MERGE (self)-[:DEFINES]->(page)
@@ -105,6 +105,7 @@ const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
   {
     group: "开发者",
     items: [
+      { id: "backend", label: "后端连接（云端/本地）", icon: <Server size={13} />, href: "" },
       { id: "dev-mode", label: "开发者模式", icon: <Code2 size={13} />, href: "/settings/developer" },
       { id: "debug", label: "调试工具", icon: <Bug size={13} />, href: "/settings/developer" },
       { id: "webhooks", label: "API 与 Webhook", icon: <Globe size={13} />, href: "" },
@@ -170,6 +171,7 @@ const LEGACY_TAB_MAP: Record<string, { id: string; label: string }> = {
   integrations: { id: "plugins", label: "Plugins" },
   hooks: { id: "hooks", label: "Hooks" },
   "dev-mode": { id: "dev-mode", label: "开发者模式" },
+  backend: { id: "backend", label: "后端连接（云端/本地）" },
   debug: { id: "debug", label: "调试工具" },
   webhooks: { id: "webhooks", label: "API 与 Webhook" },
   flags: { id: "flags", label: "Feature Flags" },
@@ -310,22 +312,19 @@ function SettingsInner() {
           ) : activeId === "scm" || activeId === "automation" || activeId === "webhooks" ||
             activeId === "plugins" || activeId === "flags" ? (
             <IntegrationPanels active={activeId} />
+          ) : activeId === "backend" ? (
+            <BackendTargetCard />
           ) : (
-            <div className="space-y-4">
-              <StubPanel
-                id={activeId}
-                label={resolved.label}
-                realHref={
-                  activeId === "apikeys" ? "/settings/api-keys" :
-                  activeId === "cli-profiles" ? "/settings/cli-profiles" :
-                  activeId === "dev-mode" || activeId === "debug" ? "/settings/developer" :
-                  undefined
-                }
-              />
-              {(activeId === "dev-mode" || activeId === "debug" || activeId === "mcp") && (
-                <BackendTargetCard />
-              )}
-            </div>
+            <StubPanel
+              id={activeId}
+              label={resolved.label}
+              realHref={
+                activeId === "apikeys" ? "/settings/api-keys" :
+                activeId === "cli-profiles" ? "/settings/cli-profiles" :
+                activeId === "dev-mode" || activeId === "debug" ? "/settings/developer" :
+                undefined
+              }
+            />
           )}
         </div>
       </main>

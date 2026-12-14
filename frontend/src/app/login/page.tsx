@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=0f66afb3a1c4cc96609fbfa52dc43910fd7977eb364a187ddc40ba044d6a9cf6
+@cypher schema=1 source_sha256=03760c1793ffd8a3ccb49fd5b017f9ed130d648389a2668ce795ed64a7b4f371
 MERGE (self:File {path:"frontend/src/app/login/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/login/page.tsx::LoginPage",kind:"page"})
 MERGE (self)-[:DEFINES]->(page)
@@ -13,7 +13,6 @@ import { useRouter } from "next/navigation";
 import { GitBranch, Layers, ShieldCheck, Sparkles } from "lucide-react";
 
 import { authApi, clearSession, getSession, setSessionToken } from "@/lib/auth";
-import { BackendTargetCard } from "@/components/settings/BackendTargetCard";
 
 type GoogleCredentialResponse = { credential?: string };
 type GoogleIdentityApi = {
@@ -58,7 +57,6 @@ export default function LoginPage() {
   const [retentionDays, setRetentionDays] = useState<number>(7);
   const [nextPath, setNextPath] = useState("/inbox");
   const [expiredNotice, setExpiredNotice] = useState(false);
-  const [showBackendSwitch, setShowBackendSwitch] = useState(false);
 
   const autoLoginRef = useRef(autoLogin);
   const retentionDaysRef = useRef(retentionDays);
@@ -283,22 +281,6 @@ export default function LoginPage() {
           <p className="text-[11px] text-ink-mute leading-relaxed border-t border-line/60 pt-3">
             Google 凭据仅在本次登录请求中用于换取 Star 会话；Star 不会保存 Google ID Token，到达保存期限或令牌过期后将强制退出并要求重新验证。
           </p>
-
-          <div className="pt-1">
-            <button
-              type="button"
-              data-testid="login-backend-toggle"
-              onClick={() => setShowBackendSwitch((v) => !v)}
-              className="text-[11px] text-ink-dim hover:text-accent underline underline-offset-2"
-            >
-              {showBackendSwitch ? "收起后端连接设置" : "切换云端 / 本地后端连接"}
-            </button>
-            {showBackendSwitch && (
-              <div className="mt-2">
-                <BackendTargetCard compact />
-              </div>
-            )}
-          </div>
         </section>
       </div>
     </main>
