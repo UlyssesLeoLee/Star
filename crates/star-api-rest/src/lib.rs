@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=8bd695feeed033b74bc18a000f411585448af1e3d3c2c53523d10f9a979b5a4c
+@cypher schema=1 source_sha256=4576f0a75b516d682c4bbfd92c770feb5449f679aa9aedefbe578c898a98a681
 MERGE (self:File {path:"crates/star-api-rest/src/lib.rs"})
 MERGE (router:Symbol {id:"crates/star-api-rest/src/lib.rs::build_router",kind:"function"})
 MERGE (oauthRouter:Symbol {id:"crates/star-api-rest/src/lib.rs::build_oauth_router",kind:"function"})
@@ -253,6 +253,58 @@ pub fn build_production_app(deps: ProductionAppDeps) -> Router {
         membership_guard_state,
         auth::google::google_membership_currentness_middleware,
     ))
+    .layer(axum::middleware::from_fn(local_cors_middleware))
+}
+
+fn is_allowed_cors_origin(origin: &str) -> bool {
+    matches!(
+        origin,
+        "https://star-ca.vercel.app" | "http://localhost:3000" | "http://127.0.0.1:3000"
+    ) || (origin.starts_with("https://") && origin.ends_with(".vercel.app"))
+}
+
+async fn local_cors_middleware(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::http::{HeaderValue, Method, StatusCode, header};
+
+    let origin = req
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .filter(|o| is_allowed_cors_origin(o))
+        .map(str::to_owned);
+
+    let mut resp = if req.method() == Method::OPTIONS && origin.is_some() {
+        axum::response::Response::builder()
+            .status(StatusCode::NO_CONTENT)
+            .body(axum::body::Body::empty())
+            .unwrap()
+    } else {
+        next.run(req).await
+    };
+
+    if let Some(origin_val) = origin {
+        if let Ok(hv) = HeaderValue::from_str(&origin_val) {
+            let headers = resp.headers_mut();
+            headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, hv);
+            headers.insert(
+                header::ACCESS_CONTROL_ALLOW_METHODS,
+                HeaderValue::from_static("GET, POST, PUT, PATCH, DELETE, OPTIONS"),
+            );
+            headers.insert(
+                header::ACCESS_CONTROL_ALLOW_HEADERS,
+                HeaderValue::from_static("Authorization, Content-Type, Accept"),
+            );
+            headers.insert(
+                header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
+                HeaderValue::from_static("true"),
+            );
+            headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+        }
+    }
+    resp
 }
 
 /// legacy `build_router` 的 41 条 MCP 镜像 / 内核门面 / webhooks / exclusion
