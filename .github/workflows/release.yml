@@ -159,7 +159,7 @@ jobs:
             --out-dir dist/local-server
 
       - name: Upload local server bundle artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: local-server-bundle-${{ matrix.target }}
           path: dist/local-server/*
@@ -189,7 +189,7 @@ jobs:
         run: bash scripts/ci/dispatch_release_workflows.sh "${{ inputs.tag }}" "${{ inputs.components }}"
 
       - name: Download local server startup packages
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: local-server-bundle-*
           path: dist/local-server
