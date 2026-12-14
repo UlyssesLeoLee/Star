@@ -93,9 +93,18 @@ if ([string]::IsNullOrWhiteSpace($env:JWT_PRIVATE_KEY_PEM) -and $GenerateDevKeys
         exit 1
     }
     New-Item -ItemType Directory -Path $LocalJwtDir -Force | Out-Null
-    if (-not (Test-Path -LiteralPath $PrivPath)) {
-        & $OpenSsl.Source genrsa -out $PrivPath 2048 2>$null
-        & $OpenSsl.Source rsa -in $PrivPath -pubout -out $PubPath 2>$null
+    if (-not (Test-Path -LiteralPath $PrivPath) -or -not (Test-Path -LiteralPath $PubPath)) {
+        $PrevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        & $OpenSsl.Source genrsa -out $PrivPath 2048 *> $null
+        if ($LASTEXITCODE -eq 0) {
+            & $OpenSsl.Source rsa -in $PrivPath -pubout -out $PubPath *> $null
+        }
+        $ErrorActionPreference = $PrevEap
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host 'ERROR: openssl failed to generate dev RSA keys.' -ForegroundColor Red
+            exit 1
+        }
     }
     $env:JWT_PRIVATE_KEY_PEM = Get-Content -LiteralPath $PrivPath -Raw
     $env:JWT_PUBLIC_KEY_PEM = Get-Content -LiteralPath $PubPath -Raw
