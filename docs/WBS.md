@@ -203,7 +203,8 @@
 | 8.5.2 | Canvas 游戏化 P0（弹幕 Roguelike 像素风前端可玩版） | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 8.5.3 | Canvas 游戏化其余设计范围（5 种弹幕模式、大招、Roguelike 升级） | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 8.5.4 | Canvas Task Card node 使用 canonical WorkItem reference/projection（仅显示身份与当前授权状态；node placement 不授予读取、写入或 Memory/Context scope） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；`linkExistingCanvasWorkItem` UI 只选择同 Worktree 已授权任务并创建 typed `work_item_card` / `entity_ref`；backend `validate_entity_ref` 绑定当前 tenant/project/worktree 并要求 `work-item:read`，Canvas double-click 打开同一 WorkItem；另有 transactional create-new Task Card endpoint。跨面 currentness/revocation/receipt 验证与新增验收仍 OPEN；node placement 本身不授予 scope 或访问权。源码基线 `dev@2bb32bce` |
-| 8.5.5 | 低代码 Automation Flow 归属 Canvas 无限画布；`/workflow` 仅保留状态流转并修正导航/页面命名 | Ulysses |  |  | 2026-12-07 |  |  | PARTIAL / OPEN；用户已裁定 Flow 编辑必须复用所属 Canvas 文档的同一无限 viewport、坐标/选择/授权上下文，`/workflow` 只表示 WorkItem 状态流转，不得显示为低代码编辑模块。文档候选 `codex/canvas-infinite-flow-design-20261207` 已同步 SRS/BD/DD/G03，新增 `AC-W1.3-VIEWPORT-SHARED` 与 `TST-WF-003` UI/E2E 映射；候选未集成，实际 FlowBuilder 仍有自有 SVG viewport，`/workflow` 当前标题仍为“低代码流程”，导航/页面命名修正、浏览器验收未完成。执行 owner/API/持久化仍按既有 WBS 验收 |
+| 8.5.5 | 低代码 Automation Flow 归属 Canvas 无限画布；`/workflow` 仅保留状态流转并修正导航/页面命名 | Ulysses |  |  | 2026-12-07 |  |  | PARTIAL / OPEN；用户已裁定 Flow 编辑必须复用所属 Canvas 文档的同一无限 viewport、坐标/选择/授权上下文，`/workflow` 只表示 WorkItem 状态流转，不得显示为低代码编辑模块。`dev@027250df` 已将 `LangGraphCanvas` 与 `WorkflowBuilder` 整合于 Canvas `流程` 选项卡并支持 `?tab=flow&mode=` 切换；但 `WorkflowBuilder` 仍有自有 SVG viewport、Canvas 顶栏 `+` 快捷页签（验证/BI/插件）及内嵌 IPA/游戏化层（`Canvas.dc.html`）仍待补齐；执行 owner/API/持久化仍 OPEN |
+| 8.5.6 | LangGraph 无限画布状态图可视化与本地租约/CAS 引擎（整合于 Canvas `流程` tab） | Ulysses |  |  | 2026-12-14 |  | 60 | PARTIAL / OPEN；`dev@b0fcd7d7` 已实现 `LangGraphCanvas`（无限画布平移/鼠标中心缩放/小地图、50 步 Undo/Redo、Python `StateGraph`/JSON 双向解析、Checkpoint 时间旅行、`human_gate` 中断恢复、跨标签互斥租约心跳与 fail-closed CAS 冲突保护），并打通关联任务卡/Agent 与 `/nema`、`/sandbox`、`/kanban` 上下文跳转；仍待升级为服务端 Owner Outbox + SSE 实时推送及真实 LangGraph Runtime 流式执行、`subgraph` 执行语义 |
 | 8.6 | Agent View 与工作流 | Ulysses |  |  |  |  |  | 进行中 |
 | 8.6.1 | Low-code Automation Flow Builder UI（`/canvas/[id]` 流程 tab） | Ulysses |  |  | 2026-11-11 |  | 100 | UI 已挂载于 Canvas 的‘流程’tab；`WorkflowBuilder` 自有 SVG graph viewport、平移/缩放和节点连线，但当前 grid rect 为 `-4000..4000`，单凭 tab 入口不证明已满足无限 Canvas 语义。它不是独立 `/workflow` 低代码模块；8.5.5 跟踪无限画布归属/交互验收。仅 UI/本地模拟证据，不证明持久化后端或真实执行 |
 | 8.6.2 | 工作流持久化 (命名保存/加载/删除, localStorage 持久) | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
@@ -223,6 +224,7 @@
 | 8.7.12 | 全局 Context Manager UI（可配置 App navigation，位于 Lane tabs 外；transient Context 与 canonical MemoryRef 管理、scope/owner 状态和 lineage/revision） | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN；当前未证明全局 Context Manager UI；不得将入口放入 Lane tabs；依赖 6.8.1–6.8.8，未授权/owner 状态未知时 fail closed |
 | 8.7.13 | Task Card Context tab（当前 scope/profile、Context 选择与 bounded visible preview、private/global 标记、Task Card/Runtime transfer 入口及 receipt） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；现有 Shared Memory tab 仅为 fail-closed consumer shell，不构成 transient Context tab；当前未接通 Context profile、source/target grants、preview/operation grant 或 transfer receipt；依赖 6.7.9、6.8.1–6.8.8、7.8.5–7.8.6、7.8.11 |
 | 8.7.14 | Team 页面排版重设计（保留顶部导航；Runtime/Daemon 与 Worker/Router 管理分区适配主区域） | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN；此前 UI 变更只保留导航/调整部分弹窗，没有完成 Team 页面结构重设计；`codex/team-collaboration-ui-20261202` 登记仍由用户要求保留，不改其文件或登记 |
+| 8.7.15 | Star Branch 工作区 10 画板对齐与严格登录门禁（`proxy.ts` + `AuthGate` + `/login` 自动登录有效期） | Ulysses |  |  | 2026-12-14 |  | 55 | PARTIAL / OPEN；`dev@b0fcd7d7` 已完成 `inbox`、`sandbox`、`analytics`、`settings`、`ops`、`nema`、`IpaSkillWorkflowBoard` 前端对齐与未接入禁用边界、`/` 默认跳转 `/login`、`AuthGate` 到期自动锁屏、自动登录 7/14/30 天保存期限及双栏登录页，并已部署至 Vercel 生产（`https://star-ca.vercel.app`）；仍待后端签发 `HttpOnly` 签名会话 Cookie、Vercel Production OAuth/API 联调，以及 `/prototype`、`/nema`、`/inbox`（`@我`/`审计`）、`/sandbox`、`/analytics`、`/ops` 真实后端/宿主机能力接入 |
 | 8.8 | 桌面应用（Tauri） | Ulysses |  |  |  |  |  | 进行中 |
 | 8.8.1 | Tauri 桌面 PoC（前端、Rust IPC、三平台构建、签名 / 公证 / 自动更新代码） | Ulysses |  |  | 2026-10-01 |  | 100 | 已完成 |
 | 8.8.2 | 稳定版桌面打包与 SBOM / attestation | Ulysses |  |  |  |  |  | 进行中 |
@@ -392,3 +394,17 @@
 - 按用户补充要求，将 WBS 9.13 拆分为 5 个阻断子门：用户/租户生命周期、请求级 currentness 与资源 Owner 分权、PostgreSQL/RLS/迁移、全产品 actor/tenant 数据面、Preview/Production 与真实路由分派；每项都映射到既有 AC/T case，全部维持 OPEN / NOT_RUN，父门仅在五项全通过且未知/无 owner 面清零后开放人工发布审核。
 - 对照独立复核补入 AC-VC-013 / T-043..T-044 的 Preview 无生产副作用与 Production promotion 授权门，并将 Vercel TD 状态图例修正为 T-001..T-070 均从 NOT_RUN 开始。源码核对同时确认清洁 `dev@6a272d11` 将 `/api/v1/context` 挂到无 JWT 的 legacy mirror；主 checkout 的未提交补丁只增加 bearer 验签，仍未把 actor 传入 handler/建立数据 scope；fail-closed 候选尚未集成。Memory CRUD 未挂载生产路由；其 standalone memory handler 不代表已授权 API。9.13.4 记录这些边界，完整 Owner/storage/route 验收保持 OPEN / NOT_RUN。
 - 按用户补充要求将“完整用户/租户管理”提升为总发布门的必交闭环：新增 9.13.1 对 user/account、tenant、membership/role 与 owner transfer 的真实管理工作流，9.13.2 对所有受支持 credential 的 currentness 与独立 platform grant 生命周期；规划 FR/AC-GTA-014..018、AC-GTA-14..18、Vercel T-071..075。源码审查发现对应 tenant rename/status、role-change、owner-transfer、account lifecycle 路由缺失，Google middleware 之外的全 provider currentness 与部署 app-role/RLS 也未证明；所有新增验收保持 OPEN / NOT_RUN。
+
+### 2026-12-14 Star Branch 工作区对齐、LangGraph 画布与登录门禁更新（剩余开发清单）
+
+- **当前代码与部署基线：** `dev@b0fcd7d7`（已同步至 `main@b0fcd7d7`），Vercel 生产环境已更新至 `dpl_7ixMqJnAsdmZz7aaGJ6Vzvi3pJBT`（`https://star-ca.vercel.app`，`READY`）；`frontend` 12 个测试文件（77 passed）、`tsc --noEmit`、`next build`（56/56 路由）与 CypherGraph Guardian 均通过。
+- **剩余开发内容（OPEN / NOT_RUN，对应 `8.5.5`、`8.5.6`、`8.7.15` 与 `9.13`）：**
+  1. **认证与多租户后端闭环（P0）：** 由后端 `/api/v1/auth/google` 下发 `HttpOnly; Secure; SameSite=Lax` 签名会话 Cookie，替换 `proxy.ts` 当前基于前端写入 `star_auth_exp` 的分流标记；完成 Vercel Production `NEXT_PUBLIC_GOOGLE_CLIENT_ID`、Neon/PostgreSQL RLS/grants 与 `9.13.1`–`9.13.2` 租户/角色/owner 生命周期接口。
+  2. **LangGraph 服务端协同与实时运行时（P1）：** 将 `langGraphSync.ts` 的 `localStorage` 互斥租约与乐观 CAS 升级为服务端 Owner Outbox + SSE 推送，接入真实 LangGraph Runtime 流式事件并补齐 `subgraph` 执行语义。
+  3. **Canvas Spec 剩余视图对齐（P1）：** 补齐 `Canvas.dc.html` 中的顶栏 `+` 快捷添加（`验证 · BI · 插件`）、Canvas 内嵌 `IPA` V 模型层与 `游戏化` 层，以及 `WorkflowBuilder` 与 `CanvasView` 共享同一无限 viewport（`8.5.5`）。
+  4. **各业务域后端 / 宿主机真实能力接入（P1/P2）：**
+     - `/prototype`（`2d · 原型`）：AI 原型生成、交互预览、导出与分享后端接入。
+     - `/nema`：多 Agent 实时协同 presence、语义合并内核、CLI 直连与验收证书签发。
+     - `/inbox`：`@我` 与 `审计` 后端事件流接入（并按 `Inbox.dc.html` 核定 `未读` 开关策略）。
+     - `/sandbox`：Rust Host Infrastructure Manager / Multipass / Docker 宿主机执行闭环。
+     - `/analytics` & `/ops`：真实后端遥测 KPI/图表/排行、集群/节点写操作与审计流接入。
