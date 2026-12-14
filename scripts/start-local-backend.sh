@@ -17,15 +17,27 @@ while [[ $# -gt 0 ]]; do
 done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+MAYBE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+PREBUILT_BIN=""
+if [[ -x "$SCRIPT_DIR/star-api-rest" ]]; then
+  PREBUILT_BIN="$SCRIPT_DIR/star-api-rest"
+elif [[ -x "$MAYBE_ROOT/star-api-rest" ]]; then
+  PREBUILT_BIN="$MAYBE_ROOT/star-api-rest"
+fi
+
+if [[ -f "$MAYBE_ROOT/Cargo.toml" ]]; then
+  REPO_ROOT="$MAYBE_ROOT"
+else
+  REPO_ROOT="$SCRIPT_DIR"
+fi
 cd "$REPO_ROOT"
 
 if [[ "$PULL" -eq 1 ]]; then
   git pull --ff-only
 fi
 
-if ! command -v cargo >/dev/null 2>&1; then
-  echo "ERROR: Rust cargo not found in PATH." >&2
+if [[ -z "$PREBUILT_BIN" ]] && ! command -v cargo >/dev/null 2>&1; then
+  echo "ERROR: Rust cargo not found in PATH and no prebuilt star-api-rest binary found." >&2
   exit 1
 fi
 
@@ -55,4 +67,8 @@ fi
 
 export STAR_API_REST_BIND_ADDR="${HOST}:${PORT}"
 echo "Starting star-api-rest on http://${STAR_API_REST_BIND_ADDR} ..."
-exec cargo run --manifest-path "$REPO_ROOT/Cargo.toml" -p star-api-rest --bin star-api-rest
+if [[ -n "$PREBUILT_BIN" ]]; then
+  exec "$PREBUILT_BIN"
+else
+  exec cargo run --manifest-path "$REPO_ROOT/Cargo.toml" -p star-api-rest --bin star-api-rest
+fi

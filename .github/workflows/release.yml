@@ -117,9 +117,57 @@ jobs:
             echo "- dry run: \`${{ inputs.dry_run }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  local_server_bundle:
+    name: Build local server startup packages (${{ matrix.target }})
+    needs: preflight
+    if: ${{ !inputs.dry_run && inputs.release_confirmation == 'APPROVED' }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: linux-x86_64
+            os: ubuntu-24.04
+            bin: target/release/star-api-rest
+          - target: windows-x86_64
+            os: windows-2025
+            bin: target/release/star-api-rest.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+
+      - name: Build star-api-rest release binary
+        run: cargo build --release -p star-api-rest --bin star-api-rest
+
+      - name: Package local server startup bundle
+        run: |
+          python3 scripts/release/package_local_server.py \
+            --target "${{ matrix.target }}" \
+            --binary "${{ matrix.bin }}" \
+            --version "${{ needs.preflight.outputs.version }}" \
+            --out-dir dist/local-server
+
+      - name: Upload local server bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-server-bundle-${{ matrix.target }}
+          path: dist/local-server/*
+          if-no-files-found: error
+
   release:
     name: Dispatch builds and draft the GitHub Release
-    needs: preflight
+    needs: [preflight, local_server_bundle]
     if: ${{ !inputs.dry_run && inputs.release_confirmation == 'APPROVED' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
@@ -140,6 +188,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/dispatch_release_workflows.sh "${{ inputs.tag }}" "${{ inputs.components }}"
 
+      - name: Download local server startup packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: local-server-bundle-*
+          path: dist/local-server
+          merge-multiple: true
+
       - name: Create draft GitHub Release
         # 只创建 draft: 公开发布仍是一次人工点击。--verify-tag 保证不会凭空创建 tag。
         env:
@@ -148,7 +203,7 @@ jobs:
         run: |
           set -euo pipefail
           printf 'Build and attestation runs:\n\n%s\n' "$RUNS" > notes-extra.md
-          gh release create "${{ inputs.tag }}" \
+          gh release create "${{ inputs.tag }}" dist/local-server/* \
             --draft --verify-tag \
             --title "${{ inputs.tag }}" \
             --generate-notes \

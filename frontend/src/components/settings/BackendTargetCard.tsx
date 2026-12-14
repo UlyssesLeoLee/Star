@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=9f1d4bce9bbf416bc830ed23924d5e52082f0160c88aaad91e3ee226484e004c
+@cypher schema=1 source_sha256=58cf295f8378689afeccd29159fad01881db4f8ce0dbeaaba91dde07a7cb9173
 MERGE (self:File {path:"frontend/src/components/settings/BackendTargetCard.tsx"})
 MERGE (card:Symbol {id:"frontend/src/components/settings/BackendTargetCard.tsx::BackendTargetCard",kind:"component"})
 MERGE (target:File {path:"frontend/src/lib/backendTarget.ts"})
@@ -10,7 +10,7 @@ MERGE (self)-[:IMPORTS]->(target)
 "use client";
 
 import { useState } from "react";
-import { Check, Cloud, Copy, Laptop, RefreshCw } from "lucide-react";
+import { Check, Cloud, Copy, ExternalLink, Laptop, RefreshCw } from "lucide-react";
 import {
   DEFAULT_LOCAL_BACKEND_ORIGIN,
   getBackendTarget,
@@ -29,6 +29,8 @@ const ONE_CLICK_WIN =
   "powershell -ExecutionPolicy Bypass -File scripts/start-local-backend.ps1 -Pull -GenerateDevKeys";
 const ONE_CLICK_UNIX =
   "bash scripts/start-local-backend.sh --pull --generate-dev-keys";
+export const STAR_GITHUB_RELEASES_URL = "https://github.com/UlyssesLeoLee/Star/releases";
+export const STAR_GITHUB_LATEST_RELEASE_URL = "https://github.com/UlyssesLeoLee/Star/releases/latest";
 
 export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
   const [config, setConfig] = useState(() => getBackendTarget());
@@ -140,8 +142,33 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
           {urlError && <p className="text-[11px] text-err">{urlError}</p>}
 
           <div className="space-y-1.5 pt-1 border-t border-line/60">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-ink">
+                GitHub Release 服务器启动包（含预编译 `star-api-rest` 与启动脚本）
+              </span>
+              <div className="flex items-center gap-2">
+                <a
+                  href={STAR_GITHUB_LATEST_RELEASE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="backend-release-latest-link"
+                  className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent hover:bg-accent/20"
+                >
+                  下载最新 Release 启动包 <ExternalLink size={10} />
+                </a>
+                <a
+                  href={STAR_GITHUB_RELEASES_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="backend-release-all-link"
+                  className="text-[10px] text-ink-dim hover:text-accent underline underline-offset-2"
+                >
+                  全部版本
+                </a>
+              </div>
+            </div>
             <div className="text-[11px] text-ink-dim">
-              一键启动本地 Rust 后端（从 GitHub 拉取并启动 `star-api-rest`）：
+              下载对应平台压缩包（`star-local-server-*-windows-x86_64.zip` / `linux-x86_64.tar.gz`）解压后运行启动脚本，或在源码目录执行：
             </div>
             <div className="flex items-center gap-1.5">
               <code className="flex-1 truncate rounded bg-bg px-2 py-1 font-mono text-[10px] text-ink-dim">

@@ -9,16 +9,31 @@
 $ErrorActionPreference = 'Stop'
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$RepoRoot = Split-Path -Parent $ScriptDir
+$MaybeRepoRoot = Split-Path -Parent $ScriptDir
+$PrebuiltCandidates = @(
+    (Join-Path $ScriptDir 'star-api-rest.exe'),
+    (Join-Path $MaybeRepoRoot 'star-api-rest.exe')
+)
+$PrebuiltBinary = $PrebuiltCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+$RepoRoot = if (Test-Path -LiteralPath (Join-Path $MaybeRepoRoot 'Cargo.toml')) { $MaybeRepoRoot } else { $ScriptDir }
 Set-Location $RepoRoot
 
 Write-Host ''
-Write-Host '==== Star Local Backend Launcher (GitHub -> Local) ====' -ForegroundColor Cyan
-Write-Host "Repo      : $RepoRoot"
+Write-Host '==== Star Local Backend Launcher ====' -ForegroundColor Cyan
+Write-Host "Root      : $RepoRoot"
 Write-Host "Bind      : ${BindHost}:${Port}"
+if ($PrebuiltBinary) {
+    Write-Host "Mode      : Prebuilt Release Binary ($PrebuiltBinary)"
+} else {
+    Write-Host 'Mode      : Source Build (cargo run)'
+}
 Write-Host ''
 
 if ($Pull) {
+    if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot '.git'))) {
+        Write-Host 'ERROR: -Pull requires a git clone repository.' -ForegroundColor Red
+        exit 1
+    }
     $GitCmd = Get-Command git -ErrorAction SilentlyContinue
     if (-not $GitCmd) {
         Write-Host 'ERROR: git not found in PATH.' -ForegroundColor Red
@@ -32,10 +47,13 @@ if ($Pull) {
     }
 }
 
-$CargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
-if (-not $CargoCmd) {
-    Write-Host 'ERROR: Rust cargo not found in PATH. Install via https://rustup.rs' -ForegroundColor Red
-    exit 1
+$CargoCmd = $null
+if (-not $PrebuiltBinary) {
+    $CargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
+    if (-not $CargoCmd) {
+        Write-Host 'ERROR: Rust cargo not found in PATH and no prebuilt star-api-rest.exe found.' -ForegroundColor Red
+        exit 1
+    }
 }
 
 # Load local .env / .env.local if DATABASE_URL is not already in environment (never print values)
@@ -89,5 +107,9 @@ Write-Host "[3/4] Starting star-api-rest on http://${BindHost}:${Port} ..." -For
 Write-Host '      Press Ctrl+C to stop. In Star UI (Login / Settings), select "本地后端".' -ForegroundColor Gray
 Write-Host ''
 
-& $CargoCmd.Source run --manifest-path (Join-Path $RepoRoot 'Cargo.toml') -p star-api-rest --bin star-api-rest
+if ($PrebuiltBinary) {
+    & $PrebuiltBinary
+} else {
+    & $CargoCmd.Source run --manifest-path (Join-Path $RepoRoot 'Cargo.toml') -p star-api-rest --bin star-api-rest
+}
 exit $LASTEXITCODE
