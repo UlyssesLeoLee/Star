@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=9818bf20b742561207b0ebe38c62c0ff36061b7aa7123378c326767ee927397e
+@cypher schema=1 source_sha256=737beb5a0482cd0d96c9627b46a45eb8f1377339986a4abb579f23c461ad35ac
 MERGE (self:File {path:"frontend/src/app/canvas/[id]/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/canvas/[id]/page.tsx::CanvasDetailPage",kind:"component"})
 MERGE (canvasView:Symbol {id:"frontend/src/components/CanvasView.tsx::CanvasView",kind:"component"})
@@ -82,7 +82,7 @@ import {
 import { GroupApiError } from "@/lib/group/worktreeGroupApi";
 import type { CanvasElementKind, CanvasEntityRef } from "@/types/ids";
 
-const CANVAS_SUB_TABS = ["画布", "LangGraph", "Agent 画布", "关系图", "流程", "Git 画布"] as const;
+const CANVAS_SUB_TABS = ["画布", "Agent 画布", "关系图", "流程", "Git 画布"] as const;
 
 // =====================================================================
 // 本页新文案 (i18n key 待父代理合并时补 dictionary/zh-CN/en/ja;
@@ -157,20 +157,28 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
   const uiLang = uiLangOf(i18n?.language);
   const text = UI_TEXT[uiLang === "zh-CN" ? "zh" : uiLang];
   const [activeTab, setActiveTab] = useState<typeof CANVAS_SUB_TABS[number]>("画布");
+  const [flowMode, setFlowMode] = useState<"langgraph" | "automation">("langgraph");
 
   // ?tab= 深链 (per 2026-11-15 Agent 中心并入: /agent-view → ?tab=agent)
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const tab = new URLSearchParams(window.location.search).get("tab");
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get("tab");
+    const mode = params.get("mode");
     const map: Record<string, typeof CANVAS_SUB_TABS[number]> = {
       board: "画布",
-      langgraph: "LangGraph",
+      langgraph: "流程",
       agent: "Agent 画布",
       relation: "关系图",
       flow: "流程",
       git: "Git 画布",
     };
     if (tab && map[tab]) setActiveTab(map[tab]);
+    if (tab === "langgraph" || mode === "langgraph") {
+      setFlowMode("langgraph");
+    } else if (mode === "automation") {
+      setFlowMode("automation");
+    }
   }, []);
   const canvases = useStore((s) => s.canvases);
   const canvasElements = useStore((s) => s.canvasElements);
@@ -685,30 +693,6 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
       case "画布":
         // 无限画布核心: group 模式接授权真源, local 模式 store 通道降级
         return renderWhiteboard();
-      case "LangGraph": {
-        const activeWt = worktrees.find((w) => w.id === selectedWorktreeId);
-        const scopedItems = (workItems ?? [])
-          .filter((w) => !selectedWorktreeId || !w.worktree_id || w.worktree_id === selectedWorktreeId)
-          .map((w) => ({ id: w.id, title: w.title, status: w.status }));
-        const scopedAgents = agentSessions.map((a) => ({
-          id: a.id,
-          name: a.name,
-          status: a.status,
-        }));
-        return (
-          <div className="h-full overflow-hidden" data-testid="canvas-tab-langgraph">
-            <LangGraphCanvas
-              context={{
-                worktreeId: selectedWorktreeId,
-                laneId: selectedLaneId,
-                branch: activeWt?.branch ?? null,
-              }}
-              workItems={scopedItems}
-              agentSessions={scopedAgents}
-            />
-          </div>
-        );
-      }
       case "Agent 画布":
         return (
           <div className="h-full overflow-hidden" data-testid="canvas-tab-agent-canvas">
@@ -730,12 +714,67 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
             <RelationshipView tenantId={relationTenantId} />
           </div>
         );
-      case "流程":
+      case "流程": {
+        const activeWt = worktrees.find((w) => w.id === selectedWorktreeId);
+        const scopedItems = (workItems ?? [])
+          .filter((w) => !selectedWorktreeId || !w.worktree_id || w.worktree_id === selectedWorktreeId)
+          .map((w) => ({ id: w.id, title: w.title, status: w.status }));
+        const scopedAgents = agentSessions.map((a) => ({
+          id: a.id,
+          name: a.name,
+          status: a.status,
+        }));
         return (
-          <div className="h-full overflow-y-auto" data-testid="canvas-tab-flow">
-            <WorkflowBuilder />
+          <div className="flex h-full flex-col overflow-hidden" data-testid="canvas-tab-flow">
+            <div className="flex items-center gap-2 border-b border-line bg-bg-soft/60 px-3 py-1.5 text-xs">
+              <span className="text-[11px] font-medium text-ink-dim">流程模式：</span>
+              <button
+                type="button"
+                data-testid="canvas-flow-mode-langgraph"
+                onClick={() => setFlowMode("langgraph")}
+                className={`rounded-md border px-2.5 py-1 text-[11px] transition-colors ${
+                  flowMode === "langgraph"
+                    ? "border-accent bg-accent/15 text-accent font-semibold"
+                    : "border-line bg-bg-card text-ink-dim hover:text-ink"
+                }`}
+              >
+                LangGraph 状态图
+              </button>
+              <button
+                type="button"
+                data-testid="canvas-flow-mode-automation"
+                onClick={() => setFlowMode("automation")}
+                className={`rounded-md border px-2.5 py-1 text-[11px] transition-colors ${
+                  flowMode === "automation"
+                    ? "border-accent bg-accent/15 text-accent font-semibold"
+                    : "border-line bg-bg-card text-ink-dim hover:text-ink"
+                }`}
+              >
+                低代码 Automation Flow
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-hidden">
+              {flowMode === "langgraph" ? (
+                <div className="h-full overflow-hidden" data-testid="canvas-tab-langgraph">
+                  <LangGraphCanvas
+                    context={{
+                      worktreeId: selectedWorktreeId,
+                      laneId: selectedLaneId,
+                      branch: activeWt?.branch ?? null,
+                    }}
+                    workItems={scopedItems}
+                    agentSessions={scopedAgents}
+                  />
+                </div>
+              ) : (
+                <div className="h-full overflow-y-auto">
+                  <WorkflowBuilder />
+                </div>
+              )}
+            </div>
           </div>
         );
+      }
       case "Git 画布":
         return (
           <div className="h-full overflow-hidden" data-testid="canvas-tab-git">
