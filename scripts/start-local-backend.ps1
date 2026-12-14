@@ -1,0 +1,93 @@
+﻿param(
+    [switch]$Pull,
+    [int]$Port = 8081,
+    [string]$BindHost = '127.0.0.1',
+    [string]$DatabaseUrl = $env:DATABASE_URL,
+    [switch]$GenerateDevKeys
+)
+
+$ErrorActionPreference = 'Stop'
+
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$RepoRoot = Split-Path -Parent $ScriptDir
+Set-Location $RepoRoot
+
+Write-Host ''
+Write-Host '==== Star Local Backend Launcher (GitHub -> Local) ====' -ForegroundColor Cyan
+Write-Host "Repo      : $RepoRoot"
+Write-Host "Bind      : ${BindHost}:${Port}"
+Write-Host ''
+
+if ($Pull) {
+    $GitCmd = Get-Command git -ErrorAction SilentlyContinue
+    if (-not $GitCmd) {
+        Write-Host 'ERROR: git not found in PATH.' -ForegroundColor Red
+        exit 1
+    }
+    Write-Host '[1/4] Updating repository from GitHub (fast-forward)...' -ForegroundColor Cyan
+    & $GitCmd.Source -C $RepoRoot pull --ff-only
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'ERROR: git pull --ff-only failed. Resolve local branch state first.' -ForegroundColor Red
+        exit 1
+    }
+}
+
+$CargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
+if (-not $CargoCmd) {
+    Write-Host 'ERROR: Rust cargo not found in PATH. Install via https://rustup.rs' -ForegroundColor Red
+    exit 1
+}
+
+# Load local .env / .env.local if DATABASE_URL is not already in environment (never print values)
+foreach ($EnvFile in @('.env.local', '.env', 'frontend\.env.local')) {
+    $FullEnv = Join-Path $RepoRoot $EnvFile
+    if (Test-Path -LiteralPath $FullEnv) {
+        foreach ($Line in Get-Content -LiteralPath $FullEnv) {
+            if ($Line -match '^\s*([^#\s=]+)\s*=\s*(.+)\s*$') {
+                $Key = $Matches[1].Trim()
+                $Val = $Matches[2].Trim().Trim('"').Trim("'")
+                if (-not [Environment]::GetEnvironmentVariable($Key, 'Process')) {
+                    [Environment]::SetEnvironmentVariable($Key, $Val, 'Process')
+                }
+            }
+        }
+    }
+}
+
+if (-not [string]::IsNullOrWhiteSpace($DatabaseUrl)) {
+    $env:DATABASE_URL = $DatabaseUrl
+}
+
+if ([string]::IsNullOrWhiteSpace($env:DATABASE_URL)) {
+    Write-Host 'ERROR: DATABASE_URL is required to start star-api-rest.' -ForegroundColor Red
+    Write-Host 'Pass -DatabaseUrl "postgres://..." or set DATABASE_URL in .env.local' -ForegroundColor Yellow
+    exit 1
+}
+
+$LocalJwtDir = Join-Path $RepoRoot '.star-local\jwt'
+$PrivPath = Join-Path $LocalJwtDir 'private.pem'
+$PubPath = Join-Path $LocalJwtDir 'public.pem'
+
+if ([string]::IsNullOrWhiteSpace($env:JWT_PRIVATE_KEY_PEM) -and $GenerateDevKeys) {
+    $OpenSsl = Get-Command openssl -ErrorAction SilentlyContinue
+    if (-not $OpenSsl) {
+        Write-Host 'ERROR: openssl is required for -GenerateDevKeys.' -ForegroundColor Red
+        exit 1
+    }
+    New-Item -ItemType Directory -Path $LocalJwtDir -Force | Out-Null
+    if (-not (Test-Path -LiteralPath $PrivPath)) {
+        & $OpenSsl.Source genrsa -out $PrivPath 2048 2>$null
+        & $OpenSsl.Source rsa -in $PrivPath -pubout -out $PubPath 2>$null
+    }
+    $env:JWT_PRIVATE_KEY_PEM = Get-Content -LiteralPath $PrivPath -Raw
+    $env:JWT_PUBLIC_KEY_PEM = Get-Content -LiteralPath $PubPath -Raw
+    Write-Host '[2/4] Loaded local dev RSA JWT keys from .star-local/jwt/' -ForegroundColor Green
+}
+
+$env:STAR_API_REST_BIND_ADDR = "${BindHost}:${Port}"
+Write-Host "[3/4] Starting star-api-rest on http://${BindHost}:${Port} ..." -ForegroundColor Cyan
+Write-Host '      Press Ctrl+C to stop. In Star UI (Login / Settings), select "本地后端".' -ForegroundColor Gray
+Write-Host ''
+
+& $CargoCmd.Source run --manifest-path (Join-Path $RepoRoot 'Cargo.toml') -p star-api-rest --bin star-api-rest
+exit $LASTEXITCODE

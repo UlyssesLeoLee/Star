@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=7540877da111db7fa8640affdbac864f28a33647cc779070640150954fefa759
+@cypher schema=1 source_sha256=6b6ac5d1bde89a71cb4be41ad2a4df1891e19cc011b01895328ceca64ef9235c
 MERGE (self:File {path:"frontend/src/app/(app)/settings/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/settings/page.tsx::SettingsPage",kind:"component"})
 MERGE (self)-[:DEFINES]->(page)
@@ -17,6 +17,7 @@ MERGE (self)-[:DEFINES]->(advancedEntry)
 
 import { useEffect, useState } from "react";
 import { useStore } from "@/lib/store";
+import { BackendTargetCard } from "@/components/settings/BackendTargetCard";
 import {
   User,
   Key,
@@ -310,16 +311,21 @@ function SettingsInner() {
             activeId === "plugins" || activeId === "flags" ? (
             <IntegrationPanels active={activeId} />
           ) : (
-            <StubPanel
-              id={activeId}
-              label={resolved.label}
-              realHref={
-                activeId === "apikeys" ? "/settings/api-keys" :
-                activeId === "cli-profiles" ? "/settings/cli-profiles" :
-                activeId === "dev-mode" || activeId === "debug" ? "/settings/developer" :
-                undefined
-              }
-            />
+            <div className="space-y-4">
+              <StubPanel
+                id={activeId}
+                label={resolved.label}
+                realHref={
+                  activeId === "apikeys" ? "/settings/api-keys" :
+                  activeId === "cli-profiles" ? "/settings/cli-profiles" :
+                  activeId === "dev-mode" || activeId === "debug" ? "/settings/developer" :
+                  undefined
+                }
+              />
+              {(activeId === "dev-mode" || activeId === "debug" || activeId === "mcp") && (
+                <BackendTargetCard />
+              )}
+            </div>
           )}
         </div>
       </main>

@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=987de907a3c02cf3852dc466f28bc7dc0768458437fe5fb254c151ded5629573
+@cypher schema=1 source_sha256=9bede779fdebeb37cb03eaca385061e82632648675f2775e4f9d0a443167ffaa
 MERGE (self:File {path:"frontend/src/lib/auth.ts"})
 MERGE (decodeJwt:Symbol {id:"frontend/src/lib/auth.ts::decodeJwtPayload",kind:"function"})
 MERGE (getSession:Symbol {id:"frontend/src/lib/auth.ts::getSession",kind:"function"})
@@ -24,6 +24,7 @@ MERGE (clearSession)-[:CALLS]->(dispatchSessionChanged)
 // 本地 JWT 存储 + claims 解码 (客户端只读解码, 验签由后端负责) + API 调用。
 
 import { SESSION_EXP_COOKIE } from "@/lib/authCookie";
+import { resolveBackendUrl } from "@/lib/backendTarget";
 
 const TOKEN_KEY = "star.access_token";
 const AUTO_LOGIN_KEY = "star.auth.auto_login";
@@ -245,7 +246,7 @@ async function apiGet<T>(path: string): Promise<{ status: number; body: T | null
   const headers: Record<string, string> = { Accept: "application/json" };
   if (session) headers.Authorization = `Bearer ${session.token}`;
   try {
-    const res = await fetch(path, { headers });
+    const res = await fetch(resolveBackendUrl(path), { headers });
     if (!res.ok) {
       if (res.status === 401) clearSession();
       const text = await res.text();
@@ -338,7 +339,7 @@ async function apiPost<T>(path: string, body: unknown): Promise<{ status: number
   };
   if (session) headers.Authorization = `Bearer ${session.token}`;
   try {
-    const response = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+    const response = await fetch(resolveBackendUrl(path), { method: "POST", headers, body: JSON.stringify(body) });
     if (!response.ok) {
       if (response.status === 401) clearSession();
       let code = `HTTP_${response.status}`;
@@ -360,7 +361,7 @@ async function apiDelete(path: string): Promise<{ status: number; error?: string
   const headers: Record<string, string> = { Accept: "application/json" };
   if (session) headers.Authorization = `Bearer ${session.token}`;
   try {
-    const response = await fetch(path, { method: "DELETE", headers });
+    const response = await fetch(resolveBackendUrl(path), { method: "DELETE", headers });
     if (response.ok) return { status: response.status };
     if (response.status === 401) clearSession();
     let code = `HTTP_${response.status}`;
@@ -378,7 +379,7 @@ async function apiDelete(path: string): Promise<{ status: number; error?: string
 export const authApi = {
   async loginWithGoogleIdToken(idToken: string): Promise<{ status: number; body: GoogleLoginResult | null; error?: string }> {
     try {
-      const res = await fetch("/api/v1/auth/google", {
+      const res = await fetch(resolveBackendUrl("/api/v1/auth/google"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id_token: idToken }),

@@ -1,0 +1,201 @@
+/*
+@cypher schema=1 source_sha256=9f1d4bce9bbf416bc830ed23924d5e52082f0160c88aaad91e3ee226484e004c
+MERGE (self:File {path:"frontend/src/components/settings/BackendTargetCard.tsx"})
+MERGE (card:Symbol {id:"frontend/src/components/settings/BackendTargetCard.tsx::BackendTargetCard",kind:"component"})
+MERGE (target:File {path:"frontend/src/lib/backendTarget.ts"})
+MERGE (self)-[:DEFINES]->(card)
+MERGE (self)-[:IMPORTS]->(target)
+@endcypher
+*/
+"use client";
+
+import { useState } from "react";
+import { Check, Cloud, Copy, Laptop, RefreshCw } from "lucide-react";
+import {
+  DEFAULT_LOCAL_BACKEND_ORIGIN,
+  getBackendTarget,
+  normalizeBackendOrigin,
+  probeBackendHealth,
+  setBackendTarget,
+  type BackendProbeResult,
+  type BackendTargetMode,
+} from "@/lib/backendTarget";
+
+interface BackendTargetCardProps {
+  compact?: boolean;
+}
+
+const ONE_CLICK_WIN =
+  "powershell -ExecutionPolicy Bypass -File scripts/start-local-backend.ps1 -Pull -GenerateDevKeys";
+const ONE_CLICK_UNIX =
+  "bash scripts/start-local-backend.sh --pull --generate-dev-keys";
+
+export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
+  const [config, setConfig] = useState(() => getBackendTarget());
+  const [localInput, setLocalInput] = useState(() => config.localOrigin);
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const [probing, setProbing] = useState(false);
+  const [probe, setProbe] = useState<BackendProbeResult | null>(null);
+  const [copiedCmd, setCopiedCmd] = useState<"win" | "unix" | null>(null);
+
+  const selectMode = (mode: BackendTargetMode) => {
+    setUrlError(null);
+    const saved = setBackendTarget({ mode, localOrigin: localInput });
+    setConfig(saved);
+    setLocalInput(saved.localOrigin);
+    setProbe(null);
+  };
+
+  const applyLocalUrl = () => {
+    const normalized = normalizeBackendOrigin(localInput);
+    if (!normalized) {
+      setUrlError("请输入有效的 http://127.0.0.1:<端口>、http://localhost:<端口> 或 https:// 地址");
+      return;
+    }
+    setUrlError(null);
+    const saved = setBackendTarget({ mode: "local", localOrigin: normalized });
+    setConfig(saved);
+    setLocalInput(saved.localOrigin);
+  };
+
+  const runProbe = async () => {
+    setProbing(true);
+    const res = await probeBackendHealth(
+      config.mode === "local" ? config.localOrigin : "cloud",
+    );
+    setProbe(res);
+    setProbing(false);
+  };
+
+  const copyCommand = async (kind: "win" | "unix") => {
+    const text = kind === "win" ? ONE_CLICK_WIN : ONE_CLICK_UNIX;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCmd(kind);
+      window.setTimeout(() => setCopiedCmd(null), 2000);
+    } catch {
+      // Clipboard unavailable in restricted contexts
+    }
+  };
+
+  return (
+    <div
+      data-testid="backend-target-card"
+      className="rounded-xl border border-line bg-bg p-3.5 space-y-3 text-xs"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-semibold text-ink">后端接入模式（云端 / 本地）</span>
+        <span className="font-mono text-[10px] text-ink-mute">
+          当前：{config.mode === "local" ? config.localOrigin : "云端同源"}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          data-testid="backend-mode-cloud"
+          onClick={() => selectMode("cloud")}
+          className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs transition-colors ${
+            config.mode === "cloud"
+              ? "border-accent bg-accent/15 text-accent font-semibold"
+              : "border-line bg-bg-card text-ink-dim hover:text-ink"
+          }`}
+        >
+          <Cloud size={13} /> 云端后端
+        </button>
+        <button
+          type="button"
+          data-testid="backend-mode-local"
+          onClick={() => selectMode("local")}
+          className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs transition-colors ${
+            config.mode === "local"
+              ? "border-accent bg-accent/15 text-accent font-semibold"
+              : "border-line bg-bg-card text-ink-dim hover:text-ink"
+          }`}
+        >
+          <Laptop size={13} /> 本地后端
+        </button>
+      </div>
+
+      {config.mode === "local" && (
+        <div className="space-y-2 rounded-lg border border-line bg-bg-card p-2.5">
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              data-testid="backend-local-url-input"
+              value={localInput}
+              onChange={(e) => setLocalInput(e.target.value)}
+              placeholder={DEFAULT_LOCAL_BACKEND_ORIGIN}
+              className="flex-1 rounded border border-line bg-bg px-2 py-1 font-mono text-[11px] text-ink"
+            />
+            <button
+              type="button"
+              data-testid="backend-local-url-apply"
+              onClick={applyLocalUrl}
+              className="rounded border border-line px-2.5 py-1 text-[11px] text-ink hover:border-accent"
+            >
+              保存地址
+            </button>
+          </div>
+          {urlError && <p className="text-[11px] text-err">{urlError}</p>}
+
+          <div className="space-y-1.5 pt-1 border-t border-line/60">
+            <div className="text-[11px] text-ink-dim">
+              一键启动本地 Rust 后端（从 GitHub 拉取并启动 `star-api-rest`）：
+            </div>
+            <div className="flex items-center gap-1.5">
+              <code className="flex-1 truncate rounded bg-bg px-2 py-1 font-mono text-[10px] text-ink-dim">
+                {ONE_CLICK_WIN}
+              </code>
+              <button
+                type="button"
+                data-testid="backend-copy-win"
+                onClick={() => void copyCommand("win")}
+                className="shrink-0 rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent flex items-center gap-1"
+              >
+                {copiedCmd === "win" ? <Check size={10} /> : <Copy size={10} />}
+                Win
+              </button>
+              {!compact && (
+                <button
+                  type="button"
+                  data-testid="backend-copy-unix"
+                  onClick={() => void copyCommand("unix")}
+                  className="shrink-0 rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent flex items-center gap-1"
+                >
+                  {copiedCmd === "unix" ? <Check size={10} /> : <Copy size={10} />}
+                  Linux/macOS
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          data-testid="backend-probe-btn"
+          disabled={probing}
+          onClick={() => void runProbe()}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-bg-card px-2.5 py-1 text-[11px] text-ink hover:border-accent disabled:opacity-50"
+        >
+          <RefreshCw size={11} className={probing ? "animate-spin" : ""} />
+          探测连接
+        </button>
+        {probe && (
+          <span
+            data-testid="backend-probe-result"
+            className={`font-mono text-[10px] ${
+              probe.reachable ? "text-ok" : "text-warn"
+            }`}
+          >
+            {probe.reachable
+              ? `可达 (${probe.status} · ${probe.latencyMs}ms)`
+              : `未连接 (${probe.error ?? `HTTP_${probe.status}`})`}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
