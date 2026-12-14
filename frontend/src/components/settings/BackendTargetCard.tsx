@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=58cf295f8378689afeccd29159fad01881db4f8ce0dbeaaba91dde07a7cb9173
+@cypher schema=1 source_sha256=7d52df3bbfc71154cec295cb1f57da0cfa4a2370dff5148ae88a1fae45db66a7
 MERGE (self:File {path:"frontend/src/components/settings/BackendTargetCard.tsx"})
 MERGE (card:Symbol {id:"frontend/src/components/settings/BackendTargetCard.tsx::BackendTargetCard",kind:"component"})
 MERGE (target:File {path:"frontend/src/lib/backendTarget.ts"})
@@ -26,7 +26,9 @@ interface BackendTargetCardProps {
 }
 
 const ONE_CLICK_WIN =
-  "powershell -ExecutionPolicy Bypass -File scripts/start-local-backend.ps1 -Pull -GenerateDevKeys";
+  "powershell -ExecutionPolicy Bypass -File scripts/install-local-backend.ps1";
+const ONE_CLICK_REMOTE_WIN =
+  "irm https://raw.githubusercontent.com/UlyssesLeoLee/Star/main/scripts/install-local-backend.ps1 | iex";
 const ONE_CLICK_UNIX =
   "bash scripts/start-local-backend.sh --pull --generate-dev-keys";
 export const STAR_GITHUB_RELEASES_URL = "https://github.com/UlyssesLeoLee/Star/releases";
@@ -38,7 +40,7 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
   const [urlError, setUrlError] = useState<string | null>(null);
   const [probing, setProbing] = useState(false);
   const [probe, setProbe] = useState<BackendProbeResult | null>(null);
-  const [copiedCmd, setCopiedCmd] = useState<"win" | "unix" | null>(null);
+  const [copiedCmd, setCopiedCmd] = useState<"win" | "remote" | "unix" | null>(null);
 
   const selectMode = (mode: BackendTargetMode) => {
     setUrlError(null);
@@ -69,8 +71,13 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
     setProbing(false);
   };
 
-  const copyCommand = async (kind: "win" | "unix") => {
-    const text = kind === "win" ? ONE_CLICK_WIN : ONE_CLICK_UNIX;
+  const copyCommand = async (kind: "win" | "remote" | "unix") => {
+    const text =
+      kind === "win"
+        ? ONE_CLICK_WIN
+        : kind === "remote"
+          ? ONE_CLICK_REMOTE_WIN
+          : ONE_CLICK_UNIX;
     try {
       await navigator.clipboard.writeText(text);
       setCopiedCmd(kind);
@@ -168,12 +175,21 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
               </div>
             </div>
             <div className="text-[11px] text-ink-dim">
-              下载对应平台压缩包（`star-local-server-*-windows-x86_64.zip` / `linux-x86_64.tar.gz`）解压后运行启动脚本，或在源码目录执行：
+              单命令本地安装（支持交互选择安装硬盘，优先下载 Release 启动包，否则自动源码编译）：
             </div>
             <div className="flex items-center gap-1.5">
               <code className="flex-1 truncate rounded bg-bg px-2 py-1 font-mono text-[10px] text-ink-dim">
-                {ONE_CLICK_WIN}
+                {ONE_CLICK_REMOTE_WIN}
               </code>
+              <button
+                type="button"
+                data-testid="backend-copy-remote-win"
+                onClick={() => void copyCommand("remote")}
+                className="shrink-0 rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent flex items-center gap-1"
+              >
+                {copiedCmd === "remote" ? <Check size={10} /> : <Copy size={10} />}
+                Win 一键安装
+              </button>
               <button
                 type="button"
                 data-testid="backend-copy-win"
@@ -181,7 +197,7 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
                 className="shrink-0 rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent flex items-center gap-1"
               >
                 {copiedCmd === "win" ? <Check size={10} /> : <Copy size={10} />}
-                Win
+                本地脚本
               </button>
               {!compact && (
                 <button
