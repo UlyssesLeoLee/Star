@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=4088ec13f968b97c1645c266570c507c81d97ba633a95fa534f870b662508cd4
+@cypher schema=1 source_sha256=d36aed2277cc08afd46c98533bd811a3e4e833e64f763f50e8c618bc234ac947
 MERGE (self:File {path:"frontend/src/components/auth/AuthGate.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/components/auth/AuthGate.test.tsx::AuthGate",kind:"suite"})
 MERGE (gate:File {path:"frontend/src/components/auth/AuthGate.tsx"})
@@ -84,5 +84,42 @@ describe("AuthGate", () => {
     );
     expect(screen.getByTestId("login-view")).toBeInTheDocument();
     expect(navMocks.replace).not.toHaveBeenCalled();
+  });
+
+  it("auto-locks and redirects with reason=expired when session expires while idle", async () => {
+    vi.useFakeTimers();
+    try {
+      const now = Date.now();
+      vi.setSystemTime(now);
+      const header = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+      const payload = btoa(
+        JSON.stringify({
+          sub: "usr-1",
+          iss: "star",
+          aud: "star-web",
+          exp: Math.floor((now + 2_000) / 1000),
+          iat: Math.floor(now / 1000),
+          tenant_id: "ten-1",
+          user_id: "usr-1",
+          roles: ["member"],
+          scope: "read write",
+        }),
+      );
+      setSessionToken(`${header}.${payload}.sig`, { autoLogin: true, retentionDays: 7, nowMs: now });
+
+      render(
+        <AuthGate>
+          <div data-testid="secret-app">Protected Content</div>
+        </AuthGate>,
+      );
+      expect(screen.getByTestId("secret-app")).toBeInTheDocument();
+
+      await vi.advanceTimersByTimeAsync(2_500);
+      expect(navMocks.replace).toHaveBeenCalledWith(
+        "/login?reason=expired&next=%2Finbox",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

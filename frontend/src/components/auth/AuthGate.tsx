@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=325e05606354fc2a6be3e9f4277da07c5dd45dc3c377cd634b2e98e7c1b46e9a
+@cypher schema=1 source_sha256=c86c4785927ee849dcefcb15b1f349379f324ba704052735bde73da6a65ca23b
 MERGE (self:File {path:"frontend/src/components/auth/AuthGate.tsx"})
 MERGE (gate:Symbol {id:"frontend/src/components/auth/AuthGate.tsx::AuthGate",kind:"component"})
 MERGE (auth:File {path:"frontend/src/lib/auth.ts"})
@@ -13,7 +13,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Lock } from "lucide-react";
 import {
+  clearSession,
   getSession,
+  getSessionExpiryMs,
   subscribeToAuthSessionChanges,
   type StarSession,
 } from "@/lib/auth";
@@ -54,6 +56,29 @@ export function AuthGate({ children, publicFallback }: AuthGateProps) {
       const nextTarget = `${pathname ?? "/inbox"}${search}`;
       router.replace(`/login?next=${encodeURIComponent(nextTarget)}`);
     }
+  }, [mounted, isPublic, session, pathname, router]);
+
+  useEffect(() => {
+    if (!mounted || isPublic || !session) return;
+    let timerId: number | null = null;
+    const MAX_TIMEOUT_MS = 2_147_483_647;
+
+    const scheduleCheck = () => {
+      const remainingMs = getSessionExpiryMs(session) - Date.now();
+      if (remainingMs <= 0) {
+        clearSession();
+        const search = typeof window !== "undefined" ? window.location.search : "";
+        const nextTarget = `${pathname ?? "/inbox"}${search}`;
+        router.replace(`/login?reason=expired&next=${encodeURIComponent(nextTarget)}`);
+        return;
+      }
+      timerId = window.setTimeout(scheduleCheck, Math.min(remainingMs, MAX_TIMEOUT_MS));
+    };
+
+    scheduleCheck();
+    return () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
   }, [mounted, isPublic, session, pathname, router]);
 
   if (isPublic) {

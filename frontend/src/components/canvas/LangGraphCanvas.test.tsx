@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=4f5e0b3b68d9b17c25259ba151e412bad1c0ec7751cebe80f86fc206550a8b77
+@cypher schema=1 source_sha256=6527f4981a4f05bdf7dd69c1b27f6d15d0a7ff28360d24f60bfe3f42460a7910
 MERGE (self:File {path:"frontend/src/components/canvas/LangGraphCanvas.test.tsx"})
 MERGE (suite:Symbol {id:"frontend/src/components/canvas/LangGraphCanvas.test.tsx::LangGraphCanvas",kind:"suite"})
 MERGE (comp:File {path:"frontend/src/components/canvas/LangGraphCanvas.tsx"})
@@ -105,5 +105,24 @@ builder.add_edge("executor", END)
 
     fireEvent.click(screen.getByTestId("langgraph-conflict-keep-remote"));
     expect(screen.queryByTestId("langgraph-conflict-banner")).toBeNull();
+
+    // Cross-module links preserve worktree context
+    const nemaLink = screen.getByRole("link", { name: "协同文档 (.nema)" });
+    expect(nemaLink).toHaveAttribute("href", "/nema?worktree=wt-mx");
+  });
+
+  it("supports bounded Undo and Redo on graph mutations", () => {
+    render(<LangGraphCanvas context={{ worktreeId: "wt-undo" }} />);
+    expect(screen.getByTestId("langgraph-undo")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("langgraph-add-agent"));
+    expect(screen.getByTestId("langgraph-node-agent_9")).toBeInTheDocument();
+    expect(screen.getByTestId("langgraph-undo")).not.toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("langgraph-undo"));
+    expect(screen.queryByTestId("langgraph-node-agent_9")).toBeNull();
+    expect(screen.getByTestId("langgraph-redo")).not.toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("langgraph-redo"));
+    expect(screen.getByTestId("langgraph-node-agent_9")).toBeInTheDocument();
   });
 });

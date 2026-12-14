@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=3d8e543fd4ef4ba223e48fafc83170c14eb2486396f7632b01c06c51a40c7f4e
+@cypher schema=1 source_sha256=1a98709e011e49a28588f9335a781be4d47ef950ac11d692171ce6ad4993e470
 MERGE (self:File {path:"frontend/src/lib/auth.ts"})
 MERGE (decodeJwt:Symbol {id:"frontend/src/lib/auth.ts::decodeJwtPayload",kind:"function"})
 MERGE (getSession:Symbol {id:"frontend/src/lib/auth.ts::getSession",kind:"function"})
@@ -175,6 +175,15 @@ export function getSession(nowMs = Date.now()): StarSession | null {
     payload,
     isAdmin: payload.platform_operator === true,
   };
+}
+
+export function getSessionExpiryMs(session: StarSession): number {
+  const jwtExpMs = session.payload.exp * 1000;
+  const autoCfg = getAutoLoginConfig();
+  if (autoCfg?.enabled) {
+    return Math.min(jwtExpMs, autoCfg.expiresAtMs);
+  }
+  return jwtExpMs;
 }
 
 export function setSessionToken(token: string, options: SetSessionOptions = {}): StarSession | null {

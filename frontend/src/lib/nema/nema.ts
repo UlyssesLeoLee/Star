@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=3c2e8f1eda895e173d4fa006b488791624eba084e657748bfc41c3ecf23b4f5b
+@cypher schema=1 source_sha256=a2d59b37b878ffcd7316653a4ddb780d9be0ee9b958b236e446d8ba1ccca2e13
 MERGE (self:File {path:"frontend/src/lib/nema/nema.ts"})
 MERGE (parse:Symbol {id:"frontend/src/lib/nema/nema.ts::parseNema",kind:"function"})
 MERGE (serialize:Symbol {id:"frontend/src/lib/nema/nema.ts::serializeNema",kind:"function"})
@@ -890,6 +890,7 @@ let wasmReady: Promise<typeof import("./wasm/nema_codec_wasm")> | null = null;
 
 /** 预加载 wasm codec (幂等; 失败后不再重试, 静默回退 JS) */
 export function loadNemaWasm(): Promise<boolean> {
+  if (typeof window === "undefined") return Promise.resolve(false);
   if (wasmReady === null) {
     wasmReady = import("./wasm/nema_codec_wasm")
       .then(async (mod) => {

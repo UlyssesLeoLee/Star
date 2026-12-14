@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=23d624d4ed475ff19bc8e6d79e358fa4ec50c4b1aeb31cdaaa69146b76644dc9
+@cypher schema=1 source_sha256=8b109daa8c42903072aa570d82cd84db901ad5c03175623750c3c5caa52b0fa6
 MERGE (self:File {path:"frontend/src/components/canvas/LangGraphCanvas.tsx"})
 MERGE (comp:Symbol {id:"frontend/src/components/canvas/LangGraphCanvas.tsx::LangGraphCanvas",kind:"component"})
 MERGE (model:File {path:"frontend/src/lib/langgraph/langGraphModel.ts"})
@@ -21,11 +21,13 @@ import {
   Pause,
   Play,
   Plus,
+  Redo2,
   RotateCcw,
   ShieldAlert,
   SkipBack,
   SkipForward,
   Trash2,
+  Undo2,
   Wrench,
   ZoomIn,
   ZoomOut,
@@ -238,12 +240,23 @@ export function LangGraphCanvas({
     }
   }, [contextKey, context]);
 
-  // Acquire advisory mutual-exclusion lease on mount/context switch and release on unmount
+  // Acquire advisory mutual-exclusion lease on mount/context switch, heartbeat while visible, and release on pagehide/unmount
   useEffect(() => {
     const actorId = actorIdRef.current;
-    const res = acquireLangGraphLease(leaseKey, actorId);
-    setLeaseHolderConflict(res.acquired ? null : res.holderId);
+    const renew = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const res = acquireLangGraphLease(leaseKey, actorId);
+      setLeaseHolderConflict(res.acquired ? null : res.holderId);
+    };
+    renew();
+    const timer = window.setInterval(renew, 5_000);
+    const onUnload = () => releaseLangGraphLease(leaseKey, actorId);
+    window.addEventListener("pagehide", onUnload);
+    window.addEventListener("beforeunload", onUnload);
     return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("pagehide", onUnload);
+      window.removeEventListener("beforeunload", onUnload);
       releaseLangGraphLease(leaseKey, actorId);
     };
   }, [leaseKey]);
@@ -285,14 +298,52 @@ export function LangGraphCanvas({
     }
   }, [storageKey, graph, stateOverrides, revision]);
 
+  const [undoStack, setUndoStack] = useState<LangGraphDefinition[]>([]);
+  const [redoStack, setRedoStack] = useState<LangGraphDefinition[]>([]);
+
   const mutateGraph = useCallback(
     (updater: (prev: LangGraphDefinition) => LangGraphDefinition) => {
       isDirtyRef.current = true;
       setIsPlaying(false);
-      setGraph(updater);
+      setGraph((prev) => {
+        const next = updater(prev);
+        if (next !== prev) {
+          setUndoStack((u) => [...u.slice(-49), prev]);
+          setRedoStack([]);
+        }
+        return next;
+      });
     },
     [],
   );
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((prevUndo) => {
+      if (prevUndo.length === 0) return prevUndo;
+      const target = prevUndo[prevUndo.length - 1];
+      setGraph((curr) => {
+        setRedoStack((prevRedo) => [...prevRedo.slice(-49), curr]);
+        return target;
+      });
+      isDirtyRef.current = true;
+      setIsPlaying(false);
+      return prevUndo.slice(0, -1);
+    });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    setRedoStack((prevRedo) => {
+      if (prevRedo.length === 0) return prevRedo;
+      const target = prevRedo[prevRedo.length - 1];
+      setGraph((curr) => {
+        setUndoStack((prevUndo) => [...prevUndo.slice(-49), curr]);
+        return target;
+      });
+      isDirtyRef.current = true;
+      setIsPlaying(false);
+      return prevRedo.slice(0, -1);
+    });
+  }, []);
 
   const mutateStateOverrides = useCallback(
     (updater: (prev: LangGraphState) => LangGraphState) => {
@@ -469,10 +520,22 @@ export function LangGraphCanvas({
   const handleWheel = (e: React.WheelEvent<SVGSVGElement>) => {
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.08 : 0.92;
-    setViewport((v) => ({
-      ...v,
-      zoom: Math.min(2.2, Math.max(0.3, Number((v.zoom * factor).toFixed(2)))),
-    }));
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    setViewport((v) => {
+      const nextZoom = Math.min(2.2, Math.max(0.3, Number((v.zoom * factor).toFixed(2))));
+      if (nextZoom === v.zoom || !Number.isFinite(px) || !Number.isFinite(py)) {
+        return { ...v, zoom: nextZoom };
+      }
+      const worldX = (px - v.x) / v.zoom;
+      const worldY = (py - v.y) / v.zoom;
+      return {
+        x: Math.round(px - worldX * nextZoom),
+        y: Math.round(py - worldY * nextZoom),
+        zoom: nextZoom,
+      };
+    });
   };
 
   const fitToView = useCallback(() => {
@@ -551,13 +614,20 @@ export function LangGraphCanvas({
       }
       if (e.key === "Escape") {
         setConnectingFromId(null);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        handleRedo();
       } else if (e.key === "Delete" || e.key === "Backspace") {
         deleteSelected();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [deleteSelected]);
+  }, [deleteSelected, handleUndo, handleRedo]);
 
   const restoreDefaultGraph = () => {
     if (typeof window !== "undefined") {
@@ -743,6 +813,26 @@ export function LangGraphCanvas({
             className="rounded p-1.5 text-ink-dim hover:bg-bg-soft hover:text-err disabled:opacity-40"
           >
             <Trash2 size={14} />
+          </button>
+          <button
+            type="button"
+            data-testid="langgraph-undo"
+            onClick={handleUndo}
+            disabled={undoStack.length === 0}
+            title="撤销 (Ctrl+Z)"
+            className="rounded p-1.5 text-ink-dim hover:bg-bg-soft disabled:opacity-40"
+          >
+            <Undo2 size={14} />
+          </button>
+          <button
+            type="button"
+            data-testid="langgraph-redo"
+            onClick={handleRedo}
+            disabled={redoStack.length === 0}
+            title="重做 (Ctrl+Shift+Z)"
+            className="rounded p-1.5 text-ink-dim hover:bg-bg-soft disabled:opacity-40"
+          >
+            <Redo2 size={14} />
           </button>
         </div>
 
@@ -1396,24 +1486,33 @@ export function LangGraphCanvas({
                   </div>
                 )}
                 <div className="flex flex-wrap gap-1.5 pt-1">
-                  <a
-                    href="/nema"
-                    className="rounded border border-line bg-bg-card px-2 py-0.5 text-[10px] text-ink hover:border-accent"
-                  >
-                    协同文档 (.nema)
-                  </a>
-                  <a
-                    href="/sandbox"
-                    className="rounded border border-line bg-bg-card px-2 py-0.5 text-[10px] text-ink hover:border-accent"
-                  >
-                    沙盒环境
-                  </a>
-                  <a
-                    href="/kanban"
-                    className="rounded border border-line bg-bg-card px-2 py-0.5 text-[10px] text-ink hover:border-accent"
-                  >
-                    任务看板
-                  </a>
+                  {(() => {
+                    const wtQuery = context?.worktreeId
+                      ? `?worktree=${encodeURIComponent(context.worktreeId)}`
+                      : "";
+                    return (
+                      <>
+                        <a
+                          href={`/nema${wtQuery}`}
+                          className="rounded border border-line bg-bg-card px-2 py-0.5 text-[10px] text-ink hover:border-accent"
+                        >
+                          协同文档 (.nema)
+                        </a>
+                        <a
+                          href={`/sandbox${wtQuery}`}
+                          className="rounded border border-line bg-bg-card px-2 py-0.5 text-[10px] text-ink hover:border-accent"
+                        >
+                          沙盒环境
+                        </a>
+                        <a
+                          href={`/kanban${wtQuery}`}
+                          className="rounded border border-line bg-bg-card px-2 py-0.5 text-[10px] text-ink hover:border-accent"
+                        >
+                          任务看板
+                        </a>
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
             </div>
