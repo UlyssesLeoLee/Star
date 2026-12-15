@@ -175,6 +175,10 @@ describe("Physis 3D graph-theory theme", () => {
     fireEvent.click(screen.getByTestId("physis-window-toggle-layout"));
     expect(usePhysisSpatialStore.getState().viewMode).toBe("split");
 
+    // Expand toggle fills workspace cleanly
+    fireEvent.click(screen.getByTestId("physis-window-expand"));
+    expect(screen.getByTestId("app-shell")).toHaveAttribute("data-physis-expanded", "true");
+
     // Help & legend popover toggles cleanly
     fireEvent.click(screen.getByTestId("physis-help-toggle"));
     expect(screen.getByTestId("physis-help-popover")).toBeInTheDocument();

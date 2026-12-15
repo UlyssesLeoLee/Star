@@ -18,9 +18,9 @@ MERGE (self:File {path:"frontend/src/components/AppShell.tsx"})
 // =====================================================================
 "use client";
 
-import { ReactNode, Suspense, useEffect } from "react";
+import { ReactNode, Suspense, useEffect, useState } from "react";
 import { useTheme } from "next-themes";
-import { Columns2, LayoutPanelTop, X } from "lucide-react";
+import { Columns2, LayoutPanelTop, Maximize2, Minimize2, X } from "lucide-react";
 import { AppHeader } from "./AppHeader";
 import { RightChatRail } from "./chat/RightChatRail";
 import { PhysisBackdrop } from "./effects/PhysisBackdrop";
@@ -39,6 +39,13 @@ export function AppShell({ children, fullBleed = false, wide = false }: AppShell
   const setPhysisViewMode = usePhysisSpatialStore((s) => s.setViewMode);
   const closeFeatureWindow = usePhysisSpatialStore((s) => s.closeFeatureWindow);
   const isPhysis = resolvedTheme === "physis";
+  const [physisExpanded, setPhysisExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!isPhysis || physisViewMode === "universe") {
+      setPhysisExpanded(false);
+    }
+  }, [isPhysis, physisViewMode]);
 
   useEffect(() => {
     if (!isPhysis || physisViewMode === "universe") return;
@@ -55,6 +62,7 @@ export function AppShell({ children, fullBleed = false, wide = false }: AppShell
     <div
       data-testid="app-shell"
       data-physis-mode={isPhysis ? physisViewMode : undefined}
+      data-physis-expanded={isPhysis && physisExpanded ? "true" : undefined}
       className="min-h-screen bg-bg bg-[var(--cel-bg)] text-ink text-[var(--cel-text-primary)] transition-colors duration-200 relative"
     >
       {/* Physis 3D 图论构造交互场景 + GOSKernel HUD (仅 physis 主题挂载) */}
@@ -103,29 +111,47 @@ export function AppShell({ children, fullBleed = false, wide = false }: AppShell
       >
         <main
           data-testid="app-main"
-          style={fullBleed ? { minHeight: "calc(100vh - 76px)" } : { minHeight: "calc(100vh - 76px)" }}
+          style={isPhysis ? undefined : { minHeight: "calc(100vh - 76px)" }}
           className={
             fullBleed
-              ? "overflow-x-auto overflow-y-hidden w-full relative"
+              ? isPhysis
+                ? "overflow-x-auto overflow-y-auto w-full relative"
+                : "overflow-x-auto overflow-y-hidden w-full relative"
               : wide
                 ? "px-4 sm:px-6 lg:px-8 py-6 sm:py-8 overflow-y-auto w-full relative"
                 : "px-4 sm:px-6 lg:px-8 py-6 sm:py-8 overflow-y-auto max-w-[1440px] mx-auto w-full relative"
           }
         >
           {isPhysis && physisViewMode !== "universe" && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#4ad0ff]/25 bg-[#070b1a]/75 px-3 py-1.5 backdrop-blur-md">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#4ad0ff]/25 bg-[#070b1a]/85 px-3 py-1.5 backdrop-blur-md">
               <div className="flex items-center gap-1.5 font-mono text-[10px] text-[#a4b0c0]">
                 <span className="size-1.5 rounded-full bg-[#4ad0ff] shadow-[0_0_8px_#4ad0ff]" />
                 <span className="font-bold tracking-wider text-[#eef2f8]">
-                  {physisViewMode === "split" ? "SPLIT VIEW · 图谱分屏" : "STAGE VIEW · 立体浮台"}
+                  {physisExpanded
+                    ? "EXPANDED · 铺满工作区"
+                    : physisViewMode === "split"
+                      ? "SPLIT VIEW · 图谱分屏"
+                      : "STAGE VIEW · 立体浮台"}
                 </span>
               </div>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
+                  data-testid="physis-window-expand"
+                  onClick={() => setPhysisExpanded((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0e142e]/85 px-2 py-1 font-mono text-[10px] text-[#a4b0c0] hover:border-[#4ad0ff]/50 hover:text-[#eef2f8] transition-colors"
+                >
+                  {physisExpanded ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
+                  <span>{physisExpanded ? "还原浮窗" : "铺满"}</span>
+                </button>
+                <button
+                  type="button"
                   data-testid="physis-window-toggle-layout"
-                  onClick={() => setPhysisViewMode(physisViewMode === "stage" ? "split" : "stage")}
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0e142e]/80 px-2 py-1 font-mono text-[10px] text-[#a4b0c0] hover:border-[#4ad0ff]/50 hover:text-[#eef2f8] transition-colors"
+                  onClick={() => {
+                    setPhysisExpanded(false);
+                    setPhysisViewMode(physisViewMode === "stage" ? "split" : "stage");
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0e142e]/85 px-2 py-1 font-mono text-[10px] text-[#a4b0c0] hover:border-[#4ad0ff]/50 hover:text-[#eef2f8] transition-colors"
                 >
                   {physisViewMode === "stage" ? <Columns2 size={11} /> : <LayoutPanelTop size={11} />}
                   <span>{physisViewMode === "stage" ? "切至分屏" : "切至浮台"}</span>
