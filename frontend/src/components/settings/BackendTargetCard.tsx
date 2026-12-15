@@ -9,7 +9,7 @@ MERGE (self)-[:IMPORTS]->(target)
 */
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Cloud, Copy, ExternalLink, Laptop, RefreshCw } from "lucide-react";
 import {
   DEFAULT_LOCAL_BACKEND_ORIGIN,
@@ -18,6 +18,7 @@ import {
   probeBackendHealth,
   setBackendTarget,
   type BackendProbeResult,
+  type BackendTargetConfig,
   type BackendTargetMode,
 } from "@/lib/backendTarget";
 
@@ -35,12 +36,21 @@ export const STAR_GITHUB_RELEASES_URL = "https://github.com/UlyssesLeoLee/Star/r
 export const STAR_GITHUB_LATEST_RELEASE_URL = "https://github.com/UlyssesLeoLee/Star/releases/latest";
 
 export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
-  const [config, setConfig] = useState(() => getBackendTarget());
-  const [localInput, setLocalInput] = useState(() => config.localOrigin);
+  const [config, setConfig] = useState<BackendTargetConfig>({
+    mode: "cloud",
+    localOrigin: DEFAULT_LOCAL_BACKEND_ORIGIN,
+  });
+  const [localInput, setLocalInput] = useState(DEFAULT_LOCAL_BACKEND_ORIGIN);
   const [urlError, setUrlError] = useState<string | null>(null);
   const [probing, setProbing] = useState(false);
   const [probe, setProbe] = useState<BackendProbeResult | null>(null);
   const [copiedCmd, setCopiedCmd] = useState<"win" | "remote" | "unix" | null>(null);
+
+  useEffect(() => {
+    const saved = getBackendTarget();
+    setConfig(saved);
+    setLocalInput(saved.localOrigin);
+  }, []);
 
   const selectMode = (mode: BackendTargetMode) => {
     setUrlError(null);

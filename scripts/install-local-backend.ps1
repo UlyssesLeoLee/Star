@@ -7,6 +7,7 @@
 param(
     [string]$InstallDrive = '',
     [string]$DatabaseUrl = $env:DATABASE_URL,
+    [string]$GoogleClientId = $env:GOOGLE_CLIENT_ID,
     [int]$Port = 8081,
     [switch]$SkipStart
 )
@@ -152,6 +153,28 @@ if (-not [string]::IsNullOrWhiteSpace($DatabaseUrl)) {
     Write-Host "      已保存配置至 $EnvLocalPath" -ForegroundColor Green
 } elseif (Test-Path -LiteralPath $EnvLocalPath) {
     Write-Host "[3/5] 复用已有配置文件 $EnvLocalPath" -ForegroundColor Green
+}
+
+# Ensure GOOGLE_CLIENT_ID is present so Vercel web Google Login works against local backend
+if ([string]::IsNullOrWhiteSpace($GoogleClientId) -and -not [string]::IsNullOrWhiteSpace($env:NEXT_PUBLIC_GOOGLE_CLIENT_ID)) {
+    $GoogleClientId = $env:NEXT_PUBLIC_GOOGLE_CLIENT_ID.Trim()
+}
+if ([string]::IsNullOrWhiteSpace($GoogleClientId)) {
+    try {
+        $pubCfg = Invoke-RestMethod -Uri 'https://star-ca.vercel.app/api/auth/public-config' -TimeoutSec 5
+        if ($pubCfg -and -not [string]::IsNullOrWhiteSpace($pubCfg.google_client_id)) {
+            $GoogleClientId = $pubCfg.google_client_id.Trim()
+        }
+    } catch {
+        # Best-effort: start-local-backend.ps1 also resolves GOOGLE_CLIENT_ID at launch
+    }
+}
+if (-not [string]::IsNullOrWhiteSpace($GoogleClientId) -and (Test-Path -LiteralPath $EnvLocalPath)) {
+    $existingEnv = Get-Content -LiteralPath $EnvLocalPath -ErrorAction SilentlyContinue
+    if (-not ($existingEnv | Where-Object { $_ -match '^\s*GOOGLE_CLIENT_ID\s*=' })) {
+        Add-Content -LiteralPath $EnvLocalPath -Value "GOOGLE_CLIENT_ID=$GoogleClientId" -Encoding UTF8
+        Write-Host '      已写入 GOOGLE_CLIENT_ID（用于对接 Vercel 网页端 Google 登录）' -ForegroundColor Green
+    }
 }
 
 # Generate one-click launcher shortcut in InstallRoot

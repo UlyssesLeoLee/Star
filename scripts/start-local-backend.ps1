@@ -3,6 +3,7 @@
     [int]$Port = 8081,
     [string]$BindHost = '127.0.0.1',
     [string]$DatabaseUrl = $env:DATABASE_URL,
+    [string]$GoogleClientId = $env:GOOGLE_CLIENT_ID,
     [switch]$GenerateDevKeys
 )
 
@@ -80,6 +81,22 @@ if ([string]::IsNullOrWhiteSpace($env:DATABASE_URL)) {
     Write-Host 'ERROR: DATABASE_URL is required to start star-api-rest.' -ForegroundColor Red
     Write-Host 'Pass -DatabaseUrl "postgres://..." or set DATABASE_URL in .env.local' -ForegroundColor Yellow
     exit 1
+}
+
+if (-not [string]::IsNullOrWhiteSpace($GoogleClientId)) {
+    $env:GOOGLE_CLIENT_ID = $GoogleClientId.Trim()
+} elseif ([string]::IsNullOrWhiteSpace($env:GOOGLE_CLIENT_ID) -and -not [string]::IsNullOrWhiteSpace($env:NEXT_PUBLIC_GOOGLE_CLIENT_ID)) {
+    $env:GOOGLE_CLIENT_ID = $env:NEXT_PUBLIC_GOOGLE_CLIENT_ID.Trim()
+}
+if ([string]::IsNullOrWhiteSpace($env:GOOGLE_CLIENT_ID)) {
+    try {
+        $pubCfg = Invoke-RestMethod -Uri 'https://star-ca.vercel.app/api/auth/public-config' -TimeoutSec 3
+        if ($pubCfg -and -not [string]::IsNullOrWhiteSpace($pubCfg.google_client_id)) {
+            $env:GOOGLE_CLIENT_ID = $pubCfg.google_client_id.Trim()
+        }
+    } catch {
+        Write-Host 'WARN: GOOGLE_CLIENT_ID 未配置，本地后端的 Google 登录端点将返回 503。' -ForegroundColor Yellow
+    }
 }
 
 $LocalJwtDir = Join-Path $RepoRoot '.star-local\jwt'

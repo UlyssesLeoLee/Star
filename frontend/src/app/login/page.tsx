@@ -13,6 +13,8 @@ import { useRouter } from "next/navigation";
 import { GitBranch, Layers, ShieldCheck, Sparkles } from "lucide-react";
 
 import { authApi, clearSession, getSession, setSessionToken } from "@/lib/auth";
+import { getBackendTarget } from "@/lib/backendTarget";
+import { BackendTargetCard } from "@/components/settings/BackendTargetCard";
 
 type GoogleCredentialResponse = { credential?: string };
 type GoogleIdentityApi = {
@@ -77,10 +79,18 @@ export default function LoginPage() {
       setExpiredNotice(true);
     }
 
-    // If user already has a valid session within auto-login retention period, enter workspace directly
+    // If user already has a valid session on the active backend within retention, enter workspace directly
     const existing = getSession();
     if (existing) {
-      router.replace(resolvedNext);
+      let cancelled = false;
+      void authApi.me().then((current) => {
+        if (!cancelled && current.body) {
+          router.replace(resolvedNext);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
     }
   }, [router]);
 
@@ -92,10 +102,17 @@ export default function LoginPage() {
       }
       setBusy(true);
       setError(null);
+      const target = getBackendTarget();
       const result = await authApi.loginWithGoogleIdToken(response.credential);
       if (!result.body) {
         setBusy(false);
-        setError(`登录失败：${result.error ?? `HTTP_${result.status}`}`);
+        if (result.error === "NETWORK_UNREACHABLE" && target.mode === "local") {
+          setError(`无法连接本地后端 (${target.localOrigin})，请确认本地后端已启动或切换回云端后端。`);
+        } else if (result.error === "GOOGLE_AUTH_NOT_CONFIGURED") {
+          setError("目标后端未配置 GOOGLE_CLIENT_ID，请更新配置并重启本地后端。");
+        } else {
+          setError(`登录失败：${result.error ?? `HTTP_${result.status}`}`);
+        }
         return;
       }
       const session = setSessionToken(result.body.access_token, {
@@ -255,6 +272,9 @@ export default function LoginPage() {
               </p>
             )}
           </div>
+
+          {/* 后端接入模式（云端 / 本地） */}
+          <BackendTargetCard compact />
 
           {clientId ? (
             <div className="min-h-11 flex justify-center py-1" ref={buttonRef} />

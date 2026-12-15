@@ -213,4 +213,31 @@ test.describe("Local backend & strict auth gate E2E", () => {
       await expect(page.locator("body")).toBeVisible();
     }
   });
+
+  test("/login exposes backend switcher and local backend accepts Vercel PNA + Google auth", async ({ page, request }) => {
+    await page.goto(`${FRONTEND_URL}/login`);
+    await expect(page.getByTestId("backend-target-card")).toBeVisible();
+    await page.getByTestId("backend-mode-local").click();
+    await page.getByTestId("backend-probe-btn").click();
+    await expect(page.getByTestId("backend-probe-result")).toContainText(/可达|401|200/i, {
+      timeout: 10_000,
+    });
+
+    const pnaPreflight = await request.fetch(`${BACKEND_URL}/api/v1/auth/google`, {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://star-ca.vercel.app",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Private-Network": "true",
+      },
+    });
+    expect(pnaPreflight.status()).toBe(204);
+    expect(pnaPreflight.headers()["access-control-allow-origin"]).toBe("https://star-ca.vercel.app");
+    expect(pnaPreflight.headers()["access-control-allow-private-network"]).toBe("true");
+
+    const googleRes = await request.post(`${BACKEND_URL}/api/v1/auth/google`, {
+      data: { id_token: "invalid.dummy.token" },
+    });
+    expect(googleRes.status()).toBe(401);
+  });
 });

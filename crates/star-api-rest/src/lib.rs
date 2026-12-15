@@ -284,6 +284,11 @@ async fn local_cors_middleware(
         .and_then(|v| v.to_str().ok())
         .filter(|o| is_allowed_cors_origin(o))
         .map(str::to_owned);
+    let requests_private_network = req
+        .headers()
+        .get("access-control-request-private-network")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
 
     let mut resp = if req.method() == Method::OPTIONS && origin.is_some() {
         axum::response::Response::builder()
@@ -310,7 +315,16 @@ async fn local_cors_middleware(
                 header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
                 HeaderValue::from_static("true"),
             );
-            headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+            if requests_private_network {
+                headers.insert(
+                    header::HeaderName::from_static("access-control-allow-private-network"),
+                    HeaderValue::from_static("true"),
+                );
+            }
+            headers.insert(
+                header::VARY,
+                HeaderValue::from_static("Origin, Access-Control-Request-Private-Network"),
+            );
         }
     }
     resp
@@ -1017,5 +1031,41 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn local_cors_allows_vercel_private_network_preflight() {
+        use axum::http::{Method, header};
+
+        let app = Router::new()
+            .route("/api/v1/auth/google", post(|| async { StatusCode::OK }))
+            .layer(axum::middleware::from_fn(local_cors_middleware));
+
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method(Method::OPTIONS)
+                    .uri("/api/v1/auth/google")
+                    .header(header::ORIGIN, "https://star-ca.vercel.app")
+                    .header("access-control-request-private-network", "true")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+        assert_eq!(
+            resp.headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .and_then(|v| v.to_str().ok()),
+            Some("https://star-ca.vercel.app")
+        );
+        assert_eq!(
+            resp.headers()
+                .get("access-control-allow-private-network")
+                .and_then(|v| v.to_str().ok()),
+            Some("true")
+        );
     }
 }
