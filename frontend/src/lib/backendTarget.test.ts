@@ -11,9 +11,11 @@ MERGE (suite)-[:TESTS]->(mod)
 
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  buildInstallPathFromDrive,
   DEFAULT_LOCAL_BACKEND_ORIGIN,
   getBackendTarget,
   normalizeBackendOrigin,
+  normalizeInstallPath,
   resolveBackendUrl,
   setBackendTarget,
 } from "./backendTarget";
@@ -46,5 +48,25 @@ describe("backendTarget", () => {
     expect(normalizeBackendOrigin("https://api.example.com")).toBe(
       "https://api.example.com",
     );
+  });
+
+  it("persists managed installPath across cloud/local mode switches", () => {
+    setBackendTarget({
+      mode: "local",
+      localOrigin: DEFAULT_LOCAL_BACKEND_ORIGIN,
+      installPath: "E:\\StarBackend\\",
+    });
+    expect(getBackendTarget().installPath).toBe("E:\\StarBackend");
+
+    // Switching to cloud keeps recorded local installPath for next local launch
+    setBackendTarget({ mode: "cloud", localOrigin: DEFAULT_LOCAL_BACKEND_ORIGIN });
+    expect(getBackendTarget()).toEqual({
+      mode: "cloud",
+      localOrigin: DEFAULT_LOCAL_BACKEND_ORIGIN,
+      installPath: "E:\\StarBackend",
+    });
+
+    expect(buildInstallPathFromDrive("d")).toBe("D:\\StarBackend");
+    expect(normalizeInstallPath(' "C:\\StarBackend\\" ')).toBe("C:\\StarBackend");
   });
 });

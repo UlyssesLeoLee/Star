@@ -128,6 +128,7 @@ if ([string]::IsNullOrWhiteSpace($env:JWT_PRIVATE_KEY_PEM) -and $GenerateDevKeys
     Write-Host '[2/4] Loaded local dev RSA JWT keys from .star-local/jwt/' -ForegroundColor Green
 }
 
+$env:STAR_LOCAL_INSTALL_ROOT = $RepoRoot
 $env:STAR_API_REST_BIND_ADDR = "${BindHost}:${Port}"
 Write-Host "[3/4] Starting star-api-rest on http://${BindHost}:${Port} ..." -ForegroundColor Cyan
 Write-Host '      Press Ctrl+C to stop. In Star UI (Login / Settings), select "本地后端".' -ForegroundColor Gray

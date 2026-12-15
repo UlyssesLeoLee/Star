@@ -17,10 +17,42 @@ export type BackendTargetMode = "cloud" | "local";
 export interface BackendTargetConfig {
   mode: BackendTargetMode;
   localOrigin: string;
+  installPath?: string;
 }
 
 export const DEFAULT_LOCAL_BACKEND_ORIGIN = "http://127.0.0.1:8081";
 const STORAGE_KEY = "star.backend.target.v1";
+const TARGET_CHANGED_EVENT = "star.backend.target.changed";
+
+export function normalizeInstallPath(raw?: string | null): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim().replace(/["'\r\n\0]/g, "");
+  if (!trimmed) return undefined;
+  if (/^[A-Za-z]:\\?$/.test(trimmed)) {
+    return `${trimmed[0].toUpperCase()}:\\StarBackend`;
+  }
+  return trimmed.replace(/[\\/]+$/, "");
+}
+
+export function buildInstallPathFromDrive(driveLetter: string): string {
+  const clean = driveLetter.trim().replace(/[^A-Za-z]/g, "").slice(0, 1).toUpperCase();
+  return `${clean || "D"}:\\StarBackend`;
+}
+
+export function subscribeToBackendTargetChanges(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => undefined;
+  const onStorage = (event: StorageEvent) => {
+    if (event.storageArea === window.localStorage && (event.key === STORAGE_KEY || event.key === null)) {
+      listener();
+    }
+  };
+  window.addEventListener(TARGET_CHANGED_EVENT, listener);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(TARGET_CHANGED_EVENT, listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
 
 export function normalizeBackendOrigin(raw: string): string | null {
   const trimmed = raw.trim();
@@ -52,25 +84,35 @@ export function getBackendTarget(): BackendTargetConfig {
     const normalized = parsed.localOrigin
       ? normalizeBackendOrigin(parsed.localOrigin)
       : DEFAULT_LOCAL_BACKEND_ORIGIN;
-    return {
+    const installPath = normalizeInstallPath(parsed.installPath);
+    const result: BackendTargetConfig = {
       mode: parsed.mode === "local" ? "local" : "cloud",
       localOrigin: normalized ?? DEFAULT_LOCAL_BACKEND_ORIGIN,
     };
+    if (installPath) result.installPath = installPath;
+    return result;
   } catch {
     return fallback;
   }
 }
 
 export function setBackendTarget(next: BackendTargetConfig): BackendTargetConfig {
+  const previous = getBackendTarget();
   const safeOrigin =
     normalizeBackendOrigin(next.localOrigin) ?? DEFAULT_LOCAL_BACKEND_ORIGIN;
+  const hasExplicitInstallPath = "installPath" in next;
+  const installPath = hasExplicitInstallPath
+    ? normalizeInstallPath(next.installPath)
+    : previous.installPath;
   const saved: BackendTargetConfig = {
     mode: next.mode === "local" ? "local" : "cloud",
     localOrigin: safeOrigin,
   };
+  if (installPath) saved.installPath = installPath;
   if (typeof window !== "undefined") {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+      window.dispatchEvent(new Event(TARGET_CHANGED_EVENT));
     } catch {
       // Ignore storage errors
     }
@@ -90,6 +132,7 @@ export interface BackendProbeResult {
   status: number;
   latencyMs: number;
   origin: string;
+  installRoot?: string;
   error?: string;
 }
 
@@ -108,7 +151,7 @@ export async function probeBackendHealth(
             ? target.localOrigin
             : "";
 
-  const url = `${origin}/api/v1/auth/me`;
+  const url = origin ? `${origin}/api/v1/health` : "/api/v1/auth/me";
   const started = Date.now();
   try {
     const res = await fetch(url, {
@@ -119,11 +162,28 @@ export async function probeBackendHealth(
           ? AbortSignal.timeout(3_000)
           : undefined,
     });
+    let installRoot: string | undefined;
+    if (origin && res.ok) {
+      try {
+        const body = (await res.json()) as { install_root?: string | null };
+        installRoot = normalizeInstallPath(body?.install_root);
+        if (installRoot && installRoot !== target.installPath) {
+          setBackendTarget({
+            mode: target.mode,
+            localOrigin: target.localOrigin,
+            installPath: installRoot,
+          });
+        }
+      } catch {
+        // Non-JSON health response is fine
+      }
+    }
     return {
       reachable: res.status > 0 && res.status < 502,
       status: res.status,
       latencyMs: Date.now() - started,
       origin: origin || "cloud (same-origin)",
+      installRoot,
     };
   } catch (err) {
     return {

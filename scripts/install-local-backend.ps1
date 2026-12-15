@@ -5,7 +5,7 @@
   (with source-build fallback), configuring DATABASE_URL & dev JWT keys, and launching star-api-rest.
 #>
 param(
-    [string]$InstallDrive = '',
+    [string]$InstallDrive = $env:STAR_INSTALL_DRIVE,
     [string]$DatabaseUrl = $env:DATABASE_URL,
     [string]$GoogleClientId = $env:GOOGLE_CLIENT_ID,
     [int]$Port = 8081,
@@ -182,6 +182,21 @@ $QuickLaunch = Join-Path $InstallRoot '启动Star本地后端.ps1'
 @"
 powershell -ExecutionPolicy Bypass -File "$InstallRoot\start-local-backend.ps1" -Port $Port -GenerateDevKeys
 "@ | Set-Content -LiteralPath $QuickLaunch -Encoding UTF8
+
+# Register per-user star-local:// protocol so web UI Launch Modal can wake local backend
+try {
+    $ProtoKey = 'HKCU:\Software\Classes\star-local'
+    New-Item -Path $ProtoKey -Force | Out-Null
+    Set-ItemProperty -Path $ProtoKey -Name '(default)' -Value 'URL:Star Local Backend Protocol'
+    Set-ItemProperty -Path $ProtoKey -Name 'URL Protocol' -Value ''
+    $CmdKey = Join-Path $ProtoKey 'shell\open\command'
+    New-Item -Path $CmdKey -Force | Out-Null
+    $LaunchTarget = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$InstallRoot\start-local-backend.ps1`" -Port $Port -GenerateDevKeys"
+    Set-ItemProperty -Path $CmdKey -Name '(default)' -Value $LaunchTarget
+    Write-Host '      已注册 star-local:// 协议（支持网页端一键唤醒本地后端）' -ForegroundColor Green
+} catch {
+    Write-Host '      WARN: star-local:// 协议注册失败，仍可通过启动脚本手动启动。' -ForegroundColor Yellow
+}
 
 Write-Host "[4/5] 已生成一键启动脚本: $QuickLaunch" -ForegroundColor Green
 Write-Host "[5/5] 安装完成！可在 Star 设置 -> 开发者 -> 后端连接（云端/本地）选择 http://127.0.0.1:$Port" -ForegroundColor Cyan

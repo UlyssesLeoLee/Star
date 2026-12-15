@@ -9,18 +9,21 @@ MERGE (self)-[:IMPORTS]->(target)
 */
 "use client";
 
-import { useEffect, useState } from "react";
-import { Check, Cloud, Copy, ExternalLink, Laptop, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Check, Cloud, Copy, ExternalLink, Laptop, Play, RefreshCw } from "lucide-react";
 import {
   DEFAULT_LOCAL_BACKEND_ORIGIN,
   getBackendTarget,
   normalizeBackendOrigin,
+  normalizeInstallPath,
   probeBackendHealth,
   setBackendTarget,
+  subscribeToBackendTargetChanges,
   type BackendProbeResult,
   type BackendTargetConfig,
   type BackendTargetMode,
 } from "@/lib/backendTarget";
+import { LocalBackendModal, type LocalBackendModalKind } from "@/components/settings/LocalBackendModal";
 
 interface BackendTargetCardProps {
   compact?: boolean;
@@ -45,12 +48,40 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
   const [probing, setProbing] = useState(false);
   const [probe, setProbe] = useState<BackendProbeResult | null>(null);
   const [copiedCmd, setCopiedCmd] = useState<"win" | "remote" | "unix" | null>(null);
+  const [modalKind, setModalKind] = useState<LocalBackendModalKind>(null);
+  const [installPathInput, setInstallPathInput] = useState("");
+
+  const probeAndMaybeOpenModal = useCallback(async (target: BackendTargetConfig) => {
+    if (target.mode !== "local") return;
+    setProbing(true);
+    const res = await probeBackendHealth(target.localOrigin);
+    setProbe(res);
+    setProbing(false);
+    const refreshed = getBackendTarget();
+    setConfig(refreshed);
+    setInstallPathInput(refreshed.installPath ?? "");
+    if (!res.reachable) {
+      setModalKind(refreshed.installPath ? "launch" : "install");
+    } else {
+      setModalKind(null);
+    }
+  }, []);
 
   useEffect(() => {
     const saved = getBackendTarget();
     setConfig(saved);
     setLocalInput(saved.localOrigin);
-  }, []);
+    setInstallPathInput(saved.installPath ?? "");
+    if (saved.mode === "local") {
+      void probeAndMaybeOpenModal(saved);
+    }
+    return subscribeToBackendTargetChanges(() => {
+      const next = getBackendTarget();
+      setConfig(next);
+      setLocalInput(next.localOrigin);
+      setInstallPathInput(next.installPath ?? "");
+    });
+  }, [probeAndMaybeOpenModal]);
 
   const selectMode = (mode: BackendTargetMode) => {
     setUrlError(null);
@@ -58,6 +89,11 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
     setConfig(saved);
     setLocalInput(saved.localOrigin);
     setProbe(null);
+    if (mode === "cloud") {
+      setModalKind(null);
+    } else {
+      void probeAndMaybeOpenModal(saved);
+    }
   };
 
   const applyLocalUrl = () => {
@@ -72,6 +108,16 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
     setLocalInput(saved.localOrigin);
   };
 
+  const saveManagedInstallPath = (nextPath: string | undefined) => {
+    const saved = setBackendTarget({
+      mode: config.mode,
+      localOrigin: config.localOrigin,
+      installPath: normalizeInstallPath(nextPath),
+    });
+    setConfig(saved);
+    setInstallPathInput(saved.installPath ?? "");
+  };
+
   const runProbe = async () => {
     setProbing(true);
     const res = await probeBackendHealth(
@@ -79,6 +125,12 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
     );
     setProbe(res);
     setProbing(false);
+    const refreshed = getBackendTarget();
+    setConfig(refreshed);
+    setInstallPathInput(refreshed.installPath ?? "");
+    if (config.mode === "local" && !res.reachable) {
+      setModalKind(refreshed.installPath ? "launch" : "install");
+    }
   };
 
   const copyCommand = async (kind: "win" | "remote" | "unix") => {
@@ -157,6 +209,34 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
             </button>
           </div>
           {urlError && <p className="text-[11px] text-err">{urlError}</p>}
+
+          <div className="flex items-center gap-1.5 pt-1 border-t border-line/60">
+            <input
+              type="text"
+              data-testid="backend-install-path-input"
+              value={installPathInput}
+              onChange={(e) => setInstallPathInput(e.target.value)}
+              placeholder="本地安装路径（如 D:\\StarBackend，连接后自动同步）"
+              className="flex-1 rounded border border-line bg-bg px-2 py-1 font-mono text-[11px] text-ink"
+            />
+            <button
+              type="button"
+              data-testid="backend-install-path-save"
+              onClick={() => saveManagedInstallPath(installPathInput)}
+              className="rounded border border-line px-2.5 py-1 text-[11px] text-ink hover:border-accent"
+            >
+              保存路径
+            </button>
+            <button
+              type="button"
+              data-testid="backend-open-modal-btn"
+              onClick={() => setModalKind(config.installPath ? "launch" : "install")}
+              className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-semibold text-accent hover:bg-accent/20"
+            >
+              <Play size={10} />
+              {config.installPath ? "启动向导" : "安装向导"}
+            </button>
+          </div>
 
           <div className="space-y-1.5 pt-1 border-t border-line/60">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -249,6 +329,23 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
           </span>
         )}
       </div>
+
+      <LocalBackendModal
+        openKind={modalKind}
+        localOrigin={config.localOrigin}
+        installPath={config.installPath}
+        onClose={() => setModalKind(null)}
+        onSwitchToCloud={() => selectMode("cloud")}
+        onSaveInstallPath={saveManagedInstallPath}
+        onSwitchKind={(kind) => setModalKind(kind)}
+        onConnected={(res) => {
+          setProbe(res);
+          const refreshed = getBackendTarget();
+          setConfig(refreshed);
+          setInstallPathInput(refreshed.installPath ?? "");
+          setModalKind(null);
+        }}
+      />
     </div>
   );
 }

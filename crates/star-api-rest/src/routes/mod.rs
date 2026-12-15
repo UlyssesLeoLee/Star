@@ -63,9 +63,14 @@ use serde_json::{json, Value};
 
 /// 健康检查端点 (per spec §2.4: 标准端点, 不计入 27 业务路由)
 pub async fn health() -> Json<Value> {
+    let install_root = std::env::var("STAR_LOCAL_INSTALL_ROOT")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
     Json(json!({
         "status": "ok",
         "service": "star-api-rest",
         "version": crate::VERSION,
+        "install_root": install_root,
     }))
 }

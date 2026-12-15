@@ -240,4 +240,35 @@ test.describe("Local backend & strict auth gate E2E", () => {
     });
     expect(googleRes.status()).toBe(401);
   });
+
+  test("auto-opens install/launch modals when local backend is down and persists installPath", async ({ page }) => {
+    await page.addInitScript(() => {
+      if (!window.localStorage.getItem("star.backend.target.v1")) {
+        window.localStorage.setItem(
+          "star.backend.target.v1",
+          JSON.stringify({ mode: "local", localOrigin: "http://127.0.0.1:18999" }),
+        );
+      }
+    });
+
+    await page.goto(`${FRONTEND_URL}/login`);
+    await expect(page.getByTestId("local-backend-install-modal")).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId("modal-drive-E").click();
+    await page.getByTestId("modal-save-install-path").click();
+
+    await expect(page.getByTestId("local-backend-launch-modal")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("local-backend-launch-modal")).toContainText("E:\\StarBackend");
+    await expect(page.getByTestId("modal-wake-local-btn")).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByTestId("local-backend-launch-modal")).toBeVisible({ timeout: 10_000 });
+
+    await page.getByTestId("modal-switch-cloud").click();
+    await expect(page.getByTestId("local-backend-launch-modal")).toBeHidden();
+    const saved = await page.evaluate(() =>
+      JSON.parse(window.localStorage.getItem("star.backend.target.v1") ?? "{}"),
+    );
+    expect(saved.mode).toBe("cloud");
+    expect(saved.installPath).toBe("E:\\StarBackend");
+  });
 });
