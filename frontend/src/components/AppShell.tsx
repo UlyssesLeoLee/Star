@@ -18,9 +18,9 @@ MERGE (self:File {path:"frontend/src/components/AppShell.tsx"})
 // =====================================================================
 "use client";
 
-import { ReactNode, Suspense } from "react";
+import { ReactNode, Suspense, useEffect } from "react";
 import { useTheme } from "next-themes";
-import { X } from "lucide-react";
+import { Columns2, LayoutPanelTop, X } from "lucide-react";
 import { AppHeader } from "./AppHeader";
 import { RightChatRail } from "./chat/RightChatRail";
 import { PhysisBackdrop } from "./effects/PhysisBackdrop";
@@ -36,8 +36,20 @@ export interface AppShellProps {
 export function AppShell({ children, fullBleed = false, wide = false }: AppShellProps) {
   const { resolvedTheme } = useTheme();
   const physisViewMode = usePhysisSpatialStore((s) => s.viewMode);
+  const setPhysisViewMode = usePhysisSpatialStore((s) => s.setViewMode);
   const closeFeatureWindow = usePhysisSpatialStore((s) => s.closeFeatureWindow);
   const isPhysis = resolvedTheme === "physis";
+
+  useEffect(() => {
+    if (!isPhysis || physisViewMode === "universe") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closeFeatureWindow();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [closeFeatureWindow, isPhysis, physisViewMode]);
 
   return (
     <div
@@ -101,16 +113,34 @@ export function AppShell({ children, fullBleed = false, wide = false }: AppShell
           }
         >
           {isPhysis && physisViewMode !== "universe" && (
-            <div className="mb-3 flex items-center justify-end">
-              <button
-                type="button"
-                data-testid="physis-window-close"
-                onClick={closeFeatureWindow}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#4ad0ff]/45 bg-[#0b1024]/80 px-2.5 py-1 font-mono text-[10px] font-bold text-[#4ad0ff] hover:bg-[#4ad0ff]/20"
-              >
-                <X size={11} />
-                <span>关闭窗口 · 返回图谱</span>
-              </button>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#4ad0ff]/25 bg-[#070b1a]/75 px-3 py-1.5 backdrop-blur-md">
+              <div className="flex items-center gap-1.5 font-mono text-[10px] text-[#a4b0c0]">
+                <span className="size-1.5 rounded-full bg-[#4ad0ff] shadow-[0_0_8px_#4ad0ff]" />
+                <span className="font-bold tracking-wider text-[#eef2f8]">
+                  {physisViewMode === "split" ? "SPLIT VIEW · 图谱分屏" : "STAGE VIEW · 立体浮台"}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="physis-window-toggle-layout"
+                  onClick={() => setPhysisViewMode(physisViewMode === "stage" ? "split" : "stage")}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0e142e]/80 px-2 py-1 font-mono text-[10px] text-[#a4b0c0] hover:border-[#4ad0ff]/50 hover:text-[#eef2f8] transition-colors"
+                >
+                  {physisViewMode === "stage" ? <Columns2 size={11} /> : <LayoutPanelTop size={11} />}
+                  <span>{physisViewMode === "stage" ? "切至分屏" : "切至浮台"}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="physis-window-close"
+                  onClick={closeFeatureWindow}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#4ad0ff]/45 bg-[#0b1024]/85 px-2.5 py-1 font-mono text-[10px] font-bold text-[#4ad0ff] hover:bg-[#4ad0ff]/20 transition-colors"
+                >
+                  <X size={11} />
+                  <span>关闭窗口 · 返回图谱</span>
+                  <kbd className="ml-1 rounded bg-white/10 px-1 text-[9px] font-normal text-[#a4b0c0]">Esc</kbd>
+                </button>
+              </div>
             </div>
           )}
           {children}

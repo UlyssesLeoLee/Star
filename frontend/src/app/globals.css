@@ -2408,10 +2408,12 @@ html.physis [data-testid="app-main"] {
     0 24px 64px rgba(2, 5, 16, 0.76),
     inset 0 1px 0 rgba(74, 208, 255, 0.22),
     inset 2px 0 0 rgba(74, 208, 255, 0.45);
-  margin-top: 58px;
-  margin-bottom: 58px;
+  margin-top: 64px;
+  margin-bottom: 64px;
   min-height: 280px !important;
-  max-height: calc(100vh - 196px);
+  max-height: calc(100vh - 208px);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(74, 208, 255, 0.35) transparent;
   transition:
     width 240ms cubic-bezier(0.16, 1, 0.3, 1),
     max-width 240ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -2457,13 +2459,26 @@ html.physis [class*="bg-bg-card"] {
   transition: transform 0.18s ease-out, box-shadow 0.18s ease-out;
 }
 
-html.physis .card:hover,
-html.physis [class*="bg-bg-card"]:hover {
+html.physis .card:hover {
   transform: translateY(-2px);
   box-shadow:
     0 16px 36px rgba(4, 8, 20, 0.72),
     0 0 0 1px rgba(74, 208, 255, 0.42),
     inset 0 1px 0 rgba(74, 208, 255, 0.12);
+}
+
+html.physis [data-testid="app-main"]::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+html.physis [data-testid="app-main"]::-webkit-scrollbar-thumb {
+  background: rgba(74, 208, 255, 0.32);
+  border-radius: 9999px;
+}
+
+html.physis [data-testid="app-main"]::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 /* physis 主题: 按钮按压弹跳 */

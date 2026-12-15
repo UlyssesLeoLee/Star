@@ -171,9 +171,18 @@ describe("Physis 3D graph-theory theme", () => {
     expect(mockPush).toHaveBeenCalledWith("/worktree");
     expect(usePhysisSpatialStore.getState().viewMode).toBe("stage");
 
+    // Stage/Split quick toggle in the floating window bar works
+    fireEvent.click(screen.getByTestId("physis-window-toggle-layout"));
+    expect(usePhysisSpatialStore.getState().viewMode).toBe("split");
+
+    // Help & legend popover toggles cleanly
+    fireEvent.click(screen.getByTestId("physis-help-toggle"));
+    expect(screen.getByTestId("physis-help-popover")).toBeInTheDocument();
+
     // Closing via window close button returns to universe
     fireEvent.click(screen.getByTestId("physis-window-close"));
     expect(usePhysisSpatialStore.getState().viewMode).toBe("universe");
+    expect(screen.getByTestId("physis-universe-hint")).toBeInTheDocument();
 
     // Selecting an edge opens SelectedEdgeInspector
     const { buildStarSpatialGraph } = await import("@/lib/graph3d/graphTheory");

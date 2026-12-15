@@ -35,6 +35,9 @@ import {
   Maximize2,
   Columns2,
   LayoutPanelTop,
+  HelpCircle,
+  Copy,
+  Check,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useTranslation } from "@/lib/i18n";
@@ -180,14 +183,17 @@ function SelectedNodeInspector({
   graph,
   onSelectNeighbor,
   onOpenNodeRoute,
+  onFrameAll,
   onClose,
 }: {
   node: SpatialNode;
   graph: SpatialGraph;
   onSelectNeighbor: (n: SpatialNode) => void;
   onOpenNodeRoute: (n: SpatialNode) => void;
+  onFrameAll: () => void;
   onClose: () => void;
 }) {
+  const [copiedVec, setCopiedVec] = useState(false);
   const neighbors = useMemo(() => {
     const res: { edgeKind: string; target: SpatialNode; isBridge: boolean }[] = [];
     for (const e of graph.edges) {
@@ -204,7 +210,7 @@ function SelectedNodeInspector({
   return (
     <div
       data-testid="physis-selected-inspector"
-      className="pointer-events-auto fixed bottom-[64px] z-40 w-[308px] rounded-xl border border-[#4ad0ff]/40 bg-[#0b1024]/88 p-3 text-[#eef2f8] backdrop-blur-xl shadow-[0_18px_48px_rgba(3,6,18,0.82),inset_3px_0_0_#4ad0ff]"
+      className="pointer-events-auto fixed bottom-[72px] z-40 w-[316px] rounded-xl border border-[#4ad0ff]/40 bg-[#0b1024]/90 p-3.5 text-[#eef2f8] backdrop-blur-xl shadow-[0_18px_48px_rgba(3,6,18,0.84),inset_3px_0_0_#4ad0ff]"
       style={{ right: "calc(var(--chat-rail-w, 56px) + 18px)" }}
     >
       <div className="flex items-start justify-between gap-2">
@@ -221,8 +227,21 @@ function SelectedNodeInspector({
             )}
           </div>
           <div className="mt-1 truncate text-xs font-bold text-[#eef2f8]">{node.label}</div>
-          <div className="mt-0.5 font-mono text-[10px] text-[#4ad0ff]">
-            vec {node.vectorAddress} · {node.subDomain}
+          <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] text-[#4ad0ff]">
+            <span>vec {node.vectorAddress} · {node.subDomain}</span>
+            <button
+              type="button"
+              aria-label="复制向量坐标"
+              title="复制向量坐标"
+              onClick={() => {
+                void navigator.clipboard?.writeText(node.vectorAddress);
+                setCopiedVec(true);
+                window.setTimeout(() => setCopiedVec(false), 1600);
+              }}
+              className="rounded border border-[#4ad0ff]/30 bg-[#121a3a]/80 p-0.5 text-[#4ad0ff] hover:border-[#4ad0ff]"
+            >
+              {copiedVec ? <Check size={9} /> : <Copy size={9} />}
+            </button>
           </div>
         </div>
         <button
@@ -237,22 +256,22 @@ function SelectedNodeInspector({
 
       {/* 图论指标槽 */}
       <div className="mt-2.5 grid grid-cols-4 gap-1 rounded-lg border border-white/10 bg-[#060916]/75 px-2 py-1.5 font-mono text-[10px]">
-        <div>
-          <div className="text-[8px] text-[#6878a0]">DEG</div>
+        <div title="连接边总数 (Degree)">
+          <div className="text-[8px] text-[#7c8eb8]">度数 DEG</div>
           <div className="font-bold text-[#eef2f8]">{node.degree}</div>
         </div>
-        <div>
-          <div className="text-[8px] text-[#6878a0]">CORE</div>
+        <div title="k-核剥壳深度 (Coreness)">
+          <div className="text-[8px] text-[#7c8eb8]">核度 CORE</div>
           <div className="font-bold text-[#4adf95]">k={node.coreness}</div>
         </div>
-        <div>
-          <div className="text-[8px] text-[#6878a0]">IN/OUT</div>
+        <div title="入度 / 出度 (In/Out Degree)">
+          <div className="text-[8px] text-[#7c8eb8]">入出 IN/OUT</div>
           <div className="font-bold text-[#a4b0c0]">
             {node.inDegree}/{node.outDegree}
           </div>
         </div>
-        <div>
-          <div className="text-[8px] text-[#6878a0]">PART</div>
+        <div title="双部图分部 (Bipartite Partition)">
+          <div className="text-[8px] text-[#7c8eb8]">分部 PART</div>
           <div className="font-bold text-[#ff3d8b]">P{node.bipartiteSet}</div>
         </div>
       </div>
@@ -322,6 +341,15 @@ function SelectedNodeInspector({
             <span>Open {node.href}</span>
           </button>
         )}
+        <button
+          type="button"
+          onClick={onFrameAll}
+          title="归位视角 (F)"
+          className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/15 bg-[#121a3a]/80 px-2.5 py-1.5 font-mono text-[10px] text-[#a4b0c0] hover:border-[#4ad0ff]/50 hover:text-[#eef2f8]"
+        >
+          <RotateCcw size={10} />
+          <span>归位</span>
+        </button>
       </div>
     </div>
   );
@@ -348,7 +376,7 @@ function SelectedEdgeInspector({
   return (
     <div
       data-testid="physis-selected-edge-inspector"
-      className="pointer-events-auto fixed bottom-[64px] z-40 w-[320px] rounded-xl border border-[#ffa14a]/45 bg-[#0b1024]/90 p-3 text-[#eef2f8] backdrop-blur-xl shadow-[0_18px_48px_rgba(3,6,18,0.84),inset_3px_0_0_#ffa14a]"
+      className="pointer-events-auto fixed bottom-[72px] z-40 w-[320px] rounded-xl border border-[#ffa14a]/45 bg-[#0b1024]/92 p-3.5 text-[#eef2f8] backdrop-blur-xl shadow-[0_18px_48px_rgba(3,6,18,0.84),inset_3px_0_0_#ffa14a]"
       style={{ right: "calc(var(--chat-rail-w, 56px) + 18px)" }}
     >
       <div className="flex items-start justify-between gap-2">
@@ -456,6 +484,8 @@ export function PhysisHud() {
 
   const [cmdText, setCmdText] = useState("");
   const [tickDot, setTickDot] = useState(true);
+  const [showHelp, setShowHelp] = useState(false);
+  const [hintDismissed, setHintDismissed] = useState(false);
   const cmdInputRef = useRef<HTMLInputElement>(null);
 
   const graph = useMemo(
@@ -507,11 +537,14 @@ export function PhysisHud() {
       }
       if (!inInput && e.key.toLowerCase() === "f" && !e.metaKey && !e.ctrlKey) {
         snapCamera("reset");
+      } else if (!inInput && e.key === " " && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        toggleAutoOrbit();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [resolvedTheme, viewMode, setViewMode, snapCamera, closeFeatureWindow]);
+  }, [resolvedTheme, viewMode, setViewMode, snapCamera, closeFeatureWindow, toggleAutoOrbit]);
 
   if (resolvedTheme !== "physis") return null;
 
@@ -684,16 +717,87 @@ export function PhysisHud() {
             <Network size={10} />
             <span>MOD</span>
           </button>
+          <button
+            type="button"
+            data-testid="physis-help-toggle"
+            aria-expanded={showHelp}
+            title="操作与图例说明"
+            onClick={() => setShowHelp((v) => !v)}
+            className={clsx(
+              "inline-flex items-center justify-center rounded-lg px-1.5 py-1 font-mono text-[10px] font-bold transition-colors",
+              showHelp
+                ? "bg-[#4ad0ff]/20 text-[#4ad0ff] border border-[#4ad0ff]/60"
+                : "text-[#a4b0c0] border border-transparent hover:text-[#eef2f8]",
+            )}
+          >
+            <HelpCircle size={12} />
+          </button>
         </div>
+
+        {showHelp && (
+          <div
+            data-testid="physis-help-popover"
+            className="pointer-events-auto w-full max-w-[440px] rounded-xl border border-[#4ad0ff]/35 bg-[#0b1024]/92 p-3 font-mono text-[10px] text-[#eef2f8] backdrop-blur-xl shadow-[0_16px_40px_rgba(2,5,16,0.85)]"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1.5">
+              <span className="font-bold text-[#4ad0ff]">PHYSIS 3D 空间图谱操作指南</span>
+              <button
+                type="button"
+                onClick={() => setShowHelp(false)}
+                className="text-[#a4b0c0] hover:text-white"
+                aria-label="关闭操作指南"
+              >
+                <X size={12} />
+              </button>
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-[#a4b0c0]">
+              <div><span className="text-[#eef2f8]">左键拖拽</span> 旋转视角</div>
+              <div><span className="text-[#eef2f8]">滚轮</span> 缩放远近</div>
+              <div><span className="text-[#eef2f8]">单击节点/边</span> 检视指标</div>
+              <div><span className="text-[#eef2f8]">双击节点</span> 直达功能页</div>
+              <div><span className="text-[#4ad0ff]">F / Space</span> 归位 / 暂停旋转</div>
+              <div><span className="text-[#4ad0ff]">Alt+G / Esc</span> 切换形态 / 返回</div>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2 text-[9px]">
+              <span className="inline-flex items-center gap-1"><span className="size-2 rounded-full bg-[#4ad0ff]" /> Project</span>
+              <span className="inline-flex items-center gap-1"><span className="size-2 rounded-full bg-[#ffa14a]" /> Lane</span>
+              <span className="inline-flex items-center gap-1"><span className="size-2 rounded-full bg-[#4adf95]" /> Worktree</span>
+              <span className="inline-flex items-center gap-1"><span className="size-2 rounded-full bg-[#ff3d8b]" /> Agent</span>
+              <span className="inline-flex items-center gap-1"><span className="size-2 rounded-full bg-[#5ea2ff]" /> Module</span>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* ── 2. 选中节点 / 边检视器 (GOS N.12 雾面玻璃) ── */}
+      {/* ── 2. 全景模式轻量引导胶囊 (未选中且未手动关闭时展示) ── */}
+      {viewMode === "universe" && !selectedNode && !selectedEdge && !hintDismissed && (
+        <div
+          data-testid="physis-universe-hint"
+          className="pointer-events-auto fixed bottom-[58px] left-1/2 z-30 -translate-x-1/2 hidden sm:flex items-center gap-2 rounded-full border border-[#4ad0ff]/30 bg-[#0b1024]/82 px-3.5 py-1 font-mono text-[10px] text-[#a4b0c0] backdrop-blur-xl shadow-[0_8px_24px_rgba(2,5,16,0.75)]"
+        >
+          <span className="size-1.5 rounded-full bg-[#4ad0ff]" />
+          <span>
+            单击节点/连线检视 · 双击直达工作台 · 或在左上切换「立体浮台 / 图谱分屏」
+          </span>
+          <button
+            type="button"
+            aria-label="隐藏引导提示"
+            onClick={() => setHintDismissed(true)}
+            className="text-[#6878a0] hover:text-[#eef2f8]"
+          >
+            <X size={11} />
+          </button>
+        </div>
+      )}
+
+      {/* ── 3. 选中节点 / 边检视器 (GOS N.12 雾面玻璃) ── */}
       {selectedNode && (
         <SelectedNodeInspector
           node={selectedNode}
           graph={graph}
           onSelectNeighbor={(target) => setSelectedNodeId(target.id, target.vectorAddress)}
           onOpenNodeRoute={openNodeFeature}
+          onFrameAll={() => snapCamera("reset")}
           onClose={() => setSelectedNodeId(null)}
         />
       )}
@@ -773,15 +877,24 @@ export function PhysisHud() {
         </div>
 
         {/* 中右命令行输入框 */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!cmdText.trim()) return;
-            executeGraphCommand(cmdText);
-            setCmdText("");
-          }}
-          className="flex min-w-[200px] flex-1 max-w-[360px] items-center gap-1.5 rounded-lg border border-[#4ad0ff]/35 bg-[#05080f]/80 px-2 py-1"
-        >
+        <div className="flex flex-1 items-center justify-end gap-1.5 min-w-[220px]">
+          {commandFeedback && (
+            <span
+              data-testid="physis-command-feedback"
+              className="hidden md:inline-flex items-center rounded-md border border-[#4ad0ff]/40 bg-[#4ad0ff]/12 px-2 py-0.5 text-[10px] text-[#4ad0ff]"
+            >
+              {commandFeedback}
+            </span>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!cmdText.trim()) return;
+              executeGraphCommand(cmdText);
+              setCmdText("");
+            }}
+            className="flex min-w-[200px] flex-1 max-w-[360px] items-center gap-1.5 rounded-lg border border-[#4ad0ff]/35 bg-[#05080f]/80 px-2 py-1 focus-within:border-[#4ad0ff]/75"
+          >
           <span className="font-bold text-[#4ad0ff]" aria-hidden>
             ›
           </span>
@@ -814,6 +927,7 @@ export function PhysisHud() {
             <span>⌘K</span>
           </button>
         </form>
+        </div>
       </div>
     </div>
   );
