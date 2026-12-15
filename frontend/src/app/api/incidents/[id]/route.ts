@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=1c4fcfb277815077e57976903ba07a21fabe9986ba605bf3baacbab534ec9f98
+@cypher schema=1 source_sha256=165a80498288704e1b58cfa5a59469c01263a0f04c3a4eb4c77813ba9628291c
 MERGE (self:File {path:"frontend/src/app/api/incidents/[id]/route.ts"})
 MERGE (r:Symbol {id:"frontend/src/app/api/incidents/[id]/route.ts::Route",kind:"route"})
 MERGE (self)-[:DEFINES]->(r)
@@ -9,28 +9,29 @@ MERGE (self)-[:DEFINES]->(r)
 // WBS-BACKEND-SUPPORT-001 W1 (2026-11-14): 缺后端功能补全 — 与 MSW mock 同数据源
 
 import { NextRequest, NextResponse } from "next/server";
-import { MOCK_INCIDENTS } from "@/mocks/data/incidents";
-
-function notImplemented(capability: string) {
-  return NextResponse.json(
-    {
-      error: "Capability not implemented (REQ-OPS-003)",
-      capability,
-    },
-    { status: 404 },
-  );
-}
+import {
+  SIMULATED_HEADERS,
+  UNIMPLEMENTED_INCIDENT_CAPABILITIES,
+  findSimulatedIncident,
+  notImplementedCapability,
+} from "../_shared";
 
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
-  const found = MOCK_INCIDENTS.find((item) => item.id === id);
-  if (!found) {
-    return notImplemented(id);
+  if (UNIMPLEMENTED_INCIDENT_CAPABILITIES.has(id)) {
+    return notImplementedCapability(id);
   }
-  return NextResponse.json(found);
+  const found = findSimulatedIncident(id);
+  if (!found) {
+    return NextResponse.json(
+      { error: "Incident not found", id, simulated: true },
+      { status: 404, headers: SIMULATED_HEADERS },
+    );
+  }
+  return NextResponse.json(found, { headers: SIMULATED_HEADERS });
 }
 
 export async function POST(
@@ -38,11 +39,20 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
-  return notImplemented(id);
+  if (UNIMPLEMENTED_INCIDENT_CAPABILITIES.has(id)) {
+    return notImplementedCapability(id);
+  }
+  return NextResponse.json(
+    { error: "Method not allowed", id, simulated: true },
+    { status: 405, headers: SIMULATED_HEADERS },
+  );
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const body = await req.json();
-  return NextResponse.json({ id, ...body });
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  return NextResponse.json(
+    { ...body, id, simulated: true },
+    { headers: SIMULATED_HEADERS },
+  );
 }

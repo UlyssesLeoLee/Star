@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=abf382150e0d1ef59a3b7f6c470add385216e31310a2d2a57a46509372f466d7
+@cypher schema=1 source_sha256=aff947fcf2fd0218ead420a85f5c7e9131fc2c4a8fac5f5651081eec647d67d7
 MERGE (self:File {path:"frontend/src/app/api/incidents/route.ts"})
 MERGE (r:Symbol {id:"frontend/src/app/api/incidents/route.ts::Route",kind:"route"})
 MERGE (self)-[:DEFINES]->(r)
@@ -9,10 +9,16 @@ MERGE (self)-[:DEFINES]->(r)
 // WBS-BACKEND-SUPPORT-001 W1 (2026-11-14): 缺后端功能补全 — 与 MSW mock 同数据源
 
 import { NextRequest, NextResponse } from "next/server";
-import { MOCK_INCIDENTS } from "@/mocks/data/incidents";
+import {
+  SIMULATED_HEADERS,
+  appendSimulatedIncident,
+  listSimulatedIncidents,
+} from "./_shared";
 
 export async function GET() {
-  return NextResponse.json(MOCK_INCIDENTS);
+  return NextResponse.json(listSimulatedIncidents(), {
+    headers: SIMULATED_HEADERS,
+  });
 }
 
 export async function POST(req: NextRequest) {
@@ -21,18 +27,22 @@ export async function POST(req: NextRequest) {
   if (source !== "human_entry" && source !== "integration_webhook") {
     return NextResponse.json(
       { error: "Invalid source: expected human_entry or integration_webhook" },
-      { status: 400 },
+      { status: 400, headers: SIMULATED_HEADERS },
     );
   }
+  const resolvedId =
+    typeof body.id === "string" && body.id.trim() ? body.id.trim() : `inc-${Date.now()}`;
   const record = {
-    id: typeof body.id === "string" && body.id.trim() ? body.id : `inc-${Date.now()}`,
+    ...body,
+    id: resolvedId,
     source,
     title: typeof body.title === "string" ? body.title : "Untitled Incident",
     description: typeof body.description === "string" ? body.description : "",
     severity: typeof body.severity === "string" ? body.severity : "medium",
     status: "open",
     created_at: new Date().toISOString(),
-    ...body,
+    simulated: true as const,
   };
-  return NextResponse.json(record, { status: 201 });
+  appendSimulatedIncident(record);
+  return NextResponse.json(record, { status: 201, headers: SIMULATED_HEADERS });
 }

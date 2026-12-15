@@ -3,6 +3,7 @@
  */
 
 import { ReactNode } from "react";
+import FullBleedAppShellLayout from "@/components/FullBleedAppShellLayout";
 
 export const metadata = {
   title: "Automation Debug Console",
@@ -10,5 +11,5 @@ export const metadata = {
 };
 
 export default function AutomationDebugLayout({ children }: { children: ReactNode }) {
-  return children;
+  return <FullBleedAppShellLayout>{children}</FullBleedAppShellLayout>;
 }

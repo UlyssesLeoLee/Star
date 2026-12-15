@@ -13,6 +13,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+function Format-DriveLetter {
+    param([string]$Raw)
+    if ([string]::IsNullOrWhiteSpace($Raw)) { return '' }
+    return $Raw.Trim().TrimEnd(':').ToUpperInvariant()
+}
+
 function Select-InstallDrive {
     param([string]$RequestedDrive)
 
@@ -33,11 +39,11 @@ function Select-InstallDrive {
     }
     Write-Host ''
 
-    $chosen = $RequestedDrive.Trim().TrimEnd(':').ToUpperInvariant()
+    $chosen = Format-DriveLetter -Raw $RequestedDrive
     if ([string]::IsNullOrWhiteSpace($chosen)) {
         $defaultDrive = if ($drives | Where-Object { $_.Name -eq 'D' }) { 'D' } else { $drives[0].Name }
         $answer = Read-Host "请选择要安装的硬盘盘符 (例如 D，直接回车默认 ${defaultDrive})"
-        $chosen = if ([string]::IsNullOrWhiteSpace($answer)) { $defaultDrive } else { $answer.Trim().TrimEnd(':').ToUpperInvariant() }
+        $chosen = if ([string]::IsNullOrWhiteSpace($answer)) { $defaultDrive } else { Format-DriveLetter -Raw $answer }
     }
 
     $matched = $drives | Where-Object { $_.Name -eq $chosen } | Select-Object -First 1
@@ -124,6 +130,7 @@ if (-not $InstalledBinary) {
     if (-not $CargoCmd) {
         throw '未检测到 Rust cargo，请先安装 Rustup (https://rustup.rs/) 后重试。'
     }
+    $env:CARGO_HOME = Join-Path $InstallRoot 'cargo-home'
     $env:CARGO_TARGET_DIR = Join-Path $InstallRoot 'cargo-target'
     Write-Host "      正在编译 star-api-rest (输出缓存: $($env:CARGO_TARGET_DIR))..." -ForegroundColor Cyan
     $rc = Invoke-NativeSafe -Exe $CargoCmd.Source -ArgList @('build', '--release', '--manifest-path', (Join-Path $RepoDir 'Cargo.toml'), '-p', 'star-api-rest', '--bin', 'star-api-rest')

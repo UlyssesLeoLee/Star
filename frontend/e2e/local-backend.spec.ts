@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=e2827dac766b63413034bfe78954db1b2707cba713992af8641c22b87ce3ed58
+@cypher schema=1 source_sha256=a2e6294845f9152401207ed2058bb40b8aefce0f4252e19b5c2c4ea6bd42ff88
 MERGE (self:File {path:"frontend/e2e/local-backend.spec.ts"})
 MERGE (suite:Symbol {id:"frontend/e2e/local-backend.spec.ts::localBackendE2E",kind:"suite"})
 MERGE (self)-[:DEFINES]->(suite)
@@ -31,6 +31,7 @@ function findDevPrivateKeyPem(): string | null {
 async function seedAuthenticatedSession(
   context: import("@playwright/test").BrowserContext,
   frontendUrl: string,
+  options?: { useLocalBackend?: boolean },
 ) {
   const futureMs = Date.now() + 24 * 60 * 60 * 1000;
   const nowSec = Math.floor(Date.now() / 1000);
@@ -71,15 +72,25 @@ async function seedAuthenticatedSession(
   ]);
 
   await context.addInitScript(
-    ({ jwt, expMs }) => {
+    ({ jwt, expMs, localOrigin }) => {
       window.localStorage.setItem("star:onboarding-completed", "true");
       window.localStorage.setItem("star.access_token", jwt);
       window.localStorage.setItem(
         "star.auth.auto_login",
         JSON.stringify({ enabled: true, retentionDays: 7, expiresAtMs: expMs }),
       );
+      if (localOrigin) {
+        window.localStorage.setItem(
+          "star.backend.target.v1",
+          JSON.stringify({ mode: "local", localOrigin }),
+        );
+      }
     },
-    { jwt: token, expMs: futureMs },
+    {
+      jwt: token,
+      expMs: futureMs,
+      localOrigin: options?.useLocalBackend ? BACKEND_URL : null,
+    },
   );
 
   // Local star-api-rest /api/v1/auth/me remains 100% live for BackendTargetCard probe;
@@ -161,13 +172,7 @@ test.describe("Local backend & strict auth gate E2E", () => {
   });
 
   test("switches to local backend in /settings?tab=backend and probes live star-api-rest", async ({ context, page }) => {
-    await seedAuthenticatedSession(context, FRONTEND_URL);
-    await context.addInitScript((origin) => {
-      window.localStorage.setItem(
-        "star.backend.target.v1",
-        JSON.stringify({ mode: "local", localOrigin: origin }),
-      );
-    }, BACKEND_URL);
+    await seedAuthenticatedSession(context, FRONTEND_URL, { useLocalBackend: true });
 
     await page.goto(`${FRONTEND_URL}/settings?tab=backend`);
     await expect(page.getByTestId("backend-target-card")).toBeVisible();
@@ -188,13 +193,7 @@ test.describe("Local backend & strict auth gate E2E", () => {
   });
 
   test("keeps authenticated core routes accessible without login redirect", async ({ context, page }) => {
-    await seedAuthenticatedSession(context, FRONTEND_URL);
-    await context.addInitScript((origin) => {
-      window.localStorage.setItem(
-        "star.backend.target.v1",
-        JSON.stringify({ mode: "local", localOrigin: origin }),
-      );
-    }, BACKEND_URL);
+    await seedAuthenticatedSession(context, FRONTEND_URL, { useLocalBackend: true });
 
     for (const route of [
       "/inbox",

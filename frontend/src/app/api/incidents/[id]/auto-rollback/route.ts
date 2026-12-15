@@ -1,11 +1,5 @@
-import { NextResponse } from "next/server";
+import { notImplementedCapability } from "../../_shared";
 
 export async function POST() {
-  return NextResponse.json(
-    {
-      error: "Capability not implemented (REQ-OPS-003)",
-      capability: "auto-rollback",
-    },
-    { status: 404 },
-  );
+  return notImplementedCapability("auto-rollback");
 }
