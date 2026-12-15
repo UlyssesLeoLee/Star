@@ -1,15 +1,97 @@
 /*
-@cypher schema=1 source_sha256=bf8425f48b107130adea3a900f7a025729f60a1aaee1bde336445892eed3feca
+@cypher schema=1 source_sha256=14c45bfbb0c0e1307bf3e2e8aecfa666513998e9fd044d0fae106858ec806b02
 MERGE (self:File {path:"frontend/e2e/local-backend.spec.ts"})
 MERGE (suite:Symbol {id:"frontend/e2e/local-backend.spec.ts::localBackendE2E",kind:"suite"})
 MERGE (self)-[:DEFINES]->(suite)
 @endcypher
 */
 
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
 
-const FRONTEND_URL = process.env.STAR_E2E_FRONTEND_URL || "http://127.0.0.1:3100";
+const FRONTEND_URL = process.env.STAR_E2E_FRONTEND_URL || "http://127.0.0.1:3001";
 const BACKEND_URL = process.env.STAR_E2E_BACKEND_URL || "http://127.0.0.1:8081";
+
+function findDevPrivateKeyPem(): string | null {
+  const candidates = [
+    process.env.STAR_E2E_JWT_PRIVATE_KEY_PATH,
+    "D:\\StarBackend\\.star-local\\jwt\\private.pem",
+    path.resolve(process.cwd(), "..", ".star-local", "jwt", "private.pem"),
+  ].filter((p): p is string => Boolean(p));
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      return fs.readFileSync(p, "utf-8");
+    }
+  }
+  return null;
+}
+
+async function seedAuthenticatedSession(
+  context: import("@playwright/test").BrowserContext,
+  frontendUrl: string,
+) {
+  const futureMs = Date.now() + 24 * 60 * 60 * 1000;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expSec = Math.floor(futureMs / 1000);
+  const b64 = (obj: unknown) =>
+    Buffer.from(JSON.stringify(obj), "utf-8").toString("base64url");
+  const headerB64 = b64({ alg: "RS256", typ: "JWT" });
+  const payloadB64 = b64({
+    sub: "00000000-0000-0000-0000-000000000001",
+    iss: "https://api.star.local",
+    aud: "star-api-rest",
+    exp: expSec,
+    iat: nowSec,
+    nbf: nowSec,
+    tenant_id: "00000000-0000-0000-0000-000000000010",
+    user_id: "00000000-0000-0000-0000-000000000001",
+    roles: ["platform_operator"],
+    scope: "read write",
+    jti: crypto.randomUUID(),
+    email: "e2e@star.local",
+    platform_operator: true,
+  });
+  const signingInput = `${headerB64}.${payloadB64}`;
+  const pem = findDevPrivateKeyPem();
+  const sigB64 = pem
+    ? crypto.createSign("RSA-SHA256").update(signingInput).sign(pem).toString("base64url")
+    : "e2e_sig";
+  const token = `${signingInput}.${sigB64}`;
+
+  const parsed = new URL(frontendUrl);
+  await context.addCookies([
+    {
+      name: "star_auth_exp",
+      value: String(futureMs),
+      domain: parsed.hostname,
+      path: "/",
+    },
+  ]);
+
+  await context.addInitScript(
+    ({ jwt, expMs }) => {
+      window.localStorage.setItem("star:onboarding-completed", "true");
+      window.localStorage.setItem("star.access_token", jwt);
+      window.localStorage.setItem(
+        "star.auth.auto_login",
+        JSON.stringify({ enabled: true, retentionDays: 7, expiresAtMs: expMs }),
+      );
+    },
+    { jwt: token, expMs: futureMs },
+  );
+
+  // Local star-api-rest /api/v1/auth/me remains 100% live for BackendTargetCard probe;
+  // only stub /api/v1/admin/status so unseeded E2E user is not logged out by UserMenu badge check.
+  await context.route("**/api/v1/admin/status", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ admin: { is_platform_operator: true } }),
+    }),
+  );
+}
 
 test.describe("Local backend & strict auth gate E2E", () => {
   test("blocks unauthenticated routes and redirects to /login with next param", async ({ page }) => {
@@ -48,5 +130,63 @@ test.describe("Local backend & strict auth gate E2E", () => {
     expect(corsRes.headers()["access-control-allow-origin"]).toBe(
       "https://star-ca.vercel.app",
     );
+  });
+
+  test("redirects expired session to /login with reason=expired and shows notice", async ({ context, page }) => {
+    const parsed = new URL(FRONTEND_URL);
+    await context.addCookies([
+      {
+        name: "star_auth_exp",
+        value: String(Date.now() - 60_000),
+        domain: parsed.hostname,
+        path: "/",
+      },
+    ]);
+    await page.goto(`${FRONTEND_URL}/inbox`);
+    await expect(page).toHaveURL(/\/login\?next=%2Finbox&reason=expired/);
+    await expect(page.getByTestId("login-expired-notice")).toBeVisible();
+  });
+
+  test("switches to local backend in /settings?tab=backend and probes live star-api-rest", async ({ context, page }) => {
+    await seedAuthenticatedSession(context, FRONTEND_URL);
+    await context.addInitScript((origin) => {
+      window.localStorage.setItem(
+        "star.backend.target.v1",
+        JSON.stringify({ mode: "local", localOrigin: origin }),
+      );
+    }, BACKEND_URL);
+
+    await page.goto(`${FRONTEND_URL}/settings?tab=backend`);
+    await expect(page.getByTestId("backend-target-card")).toBeVisible();
+    await page.getByTestId("backend-mode-cloud").click();
+    await page.getByTestId("backend-mode-local").click();
+    await expect(page.getByTestId("backend-release-latest-link")).toBeVisible();
+    await expect(page.getByTestId("backend-copy-remote-win")).toBeVisible();
+    await expect(page.getByTestId("backend-copy-win")).toBeVisible();
+
+    const urlInput = page.getByTestId("backend-local-url-input");
+    await urlInput.fill(BACKEND_URL);
+    await page.getByTestId("backend-local-url-apply").click();
+
+    await page.getByTestId("backend-probe-btn").click();
+    const probeResult = page.getByTestId("backend-probe-result");
+    await expect(probeResult).toBeVisible({ timeout: 10_000 });
+    await expect(probeResult).toContainText(/已连接|reachable|401|200/i);
+  });
+
+  test("keeps authenticated core routes accessible without login redirect", async ({ context, page }) => {
+    await seedAuthenticatedSession(context, FRONTEND_URL);
+    await context.addInitScript((origin) => {
+      window.localStorage.setItem(
+        "star.backend.target.v1",
+        JSON.stringify({ mode: "local", localOrigin: origin }),
+      );
+    }, BACKEND_URL);
+
+    for (const route of ["/inbox", "/projects", "/canvas", "/workflow", "/analytics"]) {
+      await page.goto(`${FRONTEND_URL}${route}`);
+      await expect(page).not.toHaveURL(/\/login/);
+      await expect(page.locator("body")).toBeVisible();
+    }
   });
 });

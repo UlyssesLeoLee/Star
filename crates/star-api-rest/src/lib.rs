@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 /*
-@cypher schema=1 source_sha256=4576f0a75b516d682c4bbfd92c770feb5449f679aa9aedefbe578c898a98a681
+@cypher schema=1 source_sha256=39f3b904a42aeeb976b7c611bb279f9fb2b0afc3f04e24c446bf8ad729653324
 MERGE (self:File {path:"crates/star-api-rest/src/lib.rs"})
 MERGE (router:Symbol {id:"crates/star-api-rest/src/lib.rs::build_router",kind:"function"})
 MERGE (oauthRouter:Symbol {id:"crates/star-api-rest/src/lib.rs::build_oauth_router",kind:"function"})
@@ -256,11 +256,20 @@ pub fn build_production_app(deps: ProductionAppDeps) -> Router {
     .layer(axum::middleware::from_fn(local_cors_middleware))
 }
 
+fn is_allowed_loopback_origin(origin: &str) -> bool {
+    let rest = origin
+        .strip_prefix("http://localhost:")
+        .or_else(|| origin.strip_prefix("http://127.0.0.1:"));
+    match rest {
+        Some(port) => !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()),
+        None => origin == "http://localhost" || origin == "http://127.0.0.1",
+    }
+}
+
 fn is_allowed_cors_origin(origin: &str) -> bool {
-    matches!(
-        origin,
-        "https://star-ca.vercel.app" | "http://localhost:3000" | "http://127.0.0.1:3000"
-    ) || (origin.starts_with("https://") && origin.ends_with(".vercel.app"))
+    origin == "https://star-ca.vercel.app"
+        || (origin.starts_with("https://") && origin.ends_with(".vercel.app"))
+        || is_allowed_loopback_origin(origin)
 }
 
 async fn local_cors_middleware(

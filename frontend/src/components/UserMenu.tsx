@@ -12,7 +12,7 @@
 //   6. 安全退出
 // =====================================================================
 /*
-@cypher schema=1 source_sha256=a20054c316f98be1408f1ebfe22ab9aa2a36a82c8fe7a8f8863808022431538c
+@cypher schema=1 source_sha256=5947038cd4db2bfc6631e45ff8157ae220e3774fbdc7d629a98d24ce3ac120d6
 MERGE (self:File {path:"frontend/src/components/UserMenu.tsx"})
 MERGE (menu:Symbol {id:"frontend/src/components/UserMenu.tsx::UserMenu",kind:"component"})
 MERGE (guardedLink:Symbol {id:"frontend/src/components/navigation/GuardedLink.tsx::GuardedLink",kind:"component"})
@@ -68,9 +68,9 @@ export function UserMenu() {
     setMounted(true);
     const session = getSession();
     if (session) {
-      const identity = session.payload.email?.trim() || session.payload.user_id;
+      const identity = session.payload.email?.trim() || session.payload.user_id || "已登录";
       setIdentityName(identity);
-      setIdentityRole((session.payload.roles[0] ?? "MEMBER").toUpperCase());
+      setIdentityRole((session.payload.roles?.[0] ?? "MEMBER").toUpperCase());
       setAuthenticated(true);
       void authApi.adminStatus().then((response) => {
         if (response.body?.admin.is_platform_operator) setIdentityRole("PLATFORM OPERATOR");
