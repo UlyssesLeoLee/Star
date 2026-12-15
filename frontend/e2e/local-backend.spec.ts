@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=14c45bfbb0c0e1307bf3e2e8aecfa666513998e9fd044d0fae106858ec806b02
+@cypher schema=1 source_sha256=e2827dac766b63413034bfe78954db1b2707cba713992af8641c22b87ce3ed58
 MERGE (self:File {path:"frontend/e2e/local-backend.spec.ts"})
 MERGE (suite:Symbol {id:"frontend/e2e/local-backend.spec.ts::localBackendE2E",kind:"suite"})
 MERGE (self)-[:DEFINES]->(suite)
@@ -88,7 +88,20 @@ async function seedAuthenticatedSession(
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ admin: { is_platform_operator: true } }),
+      body: JSON.stringify({
+        server_time: new Date().toISOString(),
+        version: "0.1.0-e2e",
+        admin: {
+          is_platform_operator: true,
+          google_client_configured: true,
+        },
+        auth: {
+          provider: "google",
+          issuer: "https://api.star.local",
+          audience: "star-api-rest",
+          token_ttl_seconds: 3600,
+        },
+      }),
     }),
   );
 }
@@ -183,9 +196,21 @@ test.describe("Local backend & strict auth gate E2E", () => {
       );
     }, BACKEND_URL);
 
-    for (const route of ["/inbox", "/projects", "/canvas", "/workflow", "/analytics"]) {
+    for (const route of [
+      "/inbox",
+      "/projects",
+      "/canvas",
+      "/workflow",
+      "/remote",
+      "/local-runtime",
+      "/automation",
+      "/admin",
+      "/refactor",
+      "/analytics",
+    ]) {
       await page.goto(`${FRONTEND_URL}${route}`);
       await expect(page).not.toHaveURL(/\/login/);
+      await expect(page.getByTestId("primary-tabs")).toBeVisible();
       await expect(page.locator("body")).toBeVisible();
     }
   });
