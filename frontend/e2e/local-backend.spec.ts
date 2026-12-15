@@ -271,4 +271,23 @@ test.describe("Local backend & strict auth gate E2E", () => {
     expect(saved.mode).toBe("cloud");
     expect(saved.installPath).toBe("E:\\StarBackend");
   });
+
+  test("adapts AppHeader navigation from expanded/shortened to collapsed single button on resize", async ({ context, page }) => {
+    await seedAuthenticatedSession(context, FRONTEND_URL, { useLocalBackend: true });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${FRONTEND_URL}/inbox`);
+
+    const header = page.getByTestId("app-header");
+    await expect(header).toHaveAttribute("data-nav-density", /^(full|compact|icons)$/);
+
+    await page.setViewportSize({ width: 640, height: 800 });
+    await expect(header).toHaveAttribute("data-nav-density", "collapsed", { timeout: 5_000 });
+    await expect(page.getByTestId("header-nav-collapse-btn")).toBeVisible();
+
+    await page.getByTestId("header-nav-collapse-btn").click();
+    await expect(page.getByTestId("header-nav-collapse-menu")).toBeVisible();
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(header).toHaveAttribute("data-nav-density", /^(full|compact|icons)$/, { timeout: 5_000 });
+  });
 });

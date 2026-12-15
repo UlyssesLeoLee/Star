@@ -697,7 +697,7 @@ export function PhysisHud() {
                 )}
               >
                 <Icon size={10} />
-                <span>{pickLang(language, VIEW_LABELS[vm])}</span>
+                <span className="hidden md:inline">{pickLang(language, VIEW_LABELS[vm])}</span>
               </button>
             );
           })}
@@ -715,7 +715,7 @@ export function PhysisHud() {
             )}
           >
             <Network size={10} />
-            <span>MOD</span>
+            <span className="hidden sm:inline">MOD</span>
           </button>
           <button
             type="button"
@@ -834,8 +834,8 @@ export function PhysisHud() {
           <span className="text-[#4adf95]" title="Maximum k-core degeneracy">
             k={graph.metrics.maxCore}
           </span>
-          <span className="text-[#495a84]">·</span>
-          <span className="text-[#ffa14a]" title="Tarjan articulation points & bridges">
+          <span className="hidden sm:inline text-[#495a84]">·</span>
+          <span className="hidden sm:inline text-[#ffa14a]" title="Tarjan articulation points & bridges">
             ART={graph.metrics.articulationCount}/BRG={graph.metrics.bridgeCount}
           </span>
           <span
@@ -877,7 +877,7 @@ export function PhysisHud() {
         </div>
 
         {/* 中右命令行输入框 */}
-        <div className="flex flex-1 items-center justify-end gap-1.5 min-w-[220px]">
+        <div className="flex flex-1 items-center justify-end gap-1.5 min-w-[140px]">
           {commandFeedback && (
             <span
               data-testid="physis-command-feedback"
@@ -893,7 +893,7 @@ export function PhysisHud() {
               executeGraphCommand(cmdText);
               setCmdText("");
             }}
-            className="flex min-w-[200px] flex-1 max-w-[360px] items-center gap-1.5 rounded-lg border border-[#4ad0ff]/35 bg-[#05080f]/80 px-2 py-1 focus-within:border-[#4ad0ff]/75"
+            className="flex min-w-[130px] flex-1 max-w-[360px] items-center gap-1.5 rounded-lg border border-[#4ad0ff]/35 bg-[#05080f]/80 px-2 py-1 focus-within:border-[#4ad0ff]/75"
           >
           <span className="font-bold text-[#4ad0ff]" aria-hidden>
             ›
