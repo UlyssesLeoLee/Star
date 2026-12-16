@@ -225,7 +225,9 @@
 | 8.7.13 | Task Card Context tab（当前 scope/profile、Context 选择与 bounded visible preview、private/global 标记、Task Card/Runtime transfer 入口及 receipt） | Ulysses |  |  |  |  |  | PARTIAL / OPEN；现有 Shared Memory tab 仅为 fail-closed consumer shell，不构成 transient Context tab；当前未接通 Context profile、source/target grants、preview/operation grant 或 transfer receipt；依赖 6.7.9、6.8.1–6.8.8、7.8.5–7.8.6、7.8.11 |
 | 8.7.14 | Team 页面排版重设计（保留顶部导航；Runtime/Daemon 与 Worker/Router 管理分区适配主区域） | Ulysses |  |  |  |  | 0 | OPEN / NOT_RUN；此前 UI 变更只保留导航/调整部分弹窗，没有完成 Team 页面结构重设计；`codex/team-collaboration-ui-20261202` 登记仍由用户要求保留，不改其文件或登记 |
 | 8.7.15 | Star Branch 工作区 10 画板对齐与严格登录门禁（`proxy.ts` + `AuthGate` + `/login` 自动登录有效期） | Ulysses |  |  | 2026-12-14 |  | 55 | PARTIAL / OPEN；`dev@b0fcd7d7` 已完成 `inbox`、`sandbox`、`analytics`、`settings`、`ops`、`nema`、`IpaSkillWorkflowBoard` 前端对齐与未接入禁用边界、`/` 默认跳转 `/login`、`AuthGate` 到期自动锁屏、自动登录 7/14/30 天保存期限及双栏登录页，并已部署至 Vercel 生产（`https://star-ca.vercel.app`）；仍待后端签发 `HttpOnly` 签名会话 Cookie、Vercel Production OAuth/API 联调，以及 `/prototype`、`/nema`、`/inbox`（`@我`/`审计`）、`/sandbox`、`/analytics`、`/ops` 真实后端/宿主机能力接入 |
-| 8.7.16 | 云端 / 本地后端切换器与 GitHub 一键本地启动机制（`BackendTargetCard` + `start-local-backend.ps1/.sh`） | Ulysses |  |  | 2026-12-14 |  | 100 | 已完成前端切换与本地一键启动脚本（允许用户在 `/login` 与 `/settings` 切换云端同源或本地 `127.0.0.1:8081`，并探测连通性与复制一键拉取启动命令）；K3s 专用服务器按用户指令暂缓部署，待后续专用后端就绪后接通 `STAR_API_BACKEND_ORIGIN` |
+| 8.7.16 | 云端 / 本地后端切换器、单命令本地安装、安装/启动自动弹窗与 Vercel Google 登录闭环（`BackendTargetCard` + `LocalBackendModal` + `install-local-backend.ps1` + PNA CORS） | Ulysses |  |  | 2026-12-15 |  | 100 | 已完成（`dev@5f6c5043` 已同步至 `main` 并部署 Vercel；支持 `/login` 与 `/settings` 模式持久化、未安装/未启动自动弹窗、网页端管理 `installPath`、本地 `star-api-rest` PNA CORS 与 `GOOGLE_CLIENT_ID` 自动配置；K3s 专用服务器按用户指令暂缓至 Phase N2） |
+| 8.7.17 | 全主题顶部导航自适应（`full -> compact -> icons -> collapsed`）与全路由 `AppShell` 顶栏覆盖守门（`appShellCoverage.test.ts`） | Ulysses |  |  | 2026-12-15 |  | 100 | 已完成（`dev@e0381134`；修复 `/workflow` 等路由顶栏丢失，新增静态覆盖门禁与窄屏自动缩短/折叠单按钮菜单） |
+| 8.7.18 | Physis 3D 空间模式 UI/UX 与子窗口人体工学优化（`AppShell` 窗口栏/铺满开关、`PhysisHud` 帮助图例/提示与 `globals.css` 视口扩大） | Ulysses |  |  | 2026-12-15 |  | 100 | 已完成（`dev@0b269031`；扩大 Stage/Split 子窗口尺寸并提高对比度，新增铺满工作区、`Esc` 返回及 `?` 操作指南） |
 | 8.8 | 桌面应用（Tauri） | Ulysses |  |  |  |  |  | 进行中 |
 | 8.8.1 | Tauri 桌面 PoC（前端、Rust IPC、三平台构建、签名 / 公证 / 自动更新代码） | Ulysses |  |  | 2026-10-01 |  | 100 | 已完成 |
 | 8.8.2 | 稳定版桌面打包与 SBOM / attestation | Ulysses |  |  |  |  |  | 进行中 |
@@ -235,6 +237,7 @@
 | 9.2 | 前端 Vitest 单元测试 | Ulysses |  |  | 2026-11-12 |  | 100 | 全量 Vitest 已通过：186/186 文件、1677/1677 用例。首轮在 `dev@e442262b` 上发现 2 条 IdentityPanels 租户测试仍期待无 Google 会话时读取 local seed；测试修正提交 `8afecb01` 改为验证 owner-backed 会话门禁后全量通过。该证据不代表 Playwright、生产构建或目标环境验收 |
 | 9.2.1 | AppMatrix/Sidebar/ProjectRunTree/WorktreePreview/registry/Lane settings 与响应式弹窗聚焦回归 | Ulysses |  |  | 2026-12-06 |  | 100 | 集成证据包括 `dev@5792a029` 的 9 个聚焦 Vitest 文件 41/41，以及 `dev@f0109494` 的 Sandbox/FileBrowser 两个聚焦文件 6/6；另有 `dev@48800847` 上 SkillsSettingsPanel/NewTabModal/agent-windows 页面 3 个聚焦测试文件 22/22；本轮 IdentityPanels TenantPanel fail-closed 回归（`8afecb01`）1 文件 13/13。当前全量 Vitest 186/186 文件、1677/1677 用例通过，`npm run typecheck` 与受影响测试文件 CGG 通过。生产构建、Playwright/真实视口仍未运行 |
 | 9.3 | Playwright E2E 与 UAT 固定数据 | Ulysses |  |  | 2026-09-07 |  | 100 | 已完成 |
+| 9.3.1 | 本地后端与自适应导航 Playwright E2E 回归套件（`local-backend.spec.ts` + 404/交互覆盖） | Ulysses |  |  | 2026-12-15 |  | 100 | 已完成（`dev@e0381134` 在本地 `star-api-rest` + Next.js Chromium 验证 9/9 通过；覆盖认证门禁、Vercel PNA 预检、安装/启动弹窗与顶栏自适应折叠） |
 | 9.4 | star-flash-mock 回归与跨项目 mock 切换校验 | Ulysses |  |  | 2026-11-13 |  | 100 | 已完成 |
 | 9.5 | 覆盖率基线（tarpaulin，advisory） | Ulysses |  |  | 2026-09-28 |  | 100 | 已完成 |
 | 9.6 | 覆盖率提升至 90% (第一批: 6 crate +252 用例, 5138 行) | Ulysses |  |  | 2026-11-14 |  | 60 | PARTIAL / OPEN；本轮未取得当前 `dev@01b95510` 的 cobertura artifact 或 90% 实测结果。本地 `cargo tarpaulin --version` 显示工具未安装，`coverage/cobertura.xml` 不存在；现有 `.github/workflows/coverage.yml` 使用 `ubuntu-24.04` 与 Rust 1.99.1，覆盖率 job 为 advisory。`dev` 当前 ahead `origin/dev` 177 commits，当前 HEAD 尚无对应远端 CI 证据；须在 Linux coverage workflow 中产出当前基线结果，再按 6 crate /252 用例 scope 补足和复测。历史 60% 进度保留，不作为当前 90% 验收 |
@@ -363,6 +366,7 @@
 | 2026-12-06 | ULYS-154 `9.6` 当前覆盖率证据复核 | 本地 Windows 无 `cargo-tarpaulin`，无 `coverage/cobertura.xml`；已核对当前 workflow 仅运行在 `ubuntu-24.04`，而 `dev@01b95510` 比 `origin/dev` ahead 177 commits，未发现当前 HEAD 的 Linux artifact。9.6 保持 PARTIAL / OPEN 与表内 60% 历史进度；需在可访问 Linux runner 上测得当前基线后继续补到目标。 |
 | 2026-12-07 | 核对源码基线 `dev@6a272d11` | 将 Project Owner lane 状态更新为当前 HEAD `201d0996`（7 ahead / 84 behind，保留 dirty Cargo.lock 与 brief），并将 App Matrix card-level cross-pin 测试候选 `31229260` / `c0f90aca` 的双轴复核及 6/6 focused evidence 记入 7.14.1；候选尚未集成，WBS 和整体验收仍保持 OPEN/PARTIAL。 |
 | 2026-12-07 | 候选 lane `codex/tenant-ui-session-isolation-20261207@2b41215d` | 记录 Google tenant UI 的会话/数据隔离切片：清空账户切换后的成员、邀请、一次性链接与邀请表单草稿；忽略过期异步响应；Owner 读取失败或当前角色非 owner/admin 时禁用管理操作；相同会话 focus 刷新保留有效的一次性链接。聚焦 Vitest 6/6、frontend typecheck、CypherGraph Guardian 与 diff-check 通过；代码 review 的 Standards/Spec 发现已修复。候选尚未集成，8.7.6 保持 PARTIAL/OPEN；Owner API currentness、数据库/RLS/grants、Google OAuth/browser 与 AC-GTA/全产品隔离门仍 OPEN / NOT_RUN。 |
+| 2026-12-16 | `dev@e0381134`（已同步 `main@e0381134`） | 同步 2026-12-14~15 已交付闭环（`8.7.16`–`8.7.18`、`9.3.1`：本地后端单命令安装/启动/安装弹窗、Vercel Google 登录 PNA CORS、全路由顶栏覆盖、全主题顶栏四段式自适应折叠、Physis 子窗口放大与 UX 优化，Vercel 生产 `dpl_12hR3JsXdKPWhHpqqxzvSRvfKcsT` READY），并规划下一阶段 Phase N1–N4 任务路线。 |
 
 ### 2026-12-06 部署阶段核对
 
@@ -409,3 +413,20 @@
      - `/inbox`：`@我` 与 `审计` 后端事件流接入（并按 `Inbox.dc.html` 核定 `未读` 开关策略）。
      - `/sandbox`：Rust Host Infrastructure Manager / Multipass / Docker 宿主机执行闭环。
      - `/analytics` & `/ops`：真实后端遥测 KPI/图表/排行、集群/节点写操作与审计流接入。
+
+### 2026-12-16 WBS 进度同步与下一阶段任务规划（Phase N1–N4）
+
+- **当前基线：** `dev@e0381134`（已同步 `main@e0381134`），Vercel 生产环境 `https://star-ca.vercel.app`（`dpl_12hR3JsXdKPWhHpqqxzvSRvfKcsT`，`READY`）。本周期已完成云端/本地后端切换与安装/启动弹窗、Vercel 网页对接本地后端 Google 登录（PNA CORS + `GOOGLE_CLIENT_ID` 自动配置）、全路由 `AppShell` 顶栏覆盖与四段式自适应折叠、以及 Physis 子窗口尺寸/对比度优化（`8.7.16`–`8.7.18`、`9.3.1`）。
+- **下一阶段任务规划（按优先级推进）：**
+  1. **Phase N1（P0 · 安全会话与多租户/Owner 闭环）**：对应 `5.3.5`、`8.7.6`、`9.13.1`–`9.13.5`。
+     - 后端 `/api/v1/auth/google` 下发 `HttpOnly; Secure; SameSite=Lax` 签名会话 Cookie，替换前端 `proxy.ts` 基于 `star_auth_exp` 的分流标记。
+     - 补齐团队改名/状态切换、成员角色变更/Owner 转移与账号生命周期接口；收敛并集成挂起的 Project Owner / Tenant UI 会话隔离候选变更；在隔离验收库完成非 superuser RLS/grants 与 `AC-GTA-01..18` 验证。
+  2. **Phase N2（P1 · 专用云端后端部署与发布供应链收口）**：对应 `10.2.2`、`10.3.2`、`10.4`（W0–W9）、`11.1`–`11.3`、`11.6`。
+     - 待专用后端 / K3s 节点就绪后，打通 `STAR_API_BACKEND_ORIGIN` 与 `STAR_GOOGLE_AUTH_API_ORIGIN` 生产链路并完成 Neon 迁移实证。
+     - 协调升级 `Cargo.lock` 中 3 项 RustSec advisory（`cookie`、`curve25519-dalek`、`url`），使 `cargo audit` 与 `cargo deny check advisories` 转绿；修复 `release.yml` Canvas crate 检查并完成真实 tag 制品发布与 SBOM 验签。
+  3. **Phase N3（P1 · LangGraph 实时运行时与 Canvas/Workflow 统一视口）**：对应 `8.5.5`、`8.5.6`。
+     - 将 `langGraphSync.ts` 本地租约/CAS 升级为服务端 Owner Outbox + SSE 实时推送，接入真实 LangGraph Runtime 流式事件与 `subgraph` 执行语义。
+     - 将 `WorkflowBuilder` 与 `CanvasView` 统一到同一无限 viewport 与坐标/授权上下文。
+  4. **Phase N4（P1/P2 · 业务域真实后端/宿主机接入与 UI 收尾）**：对应 `6.7`、`7.8`、`8.7.7`–`8.7.15`。
+     - 逐步接通 `/prototype`、`/nema`、`/inbox`（`@我`/`审计`）、`/sandbox`（Rust Host Infrastructure Manager / Multipass）、`/analytics`、`/ops` 的真实后端与宿主机能力，替换当前禁用/占位边界。
+     - 完成 `Team` 页面排版重设计（`8.7.14`）与 `Memory`/`Context` Owner 鉴权读取及 Task Card Runtime 真实能力接入（`6.7`、`8.7.7`–`8.7.13`）。
