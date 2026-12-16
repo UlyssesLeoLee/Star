@@ -122,6 +122,12 @@ const KIND_META: Record<
     badgeBg: "#FEF2F2",
     badgeText: "#B91C1C",
   },
+  subgraph: {
+    label: "Subgraph",
+    border: "#0D9488",
+    badgeBg: "#F0FDFA",
+    badgeText: "#115E59",
+  },
 };
 
 function computeEdgePath(
@@ -585,6 +591,7 @@ export function LangGraphCanvas({
       tool: `Tool 节点 ${suffix}`,
       router: `条件路由 ${suffix}`,
       human_gate: `人工闸门 ${suffix}`,
+      subgraph: `子图节点 ${suffix}`,
     };
     const newNode: LangGraphNode = {
       id,

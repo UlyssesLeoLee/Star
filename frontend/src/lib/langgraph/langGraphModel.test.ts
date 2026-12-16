@@ -84,4 +84,58 @@ describe("langGraphModel", () => {
     const invalid = importLangGraphFromJson("{bad json");
     expect(invalid.ok).toBe(false);
   });
+
+  it("executes nested subgraph nodes and propagates child state & interrupts", () => {
+    const base = buildStarBranchLangGraph();
+    const childGraph = {
+      ...base,
+      id: "child-sub",
+      nodes: [
+        base.nodes[0],
+        {
+          id: "sub_gate",
+          label: "Child Gate",
+          kind: "human_gate" as const,
+          x: 200,
+          y: 120,
+          width: 200,
+          height: 80,
+          config: { conditionKey: "human_approved" },
+        },
+        base.nodes[base.nodes.length - 1],
+      ],
+      edges: [
+        { id: "e1", source: base.nodes[0].id, target: "sub_gate", kind: "normal" as const },
+        { id: "e2", source: "sub_gate", target: base.nodes[base.nodes.length - 1].id, kind: "normal" as const },
+      ],
+    };
+
+    const parentGraph = {
+      ...base,
+      nodes: [
+        base.nodes[0],
+        {
+          id: "sub_node",
+          label: "Subgraph Step",
+          kind: "subgraph" as const,
+          x: 220,
+          y: 120,
+          width: 200,
+          height: 80,
+          config: { subgraph: childGraph },
+        },
+        base.nodes[base.nodes.length - 1],
+      ],
+      edges: [
+        { id: "p1", source: base.nodes[0].id, target: "sub_node", kind: "normal" as const },
+        { id: "p2", source: "sub_node", target: base.nodes[base.nodes.length - 1].id, kind: "normal" as const },
+      ],
+    };
+
+    const interrupted = runLangGraphTrace(parentGraph, { human_approved: false });
+    expect(interrupted[interrupted.length - 1].status).toBe("interrupted");
+
+    const completed = runLangGraphTrace(parentGraph, { human_approved: true });
+    expect(completed[completed.length - 1].status).toBe("completed");
+  });
 });

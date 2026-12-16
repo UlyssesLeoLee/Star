@@ -38,6 +38,8 @@ import {
   Activity,
 } from "lucide-react";
 import { clsx } from "clsx";
+import { authApi, getSession, type GoogleTenantMembership } from "@/lib/auth";
+import { probeBackendHealth, getBackendTarget, type BackendProbeResult } from "@/lib/backendTarget";
 import type { Identity, AgentSession, Tenant } from "@/types/ids";
 import type { AgentSettings } from "@/lib/agent/settings";
 import { agentKindDisplayLabel } from "@/lib/agent/types";
@@ -303,7 +305,21 @@ export default function TeamPage() {
   const tenants = useStore((s) => s.tenants);
   const agentSessions = useStore((s) => s.agentSessions);
   const agentSettings = useStore((s) => s.agentSettings);
-  const [activeTab, setActiveTab] = useState<"members" | "providers" | "squads" | "sessions">("members");
+  const [activeTab, setActiveTab] = useState<"members" | "runtime" | "providers" | "squads" | "sessions">("members");
+  const [liveMembers, setLiveMembers] = useState<GoogleTenantMembership[] | null>(null);
+  const [memberActionErr, setMemberActionErr] = useState<string | null>(null);
+  const [runtimeProbe, setRuntimeProbe] = useState<BackendProbeResult | null>(null);
+
+  useEffect(() => {
+    const session = getSession();
+    if (session?.payload.auth_provider === "google") {
+      void authApi.tenantMembers().then((res) => {
+        if (res.body) setLiveMembers(res.body.items);
+      });
+    }
+    const target = getBackendTarget();
+    void probeBackendHealth(target.mode === "local" ? target.localOrigin : "cloud").then(setRuntimeProbe);
+  }, []);
   const [squads, setSquads] = useState<Array<{ id: string; name: string; members: SquadMember[] }>>(
     [
       {
@@ -411,22 +427,66 @@ export default function TeamPage() {
         </CelCard3D>
       </div>
 
-      {/* Tab: 成员身份 | Agent 供应商 | 小队 | Agent 会话 */}
+      {/* Tab: 成员身份 | Runtime/Daemon | Agent 供应商 | Worker/Router 小队 | Agent 会话 */}
       <TabsComponent
         activeTab={activeTab}
-        onChange={(id) => setActiveTab(id as "members" | "providers" | "squads" | "sessions")}
+        onChange={(id) => setActiveTab(id as "members" | "runtime" | "providers" | "squads" | "sessions")}
         items={[
-          { id: "members", label: "成员与身份", icon: <Users size={12} />, badge: identities.length },
+          { id: "members", label: "成员与身份", icon: <Users size={12} />, badge: liveMembers?.length ?? identities.length },
+          { id: "runtime", label: "Runtime / Daemon", icon: <Cpu size={12} />, badge: runtimeProbe?.reachable ? 1 : 0 },
           {
             id: "providers",
             label: "Agent 供应商",
             icon: <Globe size={12} />,
             badge: agentMembers.length,
           },
-          { id: "squads", label: "小队", icon: <Shield size={12} />, badge: squads.length },
+          { id: "squads", label: "Worker / Router 小队", icon: <Shield size={12} />, badge: squads.length },
           { id: "sessions", label: "Agent 会话", icon: <Activity size={12} />, badge: agentSessions.length },
         ]}
       />
+
+      {/* Runtime / Daemon 与 Worker / Router 分区适配主区域 */}
+      <section data-testid="team-section-runtime" className={clsx("grid grid-cols-1 lg:grid-cols-2 gap-4", activeTab !== "runtime" && "hidden")}>
+        <div data-testid="team-runtime-daemon-panel" className="rounded-xl border border-line bg-bg-card p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Cpu size={15} className="text-accent" />
+              <h2 className="text-sm font-bold text-ink">Runtime / Daemon 节点</h2>
+            </div>
+            <span className={clsx("rounded-full border px-2 py-0.5 font-mono text-[10px]", runtimeProbe?.reachable ? "border-ok/40 bg-ok/10 text-ok" : "border-warn/40 bg-warn/10 text-warn")}>
+              {runtimeProbe ? (runtimeProbe.reachable ? `在线 · ${runtimeProbe.latencyMs}ms` : `未连接 (${runtimeProbe.status || "OFFLINE"})`) : "探测中…"}
+            </span>
+          </div>
+          <p className="text-xs text-ink-dim">
+            后端控制面：{runtimeProbe?.origin ?? "cloud (same-origin)"} · 可在设置中切换云端/本地 Daemon 或查看本地运行态。
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/local-runtime" className="btn-secondary text-xs">
+              打开 Local Runtime
+            </Link>
+            <Link href="/settings?tab=backend" className="btn-secondary text-xs">
+              后端接入设置
+            </Link>
+          </div>
+        </div>
+
+        <div data-testid="team-worker-router-panel" className="rounded-xl border border-line bg-bg-card p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Shield size={15} className="text-accent" />
+              <h2 className="text-sm font-bold text-ink">Worker / Router 小队调度</h2>
+            </div>
+            <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-ink-mute">
+              {squads.length} 个小队
+            </span>
+          </div>
+          <div className="space-y-2">
+            {squads.map((s) => (
+              <SquadRow key={`rt-${s.id}`} squad={s} />
+            ))}
+          </div>
+        </div>
+      </section>
 
       {/* 成员与身份 */}
       <section data-testid="team-section-members" className={clsx("space-y-3", activeTab !== "members" && "hidden")}>
@@ -446,6 +506,67 @@ export default function TeamPage() {
             <Plus size={12} /> 邀请成员
           </button>
         </div>
+
+        {liveMembers && liveMembers.length > 0 && (
+          <div data-testid="team-live-members-card" className="rounded-xl border border-accent/35 bg-bg-card overflow-hidden">
+            <div className="flex items-center justify-between border-b border-line bg-bg-soft/60 px-3.5 py-2 text-[10px] font-semibold text-ink">
+              <span>当前 Google 租户成员（真实 Owner API · {liveMembers.length}）</span>
+              {memberActionErr && <span className="text-err">{memberActionErr}</span>}
+            </div>
+            <ul className="divide-y divide-line">
+              {liveMembers.map((m) => (
+                <li key={m.membership_id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-ink">{m.display_name || m.email}</div>
+                    <div className="font-mono text-[10px] text-ink-mute">{m.email} · gen {m.generation}</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label={`修改 ${m.email} 角色`}
+                      value={m.role}
+                      onChange={(e) => {
+                        const nextRole = e.target.value as "owner" | "admin" | "member";
+                        setMemberActionErr(null);
+                        void authApi.updateMembershipRole(m.membership_id, nextRole).then((res) => {
+                          if (!res.body) {
+                            setMemberActionErr(res.error ?? "ROLE_UPDATE_FAILED");
+                            return;
+                          }
+                          setLiveMembers((prev) =>
+                            prev ? prev.map((item) => (item.membership_id === m.membership_id ? res.body!.membership : item)) : prev,
+                          );
+                        });
+                      }}
+                      className="rounded border border-line bg-bg px-2 py-1 text-[11px] text-ink"
+                    >
+                      <option value="owner">owner</option>
+                      <option value="admin">admin</option>
+                      <option value="member">member</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMemberActionErr(null);
+                        void authApi.revokeMembership(m.membership_id).then((res) => {
+                          if (res.error) {
+                            setMemberActionErr(res.error);
+                            return;
+                          }
+                          setLiveMembers((prev) =>
+                            prev ? prev.filter((item) => item.membership_id !== m.membership_id) : prev,
+                          );
+                        });
+                      }}
+                      className="rounded border border-err/40 px-2 py-1 text-[11px] text-err hover:bg-err/10"
+                    >
+                      移除
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="rounded-xl border border-line overflow-hidden">

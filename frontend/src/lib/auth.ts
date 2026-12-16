@@ -339,7 +339,42 @@ async function apiPost<T>(path: string, body: unknown): Promise<{ status: number
   };
   if (session) headers.Authorization = `Bearer ${session.token}`;
   try {
-    const response = await fetch(resolveBackendUrl(path), { method: "POST", headers, body: JSON.stringify(body) });
+    const response = await fetch(resolveBackendUrl(path), {
+      method: "POST",
+      headers,
+      credentials: "include",
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+      if (response.status === 401) clearSession();
+      let code = `HTTP_${response.status}`;
+      try {
+        code = (JSON.parse(await response.text()) as { error?: string }).error ?? code;
+      } catch {
+        /* response body is not JSON */
+      }
+      return { status: response.status, body: null, error: code };
+    }
+    return { status: response.status, body: (await response.json()) as T };
+  } catch {
+    return { status: 0, body: null, error: "NETWORK_UNREACHABLE" };
+  }
+}
+
+async function apiPatch<T>(path: string, body: unknown): Promise<{ status: number; body: T | null; error?: string }> {
+  const session = getSession();
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+  };
+  if (session) headers.Authorization = `Bearer ${session.token}`;
+  try {
+    const response = await fetch(resolveBackendUrl(path), {
+      method: "PATCH",
+      headers,
+      credentials: "include",
+      body: JSON.stringify(body),
+    });
     if (!response.ok) {
       if (response.status === 401) clearSession();
       let code = `HTTP_${response.status}`;
@@ -382,6 +417,7 @@ export const authApi = {
       const res = await fetch(resolveBackendUrl("/api/v1/auth/google"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ id_token: idToken }),
       });
       if (!res.ok) {
@@ -405,6 +441,13 @@ export const authApi = {
   createTeamTenant: (name: string, idempotencyKey: string) =>
     apiPost<TokenResponse>("/api/v1/auth/tenants", { name, idempotency_key: idempotencyKey }),
   selectTenant: (tenant_id: string) => apiPost<TokenResponse>("/api/v1/auth/tenant", { tenant_id }),
+  renameTenant: (name: string) => apiPatch<{ tenant: GoogleTenantMembership }>("/api/v1/auth/tenant", { name }),
+  updateMembershipRole: (membershipId: string, role: "owner" | "admin" | "member") =>
+    apiPatch<{ membership: GoogleTenantMembership }>(
+      `/api/v1/auth/memberships/${encodeURIComponent(membershipId)}`,
+      { role },
+    ),
+  logout: () => apiPost<void>("/api/v1/auth/logout", {}),
   invitations: () => apiGet<{ items: GoogleTenantInvitation[] }>("/api/v1/auth/invitations"),
   createInvitation: (email: string, role: "member" | "admin") =>
     apiPost<{ invitation: GoogleTenantInvitation; token: string }>("/api/v1/auth/invitations", { email, role }),

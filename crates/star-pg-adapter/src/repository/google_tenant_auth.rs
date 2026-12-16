@@ -238,6 +238,25 @@ pub trait GoogleTenantAuthRepository: Send + Sync {
         now: DateTime<Utc>,
     ) -> Result<bool, PgAdapterError>;
 
+    /// Rename an active team tenant when actor is owner or admin.
+    async fn rename_team_tenant(
+        &self,
+        actor_id: Uuid,
+        tenant_id: Uuid,
+        display_name: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<GoogleTenantMembership>, PgAdapterError>;
+
+    /// Update an active team member's role (`owner`, `admin`, or `member`), preserving last-owner invariants.
+    async fn update_membership_role(
+        &self,
+        actor_id: Uuid,
+        tenant_id: Uuid,
+        membership_id: Uuid,
+        new_role: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<GoogleTenantMembership>, PgAdapterError>;
+
     /// Read the live platform operator grant for a user.
     async fn is_platform_operator(&self, user_id: Uuid) -> Result<bool, PgAdapterError>;
 }
@@ -1089,6 +1108,178 @@ impl GoogleTenantAuthRepository for PgGoogleTenantAuthRepository {
             .await
             .map_err(query_error("commit membership revoke"))?;
         Ok(result.rows_affected() == 1)
+    }
+
+    async fn rename_team_tenant(
+        &self,
+        actor_id: Uuid,
+        tenant_id: Uuid,
+        display_name: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<GoogleTenantMembership>, PgAdapterError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(query_error("begin team tenant rename"))?;
+        set_scope(&mut tx, actor_id, Some(tenant_id), None, false).await?;
+        if !lock_team_tenant(&mut tx, tenant_id).await? {
+            tx.rollback()
+                .await
+                .map_err(query_error("rollback missing rename tenant"))?;
+            return Ok(None);
+        }
+        if !can_manage_tenant(&mut tx, actor_id, tenant_id).await? {
+            tx.rollback()
+                .await
+                .map_err(query_error("rollback unauthorized tenant rename"))?;
+            return Ok(None);
+        }
+        set_scope(&mut tx, actor_id, Some(tenant_id), None, true).await?;
+        let current_ver: Option<i64> = sqlx::query_scalar(
+            "SELECT version FROM star_identity.tenant_versions \
+             WHERE tenant_id=$1 AND is_current AND status='active' FOR UPDATE",
+        )
+        .bind(tenant_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query_error("read current tenant version"))?;
+        let Some(ver) = current_ver else {
+            tx.rollback()
+                .await
+                .map_err(query_error("rollback inactive tenant rename"))?;
+            return Ok(None);
+        };
+        sqlx::query(
+            "UPDATE star_identity.tenant_versions \
+             SET is_current=FALSE,valid_to=$2 \
+             WHERE tenant_id=$1 AND is_current",
+        )
+        .bind(tenant_id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_error("close previous tenant version"))?;
+        sqlx::query(
+            "INSERT INTO star_identity.tenant_versions \
+             (tenant_id,version,display_name,status,is_current,valid_from,updated_by) \
+             VALUES ($1,$2,$3,'active',TRUE,$4,$5)",
+        )
+        .bind(tenant_id)
+        .bind(ver + 1)
+        .bind(display_name)
+        .bind(now)
+        .bind(actor_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_error("insert renamed tenant version"))?;
+        let membership = find_membership(&mut tx, actor_id, tenant_id, None).await?;
+        tx.commit()
+            .await
+            .map_err(query_error("commit team tenant rename"))?;
+        Ok(membership)
+    }
+
+    async fn update_membership_role(
+        &self,
+        actor_id: Uuid,
+        tenant_id: Uuid,
+        membership_id: Uuid,
+        new_role: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<GoogleTenantMembership>, PgAdapterError> {
+        if !matches!(new_role, "owner" | "admin" | "member") {
+            return Ok(None);
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(query_error("begin membership role update"))?;
+        set_scope(&mut tx, actor_id, Some(tenant_id), None, false).await?;
+        if !lock_team_tenant(&mut tx, tenant_id).await? {
+            tx.rollback()
+                .await
+                .map_err(query_error("rollback missing role tenant"))?;
+            return Ok(None);
+        }
+        let actor_role: Option<String> = sqlx::query_scalar(
+            "SELECT role FROM star_identity.tenant_memberships \
+             WHERE tenant_id=$1 AND user_id=$2 AND status='active'",
+        )
+        .bind(tenant_id)
+        .bind(actor_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query_error("read actor role"))?;
+        let target: Option<(Uuid, String)> = sqlx::query_as(
+            "SELECT user_id,role FROM star_identity.tenant_memberships \
+             WHERE tenant_id=$1 AND membership_id=$2 AND status='active' FOR UPDATE",
+        )
+        .bind(tenant_id)
+        .bind(membership_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query_error("read target membership for role update"))?;
+        let Some((target_user, current_role)) = target else {
+            tx.rollback()
+                .await
+                .map_err(query_error("rollback missing target membership"))?;
+            return Ok(None);
+        };
+        let is_owner = actor_role.as_deref() == Some("owner");
+        let is_admin = actor_role.as_deref() == Some("admin");
+        if (!is_owner && !is_admin)
+            || ((current_role == "owner" || new_role == "owner") && !is_owner)
+        {
+            tx.rollback()
+                .await
+                .map_err(query_error("rollback unauthorized role update"))?;
+            return Ok(None);
+        }
+        if current_role == "owner" && new_role != "owner" {
+            let owners: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM star_identity.tenant_memberships \
+                 WHERE tenant_id=$1 AND status='active' AND role='owner'",
+            )
+            .bind(tenant_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(query_error("count owners before role change"))?;
+            if owners <= 1 {
+                tx.rollback()
+                    .await
+                    .map_err(query_error("rollback last owner demote"))?;
+                return Ok(None);
+            }
+        }
+        set_scope(&mut tx, actor_id, Some(tenant_id), None, true).await?;
+        sqlx::query(
+            "UPDATE star_identity.tenant_memberships \
+             SET role=$3,generation=generation+1,updated_at=$4,updated_by=$5 \
+             WHERE tenant_id=$1 AND membership_id=$2 AND status='active'",
+        )
+        .bind(tenant_id)
+        .bind(membership_id)
+        .bind(new_role)
+        .bind(now)
+        .bind(actor_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_error("update tenant membership role"))?;
+        let updated = find_membership(&mut tx, target_user, tenant_id, Some((membership_id, 0)))
+            .await
+            .ok()
+            .flatten();
+        // If generation changed, fetch by user_id + tenant_id without pinning old generation
+        let updated = match updated {
+            Some(m) => Some(m),
+            None => find_membership(&mut tx, target_user, tenant_id, None).await?,
+        };
+        tx.commit()
+            .await
+            .map_err(query_error("commit membership role update"))?;
+        Ok(updated)
     }
 
     async fn is_platform_operator(&self, user_id: Uuid) -> Result<bool, PgAdapterError> {

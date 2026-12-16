@@ -28,6 +28,8 @@ export function GoogleTenantSwitcher() {
   const [teamCreationEnabled, setTeamCreationEnabled] = useState(false);
   const [activeTenantId, setActiveTenantId] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
   const [teamName, setTeamName] = useState("");
   const [createIdempotencyKey, setCreateIdempotencyKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -101,6 +103,22 @@ export function GoogleTenantSwitcher() {
     window.location.reload();
   };
 
+  const renameCurrentTeam = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const nextName = renameValue.trim();
+    if (!nextName) return;
+    setBusy(true);
+    setError(null);
+    const response = await authApi.renameTenant(nextName);
+    setBusy(false);
+    if (!response.body) {
+      setError(`无法重命名团队：${response.error ?? "RENAME_FAILED"}`);
+      return;
+    }
+    setRenameOpen(false);
+    await refresh();
+  };
+
   const createTeam = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const name = teamName.trim();
@@ -165,6 +183,35 @@ export function GoogleTenantSwitcher() {
           <a href="/invitations/accept" className="block rounded-lg px-2 py-2 text-xs text-accent hover:bg-bg-soft">
             使用团队邀请链接
           </a>
+          {current?.tenant_kind === "team" && (current.role === "owner" || current.role === "admin") && (
+            renameOpen ? (
+              <form onSubmit={(event) => void renameCurrentTeam(event)} className="space-y-2 p-2">
+                <input
+                  aria-label="新团队名称"
+                  disabled={busy}
+                  maxLength={120}
+                  value={renameValue}
+                  onChange={(e) => setRenameValue(e.target.value)}
+                  className="w-full rounded-md border border-line bg-bg px-2 py-1.5 text-xs text-ink"
+                />
+                <div className="flex justify-end gap-2">
+                  <button type="button" className="btn-secondary text-xs" onClick={() => setRenameOpen(false)}>取消</button>
+                  <button type="submit" className="btn-primary text-xs" disabled={busy || !renameValue.trim()}>保存名称</button>
+                </div>
+              </form>
+            ) : (
+              <button
+                type="button"
+                className="w-full rounded-lg px-2 py-2 text-left text-xs text-ink hover:bg-bg-soft"
+                onClick={() => {
+                  setRenameValue(current.tenant_name);
+                  setRenameOpen(true);
+                }}
+              >
+                重命名当前团队
+              </button>
+            )
+          )}
           {!teamCreationEnabled ? (
             <p className="px-2 py-2 text-[11px] text-ink-mute">平台尚未启用团队创建。</p>
           ) : createOpen ? (

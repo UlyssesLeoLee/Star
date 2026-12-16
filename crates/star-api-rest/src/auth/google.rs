@@ -97,10 +97,10 @@ use std::time::{Duration, Instant};
 use axum::{
     Router,
     extract::{DefaultBodyLimit, FromRef, FromRequestParts, Path, Request, State},
-    http::{HeaderValue, StatusCode, header, request::Parts},
+    http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
     middleware::Next,
     response::{IntoResponse, Json, Response},
-    routing::{delete, get, post},
+    routing::{delete, get, patch, post},
 };
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use serde::{Deserialize, Serialize};
@@ -407,11 +407,34 @@ pub struct GoogleUserInfo {
     pub roles: Vec<String>,
 }
 
-/// `POST /api/v1/auth/google` — Google ID token ⇒ Star JWT。
+fn is_secure_cookie_context(headers: &HeaderMap) -> bool {
+    if std::env::var("STAR_COOKIE_SECURE").is_ok_and(|v| v.eq_ignore_ascii_case("true")) {
+        return true;
+    }
+    headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("https"))
+}
+
+fn build_session_cookie(token: &str, max_age_seconds: i64, secure: bool) -> String {
+    let mut cookie = format!(
+        "star_session={}; HttpOnly; Path=/; Max-Age={}; SameSite=Lax",
+        token,
+        max_age_seconds.max(0)
+    );
+    if secure {
+        cookie.push_str("; Secure");
+    }
+    cookie
+}
+
+/// `POST /api/v1/auth/google` — Google ID token ⇒ Star JWT + HttpOnly session cookie。
 pub async fn login_handler(
     State(state): State<GoogleAuthState>,
+    req_headers: HeaderMap,
     Json(request): Json<GoogleLoginRequest>,
-) -> Result<Json<GoogleLoginResponse>, GoogleAuthError> {
+) -> Result<Response, GoogleAuthError> {
     let client_id = state
         .google_client_id
         .clone()
@@ -439,8 +462,12 @@ pub async fn login_handler(
             GoogleAuthError::Unavailable("personal membership unavailable".to_string())
         })?;
     let session = issue_membership_session(&state, &membership, &payload.email).await?;
-
-    Ok(Json(GoogleLoginResponse {
+    let cookie = build_session_cookie(
+        &session.access_token,
+        state.jwt.ttl_seconds,
+        is_secure_cookie_context(&req_headers),
+    );
+    let mut resp = Json(GoogleLoginResponse {
         access_token: session.access_token,
         token_type: "Bearer",
         expires_in: state.jwt.ttl_seconds,
@@ -454,7 +481,12 @@ pub async fn login_handler(
             is_admin: session.platform_operator,
             roles: session.roles,
         },
-    }))
+    })
+    .into_response();
+    if let Ok(hv) = HeaderValue::from_str(&cookie) {
+        resp.headers_mut().append(header::SET_COOKIE, hv);
+    }
+    Ok(resp)
 }
 
 fn membership_json(membership: &GoogleTenantMembership) -> serde_json::Value {
@@ -597,8 +629,9 @@ pub struct SelectTenantRequest {
 pub async fn select_tenant_handler(
     State(state): State<GoogleAuthState>,
     GoogleUser(user, _claims): GoogleUser,
+    req_headers: HeaderMap,
     Json(request): Json<SelectTenantRequest>,
-) -> Result<Json<serde_json::Value>, GoogleAuthError> {
+) -> Result<Response, GoogleAuthError> {
     let repository = state.identity_repository()?;
     let memberships = repository
         .list_memberships(user.user_id)
@@ -609,12 +642,92 @@ pub async fn select_tenant_handler(
         .find(|membership| membership.tenant_id == request.tenant_id)
         .ok_or(GoogleAuthError::NotFound)?;
     let session = issue_membership_session(&state, &membership, &membership.email).await?;
-    Ok(Json(json!({
+    let cookie = build_session_cookie(
+        &session.access_token,
+        state.jwt.ttl_seconds,
+        is_secure_cookie_context(&req_headers),
+    );
+    let mut resp = Json(json!({
         "access_token": session.access_token,
         "token_type": "Bearer",
         "expires_in": state.jwt.ttl_seconds,
         "tenant": membership_json(&membership),
-    })))
+    }))
+    .into_response();
+    if let Ok(hv) = HeaderValue::from_str(&cookie) {
+        resp.headers_mut().append(header::SET_COOKIE, hv);
+    }
+    Ok(resp)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RenameTenantRequest {
+    pub name: String,
+}
+
+pub async fn rename_team_tenant_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, claims): GoogleUser,
+    Json(request): Json<RenameTenantRequest>,
+) -> Result<Json<serde_json::Value>, GoogleAuthError> {
+    let trimmed = request.name.trim();
+    if trimmed.is_empty() || trimmed.len() > 120 {
+        return Err(GoogleAuthError::InvalidRequest);
+    }
+    let updated = state
+        .identity_repository()?
+        .rename_team_tenant(user.user_id, claims.tenant_id, trimmed, chrono::Utc::now())
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("tenant rename failed".to_string()))?
+        .ok_or(GoogleAuthError::NotFound)?;
+    Ok(Json(json!({ "tenant": membership_json(&updated) })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateMembershipRoleRequest {
+    pub role: String,
+}
+
+pub async fn update_membership_role_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, claims): GoogleUser,
+    Path(membership_id): Path<Uuid>,
+    Json(request): Json<UpdateMembershipRoleRequest>,
+) -> Result<Json<serde_json::Value>, GoogleAuthError> {
+    let role = request.role.trim().to_ascii_lowercase();
+    if !matches!(role.as_str(), "owner" | "admin" | "member") {
+        return Err(GoogleAuthError::InvalidRequest);
+    }
+    let updated = state
+        .identity_repository()?
+        .update_membership_role(
+            user.user_id,
+            claims.tenant_id,
+            membership_id,
+            &role,
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("membership role update failed".to_string()))?
+        .ok_or(GoogleAuthError::NotFound)?;
+    Ok(Json(json!({ "membership": membership_json(&updated) })))
+}
+
+pub async fn logout_handler(req_headers: HeaderMap) -> Response {
+    let secure = is_secure_cookie_context(&req_headers);
+    let clear_session = build_session_cookie("", 0, secure);
+    let mut clear_exp = "star_auth_exp=; Path=/; Max-Age=0; SameSite=Lax".to_string();
+    if secure {
+        clear_exp.push_str("; Secure");
+    }
+    let mut resp = StatusCode::NO_CONTENT.into_response();
+    if let Ok(hv) = HeaderValue::from_str(&clear_session) {
+        resp.headers_mut().append(header::SET_COOKIE, hv);
+    }
+    if let Ok(hv) = HeaderValue::from_str(&clear_exp) {
+        resp.headers_mut().append(header::SET_COOKIE, hv);
+    }
+    resp
 }
 
 #[derive(Debug, Deserialize)]
@@ -823,7 +936,7 @@ pub async fn google_membership_currentness_middleware(
     // This is the only endpoint that must work without a Star session.
     // Every other endpoint is guarded here, including future routes mounted
     // under /auth; route extractors still perform their own authentication.
-    if path == "/api/v1/auth/google" {
+    if path == "/api/v1/auth/google" || path == "/api/v1/auth/logout" {
         return next.run(request).await;
     }
     let Some(token) = request
@@ -1049,13 +1162,17 @@ async fn no_store_auth_responses(request: Request, next: Next) -> Response {
 pub fn router(state: GoogleAuthState) -> Router {
     Router::new()
         .route("/api/v1/auth/google", post(login_handler))
+        .route("/api/v1/auth/logout", post(logout_handler))
         .route("/api/v1/auth/me", get(me_handler))
         .route(
             "/api/v1/auth/tenants",
             get(list_tenants_handler).post(create_team_tenant_handler),
         )
         .route("/api/v1/auth/memberships", get(list_tenant_members_handler))
-        .route("/api/v1/auth/tenant", post(select_tenant_handler))
+        .route(
+            "/api/v1/auth/tenant",
+            post(select_tenant_handler).patch(rename_team_tenant_handler),
+        )
         .route(
             "/api/v1/auth/invitations",
             get(list_invitations_handler).post(create_invitation_handler),
@@ -1074,7 +1191,7 @@ pub fn router(state: GoogleAuthState) -> Router {
         )
         .route(
             "/api/v1/auth/memberships/{membership_id}",
-            delete(revoke_membership_handler),
+            patch(update_membership_role_handler).delete(revoke_membership_handler),
         )
         .route("/api/v1/admin/status", get(admin_status_handler))
         .layer(DefaultBodyLimit::max(MAX_GOOGLE_AUTH_BODY_BYTES))
@@ -1227,5 +1344,31 @@ mod tests {
             BearerReject::MissingHeader,
             BearerReject::MissingHeader
         ));
+    }
+
+    #[test]
+    fn session_cookie_sets_httponly_and_optional_secure() {
+        let plain = build_session_cookie("tok-123", 3600, false);
+        assert!(plain.contains("star_session=tok-123"));
+        assert!(plain.contains("HttpOnly"));
+        assert!(plain.contains("SameSite=Lax"));
+        assert!(!plain.contains("; Secure"));
+
+        let secure = build_session_cookie("tok-123", 3600, true);
+        assert!(secure.contains("; Secure"));
+    }
+
+    #[tokio::test]
+    async fn logout_handler_clears_session_cookies() {
+        let resp = logout_handler(HeaderMap::new()).await;
+        assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+        let cookies: Vec<String> = resp
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok().map(str::to_owned))
+            .collect();
+        assert!(cookies.iter().any(|c| c.starts_with("star_session=; HttpOnly; Path=/; Max-Age=0")));
+        assert!(cookies.iter().any(|c| c.starts_with("star_auth_exp=; Path=/; Max-Age=0")));
     }
 }

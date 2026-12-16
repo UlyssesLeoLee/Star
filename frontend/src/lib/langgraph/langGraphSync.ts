@@ -150,3 +150,71 @@ export function releaseLangGraphLease(leaseKey: string, holderId: string): void 
     // Ignore storage failures
   }
 }
+
+export async function fetchRemoteLangGraphRevision(
+  worktreeId: string,
+): Promise<LangGraphPersistedRecord | null> {
+  try {
+    const res = await fetch(`/api/langgraph/${encodeURIComponent(worktreeId || "default")}`, {
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { record?: LangGraphPersistedRecord | null };
+    return data.record ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function commitRemoteLangGraphRevision(
+  worktreeId: string,
+  baseVersion: number,
+  actorId: string,
+  graph: LangGraphDefinition,
+  stateOverrides: LangGraphState,
+  forceOverwrite = false,
+): Promise<CommitRevisionResult | null> {
+  try {
+    const res = await fetch(`/api/langgraph/${encodeURIComponent(worktreeId || "default")}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ baseVersion, actorId, graph, stateOverrides, forceOverwrite }),
+    });
+    if (res.status === 409) {
+      const body = (await res.json()) as { conflict?: LangGraphPersistedRecord };
+      if (body.conflict) return { ok: false, conflict: body.conflict };
+    }
+    if (!res.ok) return null;
+    const body = (await res.json()) as { record?: LangGraphPersistedRecord };
+    return body.record ? { ok: true, record: body.record } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeLangGraphEvents(
+  worktreeId: string,
+  onRevision: (record: LangGraphPersistedRecord) => void,
+): () => void {
+  if (typeof window === "undefined" || typeof EventSource === "undefined") {
+    return () => undefined;
+  }
+  const source = new EventSource(
+    `/api/langgraph/${encodeURIComponent(worktreeId || "default")}/events`,
+  );
+  const handler = (event: MessageEvent) => {
+    try {
+      const record = JSON.parse(event.data) as LangGraphPersistedRecord;
+      if (record && typeof record.version === "number" && record.graph) {
+        onRevision(record);
+      }
+    } catch {
+      // Ignore malformed SSE payload
+    }
+  };
+  source.addEventListener("revision", handler as EventListener);
+  return () => {
+    source.removeEventListener("revision", handler as EventListener);
+    source.close();
+  };
+}

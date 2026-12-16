@@ -22,7 +22,8 @@ export type LangGraphNodeKind =
   | "agent"
   | "tool"
   | "router"
-  | "human_gate";
+  | "human_gate"
+  | "subgraph";
 
 export type LangGraphExecStatus =
   | "idle"
@@ -36,6 +37,8 @@ export interface LangGraphNodeConfig {
   command?: string;
   conditionKey?: string;
   description?: string;
+  subgraphId?: string;
+  subgraph?: LangGraphDefinition;
 }
 
 export interface LangGraphNode {
@@ -299,6 +302,7 @@ function applyNodeTransition(
   node: LangGraphNode,
   state: LangGraphState,
   stepIndex: number,
+  depth = 0,
 ): { nextState: LangGraphState; status: LangGraphExecStatus; note: string } {
   const next = cloneState(state);
   if (node.kind === "start") {
@@ -348,6 +352,44 @@ function applyNodeTransition(
       note: `执行工具节点 ${node.label} (step ${stepIndex})`,
     };
   }
+  if (node.kind === "subgraph") {
+    if (depth >= 3) {
+      next.status = "failed";
+      return {
+        nextState: next,
+        status: "failed",
+        note: `子图 ${node.label} 超过最大嵌套深度 (3)`,
+      };
+    }
+    const childGraph = node.config.subgraph;
+    if (!childGraph || childGraph.nodes.length === 0) {
+      next.status = `subgraph:${node.config.subgraphId || node.id}`;
+      return {
+        nextState: next,
+        status: "running",
+        note: `调用子图 ${node.label} (${node.config.subgraphId || "inline"})`,
+      };
+    }
+    const childCheckpoints = runLangGraphTraceInternal(childGraph, next, 12, depth + 1);
+    const last = childCheckpoints[childCheckpoints.length - 1];
+    if (last) {
+      Object.assign(next, last.stateAfter);
+      if (last.status === "interrupted" || last.status === "failed") {
+        next.status = last.status;
+        return {
+          nextState: next,
+          status: last.status,
+          note: `子图 ${node.label} 在 ${last.activeNodeId} 状态为 ${last.status} (${childCheckpoints.length} 步)`,
+        };
+      }
+    }
+    next.status = `subgraph_done:${node.id}`;
+    return {
+      nextState: next,
+      status: "running",
+      note: `子图 ${node.label} 执行完成 (${childCheckpoints.length} 步)`,
+    };
+  }
   if (node.kind === "router") {
     const key = node.config.conditionKey || "test_passed";
     return {
@@ -369,6 +411,15 @@ export function runLangGraphTrace(
   stateOverrides: LangGraphState = {},
   maxSteps = 20,
 ): LangGraphCheckpoint[] {
+  return runLangGraphTraceInternal(graph, stateOverrides, maxSteps, 0);
+}
+
+function runLangGraphTraceInternal(
+  graph: LangGraphDefinition,
+  stateOverrides: LangGraphState = {},
+  maxSteps = 20,
+  depth = 0,
+): LangGraphCheckpoint[] {
   const nodeById = new Map(graph.nodes.map((n) => [n.id, n] as const));
   const startNode =
     graph.nodes.find((n) => n.kind === "start") ?? graph.nodes[0] ?? null;
@@ -381,7 +432,7 @@ export function runLangGraphTrace(
 
   for (let step = 0; step < maxSteps && currentNode; step += 1) {
     const stateBefore = cloneState(state);
-    const { nextState, status, note } = applyNodeTransition(currentNode, state, step);
+    const { nextState, status, note } = applyNodeTransition(currentNode, state, step, depth);
     state = nextState;
 
     checkpoints.push({
