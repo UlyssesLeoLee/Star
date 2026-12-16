@@ -391,6 +391,7 @@ export function UserMenu() {
               role="menuitem"
               onClick={() => {
                 setOpen(false);
+                void authApi.logout();
                 clearSession();
                 window.location.assign("/login");
               }}

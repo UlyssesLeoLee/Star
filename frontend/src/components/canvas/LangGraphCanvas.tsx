@@ -53,10 +53,13 @@ import {
 import {
   acquireLangGraphLease,
   commitLangGraphRevision,
+  commitRemoteLangGraphRevision,
+  fetchRemoteLangGraphRevision,
   langGraphLeaseKey,
   langGraphStorageKey,
   readLangGraphRevision,
   releaseLangGraphLease,
+  subscribeLangGraphEvents,
   type LangGraphPersistedRecord,
 } from "@/lib/langgraph/langGraphSync";
 
@@ -196,6 +199,7 @@ export function LangGraphCanvas({
   workItems = [],
   agentSessions = [],
 }: LangGraphCanvasProps) {
+  const worktreeKey = context?.worktreeId || "default";
   const storageKey = langGraphStorageKey(context?.worktreeId);
   const leaseKey = langGraphLeaseKey(context?.worktreeId);
   const actorIdRef = useRef(
@@ -275,12 +279,50 @@ export function LangGraphCanvas({
     return () => window.removeEventListener("storage", onStorage);
   }, [storageKey, revision]);
 
+  // Hydrate & subscribe to server-side SSE / CAS revisions across tabs and sessions
+  useEffect(() => {
+    let active = true;
+    void fetchRemoteLangGraphRevision(worktreeKey).then((remote) => {
+      if (!active || !remote) return;
+      if (remote.version > revision && !isDirtyRef.current) {
+        setGraph(remote.graph);
+        setStateOverrides(remote.stateOverrides);
+        setRevision(remote.version);
+        commitLangGraphRevision(
+          storageKey,
+          0,
+          remote.actorId,
+          remote.graph,
+          remote.stateOverrides,
+          true,
+        );
+      }
+    });
+    const unsubscribe = subscribeLangGraphEvents(worktreeKey, (remote) => {
+      if (!active || remote.actorId === actorIdRef.current) return;
+      if (remote.version > revision) {
+        if (isDirtyRef.current) {
+          setConflictRecord(remote);
+        } else {
+          setGraph(remote.graph);
+          setStateOverrides(remote.stateOverrides);
+          setRevision(remote.version);
+        }
+      }
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [worktreeKey, storageKey, revision]);
+
   // Persist graph edits & state overrides with optimistic CAS (no silent last-write-wins)
   useEffect(() => {
     if (!isDirtyRef.current) return;
+    const baseVersion = revision;
     const res = commitLangGraphRevision(
       storageKey,
-      revision,
+      baseVersion,
       actorIdRef.current,
       graph,
       stateOverrides,
@@ -289,10 +331,21 @@ export function LangGraphCanvas({
       setRevision(res.record.version);
       setConflictRecord(null);
       isDirtyRef.current = false;
+      void commitRemoteLangGraphRevision(
+        worktreeKey,
+        baseVersion,
+        actorIdRef.current,
+        graph,
+        stateOverrides,
+      ).then((remoteRes) => {
+        if (remoteRes && !remoteRes.ok) {
+          setConflictRecord(remoteRes.conflict);
+        }
+      });
     } else {
       setConflictRecord(res.conflict);
     }
-  }, [storageKey, graph, stateOverrides, revision]);
+  }, [worktreeKey, storageKey, graph, stateOverrides, revision]);
 
   const [undoStack, setUndoStack] = useState<LangGraphDefinition[]>([]);
   const [redoStack, setRedoStack] = useState<LangGraphDefinition[]>([]);
@@ -773,6 +826,14 @@ export function LangGraphCanvas({
               className="flex items-center gap-1 rounded px-2 py-1 text-ink hover:bg-bg-soft"
             >
               <Plus size={11} /> 人工闸门
+            </button>
+            <button
+              type="button"
+              data-testid="langgraph-add-subgraph"
+              onClick={() => addNode("subgraph")}
+              className="flex items-center gap-1 rounded px-2 py-1 text-ink hover:bg-bg-soft"
+            >
+              <Plus size={11} /> 子图
             </button>
             <button
               type="button"

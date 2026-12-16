@@ -24,6 +24,7 @@ import {
   type BackendTargetMode,
 } from "@/lib/backendTarget";
 import { LocalBackendModal, type LocalBackendModalKind } from "@/components/settings/LocalBackendModal";
+import { getSession } from "@/lib/auth";
 
 interface BackendTargetCardProps {
   compact?: boolean;
@@ -50,6 +51,28 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
   const [copiedCmd, setCopiedCmd] = useState<"win" | "remote" | "unix" | null>(null);
   const [modalKind, setModalKind] = useState<LocalBackendModalKind>(null);
   const [installPathInput, setInstallPathInput] = useState("");
+  const [crossBackendAuthWarn, setCrossBackendAuthWarn] = useState(false);
+
+  const verifyCrossBackendSession = useCallback(async (target: BackendTargetConfig) => {
+    const session = getSession();
+    if (!session) {
+      setCrossBackendAuthWarn(false);
+      return;
+    }
+    const url = target.mode === "local" ? `${target.localOrigin}/api/v1/auth/me` : "/api/v1/auth/me";
+    try {
+      const res = await fetch(url, {
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${session.token}`,
+        },
+        signal: typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(3_000) : undefined,
+      });
+      setCrossBackendAuthWarn(res.status === 401);
+    } catch {
+      setCrossBackendAuthWarn(false);
+    }
+  }, []);
 
   const probeAndMaybeOpenModal = useCallback(async (target: BackendTargetConfig) => {
     if (target.mode !== "local") return;
@@ -91,8 +114,10 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
     setProbe(null);
     if (mode === "cloud") {
       setModalKind(null);
+      void verifyCrossBackendSession(saved);
     } else {
       void probeAndMaybeOpenModal(saved);
+      void verifyCrossBackendSession(saved);
     }
   };
 
@@ -154,6 +179,21 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
       data-testid="backend-target-card"
       className="rounded-xl border border-line bg-bg p-3.5 space-y-3 text-xs"
     >
+      {crossBackendAuthWarn && (
+        <div
+          data-testid="backend-cross-auth-warn"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/40 bg-warn/10 px-2.5 py-2 text-[11px] text-warn"
+        >
+          <span>当前会话由原后端签发，与所选后端不互通，请重新登录目标后端。</span>
+          <a
+            href="/login"
+            className="rounded border border-warn/50 bg-warn/15 px-2 py-0.5 font-semibold text-warn hover:bg-warn/25"
+          >
+            前往登录
+          </a>
+        </div>
+      )}
+
       <div className="flex items-center justify-between gap-2">
         <span className="font-semibold text-ink">后端接入模式（云端 / 本地）</span>
         <span className="font-mono text-[10px] text-ink-mute">
@@ -302,6 +342,21 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {crossBackendAuthWarn && (
+        <div
+          data-testid="backend-cross-auth-warn"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/40 bg-warn/10 px-2.5 py-2 text-[11px] text-warn"
+        >
+          <span>当前会话由原后端签发，与所选后端不互通，请重新登录目标后端。</span>
+          <a
+            href="/login"
+            className="rounded border border-warn/50 bg-warn/15 px-2 py-0.5 font-semibold text-warn hover:bg-warn/25"
+          >
+            前往登录
+          </a>
         </div>
       )}
 
