@@ -60,6 +60,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { useNemaStore } from "@/lib/nema/nemaStore";
 import { useRunDirectory } from "@/lib/run/runDirectorySession";
 import { createUnifiedWorkItemFromDrawer } from "@/app/(app)/kanban/unifiedWorkItems";
 import { WorkItemDetailDrawer, type WorkItemCreateCommand, type WorkItemDrawerMode } from "@/components/board/WorkItemDetailDrawer";
@@ -601,6 +602,10 @@ export function SprintBoardView({ onSelect, onRequestNewBacklog, worktreeId, pro
   }, [workItems, search]);
 
   const backlogItems = useMemo(() => filtered.filter((w) => !w.sprint_id), [filtered]);
+  const nemaTasks = useNemaStore((s) => s.nemaTasks);
+  const openNemaAsStarTask = useNemaStore((s) => s.openNemaAsStarTask);
+  const promoteAllNemaToBacklog = useNemaStore((s) => s.promoteAllNemaToBacklog);
+  const unlinkedNemaTasks = useMemo(() => nemaTasks.filter((t) => !t.workItemId), [nemaTasks]);
 
   const activeSprints = useMemo(() => visibleSprints.filter((s) => s.status === "active"), [visibleSprints]);
   const plannedSprints = useMemo(() => visibleSprints.filter((s) => s.status === "planned"), [visibleSprints]);
@@ -682,6 +687,58 @@ export function SprintBoardView({ onSelect, onRequestNewBacklog, worktreeId, pro
                 <div className="text-center text-ink-mute italic py-6 text-xs">无 Backlog 卡片</div>
               ) : (
                 backlogItems.map((w) => <DraggableWorkItemCard key={w.id} item={w} identities={identities} onClick={onSelect} />)
+              )}
+              {unlinkedNemaTasks.length > 0 && (
+                <div
+                  data-testid="sprint-backlog-nema-import"
+                  className="mt-2 rounded-lg border border-accent/30 bg-accent/5 p-2 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between text-[10px] font-mono text-accent">
+                    <span>.nema 文件任务 ({unlinkedNemaTasks.length})</span>
+                    <button
+                      type="button"
+                      data-testid="sprint-import-all-nema"
+                      onClick={() =>
+                        void promoteAllNemaToBacklog({
+                          projectId: projectId ?? activeProj?.id,
+                          worktreeId,
+                          tenantId: activeProj?.tenant_id,
+                        })
+                      }
+                      className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 hover:bg-accent/20"
+                    >
+                      全部转入 Backlog
+                    </button>
+                  </div>
+                  <ul className="space-y-1">
+                    {unlinkedNemaTasks.map((t) => (
+                      <li
+                        key={t.id}
+                        data-testid={`sprint-nema-task-${t.id}`}
+                        className="flex items-center justify-between gap-2 rounded border border-line bg-bg-card px-2 py-1 text-[11px]"
+                      >
+                        <span className="truncate font-mono text-ink" title={t.filePath}>
+                          {t.title || t.filePath}
+                        </span>
+                        <button
+                          type="button"
+                          data-testid={`sprint-import-nema-${t.id}`}
+                          onClick={() =>
+                            void openNemaAsStarTask(t.id, {
+                              status: "todo",
+                              projectId: projectId ?? activeProj?.id,
+                              worktreeId,
+                              tenantId: activeProj?.tenant_id,
+                            })
+                          }
+                          className="shrink-0 rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent hover:bg-accent/20"
+                        >
+                          转入 Backlog
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </BacklogDropZone>
           </div>

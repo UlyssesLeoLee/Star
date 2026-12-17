@@ -67,7 +67,7 @@ import type {
 import { useMemo, useState, useRef, useEffect, useCallback } from "react";
 import { useStore } from "@/lib/store";
 import { StatusPill } from "./StatusPill";
-import { MousePointer2, Hand, Plus, Trash2, ZoomIn, ZoomOut, Maximize2, StickyNote, Type, Square, Frame, Brush, Minus, MessageSquare, Eraser, Undo2, Redo2, Layers, Eye, EyeOff, Lock, Unlock, ArrowUp, ArrowDown } from "lucide-react";
+import { MousePointer2, Hand, Plus, Trash2, ZoomIn, ZoomOut, Maximize2, StickyNote, Type, Square, Frame, Brush, Minus, MessageSquare, Eraser, Undo2, Redo2, Layers, Eye, EyeOff, Lock, Unlock, ArrowUp, ArrowDown, KanbanSquare, LocateFixed } from "lucide-react";
 import { useTranslation } from "@/lib/i18n";
 import { ContextMenu, type ContextMenuItem } from "./context-menu/ContextMenu";
 import { useContextMenu } from "./context-menu/useContextMenu";
@@ -242,6 +242,9 @@ export function CanvasView(props: CanvasViewProps) {
   const [spacePanning, setSpacePanning] = useState(false);
   // 图层面板 (per 2026-11-14: Miro 图层管理)
   const [layersOpen, setLayersOpen] = useState(false);
+  // 看板任务投影面板 (看板创建内容 → 画布实时反映/钉选)
+  const [kanbanOpen, setKanbanOpen] = useState(false);
+  const [kanbanFilter, setKanbanFilter] = useState<"all" | "active" | "done">("all");
   // 撤销/重做栈 (per WBS W3.2; 仅 store 模式 onCreateElement===undefined 时生效)
   const undoStackRef = useRef<typeof elements[]>([]);
   const redoStackRef = useRef<typeof elements[]>([]);
@@ -1519,6 +1522,15 @@ export function CanvasView(props: CanvasViewProps) {
         >
           <Layers size={14} />
         </button>
+        <button
+          onClick={() => setKanbanOpen((v) => !v)}
+          className={`btn px-2 py-1 flex items-center gap-1 text-[11px] ${kanbanOpen ? "border-accent text-accent" : ""}`}
+          title="看板任务投影到画布"
+          data-testid="canvas-tool-kanban"
+        >
+          <KanbanSquare size={14} />
+          <span>看板 ({availableWorkItems.length})</span>
+        </button>
         {onCreateElement === undefined && !readOnly && (
           <>
             <div className="w-px h-5 bg-line" />
@@ -1758,6 +1770,162 @@ export function CanvasView(props: CanvasViewProps) {
           </ul>
         </div>
       )}
+
+      {/* 看板任务投影面板: 看板创建/更新的 WorkItem 在画布侧实时可见并可钉到画布 */}
+      {kanbanOpen && (() => {
+        const pinnedMap = new Map<string, CanvasElementView>();
+        for (const el of elements) {
+          if (el.kind === "work_item_card") {
+            const wid = el.entity_ref?.ref_type === "work_item" ? el.entity_ref.ref_id : el.content.work_item_id;
+            if (wid && !pinnedMap.has(wid)) pinnedMap.set(wid, el);
+          }
+        }
+        const filteredKanban = availableWorkItems.filter((w) => {
+          if (kanbanFilter === "done") return w.status === "done" || w.status === "wontfix";
+          if (kanbanFilter === "active") return w.status !== "done" && w.status !== "wontfix";
+          return true;
+        });
+        const pinToCanvas = async (wi: Pick<WorkItem, "id" | "key" | "title" | "status">) => {
+          if (readOnly || createPending) return;
+          const existingCount = pinnedMap.size;
+          const worldX = Math.round(viewport.x + 120 + (existingCount % 3) * 240);
+          const worldY = Math.round(viewport.y + 100 + Math.floor(existingCount / 3) * 130);
+          if (onCreateElement) {
+            setCreatePending(true);
+            setCreateError(null);
+            try {
+              const res = await onCreateElement({
+                kind: "work_item_card",
+                x: worldX,
+                y: worldY,
+                width: 220,
+                height: 100,
+                z_index: elements.length + 1,
+                content: { work_item_id: wi.id },
+              });
+              if (res?.id) setSelected([res.id]);
+            } catch (err) {
+              setCreateError(err instanceof Error ? err.message : "Failed to pin work item");
+            } finally {
+              setCreatePending(false);
+            }
+          } else {
+            pushUndoSnapshot();
+            const id = `el-${globalThis.crypto.randomUUID()}`;
+            addCanvasElement({
+              id,
+              canvas_id: canvas.id,
+              kind: "work_item_card",
+              x: worldX,
+              y: worldY,
+              width: 220,
+              height: 100,
+              rotation: 0,
+              z_index: elements.length + 1,
+              content: { work_item_id: wi.id },
+              locked: false,
+              hidden: false,
+              created_by: "usr-001",
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            });
+            setSelected([id]);
+          }
+        };
+        const focusOnCard = (el: CanvasElementView) => {
+          const next = {
+            ...viewport,
+            x: Math.round(el.x + el.width / 2 - CANVAS_VIEWBOX.width / (2 * viewport.zoom)),
+            y: Math.round(el.y + el.height / 2 - CANVAS_VIEWBOX.height / (2 * viewport.zoom)),
+          };
+          updateViewport(next);
+          setSelected([el.id]);
+        };
+        return (
+          <div
+            data-testid="canvas-kanban-panel"
+            className="absolute top-14 left-3 z-20 w-72 max-h-[65%] overflow-y-auto rounded-lg border border-line bg-bg-card shadow-soft"
+          >
+            <div className="px-3 py-2 border-b border-line text-[10px] font-mono uppercase tracking-wider text-ink-mute flex items-center justify-between">
+              <span>看板任务投影 · {availableWorkItems.length}</span>
+              <button type="button" onClick={() => setKanbanOpen(false)} className="text-ink-mute hover:text-ink">✕</button>
+            </div>
+            <div className="px-2 py-1.5 border-b border-line flex items-center gap-1 text-[10px]">
+              {(["all", "active", "done"] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  data-testid={`canvas-kanban-filter-${f}`}
+                  onClick={() => setKanbanFilter(f)}
+                  className={`rounded px-2 py-0.5 border ${
+                    kanbanFilter === f ? "border-accent bg-accent/10 text-accent" : "border-line text-ink-dim hover:text-ink"
+                  }`}
+                >
+                  {f === "all" ? "全部" : f === "active" ? "进行中/待办" : "已完成"}
+                </button>
+              ))}
+            </div>
+            <ul className="p-1.5 space-y-1">
+              {filteredKanban.map((wi) => {
+                const pinnedEl = pinnedMap.get(wi.id);
+                return (
+                  <li
+                    key={wi.id}
+                    data-testid={`canvas-kanban-item-${wi.id}`}
+                    className="rounded-md border border-line bg-bg/50 px-2.5 py-1.5 text-[11px] space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-mono text-[10px] text-ink-mute">{wi.key}</span>
+                      <StatusPill value={wi.status} size="xs" />
+                    </div>
+                    <div className="font-medium text-ink truncate" title={wi.title}>{wi.title}</div>
+                    <div className="flex items-center justify-between gap-1 pt-0.5">
+                      {pinnedEl ? (
+                        <button
+                          type="button"
+                          data-testid={`canvas-kanban-focus-${wi.id}`}
+                          onClick={() => focusOnCard(pinnedEl)}
+                          className="inline-flex items-center gap-1 rounded border border-ok/40 bg-ok/10 px-1.5 py-0.5 text-[10px] text-ok hover:bg-ok/20"
+                        >
+                          <LocateFixed size={10} /> 已在画布 · 定位
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid={`canvas-kanban-pin-${wi.id}`}
+                          disabled={readOnly || createPending}
+                          onClick={() => void pinToCanvas(wi)}
+                          className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent hover:bg-accent/20 disabled:opacity-40"
+                        >
+                          <Plus size={10} /> 钉到画布
+                        </button>
+                      )}
+                      {onOpenWorkItem ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenWorkItem(wi.id)}
+                          className="text-[10px] text-ink-dim hover:text-accent"
+                        >
+                          详情
+                        </button>
+                      ) : (
+                        <a href={`/work-item/${wi.id}`} className="text-[10px] text-ink-dim hover:text-accent">
+                          详情
+                        </a>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+              {filteredKanban.length === 0 && (
+                <li className="px-2 py-4 text-center text-[11px] text-ink-mute">
+                  暂无看板任务 — 在看板或 Backlog 创建后会实时同步到此
+                </li>
+              )}
+            </ul>
+          </div>
+        );
+      })()}
 
       <div data-testid="canvas-minimap" className="absolute bottom-3 right-3 z-20 w-40 h-28 bg-bg-card border border-line rounded-md overflow-hidden shadow-soft">
         <svg viewBox={`${minX} ${minY} ${maxX - minX} ${maxY - minY}`} className="w-full h-full">

@@ -81,12 +81,12 @@ test.describe("Cross-Module Integration E2E", () => {
   test("3. Team Runtime/Daemon, Worker/Router squads, and AppHeader adaptive nav integration", async ({ context, page }) => {
     await seedCrossModuleSession(context, FRONTEND_URL, { useLocalBackend: true });
     await page.setViewportSize({ width: 1366, height: 840 });
-    await page.goto(`${FRONTEND_URL}/team`);
+    await page.goto(`${FRONTEND_URL}/team`, { waitUntil: "domcontentloaded" });
 
     await expect(page.getByTestId("primary-tabs")).toBeVisible();
     await expect(page.getByTestId("team-page-root")).toBeVisible();
 
-    await page.getByRole("button", { name: /Runtime \/ Daemon/i }).click();
+    await page.getByTestId("team-tab-runtime").click();
     await expect(page.getByTestId("team-runtime-daemon-panel")).toBeVisible();
     await expect(page.getByTestId("team-worker-router-panel")).toBeVisible();
     await expect(page.getByTestId("team-runtime-daemon-panel")).toContainText(/在线|127\.0\.0\.1:8081/);
@@ -106,7 +106,7 @@ test.describe("Cross-Module Integration E2E", () => {
       theme: "physis",
     });
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`${FRONTEND_URL}/inbox`);
+    await page.goto(`${FRONTEND_URL}/inbox`, { waitUntil: "domcontentloaded" });
 
     await expect(page.getByTestId("physis-hud")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("app-shell")).toHaveAttribute("data-physis-mode", "universe");
@@ -126,5 +126,72 @@ test.describe("Cross-Module Integration E2E", () => {
 
     await page.getByTestId("physis-window-close").click();
     await expect(page.getByTestId("app-shell")).toHaveAttribute("data-physis-mode", "universe");
+  });
+
+  test("5. Kanban work item projects onto Canvas panel and pins as a work_item_card", async ({ context, page }) => {
+    await seedCrossModuleSession(context, FRONTEND_URL, {
+      useLocalBackend: true,
+    });
+    // Create a real work item via Sprint/Backlog unified drawer (same store as Kanban)
+    await page.goto(`${FRONTEND_URL}/sprint`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("sprint-backlog-add-card")).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId("sprint-backlog-add-card").click();
+    await expect(page.getByTestId("work-item-drawer-title")).toBeVisible();
+    await page.getByTestId("work-item-drawer-title").fill("E2E 看板联动画布任务");
+    await page.getByTestId("work-item-drawer-create").click();
+    await expect(page.getByTestId("work-item-drawer-root")).toBeHidden({ timeout: 5_000 });
+
+    await page.goto(`${FRONTEND_URL}/canvas/cvs-001`, { waitUntil: "domcontentloaded" });
+    await expect(
+      page.getByTestId("canvas-tool-kanban").or(page.getByTestId("canvas-unbound-create")),
+    ).toBeVisible({ timeout: 10_000 });
+    const unboundCreate = page.getByTestId("canvas-unbound-create");
+    if (await unboundCreate.isVisible().catch(() => false)) {
+      await unboundCreate.click();
+    }
+    await expect(page.getByTestId("canvas-tool-kanban")).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId("canvas-tool-kanban").click();
+    await expect(page.getByTestId("canvas-kanban-panel")).toBeVisible();
+    const kanbanItem = page
+      .locator('[data-testid^="canvas-kanban-item-"]')
+      .filter({ hasText: "E2E 看板联动画布任务" })
+      .first();
+    await expect(kanbanItem).toBeVisible();
+
+    await kanbanItem.locator('[data-testid^="canvas-kanban-pin-"]').click();
+    await expect(kanbanItem.locator('[data-testid^="canvas-kanban-focus-"]')).toBeVisible();
+  });
+
+  test("6. .nema file task promotes into /sprint Backlog and renders in BacklogDropZone", async ({ context, page }) => {
+    await seedCrossModuleSession(context, FRONTEND_URL, {
+      useLocalBackend: true,
+    });
+    await page.goto(`${FRONTEND_URL}/inbox`);
+    await page.evaluate(() => {
+      const nemaKey = "star-nema-files";
+      const parsed = {
+        state: {
+          nemaTasks: [
+            {
+              id: "nema-e2e-backlog-1",
+              filePath: "src/engine/sync.ts",
+              nemaPath: "src/engine/sync.ts.nema",
+              title: "E2E Nema 同步进 Backlog",
+              editors: ["Alice", "Bob"],
+              source: "@what E2E Nema 同步进 Backlog\n@why 跨模块验证\n@how 直接入 Backlog\n@where src/engine/sync.ts\n@who Alice, Bob",
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            },
+          ],
+        },
+        version: 0,
+      };
+      window.localStorage.setItem(nemaKey, JSON.stringify(parsed));
+    });
+
+    await page.goto(`${FRONTEND_URL}/sprint`);
+    await expect(page.getByTestId("sprint-backlog-nema-import")).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId("sprint-import-nema-nema-e2e-backlog-1").click();
+    await expect(page.getByTestId("sprint-backlog")).toContainText("E2E Nema 同步进 Backlog");
   });
 });

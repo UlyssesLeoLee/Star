@@ -189,6 +189,7 @@ export default function NemaPage() {
   const nemaTasks = useNemaStore((s) => s.nemaTasks);
   const registerSharedFile = useNemaStore((s) => s.registerSharedFile);
   const openNemaAsStarTask = useNemaStore((s) => s.openNemaAsStarTask);
+  const promoteAllNemaToBacklog = useNemaStore((s) => s.promoteAllNemaToBacklog);
   const updateNemaEditors = useNemaStore((s) => s.updateNemaEditors);
   const nemaWatcher = useNemaWatcher([""], undefined, selectedProfile);
   // 复用既有身份机制 (store.identities) 解析当前编辑者, 不新造用户体系
@@ -342,8 +343,22 @@ export default function NemaPage() {
                 ))}
               </ul>
             )}
-            <div className="mt-1.5 text-[11px] font-mono text-accent flex items-center gap-1">
-              <FileCode2 size={11} /> ipa-s05-002 ソースコード作成 · 文件即任务
+            <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] font-mono text-accent">
+              <span className="flex items-center gap-1">
+                <FileCode2 size={11} /> ipa-s05-002 ソースコード作成 · 文件即任务
+              </span>
+              {otherRows.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="nema-batch-to-backlog"
+                  onClick={async () => {
+                    await promoteAllNemaToBacklog();
+                  }}
+                  className="rounded border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] text-accent hover:bg-accent/20"
+                >
+                  全部转入 Backlog ({otherRows.length})
+                </button>
+              )}
             </div>
           </div>
 
@@ -363,17 +378,59 @@ export default function NemaPage() {
                     <span className="text-[10px] text-ink-dim flex items-center gap-0.5">
                       <Users size={10} /> {f.people} 人
                     </span>
-                    {!f.task.workItemId && (
+                    {!f.task.workItemId ? (
                       <button
                         type="button"
-                        data-testid={`nema-open-task-${f.name}`}
+                        data-testid={`nema-to-backlog-${f.name}`}
                         onClick={async () => {
-                          const wid = await openNemaAsStarTask(f.task.id);
-                          if (wid) router.push(`/work-item/${wid}`);
+                          await openNemaAsStarTask(f.task.id, { status: "todo" });
                         }}
-                        className="btn-primary cel-btn-3d !min-h-0 !px-2 !py-0.5 text-[10px]"
+                        className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent hover:bg-accent/20 shrink-0"
                       >
-                        开卡
+                        入 Backlog
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid={`nema-linked-badge-${f.name}`}
+                        onClick={() => router.push("/sprint")}
+                        className="rounded border border-ok/40 bg-ok/10 px-1.5 py-0.5 text-[10px] text-ok hover:bg-ok/20 shrink-0"
+                      >
+                        已在 Backlog
+                      </button>
+                    )}
+                    {!f.task.workItemId ? (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          data-testid={`nema-to-backlog-${f.name}`}
+                          onClick={async () => {
+                            await openNemaAsStarTask(f.task.id, { status: "todo" });
+                          }}
+                          className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent hover:bg-accent/20"
+                        >
+                          入 Backlog
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`nema-open-task-${f.name}`}
+                          onClick={async () => {
+                            const wid = await openNemaAsStarTask(f.task.id, { status: "todo" });
+                            if (wid) router.push(`/work-item/${wid}`);
+                          }}
+                          className="btn-primary cel-btn-3d !min-h-0 !px-2 !py-0.5 text-[10px]"
+                        >
+                          开卡
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid={`nema-linked-badge-${f.name}`}
+                        onClick={() => router.push("/sprint")}
+                        className="rounded border border-ok/40 bg-ok/10 px-1.5 py-0.5 text-[10px] text-ok hover:bg-ok/20 shrink-0"
+                      >
+                        已在 Backlog
                       </button>
                     )}
                   </li>
@@ -395,6 +452,27 @@ export default function NemaPage() {
                     <span className="text-[10px] text-ink-dim flex items-center gap-0.5">
                       <Users size={10} /> {f.people} 人
                     </span>
+                    {!f.task.workItemId ? (
+                      <button
+                        type="button"
+                        data-testid={`nema-to-backlog-${f.name}`}
+                        onClick={async () => {
+                          await openNemaAsStarTask(f.task.id, { status: "todo" });
+                        }}
+                        className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent hover:bg-accent/20 shrink-0"
+                      >
+                        入 Backlog
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid={`nema-linked-badge-${f.name}`}
+                        onClick={() => router.push("/sprint")}
+                        className="rounded border border-ok/40 bg-ok/10 px-1.5 py-0.5 text-[10px] text-ok hover:bg-ok/20 shrink-0"
+                      >
+                        已在 Backlog
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

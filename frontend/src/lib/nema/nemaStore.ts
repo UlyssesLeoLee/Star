@@ -146,7 +146,8 @@ async function parseNemaEntryView(
   }
 }
 import { useStore as useMainStore } from "@/lib/store";
-import type { WorkItemDocument } from "@/types/ids";
+import { useNavStore } from "@/lib/nav/navStore";
+import type { WorkItemDocument, WorkItemStatus } from "@/types/ids";
 
 export interface NemaTaskEntry {
   id: string;
@@ -195,8 +196,22 @@ interface NemaState {
     method?: string;
     environment?: string;
   }, profile?: NemaInterpreterProfile) => Promise<NemaTaskEntry | null>;
-  /** 打开 .nema 为 Star 任务: 创建 WorkItem 并回填绑定。 */
-  openNemaAsStarTask: (nemaId: string) => Promise<string | null>;
+  /** 打开 .nema 为 Star 任务: 创建 WorkItem (默认入 Backlog) 并回填绑定。 */
+  openNemaAsStarTask: (
+    nemaId: string,
+    options?: {
+      status?: WorkItemStatus;
+      projectId?: string;
+      worktreeId?: string;
+      tenantId?: string;
+    },
+  ) => Promise<string | null>;
+  /** 批量将未绑定 WorkItem 的 .nema 任务转入 Backlog。 */
+  promoteAllNemaToBacklog: (options?: {
+    projectId?: string;
+    worktreeId?: string;
+    tenantId?: string;
+  }) => Promise<string[]>;
   /** 移除 .nema 任务记录。 */
   removeNemaTask: (nemaId: string) => void;
   /** 由 .nema 源码导入任务。 */
@@ -294,7 +309,7 @@ export const useNemaStore = create<NemaState>()(
         return entry;
       }),
 
-      openNemaAsStarTask: async (nemaId) => withNemaOperationLock(`task:${nemaId}`, async () => {
+      openNemaAsStarTask: async (nemaId, options) => withNemaOperationLock(`task:${nemaId}`, async () => {
         const entry = get().nemaTasks.find((t) => t.id === nemaId);
         if (!entry) return null;
         if (entry.workItemId) return entry.workItemId;
@@ -304,8 +319,13 @@ export const useNemaStore = create<NemaState>()(
           entry.interpreterProfile,
           entry.legacyFormat === true,
         );
-        // 跨 store 创建 WorkItem (main store), 文档关联 .nema 侧车 + 源文件
+        // 跨 store 创建 WorkItem (main store, sprint_id 缺省即入 Backlog), 文档关联 .nema 侧车 + 源文件
         const main = useMainStore.getState();
+        const nav = useNavStore.getState();
+        const activeProject =
+          (nav.selectedProjectId
+            ? main.projects.find((p) => p.id === nav.selectedProjectId)
+            : undefined) ?? main.projects[0];
         const documents: WorkItemDocument[] = [
           {
             id: makeId("doc"),
@@ -324,12 +344,24 @@ export const useNemaStore = create<NemaState>()(
             added_at: new Date().toISOString(),
           });
         }
+        const resolvedTitle =
+          view.title && view.title !== "NEMA Task"
+            ? view.title
+            : entry.title || view.title;
         const workItemId = main.addWorkItem({
-          tenant_id: "00000000-0000-0000-0000-000000000001",
-          project_id: "00000000-0000-0000-0000-000000000001",
-          title: view.title,
+          tenant_id:
+            options?.tenantId ??
+            activeProject?.tenant_id ??
+            "00000000-0000-0000-0000-000000000001",
+          project_id:
+            options?.projectId ??
+            activeProject?.id ??
+            "00000000-0000-0000-0000-000000000001",
+          worktree_id: options?.worktreeId ?? (nav.selectedWorktreeId || undefined),
+          title: resolvedTitle,
+          description: workItemDescriptionFromView(view),
           kind: "task",
-          status: "todo",
+          status: options?.status ?? "todo",
           priority: "p2",
           reporter_id: "usr-001",
           labels: ["nema", "file-as-task"],
@@ -340,6 +372,21 @@ export const useNemaStore = create<NemaState>()(
         }));
         return workItemId;
       }),
+
+      promoteAllNemaToBacklog: async (options) => {
+        const unlinked = get().nemaTasks.filter((t) => !t.workItemId);
+        const created: string[] = [];
+        for (const t of unlinked) {
+          const wid = await get().openNemaAsStarTask(t.id, {
+            status: "todo",
+            projectId: options?.projectId,
+            worktreeId: options?.worktreeId,
+            tenantId: options?.tenantId,
+          });
+          if (wid) created.push(wid);
+        }
+        return created;
+      },
 
       removeNemaTask: (nemaId) => {
         set((s) => ({ nemaTasks: s.nemaTasks.filter((t) => t.id !== nemaId) }));

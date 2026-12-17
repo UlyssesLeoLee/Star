@@ -19,6 +19,8 @@ import {
 } from "@/lib/langgraph/langGraphSync";
 import { buildStarSpatialGraph } from "@/lib/graph3d/graphTheory";
 import { useNavStore } from "@/lib/nav/navStore";
+import { useStore } from "@/lib/store";
+import { useNemaStore } from "@/lib/nema/nemaStore";
 
 describe("Cross-module data interoperability", () => {
   beforeEach(() => {
@@ -113,5 +115,75 @@ describe("Cross-module data interoperability", () => {
     setBackendTarget({ mode: "cloud", localOrigin: "http://127.0.0.1:8081" });
     expect(resolveBackendUrl("/api/v1/auth/google")).toBe("/api/v1/auth/google");
     expect(getBackendTarget().installPath).toBe("D:\\StarBackend");
+  });
+
+  it("projects Kanban workItems onto Canvas elements and promotes .nema tasks into Backlog", async () => {
+    const main = useStore.getState();
+    const wid = main.addWorkItem({
+      tenant_id: "ten-test",
+      project_id: "prj-test",
+      title: "跨模块看板任务卡片",
+      kind: "task",
+      status: "todo",
+      priority: "p1",
+      reporter_id: "usr-001",
+      labels: ["cross-module"],
+    });
+    const canvasId = main.canvases[0]?.id ?? "cvs-test";
+    const cardId = `el-wi-${wid}`;
+    main.addCanvasElement({
+      id: cardId,
+      canvas_id: canvasId,
+      kind: "work_item_card",
+      x: 160,
+      y: 120,
+      width: 220,
+      height: 100,
+      rotation: 0,
+      z_index: 1,
+      content: { work_item_id: wid },
+      locked: false,
+      hidden: false,
+      created_by: "usr-001",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    const storedCard = useStore
+      .getState()
+      .canvasElements.find((el) => el.id === cardId);
+    expect(storedCard?.kind).toBe("work_item_card");
+    expect(storedCard?.content.work_item_id).toBe(wid);
+
+    // .nema task -> Backlog (status: "todo", sprint_id: undefined)
+    useNemaStore.setState({
+      nemaTasks: [
+        {
+          id: "nema-cross-1",
+          filePath: "src/core/scheduler.rs",
+          nemaPath: "src/core/scheduler.rs.nema",
+          title: "调度器死锁修复 (.nema)",
+          editors: ["Alice", "Bob"],
+          source: [
+            "@what 调度器死锁修复 (.nema)",
+            "@why 避免多代理并发阻塞",
+            "@how 加锁顺序统一",
+            "@where src/core/scheduler.rs",
+            "@who Alice, Bob",
+          ].join("\n"),
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    });
+    const promotedId = await useNemaStore
+      .getState()
+      .openNemaAsStarTask("nema-cross-1", { status: "todo" });
+    expect(promotedId).toBeTruthy();
+    const promotedWi = useStore
+      .getState()
+      .workItems.find((w) => w.id === promotedId);
+    expect(promotedWi?.status).toBe("todo");
+    expect(promotedWi?.sprint_id).toBeUndefined();
+    expect(promotedWi?.title).toContain("调度器死锁修复");
   });
 });
