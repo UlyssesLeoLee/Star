@@ -66,6 +66,7 @@ import type {
 } from "@/types/ids";
 import { useMemo, useState, useRef, useEffect, useCallback } from "react";
 import { useStore } from "@/lib/store";
+import { useCollaborationCoordinator } from "@/lib/exclusion/collaborationCoordinator";
 import { StatusPill } from "./StatusPill";
 import { MousePointer2, Hand, Plus, Trash2, ZoomIn, ZoomOut, Maximize2, StickyNote, Type, Square, Frame, Brush, Minus, MessageSquare, Eraser, Undo2, Redo2, Layers, Eye, EyeOff, Lock, Unlock, ArrowUp, ArrowDown, KanbanSquare, LocateFixed } from "lucide-react";
 import { useTranslation } from "@/lib/i18n";
@@ -320,6 +321,13 @@ export function CanvasView(props: CanvasViewProps) {
   const replaceCanvasElements = useStore((s) => s.replaceCanvasElements);
   const availableWorkItems = groupWorkItems ?? storeWorkItems;
   const availableWorktrees = groupWorktrees ?? worktrees;
+  const collabLeases = useCollaborationCoordinator((s) => s.humanLeases);
+  const collabConflicts = useCollaborationCoordinator((s) => s.conflicts);
+  const canvasResourceKey = `canvas:${canvas.id}`;
+  const canvasLeaseCount = collabLeases.filter((l) => l.resourceKey === canvasResourceKey).length;
+  const canvasUnreadConflicts = collabConflicts.filter(
+    (c) => c.resourceKey === canvasResourceKey && c.status === "unread",
+  ).length;
 
   // =====================================================================
   // 输入/输出端点 (per WBS §23.35)
@@ -1952,6 +1960,12 @@ export function CanvasView(props: CanvasViewProps) {
         <span>elements {elements.length}</span>
         <span>connectors {connectors.length}</span>
         <span>selected {selected.length}</span>
+        <span
+          data-testid="canvas-collab-status"
+          className={canvasUnreadConflicts > 0 ? "text-warn" : ""}
+        >
+          leases {canvasLeaseCount} · conflicts {canvasUnreadConflicts}
+        </span>
       </div>
 
       {/* 共享右键菜单 (portal 到 body, 避开画布层叠) */}

@@ -194,4 +194,41 @@ test.describe("Cross-Module Integration E2E", () => {
     await page.getByTestId("sprint-import-nema-nema-e2e-backlog-1").click();
     await expect(page.getByTestId("sprint-backlog")).toContainText("E2E Nema 同步进 Backlog");
   });
+
+  test("7. Multi-agent exclusivity & parallel scheduling in /team Runtime tab", async ({ context, page }) => {
+    await seedCrossModuleSession(context, FRONTEND_URL, { useLocalBackend: true });
+    await page.goto(`${FRONTEND_URL}/team`, { waitUntil: "domcontentloaded" });
+
+    await page.getByTestId("team-tab-runtime").click();
+    await expect(page.getByTestId("team-agent-parallel-panel")).toBeVisible();
+    await expect(page.getByTestId("team-human-exclusivity-panel")).toBeVisible();
+
+    // 1. Dispatch Agent-1 writing wt-core-checkout / src/core/runtime.rs -> running
+    await page.getByTestId("team-dispatch-agent-name").fill("Agent-Alpha");
+    await page.getByTestId("team-dispatch-worktree").fill("wt-core-checkout");
+    await page.getByTestId("team-dispatch-path").fill("src/core/runtime.rs");
+    await page.getByTestId("team-dispatch-agent-btn").click();
+    await expect(page.getByTestId("team-agent-running-list")).toContainText("Agent-Alpha");
+
+    // 2. Dispatch Agent-2 writing disjoint path src/core/other.rs -> parallel running
+    await page.getByTestId("team-dispatch-agent-name").fill("Agent-Beta");
+    await page.getByTestId("team-dispatch-path").fill("src/core/other.rs");
+    await page.getByTestId("team-dispatch-agent-btn").click();
+    await expect(page.getByTestId("team-agent-running-list")).toContainText("Agent-Beta");
+
+    // 3. Dispatch Agent-3 writing conflicting path src/core/runtime.rs -> queued!
+    await page.getByTestId("team-dispatch-agent-name").fill("Agent-Gamma");
+    await page.getByTestId("team-dispatch-path").fill("src/core/runtime.rs");
+    await page.getByTestId("team-dispatch-agent-btn").click();
+    await expect(page.getByTestId("team-agent-queued-list")).toContainText("Agent-Gamma");
+    await expect(page.getByTestId("team-agent-queued-list")).toContainText("同 Worktree/路径写排他阻塞");
+
+    // 4. Complete Agent-Alpha -> Agent-Gamma auto-drains into running!
+    const alphaCompleteBtn = page
+      .locator('[data-testid^="team-agent-slot-"]')
+      .filter({ hasText: "Agent-Alpha" })
+      .locator('[data-testid^="team-agent-complete-"]');
+    await alphaCompleteBtn.click();
+    await expect(page.getByTestId("team-agent-running-list")).toContainText("Agent-Gamma");
+  });
 });

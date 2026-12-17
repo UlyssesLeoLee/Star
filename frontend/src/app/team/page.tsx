@@ -46,6 +46,10 @@ import { agentKindDisplayLabel } from "@/lib/agent/types";
 import { MODEL_OPTIONS } from "@/lib/agent/settings";
 import { CelCard3D } from "@/components/effects/CelCard3D";
 import { AppShell } from "@/components/AppShell";
+import {
+  useCollaborationCoordinator,
+  type AgentAccessMode,
+} from "@/lib/exclusion/collaborationCoordinator";
 
 // =====================================================================
 // 子组件: TeamMemberRow — 人类/agent 身份行 (统一列表, type 徽标区分)
@@ -309,6 +313,35 @@ export default function TeamPage() {
   const [liveMembers, setLiveMembers] = useState<GoogleTenantMembership[] | null>(null);
   const [memberActionErr, setMemberActionErr] = useState<string | null>(null);
   const [runtimeProbe, setRuntimeProbe] = useState<BackendProbeResult | null>(null);
+  const humanLeases = useCollaborationCoordinator((s) => s.humanLeases);
+  const collabConflicts = useCollaborationCoordinator((s) => s.conflicts);
+  const agentSlots = useCollaborationCoordinator((s) => s.agentSlots);
+  const maxConcurrentAgents = useCollaborationCoordinator((s) => s.maxConcurrentAgents);
+  const setMaxConcurrentAgents = useCollaborationCoordinator((s) => s.setMaxConcurrentAgents);
+  const dispatchAgentExecution = useCollaborationCoordinator((s) => s.dispatchAgentExecution);
+  const completeAgentExecution = useCollaborationCoordinator((s) => s.completeAgentExecution);
+  const cancelAgentExecution = useCollaborationCoordinator((s) => s.cancelAgentExecution);
+  const releaseHumanLease = useCollaborationCoordinator((s) => s.releaseHumanLease);
+  const resolveConflict = useCollaborationCoordinator((s) => s.resolveConflict);
+
+  const [dispatchAgentName, setDispatchAgentName] = useState("Coding Agent");
+  const [dispatchWorktreeId, setDispatchWorktreeId] = useState("wt-core-checkout");
+  const [dispatchTargetPath, setDispatchTargetPath] = useState("src/core/runtime.rs");
+  const [dispatchMode, setDispatchMode] = useState<AgentAccessMode>("write");
+  const [dispatchFeedback, setDispatchFeedback] = useState<string | null>(null);
+
+  const runningAgentSlots = useMemo(
+    () => agentSlots.filter((s) => s.status === "running"),
+    [agentSlots],
+  );
+  const queuedAgentSlots = useMemo(
+    () => agentSlots.filter((s) => s.status === "queued"),
+    [agentSlots],
+  );
+  const unreadConflicts = useMemo(
+    () => collabConflicts.filter((c) => c.status === "unread"),
+    [collabConflicts],
+  );
 
   useEffect(() => {
     const session = getSession();
@@ -484,6 +517,266 @@ export default function TeamPage() {
             {squads.map((s) => (
               <SquadRow key={`rt-${s.id}`} squad={s} />
             ))}
+          </div>
+        </div>
+
+        {/* 多 Agent 排他并行调度 + 多人协作排他冲突保护 */}
+        <div
+          data-testid="team-agent-parallel-panel"
+          className="lg:col-span-2 rounded-xl border border-line bg-bg-card p-4 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Activity size={15} className="text-accent" />
+              <h2 className="text-sm font-bold text-ink">多 Agent 排他并行调度器</h2>
+            </div>
+            <div className="flex items-center gap-2 text-[11px]">
+              <span className="font-mono text-ink-dim" data-testid="team-agent-budget-badge">
+                运行中 {runningAgentSlots.length}/{maxConcurrentAgents} · 排队 {queuedAgentSlots.length}
+              </span>
+              <label className="flex items-center gap-1 text-ink-dim">
+                <span>并发上限</span>
+                <select
+                  data-testid="team-agent-concurrency-select"
+                  value={maxConcurrentAgents}
+                  onChange={(e) => setMaxConcurrentAgents(Number(e.target.value))}
+                  className="rounded border border-line bg-bg px-1.5 py-0.5 font-mono text-[11px] text-ink"
+                >
+                  {[1, 2, 3, 4, 6, 8].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-bg/50 p-2.5 text-xs">
+            <input
+              data-testid="team-dispatch-agent-name"
+              value={dispatchAgentName}
+              onChange={(e) => setDispatchAgentName(e.target.value)}
+              placeholder="Agent 名称"
+              className="w-32 rounded border border-line bg-bg px-2 py-1 text-[11px] text-ink"
+            />
+            <input
+              data-testid="team-dispatch-worktree"
+              value={dispatchWorktreeId}
+              onChange={(e) => setDispatchWorktreeId(e.target.value)}
+              placeholder="Worktree ID"
+              className="w-36 rounded border border-line bg-bg px-2 py-1 font-mono text-[11px] text-ink"
+            />
+            <input
+              data-testid="team-dispatch-path"
+              value={dispatchTargetPath}
+              onChange={(e) => setDispatchTargetPath(e.target.value)}
+              placeholder="目标路径 (留空=整 Worktree)"
+              className="flex-1 min-w-[160px] rounded border border-line bg-bg px-2 py-1 font-mono text-[11px] text-ink"
+            />
+            <select
+              data-testid="team-dispatch-mode"
+              value={dispatchMode}
+              onChange={(e) => setDispatchMode(e.target.value as AgentAccessMode)}
+              className="rounded border border-line bg-bg px-2 py-1 font-mono text-[11px] text-ink"
+            >
+              <option value="write">write (写排他)</option>
+              <option value="read">read (只读并行)</option>
+            </select>
+            <button
+              type="button"
+              data-testid="team-dispatch-agent-btn"
+              onClick={() => {
+                const res = dispatchAgentExecution({
+                  agentId: `ag-${dispatchAgentName.toLowerCase().replace(/\s+/g, "-")}-${Date.now().toString(36).slice(-4)}`,
+                  agentName: dispatchAgentName.trim() || "Agent",
+                  worktreeId: dispatchWorktreeId.trim() || "wt-default",
+                  targetPaths: dispatchTargetPath.trim()
+                    ? dispatchTargetPath.split(",").map((p) => p.trim()).filter(Boolean)
+                    : [],
+                  mode: dispatchMode,
+                });
+                if (res.decision === "running") {
+                  setDispatchFeedback(`已并行启动 ${res.slot.agentName} @ ${res.slot.worktreeId}`);
+                } else if (res.decision === "queued") {
+                  setDispatchFeedback(
+                    res.reason === "EXCLUSIVE_WORKTREE_WRITE_CONFLICT"
+                      ? `写排他冲突，已入有界队列 (${res.slot.slotId})`
+                      : `并发预算已满，已入有界队列 (${res.slot.slotId})`,
+                  );
+                } else {
+                  setDispatchFeedback(`背压拒绝: ${res.reason}`);
+                }
+              }}
+              className="btn-primary !min-h-0 !px-2.5 !py-1 text-[11px]"
+            >
+              派发 Agent
+            </button>
+          </div>
+          {dispatchFeedback && (
+            <div data-testid="team-dispatch-feedback" className="text-[11px] font-mono text-accent">
+              {dispatchFeedback}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+            <div data-testid="team-agent-running-list" className="rounded-lg border border-line p-2.5 space-y-1.5">
+              <div className="font-mono text-[10px] uppercase text-ink-mute">
+                并行运行槽位 ({runningAgentSlots.length})
+              </div>
+              {runningAgentSlots.length === 0 ? (
+                <div className="text-ink-mute italic py-2">暂无运行中的 Agent 槽位</div>
+              ) : (
+                runningAgentSlots.map((slot) => (
+                  <div
+                    key={slot.slotId}
+                    data-testid={`team-agent-slot-${slot.slotId}`}
+                    className="flex items-center justify-between gap-2 rounded border border-ok/30 bg-ok/5 px-2 py-1"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-ink truncate">
+                        {slot.agentName} · <span className="font-mono text-[10px]">{slot.mode}</span>
+                      </div>
+                      <div className="font-mono text-[10px] text-ink-dim truncate">
+                        {slot.worktreeId} {slot.targetPaths.length > 0 ? `(${slot.targetPaths.join(", ")})` : "(整 Worktree)"}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid={`team-agent-complete-${slot.slotId}`}
+                      onClick={() => completeAgentExecution(slot.slotId)}
+                      className="shrink-0 rounded border border-ok/40 bg-ok/10 px-1.5 py-0.5 text-[10px] text-ok hover:bg-ok/20"
+                    >
+                      完成释放
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div data-testid="team-agent-queued-list" className="rounded-lg border border-line p-2.5 space-y-1.5">
+              <div className="font-mono text-[10px] uppercase text-ink-mute">
+                排他等待队列 ({queuedAgentSlots.length})
+              </div>
+              {queuedAgentSlots.length === 0 ? (
+                <div className="text-ink-mute italic py-2">队列空闲</div>
+              ) : (
+                queuedAgentSlots.map((slot) => (
+                  <div
+                    key={slot.slotId}
+                    data-testid={`team-agent-queued-${slot.slotId}`}
+                    className="flex items-center justify-between gap-2 rounded border border-warn/30 bg-warn/5 px-2 py-1"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-ink truncate">{slot.agentName}</div>
+                      <div className="font-mono text-[10px] text-warn truncate">
+                        {slot.blockReason === "EXCLUSIVE_WORKTREE_WRITE_CONFLICT"
+                          ? "同 Worktree/路径写排他阻塞"
+                          : "并发预算已满等待"} · {slot.worktreeId}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => cancelAgentExecution(slot.slotId)}
+                      className="shrink-0 rounded border border-line px-1.5 py-0.5 text-[10px] text-ink-dim hover:text-err"
+                    >
+                      取消
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div
+          data-testid="team-human-exclusivity-panel"
+          className="lg:col-span-2 rounded-xl border border-line bg-bg-card p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Users size={15} className="text-accent" />
+              <h2 className="text-sm font-bold text-ink">多人协作排他租约与冲突保护</h2>
+            </div>
+            <span className="font-mono text-[10px] text-ink-dim">
+              活跃租约 {humanLeases.length} · 未决冲突 {unreadConflicts.length}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+            <div className="rounded-lg border border-line p-2.5 space-y-1.5">
+              <div className="font-mono text-[10px] uppercase text-ink-mute">
+                多人独占写租约 ({humanLeases.length})
+              </div>
+              {humanLeases.length === 0 ? (
+                <div className="text-ink-mute italic py-2">暂无活跃多人编辑租约</div>
+              ) : (
+                humanLeases.map((lease) => (
+                  <div
+                    key={lease.leaseId}
+                    data-testid={`team-human-lease-${lease.leaseId}`}
+                    className="flex items-center justify-between gap-2 rounded border border-line px-2 py-1"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-ink truncate">
+                        {lease.actorName} · {lease.resourceKey}
+                      </div>
+                      <div className="font-mono text-[10px] text-ink-dim">
+                        {lease.range.section ? `section=${lease.range.section}` : "整资源"} · rev={lease.baseRevision}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => releaseHumanLease(lease.leaseId)}
+                      className="shrink-0 rounded border border-line px-1.5 py-0.5 text-[10px] text-ink-dim hover:text-accent"
+                    >
+                      释放
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="rounded-lg border border-line p-2.5 space-y-1.5">
+              <div className="font-mono text-[10px] uppercase text-ink-mute">
+                已封存重叠冲突 ({unreadConflicts.length})
+              </div>
+              {unreadConflicts.length === 0 ? (
+                <div className="text-ink-mute italic py-2">无未决并发冲突</div>
+              ) : (
+                unreadConflicts.map((c) => (
+                  <div
+                    key={c.conflictId}
+                    data-testid={`team-conflict-item-${c.conflictId}`}
+                    className="rounded border border-warn/40 bg-warn/5 p-2 space-y-1"
+                  >
+                    <div className="flex items-center justify-between font-mono text-[10px] text-warn">
+                      <span>{c.conflictId} · {c.resourceKey}</span>
+                      <span>rev {c.serverRevision.revision} vs {c.incomingProposal.revision}</span>
+                    </div>
+                    <div className="text-[10px] text-ink-dim">
+                      服务端 ({c.serverRevision.actorName}): {c.serverRevision.summary} | 提案 ({c.incomingProposal.actorName}): {c.incomingProposal.summary}
+                    </div>
+                    <div className="flex items-center gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        data-testid={`team-conflict-keep-server-${c.conflictId}`}
+                        onClick={() => resolveConflict(c.conflictId, "keep_server")}
+                        className="rounded border border-line px-1.5 py-0.5 text-[10px] text-ink hover:border-accent"
+                      >
+                        保留服务端
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`team-conflict-keep-incoming-${c.conflictId}`}
+                        onClick={() => resolveConflict(c.conflictId, "keep_incoming")}
+                        className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent"
+                      >
+                        采纳新提案
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       </section>
