@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=2cf36b4ac21cbf72d758b27ab825fbca6c24cce416a6b6861c6f917a9cfaf30a
+@cypher schema=1 source_sha256=8c24214cac75b51857f4faf274f06548678a577c066385b6c8528ad9f0a78489
 MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.test.tsx"})
 MERGE (exampleBoundary:Symbol {id:"frontend/src/app/(app)/prototype/page.test.tsx::example_boundary_no_generation",kind:"test"})
 MERGE (notConnectedResponse:Symbol {id:"frontend/src/app/(app)/prototype/page.test.tsx::not_connected_response_no_post",kind:"test"})
@@ -127,9 +127,9 @@ describe("Prototype example boundary", () => {
     render(<PrototypePage />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("prototype-gemarc-status")).toHaveAttribute("data-status", "authorization_required");
+      expect(screen.getByTestId("prototype-gemarc-status")).toHaveAttribute("data-status", "unknown");
     });
-    expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("Star 项目授权未接入");
+    expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("接入状态未确认；生成能力未接入");
     expect(screen.queryByText(/GemArc MCP 在线|GemArc MCP 离线/)).not.toBeInTheDocument();
     expect(screen.getByTestId("prototype-generate")).toBeDisabled();
     fireEvent.click(screen.getByTestId("prototype-generate"));

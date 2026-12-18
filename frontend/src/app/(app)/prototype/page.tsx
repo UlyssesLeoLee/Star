@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=57110272a8e507eb5cd318bbf0b31091aec38bdd19c2c087bcd00c3164a911d6
+@cypher schema=1 source_sha256=9715c4f75e1a7bf176d638b3db5a15fd10990dcf8ab722ded65e9c18a01252be
 MERGE (self:File {path:"frontend/src/app/(app)/prototype/page.tsx"})
 MERGE (page:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::PrototypePage",kind:"component"})
 MERGE (checkGemArcStatus:Symbol {id:"frontend/src/app/(app)/prototype/page.tsx::checkGemArcStatus",kind:"function"})
@@ -58,7 +58,7 @@ export default function PrototypePage() {
   const [genType] = useState("ui");
   const [device, setDevice] = useState<"mobile" | "desktop">("mobile");
   const [gemarcStatus, setGemarcStatus] = useState<
-    "checking" | "not_connected" | "authorization_required" | "unknown"
+    "checking" | "not_connected" | "unknown"
   >("checking");
 
   // 只识别明确的未接入响应；旧连接器健康数据不代表 Star 项目授权。
@@ -79,7 +79,7 @@ export default function PrototypePage() {
           d?.remote?.status === "not_connected";
         if (!active) return;
         setGemarcStatus(
-          isNotConnected ? "not_connected" : response.ok ? "authorization_required" : "unknown",
+          isNotConnected ? "not_connected" : "unknown",
         );
       })
       .catch(() => {
@@ -346,9 +346,7 @@ export default function PrototypePage() {
               ? "… GemArc 接入状态读取中"
               : gemarcStatus === "not_connected"
                 ? "○ GemArc 未接入"
-                : gemarcStatus === "authorization_required"
-                  ? "○ Star 项目授权未接入"
-                  : "○ 接入状态未确认；生成能力未接入"}
+                : "○ 接入状态未确认；生成能力未接入"}
           </span>
         </span>
 
