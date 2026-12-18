@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Apply or check the fail-closed Prototype generation boundary."""
 
-# @cypher schema=1 source_sha256=c19f7df77169adf6e9c7c9727977d83fdc6e8ff1bb41a7abb48586f92abcff14
+# @cypher schema=1 source_sha256=92d05161456e71be6cf032df0e90796a741a1017e12cb276a83949885344cb0e
 # MERGE (self:File {path:"scripts/automation/ui_prototype_truthfulness_20261206.py"})
 # MERGE (main:Symbol {id:"scripts/automation/ui_prototype_truthfulness_20261206.py::main",kind:"function"})
 # MERGE (apply_page:Symbol {id:"scripts/automation/ui_prototype_truthfulness_20261206.py::apply_page",kind:"function"})
@@ -74,7 +74,7 @@ def apply_page(source: str) -> str:
         '  const [dataSource, setDataSource] = useState<"remote" | "local">("remote");',
         "  return (",
         '''  const [gemarcStatus, setGemarcStatus] = useState<
-    "checking" | "not_connected" | "authorization_required" | "unknown"
+    "checking" | "not_connected" | "unknown"
   >("checking");
 
   // 只识别明确的未接入响应；旧连接器健康数据不代表 Star 项目授权。
@@ -95,7 +95,7 @@ def apply_page(source: str) -> str:
           d?.remote?.status === "not_connected";
         if (!active) return;
         setGemarcStatus(
-          isNotConnected ? "not_connected" : response.ok ? "authorization_required" : "unknown",
+          isNotConnected ? "not_connected" : "unknown",
         );
       })
       .catch(() => {
@@ -183,9 +183,7 @@ def apply_page(source: str) -> str:
               ? "… GemArc 接入状态读取中"
               : gemarcStatus === "not_connected"
                 ? "○ GemArc 未接入"
-                : gemarcStatus === "authorization_required"
-                  ? "○ Star 项目授权未接入"
-                  : "○ 接入状态未确认；生成能力未接入"}
+                : "○ 接入状态未确认；生成能力未接入"}
           </span>
         </span>''',
         source,
@@ -296,9 +294,9 @@ def apply_test(source: str) -> str:
     render(<PrototypePage />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("prototype-gemarc-status")).toHaveAttribute("data-status", "authorization_required");
+      expect(screen.getByTestId("prototype-gemarc-status")).toHaveAttribute("data-status", "unknown");
     });
-    expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("Star 项目授权未接入");
+    expect(screen.getByTestId("prototype-gemarc-status")).toHaveTextContent("接入状态未确认；生成能力未接入");
     expect(screen.queryByText(/GemArc MCP 在线|GemArc MCP 离线/)).not.toBeInTheDocument();
     expect(screen.getByTestId("prototype-generate")).toBeDisabled();
     fireEvent.click(screen.getByTestId("prototype-generate"));
@@ -423,7 +421,7 @@ def check_page(source: str) -> list[str]:
         "GEMARC_NOT_CONNECTED",
         "not_connected",
         "GemArc 未接入",
-        "Star 项目授权未接入",
+        "接入状态未确认；生成能力未接入",
         'method: "GET"',
     ):
         if item not in source:
@@ -438,6 +436,8 @@ def check_page(source: str) -> list[str]:
         "selectedGemarcStatus",
         "GemArc MCP 在线",
         "GemArc MCP 离线",
+        "authorization_required",
+        "Star 项目授权未接入",
         "本地 GemArc 服务状态",
         "远端 GemArc 服务状态",
     ):
@@ -467,7 +467,8 @@ def check_test(source: str) -> list[str]:
         'toHaveAttribute("data-status", "not_connected")',
         'toHaveTextContent("GemArc 未接入")',
         "does not treat legacy provider health as Star authorization",
-        'toHaveAttribute("data-status", "authorization_required")',
+        'toHaveAttribute("data-status", "unknown")',
+        'toHaveTextContent("接入状态未确认；生成能力未接入")',
         "expect(screen.queryByText(/GemArc MCP 在线|GemArc MCP 离线/)).not.toBeInTheDocument();",
     ):
         if marker not in source:
@@ -476,6 +477,8 @@ def check_test(source: str) -> list[str]:
         'toHaveTextContent("GemArc MCP 在线")',
         'toHaveTextContent("GemArc MCP 离线")',
         "mockGemArcHealth",
+        "authorization_required",
+        "Star 项目授权未接入",
     ):
         if item in source:
             errors.append(f"test retains obsolete connector health behavior: {item}")
