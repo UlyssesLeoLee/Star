@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=a9fbab1e22440c56b5e885f9a3b0adc0c1274074d525574bff6a83a28dad710f
+@cypher schema=1 source_sha256=d2e169d5f9577b70ddadaab8a8dd08adfd481149f3fd0714ad0f33ade6bd9dca
 MERGE (self:File {path:"frontend/src/components/team/TeamPanel.test.tsx"})
 MERGE (panel:File {path:"frontend/src/components/team/TeamPanel.tsx"})
 MERGE (api:File {path:"frontend/src/components/team/runtimeApi.ts"})
@@ -151,6 +151,9 @@ describe("TeamPanel", () => {
       const row = screen.getByTestId(rowId);
       expect(within(row).getByText("未接入")).toBeTruthy();
     }
+    const previewOnlineRow = screen.getByTestId("team-runtime-row-lr-001");
+    expect(within(previewOnlineRow).getByText("预览 · 在线")).toBeTruthy();
+    expect(within(previewOnlineRow).queryByText("在线")).toBeNull();
   });
 
   it("降级路径: fetch 失败时保留预览徽标并禁用注册/心跳", async () => {
@@ -180,6 +183,8 @@ describe("TeamPanel", () => {
 
     // API 行渲染 (不再是 store seed)
     const apiRow = await screen.findByTestId("team-runtime-row-rt-9001");
+    expect(within(apiRow).getByText("在线")).toBeTruthy();
+    expect(within(apiRow).queryByText("预览 · 在线")).toBeNull();
     expect(screen.getByTestId("team-runtime-row-rt-9002")).toBeTruthy();
     expect(screen.queryByTestId("team-runtime-row-lr-001")).toBeNull();
 

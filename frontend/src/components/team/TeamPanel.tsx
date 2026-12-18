@@ -1,5 +1,5 @@
 /*
-@cypher schema=1 source_sha256=6321559a3245d755b79532e169e8334f0ac5e2ad86b892e037600ecbbc3bb44e
+@cypher schema=1 source_sha256=95e397fe25690e10e1a91110683d6ca31d9f9df13e2a5f15ff76b354b7a573c0
 MERGE (self:File {path:"frontend/src/components/team/TeamPanel.tsx"})
 MERGE (teamPanel:Function {name:"TeamPanel",type:"function",language:"tsx",visibility:"public",complexity:"complex"})
 MERGE (fetchRuntimeList:Function {name:"fetchRuntimeList",type:"function",language:"typescript",visibility:"exported",complexity:"moderate"})
@@ -227,6 +227,7 @@ export function TeamPanel() {
           )}
           {runtimes.map((runtime: LocalRuntime) => {
             const status = RUNTIME_STATUS_META[runtime.status];
+            const statusLabel = connected ? status.label : "预览 · " + status.label;
             return (
               <div
                 key={runtime.id}
@@ -241,7 +242,7 @@ export function TeamPanel() {
                     {runtime.hostname}
                   </span>
                   <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[8px] ${status.cls}`}>
-                    {status.label}
+                    {statusLabel}
                   </span>
                   {!connected && (
                     <span className="shrink-0 rounded border border-warning/30 px-1.5 py-0.5 text-[8px] text-warning">
