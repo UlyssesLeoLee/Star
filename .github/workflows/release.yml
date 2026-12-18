@@ -145,7 +145,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: stable
+          toolchain: 1.99.1
 
       - name: Build star-api-rest release binary
         run: cargo build --release -p star-api-rest --bin star-api-rest

@@ -16,8 +16,6 @@ name: CI
 #   markdownlint / cargo-doc / cargo-bench-no-run
 #   ci-gate        聚合门禁: 分支 ruleset 只需要求这一个检查名
 #
-# 约束沿用 AGENTS.md: Rust 1.99.1 与 rust-toolchain.toml 对齐; -j 4 修正
-# Windows 资源耗尽误诊 (§4.1 v19); 守门 #1 v20: check 带 --all-features。
 #
 # 为什么 --exclude star-desktop: 它是 tauri 应用, 编译需要 glib/webkit2gtk
 # 等系统库 (run 43329468929: glib-2.0 not found)。它由 desktop-rust job
@@ -73,6 +71,27 @@ jobs:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: python3 scripts/ci/detect_changes.py
+
+      - name: Enforce agent instruction context budget
+        run: python3 scripts/quality/validate_agent_context_budget.py
+
+      - name: Validate Rust baseline and workspace lint configuration
+        run: python3 scripts/quality/validate_rust_baseline.py
+
+      - name: Test repository quality validators
+        run: python3 -m unittest discover -s scripts/quality/tests -v
+
+      - name: Validate changed project report structure
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/quality/validate_report_structure.py
+
+      - name: Validate changed AGENTS section references
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/quality/validate_agent_section_refs.py
 
   # ─────────────────────────────────────────────────────────────
   # Rust

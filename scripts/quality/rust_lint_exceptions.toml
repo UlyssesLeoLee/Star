@@ -1,0 +1,12 @@
+# Existing workspace packages that predate workspace lint inheritance.
+# The validator requires an exact match with the packages still missing it.
+allowed_missing_workspace_lints = [
+    "argo-core",
+    "domain-kms",
+    "ide-collab-core",
+    "physis-wasm",
+    "sandtree-core",
+    "star-agent-runtime",
+    "star-git-core",
+    "worktree-canvas",
+]
