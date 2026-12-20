@@ -31,6 +31,7 @@ export interface AccountPublicSession {
   workspaceName: string | null;
   authMode: AccountAuthMode | null;
   baseUrl: string | null;
+  region?: "cn";
   issuedAt: number | null;
   expiresAt: number | null;
   hasToken: boolean;
@@ -39,6 +40,7 @@ export interface AccountPublicSession {
 export interface AccountProviderSpec {
   providerId: "doubao-work" | "workbuddy";
   displayName: string;
+  region: "cn";
   defaultWorkspace: string;
   sessionCookieName: string;
   stateCookieName: string;
@@ -105,8 +107,9 @@ export const DEFAULT_DOUBAO_WORK_MODELS: AccountProviderModel[] = [
 
 export const DOUBAO_WORK_SPEC: AccountProviderSpec = {
   providerId: "doubao-work",
-  displayName: "豆包工作",
-  defaultWorkspace: "豆包工作空间",
+  displayName: "豆包（中国版）",
+  region: "cn",
+  defaultWorkspace: "豆包工作空间（中国版）",
   sessionCookieName: "star_doubao_session",
   stateCookieName: "star_doubao_oauth_state",
   idPrefix: "dbw_",
@@ -117,7 +120,7 @@ export const DOUBAO_WORK_SPEC: AccountProviderSpec = {
   defaultModels: DEFAULT_DOUBAO_WORK_MODELS,
 };
 
-export const WORKBUDDY_DEFAULT_BASE_URL = "https://api.workbuddy.ai/v1";
+export const WORKBUDDY_DEFAULT_BASE_URL = "https://api.workbuddy.cn/v1";
 
 export const DEFAULT_WORKBUDDY_MODELS: AccountProviderModel[] = [
   {
@@ -156,8 +159,9 @@ export const DEFAULT_WORKBUDDY_MODELS: AccountProviderModel[] = [
 
 export const WORKBUDDY_SPEC: AccountProviderSpec = {
   providerId: "workbuddy",
-  displayName: "WorkBuddy",
-  defaultWorkspace: "WorkBuddy 工作空间",
+  displayName: "WorkBuddy（中国版）",
+  region: "cn",
+  defaultWorkspace: "WorkBuddy 工作空间（中国版）",
   sessionCookieName: "star_workbuddy_session",
   stateCookieName: "star_workbuddy_oauth_state",
   idPrefix: "wb_",
@@ -556,6 +560,79 @@ export function handleAccountSessionDelete(spec: AccountProviderSpec): NextRespo
   return res;
 }
 
+function computeCatalogHash(models: AccountProviderModel[]): string {
+  const ids = models.map((m) => m.id).sort().join("|");
+  return crypto.createHash("sha256").update(ids).digest("hex").slice(0, 12);
+}
+
+function mergeCatalogModels(
+  discovered: AccountProviderModel[],
+  defaults: AccountProviderModel[],
+): AccountProviderModel[] {
+  const byId = new Map<string, AccountProviderModel>();
+  for (const m of discovered) byId.set(m.id, m);
+  for (const m of defaults) {
+    if (!byId.has(m.id)) byId.set(m.id, m);
+  }
+  return Array.from(byId.values());
+}
+
+async function discoverUpstreamModels(
+  record: AccountSessionRecord,
+  spec: AccountProviderSpec,
+): Promise<{ models: AccountProviderModel[]; source: "remote" | "account_catalog" }> {
+  const envModelsUrl = process.env[`${spec.envPrefix}_MODELS_URL`]?.trim();
+  const candidateUrl =
+    envModelsUrl ||
+    (record.accessToken && record.baseUrl ? `${record.baseUrl.replace(/\/+$/, "")}/models` : "");
+
+  if (candidateUrl && record.accessToken) {
+    const remoteCheck = validateOutboundHttpsUrl(candidateUrl);
+    if (remoteCheck.ok) {
+      try {
+        const upstream = await fetch(remoteCheck.url.toString(), {
+          redirect: "manual",
+          headers: { Authorization: `Bearer ${record.accessToken}` },
+          signal: typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(4_000) : undefined,
+        });
+        if (upstream.ok) {
+          const json = (await upstream.json()) as {
+            data?: Array<{ id: string; name?: string; context_window?: number }>;
+            models?: AccountProviderModel[];
+          };
+          if (Array.isArray(json.models) && json.models.length > 0) {
+            return {
+              models: mergeCatalogModels(json.models, spec.defaultModels),
+              source: "remote",
+            };
+          }
+          if (Array.isArray(json.data) && json.data.length > 0) {
+            const mapped: AccountProviderModel[] = json.data.map((m) => ({
+              id: m.id,
+              name: m.name || m.id,
+              provider: spec.providerId,
+              contextWindow: m.context_window ?? 128_000,
+              capabilities: m.id.includes("thinking")
+                ? ["chat", "thinking"]
+                : m.id.includes("vision")
+                  ? ["chat", "vision"]
+                  : ["chat", "tools"],
+            }));
+            return {
+              models: mergeCatalogModels(mapped, spec.defaultModels),
+              source: "remote",
+            };
+          }
+        }
+      } catch {
+        // Fallback to default China-edition account catalog
+      }
+    }
+  }
+
+  return { models: spec.defaultModels, source: "account_catalog" };
+}
+
 export async function handleAccountModelsGet(
   req: NextRequest,
   spec: AccountProviderSpec,
@@ -568,53 +645,13 @@ export async function handleAccountModelsGet(
     );
   }
 
-  const remoteModelsUrl = process.env[`${spec.envPrefix}_MODELS_URL`]?.trim();
-  if (remoteModelsUrl && record.accessToken) {
-    const remoteCheck = validateOutboundHttpsUrl(remoteModelsUrl);
-    if (remoteCheck.ok) try {
-      const upstream = await fetch(remoteCheck.url.toString(), {
-        redirect: "manual",
-        headers: { Authorization: `Bearer ${record.accessToken}` },
-      });
-      if (upstream.ok) {
-        const json = (await upstream.json()) as {
-          data?: Array<{ id: string; name?: string; context_window?: number }>;
-          models?: AccountProviderModel[];
-        };
-        if (Array.isArray(json.models) && json.models.length > 0) {
-          return NextResponse.json({
-            session: toPublicAccountSession(record),
-            models: json.models,
-            source: "remote",
-          });
-        }
-        if (Array.isArray(json.data) && json.data.length > 0) {
-          const mapped: AccountProviderModel[] = json.data.map((m) => ({
-            id: m.id,
-            name: m.name || m.id,
-            provider: spec.providerId,
-            contextWindow: m.context_window ?? 128_000,
-            capabilities: m.id.includes("thinking")
-              ? ["chat", "thinking"]
-              : m.id.includes("vision")
-                ? ["chat", "vision"]
-                : ["chat", "tools"],
-          }));
-          return NextResponse.json({
-            session: toPublicAccountSession(record),
-            models: mapped,
-            source: "remote",
-          });
-        }
-      }
-    } catch {
-      // Fallback to default account catalog
-    }
-  }
-
+  const { models, source } = await discoverUpstreamModels(record, spec);
   return NextResponse.json({
-    session: toPublicAccountSession(record),
-    models: spec.defaultModels,
-    source: "account_catalog",
+    session: { ...toPublicAccountSession(record), region: spec.region },
+    models,
+    source,
+    region: spec.region,
+    syncedAt: Date.now(),
+    catalogHash: computeCatalogHash(models),
   });
 }

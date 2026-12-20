@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import { authApi, clearSession, getSession, setSessionToken } from "@/lib/auth";
 import { getBackendTarget } from "@/lib/backendTarget";
 import { BackendTargetCard } from "@/components/settings/BackendTargetCard";
+import { ChinaProviderLoginSection } from "@/components/auth/ChinaProviderLoginSection";
 
 type GoogleCredentialResponse = { credential?: string };
 type GoogleIdentityApi = {
@@ -171,7 +172,7 @@ export default function LoginPage() {
         <div className="absolute -bottom-36 -right-36 h-96 w-96 rounded-full bg-accent/10 blur-[140px]" />
       </div>
 
-      <div className="relative z-10 w-full max-w-md rounded-2xl border border-line bg-bg-card shadow-2xl overflow-hidden">
+      <div className="relative z-10 w-full max-w-lg rounded-2xl border border-line bg-bg-card shadow-2xl overflow-hidden">
         <section className="p-7 sm:p-8 flex flex-col justify-center space-y-5">
           <h1 className="text-xl font-bold text-ink">登录账户</h1>
 
@@ -236,6 +237,9 @@ export default function LoginPage() {
               未配置 NEXT_PUBLIC_GOOGLE_CLIENT_ID
             </p>
           )}
+
+          {/* 豆包（中国版）与 WorkBuddy（中国版）账号登录、大模型导入与自动刷新 */}
+          <ChinaProviderLoginSection />
 
           {busy && (
             <p role="status" className="text-xs text-center text-ink-dim">

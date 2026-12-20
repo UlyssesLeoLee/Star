@@ -174,6 +174,10 @@ interface AccountDescriptor {
   label: string;
   sessionKey: "doubaoSession" | "workbuddySession";
   modelsKey: "doubaoModels" | "workbuddyModels";
+  importedModelsKey: "doubaoImportedModels" | "workbuddyImportedModels";
+  lastSyncedKey: "doubaoLastSyncedAt" | "workbuddyLastSyncedAt";
+  syncSourceKey: "doubaoSyncSource" | "workbuddySyncSource";
+  autoRefreshKey: "doubaoAutoRefresh" | "workbuddyAutoRefresh";
   loadingKey: "doubaoLoading" | "workbuddyLoading";
   errorKey: "doubaoError" | "workbuddyError";
 }
@@ -181,9 +185,13 @@ interface AccountDescriptor {
 const DOUBAO_DESC: AccountDescriptor = {
   prefix: "doubao",
   apiBase: "/api/providers/doubao",
-  label: "豆包工作",
+  label: "豆包（中国版）",
   sessionKey: "doubaoSession",
   modelsKey: "doubaoModels",
+  importedModelsKey: "doubaoImportedModels",
+  lastSyncedKey: "doubaoLastSyncedAt",
+  syncSourceKey: "doubaoSyncSource",
+  autoRefreshKey: "doubaoAutoRefresh",
   loadingKey: "doubaoLoading",
   errorKey: "doubaoError",
 };
@@ -191,9 +199,13 @@ const DOUBAO_DESC: AccountDescriptor = {
 const WORKBUDDY_DESC: AccountDescriptor = {
   prefix: "workbuddy",
   apiBase: "/api/providers/workbuddy",
-  label: "WorkBuddy",
+  label: "WorkBuddy（中国版）",
   sessionKey: "workbuddySession",
   modelsKey: "workbuddyModels",
+  importedModelsKey: "workbuddyImportedModels",
+  lastSyncedKey: "workbuddyLastSyncedAt",
+  syncSourceKey: "workbuddySyncSource",
+  autoRefreshKey: "workbuddyAutoRefresh",
   loadingKey: "workbuddyLoading",
   errorKey: "workbuddyError",
 };
@@ -201,11 +213,19 @@ const WORKBUDDY_DESC: AccountDescriptor = {
 export interface ProviderStoreState {
   doubaoSession: DoubaoWorkPublicSession;
   doubaoModels: ProviderModelEntry[];
+  doubaoImportedModels: ProviderModelEntry[];
+  doubaoLastSyncedAt: number | null;
+  doubaoSyncSource: string | null;
+  doubaoAutoRefresh: boolean;
   doubaoLoading: boolean;
   doubaoError: string | null;
 
   workbuddySession: AccountPublicSession;
   workbuddyModels: ProviderModelEntry[];
+  workbuddyImportedModels: ProviderModelEntry[];
+  workbuddyLastSyncedAt: number | null;
+  workbuddySyncSource: string | null;
+  workbuddyAutoRefresh: boolean;
   workbuddyLoading: boolean;
   workbuddyError: string | null;
 
@@ -213,9 +233,10 @@ export interface ProviderStoreState {
   providers: LlmProviderConfig[];
 
   ensureAccountSessionsHydrated: () => Promise<void>;
+  refreshConnectedProviders: (opts?: { silent?: boolean }) => Promise<void>;
 
   syncDoubaoSession: () => Promise<void>;
-  refreshDoubaoModels: () => Promise<void>;
+  refreshDoubaoModels: (opts?: { silent?: boolean }) => Promise<void>;
   loginDoubaoOAuth: (opts?: { accountName?: string; workspaceName?: string }) => Promise<void>;
   loginDoubaoToken: (opts: {
     accountName?: string;
@@ -225,9 +246,11 @@ export interface ProviderStoreState {
   }) => Promise<void>;
   logoutDoubaoWork: () => Promise<void>;
   toggleDoubaoModel: (modelId: string) => void;
+  importDoubaoModels: (models: Array<{ id: string; name?: string; contextWindow?: number }>) => number;
+  setDoubaoAutoRefresh: (enabled: boolean) => void;
 
   syncWorkbuddySession: () => Promise<void>;
-  refreshWorkbuddyModels: () => Promise<void>;
+  refreshWorkbuddyModels: (opts?: { silent?: boolean }) => Promise<void>;
   loginWorkbuddyOAuth: (opts?: { accountName?: string; workspaceName?: string }) => Promise<void>;
   loginWorkbuddyToken: (opts: {
     accountName?: string;
@@ -237,6 +260,8 @@ export interface ProviderStoreState {
   }) => Promise<void>;
   logoutWorkbuddy: () => Promise<void>;
   toggleWorkbuddyModel: (modelId: string) => void;
+  importWorkbuddyModels: (models: Array<{ id: string; name?: string; contextWindow?: number }>) => number;
+  setWorkbuddyAutoRefresh: (enabled: boolean) => void;
 
   addProvider: (input: AddProviderInput) => LlmProviderConfig;
   removeProvider: (providerId: string) => void;
@@ -317,12 +342,39 @@ type SetFn = (
 ) => void;
 type GetFn = () => ProviderStoreState;
 
+function mergeWithImportedModels(
+  discovered: ProviderModelEntry[],
+  imported: ProviderModelEntry[],
+  prevModels: ProviderModelEntry[],
+): ProviderModelEntry[] {
+  const prevEnabled = new Map(prevModels.map((m) => [m.id, m.enabled]));
+  const byId = new Map<string, ProviderModelEntry>();
+  for (const m of discovered) {
+    byId.set(m.id, {
+      ...m,
+      enabled: prevEnabled.has(m.id) ? Boolean(prevEnabled.get(m.id)) : true,
+    });
+  }
+  for (const m of imported) {
+    if (!byId.has(m.id)) {
+      byId.set(m.id, {
+        ...m,
+        enabled: prevEnabled.has(m.id) ? Boolean(prevEnabled.get(m.id)) : m.enabled,
+      });
+    }
+  }
+  return Array.from(byId.values());
+}
+
 async function refreshAccountModelsImpl(
   desc: AccountDescriptor,
   set: SetFn,
   get: GetFn,
+  opts?: { silent?: boolean },
 ) {
-  set({ [desc.loadingKey]: true, [desc.errorKey]: null } as Partial<ProviderStoreState>);
+  if (!opts?.silent) {
+    set({ [desc.loadingKey]: true, [desc.errorKey]: null } as Partial<ProviderStoreState>);
+  }
   try {
     const res = await fetch(`${desc.apiBase}/models`, { cache: "no-store" });
     if (res.status === 401) {
@@ -339,22 +391,30 @@ async function refreshAccountModelsImpl(
     const data = (await res.json()) as {
       session: AccountPublicSession;
       models: AccountProviderModel[];
+      source?: string;
+      syncedAt?: number;
     };
-    const currentModels = get()[desc.modelsKey];
-    const prevEnabled = new Map(currentModels.map((m) => [m.id, m.enabled]));
-    const merged = mapAccountModels(data.models).map((m) => ({
-      ...m,
-      enabled: prevEnabled.has(m.id) ? Boolean(prevEnabled.get(m.id)) : true,
-    }));
+    const state = get();
+    const merged = mergeWithImportedModels(
+      mapAccountModels(data.models),
+      state[desc.importedModelsKey],
+      state[desc.modelsKey],
+    );
     set({
       [desc.sessionKey]: data.session,
       [desc.modelsKey]: merged,
+      [desc.lastSyncedKey]: data.syncedAt ?? Date.now(),
+      [desc.syncSourceKey]: data.source ?? "account_catalog",
       [desc.loadingKey]: false,
     } as Partial<ProviderStoreState>);
   } catch (err) {
     set({
       [desc.loadingKey]: false,
-      [desc.errorKey]: err instanceof Error ? err.message : `加载${desc.label}模型失败`,
+      ...(opts?.silent
+        ? {}
+        : {
+            [desc.errorKey]: err instanceof Error ? err.message : `加载${desc.label}模型失败`,
+          }),
     } as Partial<ProviderStoreState>);
   }
 }
@@ -437,6 +497,7 @@ async function loginAccountOAuthImpl(
 async function loginAccountTokenImpl(
   desc: AccountDescriptor,
   set: SetFn,
+  get: GetFn,
   opts: {
     accountName?: string;
     workspaceName?: string;
@@ -465,17 +526,71 @@ async function loginAccountTokenImpl(
       session: AccountPublicSession;
       models: AccountProviderModel[];
     };
+    const state = get();
+    const merged = mergeWithImportedModels(
+      mapAccountModels(data.models),
+      state[desc.importedModelsKey],
+      state[desc.modelsKey],
+    );
     set({
       [desc.sessionKey]: data.session,
-      [desc.modelsKey]: mapAccountModels(data.models),
+      [desc.modelsKey]: merged,
+      [desc.lastSyncedKey]: Date.now(),
+      [desc.syncSourceKey]: "account_catalog",
       [desc.loadingKey]: false,
     } as Partial<ProviderStoreState>);
+    // Immediately probe live upstream /models in background so newly released models appear right away
+    void refreshAccountModelsImpl(desc, set, get, { silent: true });
   } catch (err) {
     set({
       [desc.loadingKey]: false,
       [desc.errorKey]: err instanceof Error ? err.message : `${desc.label}登录失败`,
     } as Partial<ProviderStoreState>);
   }
+}
+
+function importAccountModelsImpl(
+  desc: AccountDescriptor,
+  set: SetFn,
+  get: GetFn,
+  incoming: Array<{ id: string; name?: string; contextWindow?: number }>,
+): number {
+  const normalized: ProviderModelEntry[] = [];
+  const seen = new Set<string>();
+  for (const item of incoming) {
+    const id = item.id.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    normalized.push({
+      id,
+      name: (item.name || id).trim(),
+      enabled: true,
+      contextWindow: item.contextWindow ?? 128_000,
+      capabilities: id.includes("thinking")
+        ? ["chat", "thinking", "tools"]
+        : id.includes("vision")
+          ? ["chat", "vision"]
+          : ["chat", "tools"],
+      description: `已导入的${desc.label}模型`,
+    });
+  }
+  if (normalized.length === 0) return 0;
+
+  const state = get();
+  const nextImportedById = new Map(state[desc.importedModelsKey].map((m) => [m.id, m]));
+  let added = 0;
+  for (const entry of normalized) {
+    if (!nextImportedById.has(entry.id)) added += 1;
+    nextImportedById.set(entry.id, entry);
+  }
+  const nextImported = Array.from(nextImportedById.values());
+  const merged = mergeWithImportedModels(state[desc.modelsKey], nextImported, state[desc.modelsKey]);
+  set({
+    [desc.importedModelsKey]: nextImported,
+    [desc.modelsKey]: merged,
+    [desc.lastSyncedKey]: Date.now(),
+  } as Partial<ProviderStoreState>);
+  return added > 0 ? added : normalized.length;
 }
 
 async function logoutAccountImpl(desc: AccountDescriptor, set: SetFn) {
@@ -498,11 +613,19 @@ export const useProviderStore = create<ProviderStoreState>()(
     (set, get) => ({
       doubaoSession: EMPTY_ACCOUNT_SESSION,
       doubaoModels: [],
+      doubaoImportedModels: [],
+      doubaoLastSyncedAt: null,
+      doubaoSyncSource: null,
+      doubaoAutoRefresh: true,
       doubaoLoading: false,
       doubaoError: null,
 
       workbuddySession: EMPTY_ACCOUNT_SESSION,
       workbuddyModels: [],
+      workbuddyImportedModels: [],
+      workbuddyLastSyncedAt: null,
+      workbuddySyncSource: null,
+      workbuddyAutoRefresh: true,
       workbuddyLoading: false,
       workbuddyError: null,
 
@@ -528,10 +651,24 @@ export const useProviderStore = create<ProviderStoreState>()(
         return accountSessionsHydrationInFlight;
       },
 
+      refreshConnectedProviders: async (opts) => {
+        const state = get();
+        const tasks: Promise<void>[] = [];
+        if (state.doubaoSession.connected && state.doubaoAutoRefresh) {
+          tasks.push(refreshAccountModelsImpl(DOUBAO_DESC, set, get, opts));
+        }
+        if (state.workbuddySession.connected && state.workbuddyAutoRefresh) {
+          tasks.push(refreshAccountModelsImpl(WORKBUDDY_DESC, set, get, opts));
+        }
+        if (tasks.length > 0) {
+          await Promise.all(tasks);
+        }
+      },
+
       syncDoubaoSession: () => syncAccountSessionImpl(DOUBAO_DESC, set, get),
-      refreshDoubaoModels: () => refreshAccountModelsImpl(DOUBAO_DESC, set, get),
+      refreshDoubaoModels: (opts) => refreshAccountModelsImpl(DOUBAO_DESC, set, get, opts),
       loginDoubaoOAuth: (opts) => loginAccountOAuthImpl(DOUBAO_DESC, set, get, opts),
-      loginDoubaoToken: (opts) => loginAccountTokenImpl(DOUBAO_DESC, set, opts),
+      loginDoubaoToken: (opts) => loginAccountTokenImpl(DOUBAO_DESC, set, get, opts),
       logoutDoubaoWork: () => logoutAccountImpl(DOUBAO_DESC, set),
       toggleDoubaoModel: (modelId) => {
         set((s) => ({
@@ -540,11 +677,13 @@ export const useProviderStore = create<ProviderStoreState>()(
           ),
         }));
       },
+      importDoubaoModels: (models) => importAccountModelsImpl(DOUBAO_DESC, set, get, models),
+      setDoubaoAutoRefresh: (enabled) => set({ doubaoAutoRefresh: enabled }),
 
       syncWorkbuddySession: () => syncAccountSessionImpl(WORKBUDDY_DESC, set, get),
-      refreshWorkbuddyModels: () => refreshAccountModelsImpl(WORKBUDDY_DESC, set, get),
+      refreshWorkbuddyModels: (opts) => refreshAccountModelsImpl(WORKBUDDY_DESC, set, get, opts),
       loginWorkbuddyOAuth: (opts) => loginAccountOAuthImpl(WORKBUDDY_DESC, set, get, opts),
-      loginWorkbuddyToken: (opts) => loginAccountTokenImpl(WORKBUDDY_DESC, set, opts),
+      loginWorkbuddyToken: (opts) => loginAccountTokenImpl(WORKBUDDY_DESC, set, get, opts),
       logoutWorkbuddy: () => logoutAccountImpl(WORKBUDDY_DESC, set),
       toggleWorkbuddyModel: (modelId) => {
         set((s) => ({
@@ -553,6 +692,8 @@ export const useProviderStore = create<ProviderStoreState>()(
           ),
         }));
       },
+      importWorkbuddyModels: (models) => importAccountModelsImpl(WORKBUDDY_DESC, set, get, models),
+      setWorkbuddyAutoRefresh: (enabled) => set({ workbuddyAutoRefresh: enabled }),
 
       addProvider: (input) => {
         const id = `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -657,6 +798,10 @@ export const useProviderStore = create<ProviderStoreState>()(
       ),
       partialize: (s) => ({
         providers: s.providers,
+        doubaoImportedModels: s.doubaoImportedModels,
+        doubaoAutoRefresh: s.doubaoAutoRefresh,
+        workbuddyImportedModels: s.workbuddyImportedModels,
+        workbuddyAutoRefresh: s.workbuddyAutoRefresh,
       }),
     },
   ),
