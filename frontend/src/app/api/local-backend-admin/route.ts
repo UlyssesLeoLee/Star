@@ -1,0 +1,528 @@
+import { NextRequest, NextResponse } from "next/server";
+import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type HealthState = "healthy" | "degraded" | "unhealthy" | "unknown";
+
+interface DependencyCheck {
+  key: string;
+  label: string;
+  status: HealthState;
+  target: string | null;
+  latencyMs: number | null;
+  httpStatus?: number | null;
+  error: string | null;
+  optional?: boolean;
+}
+
+interface AdminAuditEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  result: "ok" | "error";
+  detail: string;
+}
+
+interface ManagedBackendState {
+  child: ChildProcess | null;
+  pid: number | null;
+  startedAt: string | null;
+  lastExitCode: number | null;
+  logs: string[];
+  auditLogs: AdminAuditEntry[];
+}
+
+const MAX_LOG_LINES = 200;
+const MAX_AUDIT_ENTRIES = 100;
+
+const globalForLocalAdmin = globalThis as unknown as {
+  __starLocalBackendAdmin?: ManagedBackendState;
+};
+
+function getManagedState(): ManagedBackendState {
+  if (!globalForLocalAdmin.__starLocalBackendAdmin) {
+    globalForLocalAdmin.__starLocalBackendAdmin = {
+      child: null,
+      pid: null,
+      startedAt: null,
+      lastExitCode: null,
+      logs: [],
+      auditLogs: [],
+    };
+  }
+  return globalForLocalAdmin.__starLocalBackendAdmin;
+}
+
+function appendLog(line: string): void {
+  const state = getManagedState();
+  const stamped = `[${new Date().toISOString().slice(11, 19)}] ${line}`;
+  state.logs.push(stamped);
+  if (state.logs.length > MAX_LOG_LINES) {
+    state.logs.splice(0, state.logs.length - MAX_LOG_LINES);
+  }
+}
+
+function appendAudit(action: string, result: "ok" | "error", detail: string): AdminAuditEntry {
+  const state = getManagedState();
+  const entry: AdminAuditEntry = {
+    id: `adm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: new Date().toISOString(),
+    action,
+    result,
+    detail,
+  };
+  state.auditLogs.unshift(entry);
+  if (state.auditLogs.length > MAX_AUDIT_ENTRIES) {
+    state.auditLogs.length = MAX_AUDIT_ENTRIES;
+  }
+  return entry;
+}
+
+function resolveInstallRoot(): string {
+  const fromEnv = process.env.STAR_LOCAL_INSTALL_ROOT?.trim();
+  if (fromEnv) return fromEnv;
+  if (fs.existsSync("D:\\StarBackend")) return "D:\\StarBackend";
+  return path.resolve(process.cwd(), "..");
+}
+
+function parseDotEnvFile(filePath: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!fs.existsSync(filePath)) return out;
+  try {
+    const raw = fs.readFileSync(filePath, "utf8");
+    for (const line of raw.split(/\r?\n/)) {
+      const m = line.match(/^\s*([^#\s=]+)\s*=\s*(.+?)\s*$/);
+      if (m) {
+        const key = m[1].trim();
+        const val = m[2].trim().replace(/^["']|["']$/g, "");
+        out[key] = val;
+      }
+    }
+  } catch {
+    // ignore unreadable env file
+  }
+  return out;
+}
+
+export function maskDatabaseUrl(raw?: string | null): {
+  masked: string | null;
+  host: string | null;
+  port: number | null;
+  dbName: string | null;
+} {
+  if (!raw?.trim()) {
+    return { masked: null, host: null, port: null, dbName: null };
+  }
+  try {
+    const parsed = new URL(raw.trim());
+    const host = parsed.hostname || null;
+    const port = parsed.port ? Number(parsed.port) : 5432;
+    const dbName = parsed.pathname.replace(/^\//, "") || null;
+    const masked = `${parsed.protocol}//***@${host ?? "unknown"}:${port}/${dbName ?? ""}`;
+    return { masked, host, port: Number.isFinite(port) ? port : 5432, dbName };
+  } catch {
+    return { masked: "invalid-url", host: null, port: null, dbName: null };
+  }
+}
+
+async function probeTcp(host: string, port: number, timeoutMs = 2000): Promise<{ ok: boolean; latencyMs: number; error: string | null }> {
+  const start = Date.now();
+  return new Promise((resolve) => {
+    const socket = new net.Socket();
+    let settled = false;
+    const finish = (ok: boolean, error: string | null) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve({ ok, latencyMs: Date.now() - start, error });
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once("connect", () => finish(true, null));
+    socket.once("timeout", () => finish(false, `TCP timeout (${timeoutMs}ms)`));
+    socket.once("error", (err) => finish(false, err.message));
+    socket.connect(port, host);
+  });
+}
+
+async function probeHttpHealth(origin: string, timeoutMs = 2500): Promise<{
+  ok: boolean;
+  httpStatus: number | null;
+  latencyMs: number;
+  error: string | null;
+  payload: Record<string, unknown> | null;
+}> {
+  const start = Date.now();
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${origin}/api/v1/health`, {
+      method: "GET",
+      signal: ac.signal,
+      cache: "no-store",
+    });
+    const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    return {
+      ok: res.ok,
+      httpStatus: res.status,
+      latencyMs: Date.now() - start,
+      error: res.ok ? null : `HTTP ${res.status}`,
+      payload,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      httpStatus: null,
+      latencyMs: Date.now() - start,
+      error: err instanceof Error ? err.message : String(err),
+      payload: null,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function loadMergedEnv(installRoot: string): Record<string, string> {
+  const envFromRoot = parseDotEnvFile(path.join(installRoot, ".env.local"));
+  const envFromDotEnv = parseDotEnvFile(path.join(installRoot, ".env"));
+  return { ...envFromDotEnv, ...envFromRoot };
+}
+
+function resolveBindTarget(envMap: Record<string, string>): { host: string; port: number; origin: string } {
+  const bindRaw = (envMap.STAR_API_REST_BIND_ADDR || process.env.STAR_API_REST_BIND_ADDR || "127.0.0.1:8081").trim();
+  const [rawHost, rawPort] = bindRaw.split(":");
+  const host = rawHost === "0.0.0.0" || !rawHost ? "127.0.0.1" : rawHost;
+  const port = Number(rawPort) > 0 ? Number(rawPort) : 8081;
+  return { host, port, origin: `http://${host}:${port}` };
+}
+
+async function buildSnapshot() {
+  const installRoot = resolveInstallRoot();
+  const envMap = loadMergedEnv(installRoot);
+  const bind = resolveBindTarget(envMap);
+  const dbRaw = envMap.DATABASE_URL || process.env.DATABASE_URL || "";
+  const dbInfo = maskDatabaseUrl(dbRaw);
+  const googleConfigured = Boolean(
+    (envMap.GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID || process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "").trim(),
+  );
+
+  const binaryPath = path.join(installRoot, "star-api-rest.exe");
+  let binaryExists = false;
+  let binarySizeBytes: number | null = null;
+  let binaryUpdatedAt: string | null = null;
+  if (fs.existsSync(binaryPath)) {
+    try {
+      const stat = fs.statSync(binaryPath);
+      binaryExists = stat.isFile();
+      binarySizeBytes = stat.size;
+      binaryUpdatedAt = stat.mtime.toISOString();
+    } catch {
+      // ignore stat failure
+    }
+  }
+
+  const jwtPrivPath = path.join(installRoot, ".star-local", "jwt", "private.pem");
+  const jwtPubPath = path.join(installRoot, ".star-local", "jwt", "public.pem");
+  const jwtPrivateExists = fs.existsSync(jwtPrivPath);
+  const jwtPublicExists = fs.existsSync(jwtPubPath);
+
+  const [apiProbe, pgProbe] = await Promise.all([
+    probeHttpHealth(bind.origin),
+    dbInfo.host && dbInfo.port
+      ? probeTcp(dbInfo.host, dbInfo.port)
+      : Promise.resolve({ ok: false, latencyMs: 0, error: "DATABASE_URL 未配置" }),
+  ]);
+
+  const managed = getManagedState();
+  const processRunning = Boolean(managed.child && managed.child.exitCode === null);
+
+  const dependencies: DependencyCheck[] = [
+    {
+      key: "backendApi",
+      label: "Star Local Backend API (star-api-rest)",
+      status: apiProbe.ok ? "healthy" : "unhealthy",
+      target: `${bind.origin}/api/v1/health`,
+      latencyMs: apiProbe.latencyMs,
+      httpStatus: apiProbe.httpStatus,
+      error: apiProbe.error,
+    },
+    {
+      key: "postgres",
+      label: "PostgreSQL 数据库",
+      status: pgProbe.ok ? "healthy" : "unhealthy",
+      target: dbInfo.host && dbInfo.port ? `${dbInfo.host}:${dbInfo.port}` : null,
+      latencyMs: pgProbe.latencyMs,
+      error: pgProbe.error,
+    },
+    {
+      key: "jwtKeys",
+      label: "本地 RSA JWT 密钥对",
+      status: jwtPrivateExists && jwtPublicExists ? "healthy" : "degraded",
+      target: path.join(installRoot, ".star-local", "jwt"),
+      latencyMs: null,
+      error: jwtPrivateExists && jwtPublicExists ? null : "缺少 private.pem 或 public.pem（可一键生成）",
+    },
+    {
+      key: "googleAuth",
+      label: "Google OAuth 配置",
+      status: googleConfigured ? "healthy" : "degraded",
+      target: "GOOGLE_CLIENT_ID",
+      latencyMs: null,
+      error: googleConfigured ? null : "未配置 GOOGLE_CLIENT_ID（可选，未配置时 Google 登录返回 503）",
+      optional: true,
+    },
+  ];
+
+  const requiredDeps = dependencies.filter((d) => !d.optional);
+  const overallStatus: HealthState = requiredDeps.every((d) => d.status === "healthy")
+    ? "healthy"
+    : apiProbe.ok || pgProbe.ok
+      ? "degraded"
+      : "unhealthy";
+
+  return {
+    overallStatus,
+    checkedAt: new Date().toISOString(),
+    installRoot,
+    origin: bind.origin,
+    bindHost: bind.host,
+    port: bind.port,
+    binary: {
+      path: binaryPath,
+      exists: binaryExists,
+      sizeBytes: binarySizeBytes,
+      updatedAt: binaryUpdatedAt,
+    },
+    process: {
+      managedRunning: processRunning,
+      pid: processRunning ? managed.pid : null,
+      startedAt: managed.startedAt,
+      lastExitCode: managed.lastExitCode,
+    },
+    dependencies,
+    config: {
+      installRoot,
+      bindAddr: `${bind.host}:${bind.port}`,
+      databaseMasked: dbInfo.masked,
+      databaseHostPort: dbInfo.host && dbInfo.port ? `${dbInfo.host}:${dbInfo.port}` : null,
+      hasDatabaseUrl: Boolean(dbRaw.trim()),
+      hasGoogleClientId: googleConfigured,
+      hasJwtKeys: jwtPrivateExists && jwtPublicExists,
+    },
+    logs: managed.logs.slice(-120),
+    auditLogs: managed.auditLogs.slice(0, 50),
+  };
+}
+
+function isLocalAllowed(): boolean {
+  return !process.env.VERCEL_ENV;
+}
+
+function updateDotEnvKey(filePath: string, updates: Record<string, string>): void {
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const existingLines = fs.existsSync(filePath)
+    ? fs.readFileSync(filePath, "utf8").split(/\r?\n/)
+    : [];
+  const remaining = new Map(Object.entries(updates));
+  const nextLines = existingLines.map((line) => {
+    const m = line.match(/^\s*([^#\s=]+)\s*=/);
+    if (m && remaining.has(m[1])) {
+      const key = m[1];
+      const val = remaining.get(key)!;
+      remaining.delete(key);
+      return `${key}=${val}`;
+    }
+    return line;
+  });
+  for (const [k, v] of remaining.entries()) {
+    nextLines.push(`${k}=${v}`);
+  }
+  fs.writeFileSync(filePath, `${nextLines.filter((l, i, arr) => i < arr.length - 1 || l !== "").join("\n")}\n`, "utf8");
+}
+
+async function stopManagedBackend(): Promise<string> {
+  const managed = getManagedState();
+  if (managed.child && managed.child.exitCode === null) {
+    const pid = managed.pid;
+    managed.child.kill();
+    managed.child = null;
+    managed.pid = null;
+    appendLog(`已发送停止信号 (PID ${pid ?? "unknown"})`);
+    return `已停止托管进程 (PID ${pid ?? "unknown"})`;
+  }
+  return "当前无运行中的托管后端进程";
+}
+
+async function startManagedBackend(installRoot: string): Promise<{ ok: boolean; detail: string }> {
+  const managed = getManagedState();
+  if (managed.child && managed.child.exitCode === null) {
+    return { ok: true, detail: `本地后端已在运行 (PID ${managed.pid})` };
+  }
+  const launcher = path.join(installRoot, "start-local-backend.ps1");
+  const binary = path.join(installRoot, "star-api-rest.exe");
+  if (!fs.existsSync(launcher) && !fs.existsSync(binary)) {
+    return { ok: false, detail: `未在 ${installRoot} 找到 start-local-backend.ps1 或 star-api-rest.exe` };
+  }
+
+  const envMap = loadMergedEnv(installRoot);
+  const bind = resolveBindTarget(envMap);
+  const child = fs.existsSync(launcher)
+    ? spawn(
+        "powershell",
+        [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          launcher,
+          "-GenerateDevKeys",
+          "-BindHost",
+          bind.host,
+          "-Port",
+          String(bind.port),
+        ],
+        { cwd: installRoot, windowsHide: true },
+      )
+    : spawn(binary, [], {
+        cwd: installRoot,
+        windowsHide: true,
+        env: { ...process.env, ...envMap, STAR_LOCAL_INSTALL_ROOT: installRoot },
+      });
+
+  managed.child = child;
+  managed.pid = child.pid ?? null;
+  managed.startedAt = new Date().toISOString();
+  managed.lastExitCode = null;
+  appendLog(`启动本地后端 (PID ${child.pid ?? "unknown"}, target=${bind.origin})`);
+
+  child.stdout?.on("data", (chunk: Buffer) => {
+    for (const line of chunk.toString("utf8").split(/\r?\n/)) {
+      if (line.trim()) appendLog(line.trim());
+    }
+  });
+  child.stderr?.on("data", (chunk: Buffer) => {
+    for (const line of chunk.toString("utf8").split(/\r?\n/)) {
+      if (line.trim()) appendLog(`[stderr] ${line.trim()}`);
+    }
+  });
+  child.on("exit", (code) => {
+    managed.lastExitCode = code;
+    managed.child = null;
+    managed.pid = null;
+    appendLog(`本地后端进程退出 (exitCode=${code ?? "null"})`);
+  });
+
+  // 短暂等待 800ms 捕获快速失败（例如缺环境变量）
+  await new Promise((r) => setTimeout(r, 800));
+  if (managed.child === null && managed.lastExitCode && managed.lastExitCode !== 0) {
+    return { ok: false, detail: `进程启动后立即退出 (exitCode=${managed.lastExitCode})，请查看实时日志` };
+  }
+  return { ok: true, detail: `已发起本地后端启动 (PID ${child.pid ?? "unknown"})` };
+}
+
+export async function GET() {
+  if (!isLocalAllowed()) {
+    return NextResponse.json(
+      { error: "LOCAL_ONLY", message: "本地后端管理后台仅限本地开发环境使用" },
+      { status: 403 },
+    );
+  }
+  const snapshot = await buildSnapshot();
+  return NextResponse.json(snapshot, { status: 200 });
+}
+
+export async function POST(req: NextRequest) {
+  if (!isLocalAllowed()) {
+    return NextResponse.json(
+      { error: "LOCAL_ONLY", message: "本地后端管理后台仅限本地开发环境使用" },
+      { status: 403 },
+    );
+  }
+
+  const body = (await req.json().catch(() => null)) as {
+    action?: string;
+    databaseUrl?: string;
+    googleClientId?: string;
+    bindAddr?: string;
+  } | null;
+
+  const action = body?.action?.trim();
+  if (!action) {
+    return NextResponse.json({ error: "INVALID_ACTION", message: "缺少 action 参数" }, { status: 400 });
+  }
+
+  const installRoot = resolveInstallRoot();
+
+  if (action === "start") {
+    const res = await startManagedBackend(installRoot);
+    appendAudit("start", res.ok ? "ok" : "error", res.detail);
+    const snapshot = await buildSnapshot();
+    return NextResponse.json({ ok: res.ok, message: res.detail, snapshot }, { status: res.ok ? 200 : 500 });
+  }
+
+  if (action === "stop") {
+    const detail = await stopManagedBackend();
+    appendAudit("stop", "ok", detail);
+    const snapshot = await buildSnapshot();
+    return NextResponse.json({ ok: true, message: detail, snapshot }, { status: 200 });
+  }
+
+  if (action === "restart") {
+    await stopManagedBackend();
+    const res = await startManagedBackend(installRoot);
+    appendAudit("restart", res.ok ? "ok" : "error", res.detail);
+    const snapshot = await buildSnapshot();
+    return NextResponse.json({ ok: res.ok, message: res.detail, snapshot }, { status: res.ok ? 200 : 500 });
+  }
+
+  if (action === "update-config") {
+    const updates: Record<string, string> = {};
+    if (typeof body?.databaseUrl === "string" && body.databaseUrl.trim()) {
+      const candidate = body.databaseUrl.trim();
+      if (!/^postgres(ql)?:\/\//i.test(candidate)) {
+        appendAudit("update-config", "error", "DATABASE_URL 格式非法");
+        return NextResponse.json(
+          { error: "INVALID_DATABASE_URL", message: "DATABASE_URL 必须以 postgres:// 或 postgresql:// 开头" },
+          { status: 400 },
+        );
+      }
+      updates.DATABASE_URL = candidate;
+    }
+    if (typeof body?.googleClientId === "string" && body.googleClientId.trim()) {
+      updates.GOOGLE_CLIENT_ID = body.googleClientId.trim();
+    }
+    if (typeof body?.bindAddr === "string" && body.bindAddr.trim()) {
+      const candidate = body.bindAddr.trim();
+      if (!/^(127\.0\.0\.1|localhost):\d{2,5}$/.test(candidate)) {
+        appendAudit("update-config", "error", "bindAddr 非法");
+        return NextResponse.json(
+          { error: "INVALID_BIND_ADDR", message: "绑定地址必须为 127.0.0.1:<port> 或 localhost:<port>" },
+          { status: 400 },
+        );
+      }
+      updates.STAR_API_REST_BIND_ADDR = candidate;
+    }
+    if (Object.keys(updates).length === 0) {
+      return NextResponse.json(
+        { error: "EMPTY_UPDATE", message: "请至少填写一项要更新的配置" },
+        { status: 400 },
+      );
+    }
+    const envPath = path.join(installRoot, ".env.local");
+    updateDotEnvKey(envPath, updates);
+    const updatedKeys = Object.keys(updates).join(", ");
+    appendLog(`已更新 ${envPath} 配置项: ${updatedKeys}`);
+    appendAudit("update-config", "ok", `已更新配置项: ${updatedKeys}`);
+    const snapshot = await buildSnapshot();
+    return NextResponse.json({ ok: true, message: `已保存配置 (${updatedKeys})`, snapshot }, { status: 200 });
+  }
+
+  return NextResponse.json({ error: "UNKNOWN_ACTION", message: `不支持的操作: ${action}` }, { status: 400 });
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useStore } from "@/lib/store";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
@@ -28,6 +29,15 @@ export default function LocalRuntimePage() {
         icon={<Server className="text-accent" size={20} />}
         track="E"
         count={runtimes.length}
+        action={
+          <Link
+            href="/local-backend-admin"
+            data-testid="open-local-backend-admin"
+            className="btn-primary text-xs"
+          >
+            打开本地后端管理后台 →
+          </Link>
+        }
       />
 
       <div className="card">
