@@ -1,13 +1,45 @@
-﻿param(
+# Star Local Backend Launcher (Windows PowerShell 5.1 & PowerShell 7+ compatible, ASCII / no BOM)
+param(
     [switch]$Pull,
     [int]$Port = 8081,
     [string]$BindHost = '127.0.0.1',
     [string]$DatabaseUrl = $env:DATABASE_URL,
     [string]$GoogleClientId = $env:GOOGLE_CLIENT_ID,
-    [switch]$GenerateDevKeys
+    [switch]$GenerateDevKeys,
+    [switch]$Background,
+    [int]$HealthTimeoutSec = 25
 )
 
 $ErrorActionPreference = 'Stop'
+
+function Find-OpenSsl {
+    $cmd = Get-Command openssl -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $candidates = @(
+        (Join-Path $env:ProgramFiles 'Git\usr\bin\openssl.exe'),
+        (Join-Path $env:ProgramFiles 'Git\mingw64\bin\openssl.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'Git\usr\bin\openssl.exe')
+    )
+    foreach ($p in $candidates) {
+        if ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) {
+            return $p
+        }
+    }
+    return $null
+}
+
+function Test-BackendHealth {
+    param(
+        [string]$Url,
+        [int]$TimeoutSec = 2
+    )
+    try {
+        $resp = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $TimeoutSec -ErrorAction Stop
+        return ($resp.StatusCode -ge 200 -and $resp.StatusCode -lt 300)
+    } catch {
+        return $false
+    }
+}
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $MaybeRepoRoot = Split-Path -Parent $ScriptDir
@@ -19,6 +51,13 @@ $PrebuiltBinary = $PrebuiltCandidates | Where-Object { Test-Path -LiteralPath $_
 $RepoRoot = if (Test-Path -LiteralPath (Join-Path $MaybeRepoRoot 'Cargo.toml')) { $MaybeRepoRoot } else { $ScriptDir }
 Set-Location $RepoRoot
 
+$HealthUrl = "http://${BindHost}:${Port}/api/v1/health"
+$LocalStateDir = Join-Path $RepoRoot '.star-local'
+$LogsDir = Join-Path $LocalStateDir 'logs'
+$PidFile = Join-Path $LocalStateDir 'star-api-rest.pid'
+$OutLog = Join-Path $LogsDir 'star-api-rest.out.log'
+$ErrLog = Join-Path $LogsDir 'star-api-rest.err.log'
+
 Write-Host ''
 Write-Host '==== Star Local Backend Launcher ====' -ForegroundColor Cyan
 Write-Host "Root      : $RepoRoot"
@@ -28,7 +67,14 @@ if ($PrebuiltBinary) {
 } else {
     Write-Host 'Mode      : Source Build (cargo run)'
 }
+Write-Host ("Launch    : " + $(if ($Background) { 'Background (detached)' } else { 'Foreground' }))
 Write-Host ''
+
+if ($Background -and (Test-BackendHealth -Url $HealthUrl -TimeoutSec 2)) {
+    $existingPid = if (Test-Path -LiteralPath $PidFile) { (Get-Content -LiteralPath $PidFile -ErrorAction SilentlyContinue | Select-Object -First 1) } else { 'unknown' }
+    Write-Host "Star local backend is already running and healthy at http://${BindHost}:${Port} (PID: $existingPid)" -ForegroundColor Green
+    exit 0
+}
 
 if ($Pull) {
     if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot '.git'))) {
@@ -57,7 +103,7 @@ if (-not $PrebuiltBinary) {
     }
 }
 
-# Load local .env / .env.local if DATABASE_URL is not already in environment (never print values)
+# Load local .env / .env.local if variables are not already in environment (never print values)
 foreach ($EnvFile in @('.env.local', '.env', 'frontend\.env.local')) {
     $FullEnv = Join-Path $RepoRoot $EnvFile
     if (Test-Path -LiteralPath $FullEnv) {
@@ -95,27 +141,27 @@ if ([string]::IsNullOrWhiteSpace($env:GOOGLE_CLIENT_ID)) {
             $env:GOOGLE_CLIENT_ID = $pubCfg.google_client_id.Trim()
         }
     } catch {
-        Write-Host 'WARN: GOOGLE_CLIENT_ID 未配置，本地后端的 Google 登录端点将返回 503。' -ForegroundColor Yellow
+        Write-Host 'WARN: GOOGLE_CLIENT_ID is not configured; Google login on local backend will return 503.' -ForegroundColor Yellow
     }
 }
 
-$LocalJwtDir = Join-Path $RepoRoot '.star-local\jwt'
+$LocalJwtDir = Join-Path $LocalStateDir 'jwt'
 $PrivPath = Join-Path $LocalJwtDir 'private.pem'
 $PubPath = Join-Path $LocalJwtDir 'public.pem'
 
 if ([string]::IsNullOrWhiteSpace($env:JWT_PRIVATE_KEY_PEM) -and $GenerateDevKeys) {
-    $OpenSsl = Get-Command openssl -ErrorAction SilentlyContinue
-    if (-not $OpenSsl) {
-        Write-Host 'ERROR: openssl is required for -GenerateDevKeys.' -ForegroundColor Red
+    $OpenSslPath = Find-OpenSsl
+    if (-not $OpenSslPath) {
+        Write-Host 'ERROR: openssl is required for -GenerateDevKeys (install Git for Windows or OpenSSL).' -ForegroundColor Red
         exit 1
     }
     New-Item -ItemType Directory -Path $LocalJwtDir -Force | Out-Null
     if (-not (Test-Path -LiteralPath $PrivPath) -or -not (Test-Path -LiteralPath $PubPath)) {
         $PrevEap = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
-        & $OpenSsl.Source genrsa -out $PrivPath 2048 *> $null
+        & $OpenSslPath genrsa -out $PrivPath 2048 *> $null
         if ($LASTEXITCODE -eq 0) {
-            & $OpenSsl.Source rsa -in $PrivPath -pubout -out $PubPath *> $null
+            & $OpenSslPath rsa -in $PrivPath -pubout -out $PubPath *> $null
         }
         $ErrorActionPreference = $PrevEap
         if ($LASTEXITCODE -ne 0) {
@@ -130,8 +176,72 @@ if ([string]::IsNullOrWhiteSpace($env:JWT_PRIVATE_KEY_PEM) -and $GenerateDevKeys
 
 $env:STAR_LOCAL_INSTALL_ROOT = $RepoRoot
 $env:STAR_API_REST_BIND_ADDR = "${BindHost}:${Port}"
+
+if ($Background) {
+    New-Item -ItemType Directory -Path $LogsDir -Force | Out-Null
+
+    if (Test-Path -LiteralPath $PidFile) {
+        $oldPidRaw = Get-Content -LiteralPath $PidFile -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($oldPidRaw -match '^\d+$') {
+            $oldProc = Get-Process -Id ([int]$oldPidRaw) -ErrorAction SilentlyContinue
+            if ($oldProc -and $oldProc.ProcessName -match 'star-api-rest|cargo') {
+                try { Stop-Process -Id $oldProc.Id -Force -ErrorAction SilentlyContinue } catch {}
+            }
+        }
+    }
+
+    Write-Host "[3/4] Starting star-api-rest in background on http://${BindHost}:${Port} ..." -ForegroundColor Cyan
+    if ($PrebuiltBinary) {
+        $proc = Start-Process -FilePath $PrebuiltBinary -WorkingDirectory $RepoRoot -WindowStyle Hidden -RedirectStandardOutput $OutLog -RedirectStandardError $ErrLog -PassThru
+    } else {
+        $cargoArgs = @('run', '--manifest-path', (Join-Path $RepoRoot 'Cargo.toml'), '-p', 'star-api-rest', '--bin', 'star-api-rest')
+        $proc = Start-Process -FilePath $CargoCmd.Source -ArgumentList $cargoArgs -WorkingDirectory $RepoRoot -WindowStyle Hidden -RedirectStandardOutput $OutLog -RedirectStandardError $ErrLog -PassThru
+    }
+
+    Set-Content -LiteralPath $PidFile -Value $proc.Id -Encoding Ascii
+
+    $deadline = (Get-Date).AddSeconds($HealthTimeoutSec)
+    $healthy = $false
+    while ((Get-Date) -lt $deadline) {
+        if ($proc.HasExited) {
+            break
+        }
+        if (Test-BackendHealth -Url $HealthUrl -TimeoutSec 2) {
+            $healthy = $true
+            break
+        }
+        Start-Sleep -Milliseconds 500
+    }
+
+    if ($healthy) {
+        Write-Host "[4/4] Star local backend is running in background!" -ForegroundColor Green
+        Write-Host "      URL : http://${BindHost}:${Port}" -ForegroundColor Green
+        Write-Host "      PID : $($proc.Id) (saved to $PidFile)" -ForegroundColor Gray
+        Write-Host "      Logs: $OutLog" -ForegroundColor Gray
+        Write-Host "            $ErrLog" -ForegroundColor Gray
+        exit 0
+    }
+
+    if ($proc.HasExited) {
+        Write-Host "ERROR: star-api-rest exited early (exit code: $($proc.ExitCode))." -ForegroundColor Red
+        if (Test-Path -LiteralPath $ErrLog) {
+            Write-Host '--- Recent stderr ---' -ForegroundColor Yellow
+            Get-Content -LiteralPath $ErrLog -Tail 30
+        }
+        if (Test-Path -LiteralPath $OutLog) {
+            Write-Host '--- Recent stdout ---' -ForegroundColor Yellow
+            Get-Content -LiteralPath $OutLog -Tail 20
+        }
+        exit 1
+    }
+
+    Write-Host "WARN: Background process started (PID: $($proc.Id)), but $HealthUrl did not respond within ${HealthTimeoutSec}s." -ForegroundColor Yellow
+    Write-Host "      Check logs: $ErrLog" -ForegroundColor Yellow
+    exit 0
+}
+
 Write-Host "[3/4] Starting star-api-rest on http://${BindHost}:${Port} ..." -ForegroundColor Cyan
-Write-Host '      Press Ctrl+C to stop. In Star UI (Login / Settings), select "本地后端".' -ForegroundColor Gray
+Write-Host '      Press Ctrl+C to stop. In Star UI (Login / Settings), select "Local Backend".' -ForegroundColor Gray
 Write-Host ''
 
 if ($PrebuiltBinary) {
