@@ -14,7 +14,15 @@ MERGE (self)-[:TESTS]->(agentSettings)
 // =====================================================================
 
 import { describe, it, expect } from "vitest";
-import { createInitialAgentSettings, validateSettings, modelOptionsFor, DEFAULT_SETTINGS } from "./settings";
+import {
+  createInitialAgentSettings,
+  validateSettings,
+  modelOptionsFor,
+  compileExclusivePrompt,
+  DEFAULT_SETTINGS,
+  DEFAULT_EXCLUSIVE_PROMPT,
+  DEFAULT_TOKEN_ECONOMY,
+} from "./settings";
 import type { AgentSession } from "@/types/ids";
 
 const baseAgent: AgentSession = {
@@ -115,6 +123,24 @@ describe("validateSettings", () => {
     const r = validateSettings(s);
     expect(r.ok).toBe(false);
     expect(r.errors).toHaveLength(3);
+  });
+
+  it("Token 预算越界时校验失败且 Multica 专属提示词编译输出结构化 XML", () => {
+    const s = {
+      ...createInitialAgentSettings(baseAgent),
+      tokenEconomy: {
+        ...DEFAULT_TOKEN_ECONOMY,
+        maxSessionTokens: 500,
+        dailyUsdBudget: 0,
+      },
+    };
+    expect(validateSettings(s).ok).toBe(false);
+
+    const compiled = compileExclusivePrompt(DEFAULT_EXCLUSIVE_PROMPT);
+    expect(compiled).toContain("<agent_persona>");
+    expect(compiled).toContain("Role:");
+    expect(compiled).toContain("Standing Instructions:");
+    expect(compiled).toContain("</agent_persona>");
   });
 });
 

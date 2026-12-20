@@ -640,6 +640,407 @@ impl AgentLoopBoundary for ProjectManagementLoopBoundary {
 }
 
 // =====================================================================
+// Token 消耗合理设计 + Agent 专属提示词 + 跨会话交流 + 上下文识别增强
+// =====================================================================
+
+/// 分级模型路由档位（按剩余 Token 预算与任务复杂度自动降级/升级，控制 Token 消耗）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelTier {
+    /// 轻量快速模型（适合简单查询、摘要、低预算兜底）
+    Fast,
+    /// 均衡主力模型（适合日常编码与项目管理协作）
+    Balanced,
+    /// 深度推理模型（适合架构规划、复杂排障、高风险评审）
+    Reasoning,
+}
+
+/// Token 消耗预算与成本优化策略。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TokenBudgetPolicy {
+    /// 单会话总 Token 上限（默认 200_000）
+    pub max_session_tokens: u64,
+    /// 单轮最大输出 Token 上限（默认 8_192）
+    pub max_turn_output_tokens: u32,
+    /// 单日费用预算上限 USD（默认 10.0）
+    pub daily_usd_budget: f64,
+    /// 是否启用 Prompt Cache 静态前缀排序（固定 System/Persona/Contract 在前以提升 KV-Cache 命中率）
+    pub enable_prompt_cache_prefix: bool,
+    /// 是否启用重复工具输出去重与头尾蒸馏
+    pub enable_tool_output_dedup: bool,
+}
+
+impl Default for TokenBudgetPolicy {
+    fn default() -> Self {
+        Self {
+            max_session_tokens: 200_000,
+            max_turn_output_tokens: 8_192,
+            daily_usd_budget: 10.0,
+            enable_prompt_cache_prefix: true,
+            enable_tool_output_dedup: true,
+        }
+    }
+}
+
+/// 会话级 Token 与成本记账（含缓存命中统计与自动模型降级决策）。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TokenAccounting {
+    /// 累计输入 Token
+    pub input_tokens: u64,
+    /// 命中 Prompt Cache 的输入 Token
+    pub cached_input_tokens: u64,
+    /// 累计输出 Token
+    pub output_tokens: u64,
+    /// 估算累计费用 (USD)
+    pub estimated_usd: f64,
+}
+
+impl TokenAccounting {
+    /// 总消耗 Token（输入 + 输出）
+    pub fn total_tokens(&self) -> u64 {
+        self.input_tokens.saturating_add(self.output_tokens)
+    }
+
+    /// 剩余可用 Token 预算
+    pub fn remaining_tokens(&self, policy: &TokenBudgetPolicy) -> u64 {
+        policy.max_session_tokens.saturating_sub(self.total_tokens())
+    }
+
+    /// 是否仍在预算范围内
+    pub fn within_budget(&self, policy: &TokenBudgetPolicy) -> bool {
+        self.total_tokens() <= policy.max_session_tokens
+            && self.estimated_usd <= policy.daily_usd_budget
+    }
+
+    /// 根据剩余预算比例与任务复杂度推荐模型档位（避免低价值步骤浪费高价推理 Token）。
+    pub fn recommend_tier(&self, policy: &TokenBudgetPolicy, needs_deep_reasoning: bool) -> ModelTier {
+        if policy.max_session_tokens == 0 {
+            return ModelTier::Fast;
+        }
+        let used_pct = (self.total_tokens().saturating_mul(100)) / policy.max_session_tokens;
+        if used_pct >= 85 || self.estimated_usd >= policy.daily_usd_budget * 0.9 {
+            ModelTier::Fast
+        } else if needs_deep_reasoning && used_pct < 70 {
+            ModelTier::Reasoning
+        } else {
+            ModelTier::Balanced
+        }
+    }
+}
+
+/// 对重复或超长的 `Tool` 消息执行去重与头尾蒸馏，返回优化条数。
+pub fn deduplicate_tool_outputs(context: &mut InternalContext, max_chars: usize) -> usize {
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut optimized = 0usize;
+    for msg in &mut context.messages {
+        if msg.role != InternalRole::Tool {
+            continue;
+        }
+        let key = format!("{}:{}", msg.tool.as_deref().unwrap_or(""), msg.content.trim());
+        if !seen.insert(key) {
+            msg.content = format!(
+                "[deduplicated tool output: {}]",
+                msg.tool.as_deref().unwrap_or("tool")
+            );
+            optimized += 1;
+            continue;
+        }
+        let count = msg.content.chars().count();
+        if count > max_chars && max_chars >= 64 {
+            let half = max_chars / 2;
+            let head: String = msg.content.chars().take(half).collect();
+            let tail: String = msg
+                .content
+                .chars()
+                .rev()
+                .take(half)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            msg.content = format!("{head}\n...[distilled {} chars]...\n{tail}", count - max_chars);
+            optimized += 1;
+        }
+    }
+    context.token_estimate = estimate_context_tokens(context);
+    optimized
+}
+
+/// Multica 风格的 Agent 专属提示词结构（每个 Agent 在设置页独立维护）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentPersonaPrompt {
+    /// 角色头衔（如 "首席项目管理总控 / PM Coordinator"）
+    pub role_title: String,
+    /// 核心人设与职责描述
+    pub persona: String,
+    /// 常驻指令（Standing Instructions，每轮稳定生效）
+    pub standing_instructions: String,
+    /// 工程/项目管理守则
+    pub rules: Vec<String>,
+    /// 回复风格要求
+    pub output_style: String,
+    /// 明确禁止项
+    pub forbidden_actions: Vec<String>,
+}
+
+impl AgentPersonaPrompt {
+    /// 渲染为结构化 `<agent_persona>` 块，便于大模型稳定识别身份与边界。
+    pub fn render_xml(&self) -> String {
+        let mut lines = vec!["<agent_persona>".to_string()];
+        if !self.role_title.trim().is_empty() {
+            lines.push(format!("Role: {}", self.role_title.trim()));
+        }
+        if !self.persona.trim().is_empty() {
+            lines.push(format!("Persona: {}", self.persona.trim()));
+        }
+        if !self.standing_instructions.trim().is_empty() {
+            lines.push(format!(
+                "Standing Instructions:\n{}",
+                self.standing_instructions.trim()
+            ));
+        }
+        if !self.rules.is_empty() {
+            lines.push("Rules:".to_string());
+            for r in &self.rules {
+                lines.push(format!("- {r}"));
+            }
+        }
+        if !self.output_style.trim().is_empty() {
+            lines.push(format!("Output Style: {}", self.output_style.trim()));
+        }
+        if !self.forbidden_actions.is_empty() {
+            lines.push("Forbidden Actions:".to_string());
+            for f in &self.forbidden_actions {
+                lines.push(format!("- {f}"));
+            }
+        }
+        lines.push("</agent_persona>".to_string());
+        lines.join("\n")
+    }
+}
+
+/// 跨会话共享事实条目（带强制租户隔离 `tenant_id`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrossSessionFact {
+    /// 事实唯一 ID
+    pub id: Uuid,
+    /// 所属租户 ID（严格租户隔离）
+    pub tenant_id: Uuid,
+    /// 发布者会话 ID
+    pub from_session_id: Uuid,
+    /// 发布者 Agent 名称
+    pub from_agent_name: String,
+    /// 主题/模块名
+    pub topic: String,
+    /// 提炼后的关键结论/上下文摘要
+    pub summary: String,
+    /// 检索标签
+    pub tags: Vec<String>,
+    /// 创建时间戳 (epoch ms)
+    pub created_at_ms: u64,
+}
+
+/// 跨会话点对点 Agent 通信消息（经 L0 协调中枢转发）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrossSessionMessage {
+    /// 消息 ID
+    pub id: Uuid,
+    /// 所属租户 ID
+    pub tenant_id: Uuid,
+    /// 发送会话 ID
+    pub from_session_id: Uuid,
+    /// 接收会话 ID
+    pub to_session_id: Uuid,
+    /// 消息类型（如 "query" / "handoff" / "fact_reply"）
+    pub kind: String,
+    /// 消息正文
+    pub payload: String,
+    /// 创建时间戳 (epoch ms)
+    pub created_at_ms: u64,
+}
+
+/// 跨会话 Agent 交流与信息获取中枢（严格按 `tenant_id` 隔离）。
+#[derive(Debug, Default)]
+pub struct CrossSessionHub {
+    facts: std::sync::RwLock<Vec<CrossSessionFact>>,
+    messages: std::sync::RwLock<Vec<CrossSessionMessage>>,
+}
+
+impl CrossSessionHub {
+    /// 构造空跨会话中枢。
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 向同租户共享事实库发布一条可检索结论。
+    pub fn publish_fact(
+        &self,
+        tenant_id: Uuid,
+        from_session_id: Uuid,
+        from_agent_name: impl Into<String>,
+        topic: impl Into<String>,
+        summary: impl Into<String>,
+        tags: Vec<String>,
+    ) -> CrossSessionFact {
+        let fact = CrossSessionFact {
+            id: Uuid::new_v4(),
+            tenant_id,
+            from_session_id,
+            from_agent_name: from_agent_name.into(),
+            topic: topic.into(),
+            summary: summary.into(),
+            tags,
+            created_at_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+        };
+        if let Ok(mut guard) = self.facts.write() {
+            guard.push(fact.clone());
+        }
+        fact
+    }
+
+    /// 在指定租户内按关键词检索跨会话事实（绝不跨租户泄露）。
+    pub fn query_facts(
+        &self,
+        tenant_id: Uuid,
+        keyword: &str,
+        limit: usize,
+    ) -> Vec<CrossSessionFact> {
+        let needle = keyword.trim().to_ascii_lowercase();
+        let Ok(guard) = self.facts.read() else {
+            return Vec::new();
+        };
+        guard
+            .iter()
+            .rev()
+            .filter(|f| f.tenant_id == tenant_id)
+            .filter(|f| {
+                needle.is_empty()
+                    || f.topic.to_ascii_lowercase().contains(&needle)
+                    || f.summary.to_ascii_lowercase().contains(&needle)
+                    || f.tags
+                        .iter()
+                        .any(|t| t.to_ascii_lowercase().contains(&needle))
+            })
+            .take(limit.max(1))
+            .cloned()
+            .collect()
+    }
+
+    /// 发送跨会话 Agent 消息。
+    pub fn send_message(
+        &self,
+        tenant_id: Uuid,
+        from_session_id: Uuid,
+        to_session_id: Uuid,
+        kind: impl Into<String>,
+        payload: impl Into<String>,
+    ) -> CrossSessionMessage {
+        let msg = CrossSessionMessage {
+            id: Uuid::new_v4(),
+            tenant_id,
+            from_session_id,
+            to_session_id,
+            kind: kind.into(),
+            payload: payload.into(),
+            created_at_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+        };
+        if let Ok(mut guard) = self.messages.write() {
+            guard.push(msg.clone());
+        }
+        msg
+    }
+
+    /// 拉取并清空指定会话在同租户下的收件箱消息。
+    pub fn drain_inbox(&self, tenant_id: Uuid, session_id: Uuid) -> Vec<CrossSessionMessage> {
+        let Ok(mut guard) = self.messages.write() else {
+            return Vec::new();
+        };
+        let mut inbox = Vec::new();
+        guard.retain(|m| {
+            if m.tenant_id == tenant_id && m.to_session_id == session_id {
+                inbox.push(m.clone());
+                false
+            } else {
+                true
+            }
+        });
+        inbox
+    }
+}
+
+/// 提升大模型上下文识别度的结构化上下文装配包。
+#[derive(Debug, Clone, Default)]
+pub struct ContextRecognitionBundle {
+    /// Agent 专属提示词（静态前缀，优先命中 Prompt Cache）
+    pub persona: Option<AgentPersonaPrompt>,
+    /// 项目契约 / WBS / 验收标准 / 权限范围
+    pub project_contract: Option<String>,
+    /// 当前未完成 Todo（支持断线重连/重开恢复）
+    pub active_todos: Vec<crate::AgentTodoItem>,
+    /// 跨会话拉取到的关键事实
+    pub cross_session_facts: Vec<CrossSessionFact>,
+    /// 关键文件路径索引（减少模型盲搜）
+    pub file_index: Vec<String>,
+}
+
+/// 渲染面向大模型的高识别度结构化上下文（静态前缀在前以最大化 Prompt Cache 命中率）。
+pub fn render_structured_context(bundle: &ContextRecognitionBundle) -> String {
+    let mut sections: Vec<String> = Vec::new();
+    if let Some(persona) = &bundle.persona {
+        sections.push(persona.render_xml());
+    }
+    if let Some(contract) = &bundle.project_contract {
+        if !contract.trim().is_empty() {
+            sections.push(format!(
+                "<project_contract>\n{}\n</project_contract>",
+                contract.trim()
+            ));
+        }
+    }
+    if !bundle.file_index.is_empty() {
+        let idx = bundle
+            .file_index
+            .iter()
+            .map(|p| format!("- {p}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        sections.push(format!("<file_index>\n{idx}\n</file_index>"));
+    }
+    if !bundle.active_todos.is_empty() {
+        let todo_lines = bundle
+            .active_todos
+            .iter()
+            .map(|t| {
+                let note = t
+                    .checkpoint_note
+                    .as_deref()
+                    .map(|n| format!(" (checkpoint: {n})"))
+                    .unwrap_or_default();
+                format!("- [{}] {:?}: {}{}", t.id, t.status, t.title, note)
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        sections.push(format!("<active_todos>\n{todo_lines}\n</active_todos>"));
+    }
+    if !bundle.cross_session_facts.is_empty() {
+        let fact_lines = bundle
+            .cross_session_facts
+            .iter()
+            .map(|f| format!("- [{} · {}] {}", f.from_agent_name, f.topic, f.summary))
+            .collect::<Vec<_>>()
+            .join("\n");
+        sections.push(format!(
+            "<cross_session_facts>\n{fact_lines}\n</cross_session_facts>"
+        ));
+    }
+    sections.join("\n\n")
+}
+
+// =====================================================================
 // default_stream_fn — no-throw wrapper around LlmProvider::stream_completion_v2
 // =====================================================================
 
@@ -1230,5 +1631,109 @@ mod tests {
         assert!(outcome.context.messages[1]
             .content
             .contains("[Compacted PM Context Summary]"));
+    }
+
+    #[test]
+    fn token_budget_cross_session_hub_and_structured_context_work_end_to_end() {
+        // 1. Token budget & tier downgrade
+        let policy = TokenBudgetPolicy::default();
+        let low_usage = TokenAccounting {
+            input_tokens: 20_000,
+            cached_input_tokens: 12_000,
+            output_tokens: 4_000,
+            estimated_usd: 0.4,
+        };
+        assert!(low_usage.within_budget(&policy));
+        assert_eq!(low_usage.recommend_tier(&policy, true), ModelTier::Reasoning);
+
+        let high_usage = TokenAccounting {
+            input_tokens: 175_000,
+            cached_input_tokens: 50_000,
+            output_tokens: 10_000,
+            estimated_usd: 4.0,
+        };
+        assert_eq!(high_usage.recommend_tier(&policy, true), ModelTier::Fast);
+
+        // 2. Tool output deduplication & head/tail distillation
+        let mut ctx = InternalContext::new();
+        let big = format!("START_LINE\n{}\nEND_ERR_LINE", "a".repeat(500));
+        ctx.messages.push(InternalMessage {
+            id: Uuid::new_v4(),
+            role: InternalRole::Tool,
+            content: big.clone(),
+            tool: Some("cargo_test".to_string()),
+            seq: 1,
+        });
+        ctx.messages.push(InternalMessage {
+            id: Uuid::new_v4(),
+            role: InternalRole::Tool,
+            content: big,
+            tool: Some("cargo_test".to_string()),
+            seq: 2,
+        });
+        let optimized = deduplicate_tool_outputs(&mut ctx, 120);
+        assert_eq!(optimized, 2);
+        assert!(ctx.messages[0].content.contains("START_LINE"));
+        assert!(ctx.messages[0].content.contains("END_ERR_LINE"));
+        assert!(ctx.messages[1].content.contains("deduplicated"));
+
+        // 3. CrossSessionHub tenant isolation + messaging
+        let hub = CrossSessionHub::new();
+        let tenant_a = Uuid::new_v4();
+        let tenant_b = Uuid::new_v4();
+        let s1 = Uuid::new_v4();
+        let s2 = Uuid::new_v4();
+        hub.publish_fact(
+            tenant_a,
+            s1,
+            "PM-L0",
+            "auth",
+            "Feishu OIDC uses RS256 bridge",
+            vec!["feishu".to_string(), "jwt".to_string()],
+        );
+        hub.publish_fact(
+            tenant_b,
+            Uuid::new_v4(),
+            "Other",
+            "auth",
+            "Secret tenant B fact",
+            vec!["feishu".to_string()],
+        );
+        let facts_a = hub.query_facts(tenant_a, "feishu", 5);
+        assert_eq!(facts_a.len(), 1);
+        assert!(facts_a[0].summary.contains("RS256"));
+
+        hub.send_message(tenant_a, s1, s2, "handoff", "Please verify PR #42");
+        let inbox_s2 = hub.drain_inbox(tenant_a, s2);
+        assert_eq!(inbox_s2.len(), 1);
+        assert!(hub.drain_inbox(tenant_a, s2).is_empty());
+
+        // 4. Structured context recognition bundle (static prefix first)
+        let bundle = ContextRecognitionBundle {
+            persona: Some(AgentPersonaPrompt {
+                role_title: "PM Coordinator".to_string(),
+                persona: "Coordinates worktrees and subagents".to_string(),
+                standing_instructions: "Always preserve WBS and verify tests.".to_string(),
+                rules: vec!["No unapproved delete".to_string()],
+                output_style: "Concise Chinese".to_string(),
+                forbidden_actions: vec!["rm -rf".to_string()],
+            }),
+            project_contract: Some("WBS Phase N5".to_string()),
+            active_todos: vec![crate::AgentTodoItem {
+                id: "todo-1".to_string(),
+                title: "Verify Vercel deploy".to_string(),
+                status: crate::AgentTodoStatus::InProgress,
+                owner: Some("PM-L0".to_string()),
+                checkpoint_note: Some("resume after reconnect".to_string()),
+            }],
+            cross_session_facts: facts_a,
+            file_index: vec!["crates/domain-agent/src/loop_boundary.rs".to_string()],
+        };
+        let rendered = render_structured_context(&bundle);
+        let persona_pos = rendered.find("<agent_persona>").unwrap();
+        let contract_pos = rendered.find("<project_contract>").unwrap();
+        let todo_pos = rendered.find("<active_todos>").unwrap();
+        let facts_pos = rendered.find("<cross_session_facts>").unwrap();
+        assert!(persona_pos < contract_pos && contract_pos < todo_pos && todo_pos < facts_pos);
     }
 }

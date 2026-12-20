@@ -26,6 +26,86 @@ import type { AgentSession } from "@/types/ids";
 
 export type HarnessRolePreset = "pm_coordinator" | "swarm_worker" | "conservative";
 export type DeletePolicyMode = "deny" | "require_approval" | "scoped_allow";
+export type ModelTieringMode = "auto" | "cost_saver" | "max_quality";
+
+/** Multica 风格 Agent 专属提示词（每个 Agent 在设置页独立维护） */
+export interface AgentExclusivePrompt {
+  /** 角色头衔 (e.g. "项目管理总控 PM-L0" / "后端执行子代理") */
+  roleTitle: string;
+  /** 常驻工作指令 (Standing Instructions) */
+  standingInstructions: string;
+  /** 工程与协作规范 (每行一条) */
+  workingRules: string;
+  /** 回复与汇报风格 */
+  outputStyle: string;
+  /** 明确禁止项 (每行一条) */
+  forbiddenActions: string;
+}
+
+/** Token 消耗预算与上下文识别优化配置 */
+export interface AgentTokenEconomy {
+  /** 单会话最大 Token 预算 (默认 200000) */
+  maxSessionTokens: number;
+  /** 单轮最大输出 Token (默认 8192) */
+  maxTurnOutputTokens: number;
+  /** 单日费用上限 USD (默认 10) */
+  dailyUsdBudget: number;
+  /** 模型分级路由策略 (auto 按预算自动升降档 / cost_saver 优先轻量 / max_quality 优先深度推理) */
+  modelTiering: ModelTieringMode;
+  /** 启用 Prompt Cache 静态前缀排序 (System/Persona/Contract 置顶提高缓存命中率) */
+  enablePromptCachePrefix: boolean;
+  /** 启用重复工具输出去重与头尾蒸馏 */
+  enableToolOutputDedup: boolean;
+  /** 启用跨会话事实自动检索注入 */
+  enableCrossSessionRetrieval: boolean;
+}
+
+export const DEFAULT_EXCLUSIVE_PROMPT: AgentExclusivePrompt = {
+  roleTitle: "项目管理总控 (PM Coordinator)",
+  standingInstructions:
+    "负责任务拆解、WBS 推进、Subagent/蜂群派发与验收；断线重连或任务重开时优先恢复未完成 Todo。",
+  workingRules: "变更必须限定在任务范围\n保留用户数据与无关文件\n完成改动前必须跑通关键单测",
+  outputStyle: "简洁中文结论 + 可点击文件链接 + 明确下一步风险提示",
+  forbiddenActions: "未经审批执行删除或 rm -rf / git reset --hard\n泄露环境变量或密钥明文",
+};
+
+export const DEFAULT_TOKEN_ECONOMY: AgentTokenEconomy = {
+  maxSessionTokens: 200_000,
+  maxTurnOutputTokens: 8_192,
+  dailyUsdBudget: 10,
+  modelTiering: "auto",
+  enablePromptCachePrefix: true,
+  enableToolOutputDedup: true,
+  enableCrossSessionRetrieval: true,
+};
+
+/** 将 Multica 风格专属提示词编译为结构化 `<agent_persona>` 块（提升大模型上下文识别度 & Prompt Cache 命中率） */
+export function compileExclusivePrompt(prompt: AgentExclusivePrompt): string {
+  const lines: string[] = ["<agent_persona>"];
+  if (prompt.roleTitle.trim()) lines.push(`Role: ${prompt.roleTitle.trim()}`);
+  if (prompt.standingInstructions.trim()) {
+    lines.push(`Standing Instructions:\n${prompt.standingInstructions.trim()}`);
+  }
+  const rules = prompt.workingRules
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (rules.length > 0) {
+    lines.push("Rules:");
+    for (const r of rules) lines.push(`- ${r}`);
+  }
+  if (prompt.outputStyle.trim()) lines.push(`Output Style: ${prompt.outputStyle.trim()}`);
+  const forbidden = prompt.forbiddenActions
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (forbidden.length > 0) {
+    lines.push("Forbidden Actions:");
+    for (const f of forbidden) lines.push(`- ${f}`);
+  }
+  lines.push("</agent_persona>");
+  return lines.join("\n");
+}
 
 /** Agent 设置 (每个 agent 1 份, 跟 store 同步) */
 export interface AgentSettings {
@@ -56,6 +136,10 @@ export interface AgentSettings {
   keepRecentMessages?: number;
   /** 删除权限策略 (deny / require_approval / scoped_allow) */
   deletePolicy?: DeletePolicyMode;
+  /** Multica 风格 Agent 专属提示词 */
+  exclusivePrompt?: AgentExclusivePrompt;
+  /** Token 消耗与上下文识别优化 */
+  tokenEconomy?: AgentTokenEconomy;
   /** last update ISO 8601 */
   updatedAt: string;
 }
@@ -157,6 +241,8 @@ export function createInitialAgentSettings(agent: AgentSession): AgentSettings {
     autoCompactThresholdPct: 75,
     keepRecentMessages: 10,
     deletePolicy: "require_approval",
+    exclusivePrompt: { ...DEFAULT_EXCLUSIVE_PROMPT },
+    tokenEconomy: { ...DEFAULT_TOKEN_ECONOMY },
     updatedAt: now,
   };
 }
@@ -179,6 +265,14 @@ export function validateSettings(s: AgentSettings): { ok: boolean; errors: strin
     (s.autoCompactThresholdPct < 30 || s.autoCompactThresholdPct > 95)
   ) {
     errors.push(`autoCompactThresholdPct out of range (30..95), got ${s.autoCompactThresholdPct}`);
+  }
+  if (s.tokenEconomy) {
+    if (s.tokenEconomy.maxSessionTokens < 4_000 || s.tokenEconomy.maxSessionTokens > 2_000_000) {
+      errors.push(`maxSessionTokens out of range (4000..2000000), got ${s.tokenEconomy.maxSessionTokens}`);
+    }
+    if (s.tokenEconomy.dailyUsdBudget <= 0 || s.tokenEconomy.dailyUsdBudget > 1_000) {
+      errors.push(`dailyUsdBudget out of range (0..1000], got ${s.tokenEconomy.dailyUsdBudget}`);
+    }
   }
   return { ok: errors.length === 0, errors };
 }

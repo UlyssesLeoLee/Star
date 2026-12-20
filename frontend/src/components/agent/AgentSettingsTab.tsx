@@ -34,13 +34,19 @@ import {
   validateSettings,
   modelOptionsFor,
   HARNESS_PRESETS,
+  DEFAULT_EXCLUSIVE_PROMPT,
+  DEFAULT_TOKEN_ECONOMY,
+  compileExclusivePrompt,
   type AgentSettings,
+  type AgentExclusivePrompt,
+  type AgentTokenEconomy,
   type DeletePolicyMode,
   type HarnessRolePreset,
+  type ModelTieringMode,
 } from "@/lib/agent/settings";
 import { StatusPill } from "@/components/StatusPill";
 import { agentKindDisplayLabel } from "@/lib/agent/types";
-import { Check, Key, Cpu, Zap, FileText, Globe, Power, Save, AlertCircle, Bot, ShieldAlert, Layers } from "lucide-react";
+import { Check, Key, Cpu, Zap, FileText, Globe, Power, Save, AlertCircle, Bot, ShieldAlert, Layers, Sparkles, Coins } from "lucide-react";
 
 interface AgentSettingsTabProps {
   /** 初始选中 agent id (默认第一个) */
@@ -394,6 +400,203 @@ export function AgentSettingsTab({ initialAgentId = null }: AgentSettingsTabProp
                   </select>
                 </FieldRow>
               </div>
+
+              {/* Multica 风格 Agent 专属提示词 */}
+              {(() => {
+                const ep: AgentExclusivePrompt = settings.exclusivePrompt ?? DEFAULT_EXCLUSIVE_PROMPT;
+                const updateEp = (patch: Partial<AgentExclusivePrompt>) =>
+                  updateAgentSetting(selected.id, "exclusivePrompt", { ...ep, ...patch });
+                return (
+                  <div
+                    data-testid="agent-settings-exclusive-prompt"
+                    className="rounded-lg border border-line bg-bg-soft/40 p-3 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-ink font-mono font-semibold">
+                        <Sparkles size={12} className="text-accent" />
+                        <span>Agent 专属提示词（Multica 风格 · 每 Agent 独立）</span>
+                      </div>
+                      <span className="text-[9px] text-ink-mute font-mono">
+                        编译为 &lt;agent_persona&gt; 静态前缀
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <FieldRow
+                        icon={<Bot size={11} />}
+                        label="角色头衔 (Role Title)"
+                        testId="agent-settings-field-roletitle"
+                      >
+                        <input
+                          data-testid="agent-settings-input-roletitle"
+                          type="text"
+                          value={ep.roleTitle}
+                          onChange={(e) => updateEp({ roleTitle: e.target.value })}
+                          className="input text-xs w-full"
+                        />
+                      </FieldRow>
+                      <FieldRow
+                        icon={<FileText size={11} />}
+                        label="回复与汇报风格"
+                        testId="agent-settings-field-outputstyle"
+                      >
+                        <input
+                          data-testid="agent-settings-input-outputstyle"
+                          type="text"
+                          value={ep.outputStyle}
+                          onChange={(e) => updateEp({ outputStyle: e.target.value })}
+                          className="input text-xs w-full"
+                        />
+                      </FieldRow>
+                    </div>
+                    <FieldRow
+                      icon={<FileText size={11} />}
+                      label="常驻指令 (Standing Instructions)"
+                      testId="agent-settings-field-standing"
+                    >
+                      <textarea
+                        data-testid="agent-settings-input-standing"
+                        rows={2}
+                        value={ep.standingInstructions}
+                        onChange={(e) => updateEp({ standingInstructions: e.target.value })}
+                        className="input text-xs w-full resize-none"
+                      />
+                    </FieldRow>
+                    <div className="grid grid-cols-2 gap-2">
+                      <FieldRow
+                        icon={<Check size={11} />}
+                        label="协作与工程守则 (每行一条)"
+                        testId="agent-settings-field-rules"
+                      >
+                        <textarea
+                          data-testid="agent-settings-input-rules"
+                          rows={3}
+                          value={ep.workingRules}
+                          onChange={(e) => updateEp({ workingRules: e.target.value })}
+                          className="input text-xs w-full resize-none"
+                        />
+                      </FieldRow>
+                      <FieldRow
+                        icon={<ShieldAlert size={11} />}
+                        label="明确禁止项 (每行一条)"
+                        testId="agent-settings-field-forbidden"
+                      >
+                        <textarea
+                          data-testid="agent-settings-input-forbidden"
+                          rows={3}
+                          value={ep.forbiddenActions}
+                          onChange={(e) => updateEp({ forbiddenActions: e.target.value })}
+                          className="input text-xs w-full resize-none"
+                        />
+                      </FieldRow>
+                    </div>
+                    <details className="rounded border border-line/60 bg-bg-card px-2.5 py-1.5 text-[10px]">
+                      <summary className="cursor-pointer font-mono text-ink-mute hover:text-ink">
+                        预览编译后的 &lt;agent_persona&gt; 结构化上下文块
+                      </summary>
+                      <pre
+                        data-testid="agent-settings-compiled-prompt"
+                        className="mt-1.5 whitespace-pre-wrap break-words font-mono text-[10px] text-ink-dim"
+                      >
+                        {compileExclusivePrompt(ep)}
+                      </pre>
+                    </details>
+                  </div>
+                );
+              })()}
+
+              {/* Token 消耗合理设计与上下文识别优化 */}
+              {(() => {
+                const te: AgentTokenEconomy = settings.tokenEconomy ?? DEFAULT_TOKEN_ECONOMY;
+                const updateTe = (patch: Partial<AgentTokenEconomy>) =>
+                  updateAgentSetting(selected.id, "tokenEconomy", { ...te, ...patch });
+                return (
+                  <div
+                    data-testid="agent-settings-token-economy"
+                    className="rounded-lg border border-line bg-bg-soft/40 p-3 space-y-2.5"
+                  >
+                    <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-ink font-mono font-semibold">
+                      <Coins size={12} className="text-accent" />
+                      <span>Token 消耗预算与上下文识别优化</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <FieldRow
+                        icon={<Coins size={11} />}
+                        label="单会话 Token 上限"
+                        testId="agent-settings-field-session-tokens"
+                      >
+                        <input
+                          data-testid="agent-settings-input-session-tokens"
+                          type="number"
+                          min={4000}
+                          max={2000000}
+                          step={4000}
+                          value={te.maxSessionTokens}
+                          onChange={(e) => updateTe({ maxSessionTokens: Number(e.target.value) })}
+                          className="input text-xs font-mono w-full"
+                        />
+                      </FieldRow>
+                      <FieldRow
+                        icon={<Coins size={11} />}
+                        label="单日费用上限 (USD)"
+                        testId="agent-settings-field-daily-usd"
+                      >
+                        <input
+                          data-testid="agent-settings-input-daily-usd"
+                          type="number"
+                          min={1}
+                          max={1000}
+                          step={1}
+                          value={te.dailyUsdBudget}
+                          onChange={(e) => updateTe({ dailyUsdBudget: Number(e.target.value) })}
+                          className="input text-xs font-mono w-full"
+                        />
+                      </FieldRow>
+                      <FieldRow
+                        icon={<Cpu size={11} />}
+                        label="模型分级路由"
+                        testId="agent-settings-field-tiering"
+                      >
+                        <select
+                          data-testid="agent-settings-input-tiering"
+                          value={te.modelTiering}
+                          onChange={(e) => updateTe({ modelTiering: e.target.value as ModelTieringMode })}
+                          className="input text-xs font-mono w-full"
+                        >
+                          <option value="auto">Auto（按预算自动升降档）</option>
+                          <option value="cost_saver">Cost Saver（优先省 Token）</option>
+                          <option value="max_quality">Max Quality（优先强推理）</option>
+                        </select>
+                      </FieldRow>
+                    </div>
+                    <div className="flex flex-wrap gap-3 pt-0.5 text-[11px] text-ink-dim">
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={te.enablePromptCachePrefix}
+                          onChange={(e) => updateTe({ enablePromptCachePrefix: e.target.checked })}
+                        />
+                        <span>Prompt Cache 静态前缀排序</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={te.enableToolOutputDedup}
+                          onChange={(e) => updateTe({ enableToolOutputDedup: e.target.checked })}
+                        />
+                        <span>工具输出去重与头尾蒸馏</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={te.enableCrossSessionRetrieval}
+                          onChange={(e) => updateTe({ enableCrossSessionRetrieval: e.target.checked })}
+                        />
+                        <span>跨会话事实自动注入</span>
+                      </label>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* 校验提示 */}
               {!validation.ok && (

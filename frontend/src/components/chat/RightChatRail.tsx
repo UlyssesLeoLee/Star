@@ -18,7 +18,7 @@ MERGE (self)-[:IMPORTS]->(panel)
 // =====================================================================
 
 import { useEffect, useState } from "react";
-import { MessageSquare, PanelRightClose, PanelRightOpen, Braces, MessagesSquare } from "lucide-react";
+import { MessageSquare, PanelRightClose, PanelRightOpen, Braces, MessagesSquare, RefreshCw, ListTodo, Share2 } from "lucide-react";
 import { clsx } from "clsx";
 import { SideChatPanel } from "./SideChatPanel";
 import { useChatStore, CHAT_MODELS, type ChatEffort } from "@/lib/chat/chatStore";
@@ -34,11 +34,24 @@ export function RightChatRail() {
   const setChatScope = useChatStore((s) => s.setChatScope);
   const activeTopicId = useChatStore((s) => s.activeTopicId);
   const compressContext = useChatStore((s) => s.compressContext);
+  const todosByTopic = useChatStore((s) => s.todosByTopic);
+  const sharedFacts = useChatStore((s) => s.sharedFacts);
+  const addTodo = useChatStore((s) => s.addTodo);
+  const toggleTodoStatus = useChatStore((s) => s.toggleTodoStatus);
+  const reopenOrReconnectTopic = useChatStore((s) => s.reopenOrReconnectTopic);
+  const publishSharedFact = useChatStore((s) => s.publishSharedFact);
+  const pullSharedFactIntoTopic = useChatStore((s) => s.pullSharedFactIntoTopic);
   const [ctxOpen, setCtxOpen] = useState(false);
   const [dmOpen, setDmOpen] = useState(false);
+  const [todoHubOpen, setTodoHubOpen] = useState(false);
+  const [newTodoText, setNewTodoText] = useState("");
+  const [newFactText, setNewFactText] = useState("");
   const [lastCompactSummary, setLastCompactSummary] = useState<string | null>(null);
+  const [reconnectNotice, setReconnectNotice] = useState<string | null>(null);
 
   const activeTopic = topics.find((tp) => tp.id === activeTopicId) ?? null;
+  const activeTodos = activeTopic ? (todosByTopic[activeTopic.id] ?? []) : [];
+  const pendingTodoCount = activeTodos.filter((t) => t.status !== "done").length;
   const activeTopicMessages = (activeTopic?.messages ?? []).map((msg) => ({
     id: msg.id,
     role: msg.authorKind,
@@ -255,6 +268,132 @@ const [open, setOpen] = useState(false);
       {/* 用户间即时通信 (IM1.0 对齐 — DM/群聊) */}
       {open && (
         <div className="shrink-0 border-b border-line bg-bg-card">
+          <button
+            type="button"
+            data-testid="chat-rail-todo-hub-toggle"
+            onClick={() => setTodoHubOpen((v) => !v)}
+            className="cel-btn-3d flex w-full items-center gap-1.5 px-2.5 py-1.5 text-[9px] font-semibold text-ink-dim hover:text-accent border-b border-line/60"
+          >
+            <ListTodo size={11} />
+            Todo / 重连重开 · 跨会话同步
+            <span className="ml-auto font-mono text-[8px] text-ink-mute">
+              待办:{pendingTodoCount} · 事实:{sharedFacts.length}
+            </span>
+          </button>
+          {todoHubOpen && (
+            <div
+              data-testid="chat-rail-todo-hub"
+              className="border-b border-line bg-bg-soft/40 p-2 space-y-2 text-[10px]"
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-mono text-[9px] text-ink-mute">
+                  当前话题 Todo ({pendingTodoCount}/{activeTodos.length})
+                </span>
+                <button
+                  type="button"
+                  data-testid="chat-rail-reconnect-btn"
+                  disabled={!activeTopic}
+                  onClick={() => {
+                    if (!activeTopic) return;
+                    const res = reopenOrReconnectTopic(activeTopic.id, "user_reopen");
+                    setReconnectNotice(`已重连/重开 #${res.reconnectCount}（保留 ${res.pendingTodos} 条待办）`);
+                  }}
+                  className="inline-flex items-center gap-1 rounded border border-accent/50 bg-accent/10 px-1.5 py-0.5 text-[9px] font-semibold text-accent hover:bg-accent/20 disabled:opacity-40"
+                >
+                  <RefreshCw size={9} /> 重连 / 重开任务
+                </button>
+              </div>
+              {reconnectNotice && (
+                <p className="text-[9px] text-ok" data-testid="chat-rail-reconnect-notice">
+                  {reconnectNotice}
+                </p>
+              )}
+              <div className="flex gap-1">
+                <input
+                  type="text"
+                  value={newTodoText}
+                  onChange={(e) => setNewTodoText(e.target.value)}
+                  placeholder="添加任务 Todo（断线重连自动保留）"
+                  className="input h-6 flex-1 px-1.5 text-[10px]"
+                />
+                <button
+                  type="button"
+                  disabled={!activeTopic || !newTodoText.trim()}
+                  onClick={() => {
+                    if (!activeTopic || !newTodoText.trim()) return;
+                    addTodo(activeTopic.id, newTodoText);
+                    setNewTodoText("");
+                  }}
+                  className="rounded border border-line bg-bg-card px-2 text-[9px] hover:border-accent disabled:opacity-40"
+                >
+                  +Todo
+                </button>
+              </div>
+              {activeTodos.length > 0 && (
+                <ul className="max-h-24 space-y-1 overflow-y-auto">
+                  {activeTodos.map((item) => (
+                    <li key={item.id} className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => activeTopic && toggleTodoStatus(activeTopic.id, item.id)}
+                        className="rounded border border-line px-1 py-0.5 font-mono text-[8px] text-ink-mute hover:border-accent"
+                      >
+                        {item.status === "done" ? "✓" : item.status === "in_progress" ? "▶" : "○"}
+                      </button>
+                      <span className={item.status === "done" ? "line-through text-ink-mute truncate" : "text-ink truncate"}>
+                        {item.title}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="border-t border-line/60 pt-1.5 space-y-1">
+                <div className="flex items-center gap-1 font-mono text-[9px] text-ink-mute">
+                  <Share2 size={9} /> 跨会话共享事实 / 信息同步
+                </div>
+                <div className="flex gap-1">
+                  <input
+                    type="text"
+                    value={newFactText}
+                    onChange={(e) => setNewFactText(e.target.value)}
+                    placeholder="发布本会话结论供其他会话 Agent 获取"
+                    className="input h-6 flex-1 px-1.5 text-[10px]"
+                  />
+                  <button
+                    type="button"
+                    disabled={!activeTopic || !newFactText.trim()}
+                    onClick={() => {
+                      if (!activeTopic || !newFactText.trim()) return;
+                      publishSharedFact(activeTopic.id, "PM-L0", newFactText, ["pm"]);
+                      setNewFactText("");
+                    }}
+                    className="rounded border border-line bg-bg-card px-2 text-[9px] hover:border-accent disabled:opacity-40"
+                  >
+                    发布
+                  </button>
+                </div>
+                {sharedFacts.slice(0, 3).map((fact) => (
+                  <div
+                    key={fact.id}
+                    className="flex items-center justify-between gap-1 rounded bg-bg-card px-1.5 py-1 text-[9px]"
+                  >
+                    <span className="truncate text-ink-dim">
+                      [{fact.fromTopicTitle}] {fact.summary}
+                    </span>
+                    {activeTopic && fact.fromTopicId !== activeTopic.id && (
+                      <button
+                        type="button"
+                        onClick={() => pullSharedFactIntoTopic(activeTopic.id, fact.id)}
+                        className="shrink-0 rounded border border-accent/40 px-1 text-[8px] text-accent hover:bg-accent/10"
+                      >
+                        拉入上下文
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <button
             type="button"
             data-testid="chat-rail-dm-toggle"

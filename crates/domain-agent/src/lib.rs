@@ -379,6 +379,109 @@ pub struct AgentSession {
     pub lock_version: u32,
 }
 
+/// Todo 条目状态（随会话重连/重开自动持久化并回灌上下文）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentTodoStatus {
+    /// 待执行
+    Pending,
+    /// 进行中
+    InProgress,
+    /// 已阻塞
+    Blocked,
+    /// 已完成
+    Done,
+}
+
+/// Agent 任务 Todo 条目（用于断线重连 / 任务重开时无损恢复进度）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentTodoItem {
+    /// Todo 唯一标识
+    pub id: String,
+    /// 任务标题
+    pub title: String,
+    /// 当前状态
+    pub status: AgentTodoStatus,
+    /// 负责 Agent / Subagent 名称（可选）
+    pub owner: Option<String>,
+    /// 断点恢复备注（可选）
+    pub checkpoint_note: Option<String>,
+}
+
+/// 会话重连 / 重开原因
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReopenReason {
+    /// 用户主动重开已完成或已中止的任务
+    UserReopen,
+    /// 网络/客户端断开后的自动重连
+    NetworkReconnect,
+    /// 存在未完成 Todo 触发断点续跑
+    TodoResume,
+    /// 崩溃/超时后的检查点恢复
+    CheckpointRecovery,
+}
+
+/// 会话重连/重开检查点快照（供 LLM 上下文识别模块直接回灌）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSessionCheckpoint {
+    /// 关联会话 ID
+    pub session_id: AgentSessionId,
+    /// 重连/重开原因
+    pub reason: ReopenReason,
+    /// 累计重连/重开次数
+    pub reconnect_count: u64,
+    /// 尚未完成的 Todo 列表
+    pub pending_todos: Vec<AgentTodoItem>,
+    /// 生成检查点时的时间
+    pub captured_at: DateTime<Utc>,
+}
+
+impl AgentSession {
+    /// 重连或重开已处于终态（或异常中断）的 AgentSession，保留所有未完成 Todo 并返回恢复检查点。
+    ///
+    /// - 仅允许从终态 (`Completed` / `Failed` / `Aborted` / `Crashed` / `Timeout`) 重开回 `Starting`；
+    /// - 自动递增 `lock_version` 与 `token_usage["reconnect_count"]`，清空 `ended_at`；
+    /// - 返回包含所有未完成 Todo 的 [`AgentSessionCheckpoint`]，可直接注入下一轮上下文。
+    pub fn reopen_for_reconnect(
+        &mut self,
+        reason: ReopenReason,
+        todos: &[AgentTodoItem],
+    ) -> Result<AgentSessionCheckpoint, AgentError> {
+        if !self.status.is_terminal() {
+            return Err(AgentError::InvalidTransition {
+                from: self.status.as_str().to_string(),
+                to: AgentSessionStatus::Starting.as_str().to_string(),
+            });
+        }
+        let now = Utc::now();
+        self.status = AgentSessionStatus::Starting;
+        self.ended_at = None;
+        self.updated_at = now;
+        self.lock_version = self.lock_version.saturating_add(1);
+        let reconnect_count = {
+            let entry = self
+                .token_usage
+                .entry("reconnect_count".to_string())
+                .or_insert(0);
+            *entry = entry.saturating_add(1);
+            *entry
+        };
+        let pending_todos: Vec<AgentTodoItem> = todos
+            .iter()
+            .filter(|t| t.status != AgentTodoStatus::Done)
+            .cloned()
+            .collect();
+        Ok(AgentSessionCheckpoint {
+            session_id: self.id,
+            reason,
+            reconnect_count,
+            pending_todos,
+            captured_at: now,
+        })
+    }
+}
+
 /// AgentPolicy(§4.2.5,§24.3,12 强制点 + SRS-PI-BORROW-001 §4 FR-25 + ULYS-181 PI-5)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentPolicy {

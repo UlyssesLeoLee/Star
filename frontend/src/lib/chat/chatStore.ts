@@ -58,6 +58,43 @@ export interface ChatTopic {
   /** IM1.0 对齐: 会话成员与角色 */
   members: ChatTopicMember[];
   messages: ChatMessage[];
+  /** 会话重连/重开累计次数 */
+  reconnectCount?: number;
+  /** 最近一次断点恢复时间戳 */
+  lastReconnectedAt?: string;
+  createdAt: string;
+}
+
+/** 任务 Todo 条目（断线重连 / 任务重开时自动保留并回灌 LLM 上下文） */
+export interface TaskTodoItem {
+  id: string;
+  topicId: string;
+  title: string;
+  status: "pending" | "in_progress" | "blocked" | "done";
+  owner?: string;
+  checkpointNote?: string;
+  updatedAt: string;
+}
+
+/** 跨会话共享事实（供其他会话 Agent 检索与拉取） */
+export interface SharedSessionFact {
+  id: string;
+  fromTopicId: string;
+  fromTopicTitle: string;
+  author: string;
+  summary: string;
+  tags: string[];
+  createdAt: string;
+}
+
+/** 跨会话 Agent 交流消息 */
+export interface CrossSessionExchangeMessage {
+  id: string;
+  fromTopicId: string;
+  toTopicId: string;
+  fromAgent: string;
+  kind: "query" | "handoff" | "fact_reply";
+  text: string;
   createdAt: string;
 }
 
@@ -117,6 +154,12 @@ interface ChatState {
   globalAuthTargetId: string | null;
   /** 聊天 agent 设置 (persist) */
   agentSettings: ChatAgentSettings;
+  /** 按 topicId 维护的 Todo 列表（随任务重连/重开自动恢复） */
+  todosByTopic: Record<string, TaskTodoItem[]>;
+  /** 跨会话共享事实库 */
+  sharedFacts: SharedSessionFact[];
+  /** 跨会话 Agent 交流记录 */
+  crossSessionMessages: CrossSessionExchangeMessage[];
 
   /** 点击任务卡 → 打开/创建该任务卡的聊天话题 (幂等) */
   openTopicForTask: (workItemId: string, taskTitle: string) => string;
@@ -143,6 +186,28 @@ interface ChatState {
       topicId: string,
       keepLast?: number,
     ) => { beforeCount: number; afterCount: number; foldedCount: number; savedTokens: number };
+    /** Todo 管理：新增 / 切换状态 / 删除 */
+    addTodo: (topicId: string, title: string, owner?: string, checkpointNote?: string) => string;
+    toggleTodoStatus: (topicId: string, todoId: string) => void;
+    removeTodo: (topicId: string, todoId: string) => void;
+    /** 任务/会话重连或重开：保留所有未完成 Todo 并向话题注入结构化恢复检查点 */
+    reopenOrReconnectTopic: (
+      topicId: string,
+      reason?: "user_reopen" | "network_reconnect" | "todo_resume",
+    ) => { reconnectCount: number; pendingTodos: number };
+    /** 跨会话发布共享事实 */
+    publishSharedFact: (topicId: string, author: string, summary: string, tags?: string[]) => string;
+    /** 跨会话关键词检索事实 */
+    querySharedFacts: (keyword?: string, excludeTopicId?: string) => SharedSessionFact[];
+    /** 跨会话发送 Agent 消息并可选择将目标事实拉入当前会话上下文 */
+    sendCrossSessionMessage: (
+      fromTopicId: string,
+      toTopicId: string,
+      fromAgent: string,
+      kind: CrossSessionExchangeMessage["kind"],
+      text: string,
+    ) => string;
+    pullSharedFactIntoTopic: (targetTopicId: string, factId: string) => boolean;
   }
 
 const nowIso = () => new Date().toISOString();
@@ -169,6 +234,9 @@ export const useChatStore = create<ChatState>()(
       chatScope: "WORKTREE",
       globalAuthTargetId: null,
       agentSettings: DEFAULT_AGENT_SETTINGS,
+      todosByTopic: {},
+      sharedFacts: [],
+      crossSessionMessages: [],
 
       openTopicForTask: (workItemId, taskTitle) => {
         const existing = get().topics.find(
@@ -385,6 +453,185 @@ export const useChatStore = create<ChatState>()(
         };
       },
 
+      addTodo: (topicId, title, owner, checkpointNote) => {
+        const trimmed = title.trim();
+        if (!trimmed) return "";
+        const id = uid("todo");
+        const item: TaskTodoItem = {
+          id,
+          topicId,
+          title: trimmed,
+          status: "pending",
+          owner,
+          checkpointNote,
+          updatedAt: nowIso(),
+        };
+        set((s) => ({
+          todosByTopic: {
+            ...s.todosByTopic,
+            [topicId]: [...(s.todosByTopic[topicId] ?? []), item],
+          },
+        }));
+        return id;
+      },
+
+      toggleTodoStatus: (topicId, todoId) =>
+        set((s) => ({
+          todosByTopic: {
+            ...s.todosByTopic,
+            [topicId]: (s.todosByTopic[topicId] ?? []).map((item) => {
+              if (item.id !== todoId) return item;
+              const next: TaskTodoItem["status"] =
+                item.status === "pending"
+                  ? "in_progress"
+                  : item.status === "in_progress"
+                    ? "done"
+                    : "pending";
+              return { ...item, status: next, updatedAt: nowIso() };
+            }),
+          },
+        })),
+
+      removeTodo: (topicId, todoId) =>
+        set((s) => ({
+          todosByTopic: {
+            ...s.todosByTopic,
+            [topicId]: (s.todosByTopic[topicId] ?? []).filter((item) => item.id !== todoId),
+          },
+        })),
+
+      reopenOrReconnectTopic: (topicId, reason = "network_reconnect") => {
+        const state = get();
+        const topic = state.topics.find((t) => t.id === topicId);
+        if (!topic) return { reconnectCount: 0, pendingTodos: 0 };
+        const pending = (state.todosByTopic[topicId] ?? []).filter((t) => t.status !== "done");
+        const nextCount = (topic.reconnectCount ?? 0) + 1;
+        const maxSeq = topic.messages.reduce((m, x) => Math.max(m, x.sequence), 0);
+        const todoBlock =
+          pending.length > 0
+            ? pending.map((t) => `- [${t.status}] ${t.title}`).join("\n")
+            : "- （暂无未完成 Todo，已恢复最近上下文）";
+        const checkpointMsg: ChatMessage = {
+          id: uid("msg-reconnect"),
+          author: "Session Reconnect",
+          authorKind: "system",
+          text: `<active_todos>\n[Session Reconnected / Reopened #${nextCount} · reason=${reason}]\n未完成 Todo (${pending.length}):\n${todoBlock}\n</active_todos>`,
+          at: nowIso(),
+          sequence: maxSeq + 1,
+          state: "read",
+        };
+        set((s) => ({
+          activeTopicId: topicId,
+          topics: s.topics.map((t) =>
+            t.id === topicId
+              ? {
+                  ...t,
+                  reconnectCount: nextCount,
+                  lastReconnectedAt: nowIso(),
+                  messages: [...t.messages, checkpointMsg],
+                }
+              : t,
+          ),
+        }));
+        return { reconnectCount: nextCount, pendingTodos: pending.length };
+      },
+
+      publishSharedFact: (topicId, author, summary, tags = []) => {
+        const trimmed = summary.trim();
+        if (!trimmed) return "";
+        const topic = get().topics.find((t) => t.id === topicId);
+        const id = uid("fact");
+        const fact: SharedSessionFact = {
+          id,
+          fromTopicId: topicId,
+          fromTopicTitle: topic?.title ?? topicId,
+          author,
+          summary: trimmed,
+          tags,
+          createdAt: nowIso(),
+        };
+        set((s) => ({ sharedFacts: [fact, ...s.sharedFacts].slice(0, 100) }));
+        return id;
+      },
+
+      querySharedFacts: (keyword = "", excludeTopicId) => {
+        const q = keyword.trim().toLowerCase();
+        return get().sharedFacts.filter((f) => {
+          if (excludeTopicId && f.fromTopicId === excludeTopicId) return false;
+          if (!q) return true;
+          return (
+            f.summary.toLowerCase().includes(q) ||
+            f.fromTopicTitle.toLowerCase().includes(q) ||
+            f.tags.some((tag) => tag.toLowerCase().includes(q))
+          );
+        });
+      },
+
+      sendCrossSessionMessage: (fromTopicId, toTopicId, fromAgent, kind, text) => {
+        const trimmed = text.trim();
+        if (!trimmed) return "";
+        const id = uid("xmsg");
+        const entry: CrossSessionExchangeMessage = {
+          id,
+          fromTopicId,
+          toTopicId,
+          fromAgent,
+          kind,
+          text: trimmed,
+          createdAt: nowIso(),
+        };
+        set((s) => ({
+          crossSessionMessages: [entry, ...s.crossSessionMessages].slice(0, 200),
+          topics: s.topics.map((t) => {
+            if (t.id !== toTopicId) return t;
+            const maxSeq = t.messages.reduce((m, x) => Math.max(m, x.sequence), 0);
+            return {
+              ...t,
+              messages: [
+                ...t.messages,
+                {
+                  id: uid("msg-xrecv"),
+                  author: `${fromAgent} (跨会话)`,
+                  authorKind: "agent",
+                  text: `<cross_session_facts>\n[${kind} from ${fromTopicId}] ${trimmed}\n</cross_session_facts>`,
+                  at: nowIso(),
+                  sequence: maxSeq + 1,
+                  state: "delivered",
+                },
+              ],
+            };
+          }),
+        }));
+        return id;
+      },
+
+      pullSharedFactIntoTopic: (targetTopicId, factId) => {
+        const fact = get().sharedFacts.find((f) => f.id === factId);
+        if (!fact) return false;
+        set((s) => ({
+          topics: s.topics.map((t) => {
+            if (t.id !== targetTopicId) return t;
+            const maxSeq = t.messages.reduce((m, x) => Math.max(m, x.sequence), 0);
+            return {
+              ...t,
+              messages: [
+                ...t.messages,
+                {
+                  id: uid("msg-xfact"),
+                  author: "Cross-Session Context",
+                  authorKind: "system",
+                  text: `<cross_session_facts>\n[来源: ${fact.fromTopicTitle} · ${fact.author}] ${fact.summary}\n</cross_session_facts>`,
+                  at: nowIso(),
+                  sequence: maxSeq + 1,
+                  state: "read",
+                },
+              ],
+            };
+          }),
+        }));
+        return true;
+      },
+
     }),
     {
       name: "star-chat-store:v1",
@@ -401,6 +648,9 @@ export const useChatStore = create<ChatState>()(
         chatScope: s.chatScope,
         globalAuthTargetId: s.globalAuthTargetId,
         agentSettings: s.agentSettings,
+        todosByTopic: s.todosByTopic,
+        sharedFacts: s.sharedFacts,
+        crossSessionMessages: s.crossSessionMessages,
       }),
     },
   ),
