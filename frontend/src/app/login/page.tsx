@@ -79,10 +79,64 @@ export default function LoginPage() {
       setExpiredNotice(true);
     }
 
+    // Handle completed OAuth redirect from Doubao (Feishu) / WorkBuddy -> bind Star user session and enter workspace
+    const oauthComplete = params.get("oauth_complete");
+    if (oauthComplete === "doubao" || oauthComplete === "workbuddy") {
+      let cancelled = false;
+      setBusy(true);
+      setError(null);
+      void fetch(`/api/providers/${oauthComplete}/session?exchange=star`, {
+        cache: "no-store",
+        credentials: "include",
+      })
+        .then(async (res) => {
+          if (!res.ok) throw new Error(`HTTP_${res.status}`);
+          return (await res.json()) as {
+            session?: { connected?: boolean };
+            star_access_token?: string;
+          };
+        })
+        .then((data) => {
+          if (cancelled) return;
+          if (!data.session?.connected || !data.star_access_token) {
+            setBusy(false);
+            setError("第三方 OAuth 回调未建立有效会话，请重试。");
+            return;
+          }
+          const bound = setSessionToken(data.star_access_token, {
+            autoLogin: autoLoginRef.current,
+            retentionDays: retentionDaysRef.current,
+          });
+          if (!bound) {
+            clearSession();
+            setBusy(false);
+            setError("Star 会话绑定失败，请重试。");
+            return;
+          }
+          router.replace(resolvedNext);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setBusy(false);
+            setError("完成第三方 OAuth 登录时发生网络错误，请重试。");
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     // If user already has a valid session on the active backend within retention, enter workspace directly
     const existing = getSession();
     if (existing) {
       let cancelled = false;
+      if (
+        existing.payload.auth_provider === "doubao-work" ||
+        existing.payload.auth_provider === "workbuddy"
+      ) {
+        router.replace(resolvedNext);
+        return;
+      }
       void authApi.me().then((current) => {
         if (!cancelled && current.body) {
           router.replace(resolvedNext);

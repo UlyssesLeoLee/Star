@@ -265,6 +265,63 @@ function sessionCookieOptions(maxAge: number) {
   };
 }
 
+function deterministicUuidFromSeed(seed: string): string {
+  const bytes = crypto.createHash("sha256").update(seed).digest().subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+export function deriveStarIdentityForProvider(providerId: string, accountId: string): {
+  userId: string;
+  tenantId: string;
+} {
+  const userId = deterministicUuidFromSeed(`star:provider-user:${providerId}:${accountId}`);
+  const tenantId = deterministicUuidFromSeed(`star:provider-personal-tenant:${userId}`);
+  return { userId, tenantId };
+}
+
+export function signStarWebSessionJwt(
+  record: AccountSessionRecord,
+  spec: AccountProviderSpec,
+): string {
+  const { userId, tenantId } = record.ownerUserId
+    ? {
+        userId: record.ownerUserId,
+        tenantId: deterministicUuidFromSeed(`star:provider-personal-tenant:${record.ownerUserId}`),
+      }
+    : deriveStarIdentityForProvider(spec.providerId, record.accountId);
+  const iat = Math.floor(Date.now() / 1000);
+  const exp = Math.max(iat + 300, Math.floor(record.expiresAt / 1000));
+  const headerB64 = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" }), "utf8").toString(
+    "base64url",
+  );
+  const payloadB64 = Buffer.from(
+    JSON.stringify({
+      sub: userId,
+      iss: "star-web-oauth",
+      aud: "star-web",
+      iat,
+      exp,
+      tenant_id: tenantId,
+      user_id: userId,
+      roles: ["tenant_admin", "user"],
+      scope: "worktree:read worktree:write",
+      email: record.accountName,
+      auth_provider: spec.providerId,
+      platform_operator: false,
+    }),
+    "utf8",
+  ).toString("base64url");
+  const signingInput = `${headerB64}.${payloadB64}`;
+  const sig = crypto
+    .createHmac("sha256", getSigningSecret("STAR"))
+    .update(signingInput)
+    .digest("base64url");
+  return `${signingInput}.${sig}`;
+}
+
 function deriveEncryptionKey(envPrefix: string): Buffer {
   return crypto
     .createHash("sha256")
@@ -633,10 +690,14 @@ export async function handleAccountCallbackGet(
         }
       }
       const ttlMs = (tokenData.expires_in ?? 7 * 24 * 3600) * 1000;
-      const ownerUserId = extractRequestActorId(req) ?? undefined;
+      const finalAccountId =
+        resolvedAccountId || `${spec.idPrefix}${crypto.randomBytes(6).toString("hex")}`;
+      const existingActorId = extractRequestActorId(req);
+      const derived = deriveStarIdentityForProvider(spec.providerId, finalAccountId);
+      const ownerUserId = existingActorId || derived.userId;
       const existing = readAccountSessionFromRequest(req, spec);
       record = {
-        accountId: resolvedAccountId || `${spec.idPrefix}${crypto.randomBytes(6).toString("hex")}`,
+        accountId: finalAccountId,
         accountName: resolvedAccountName || `${spec.displayName}账号`,
         workspaceName: tokenData.workspace_name || spec.defaultWorkspace,
         authMode: "oauth",
@@ -678,17 +739,38 @@ export async function handleAccountCallbackGet(
     };
   }
 
-  const targetUrl = new URL(`/settings?tab=providers&${spec.connectedQueryParam}`, origin);
+  const providerSlug = spec.providerId === "doubao-work" ? "doubao" : spec.providerId === "workbuddy" ? "workbuddy" : "google";
+  const targetUrl = new URL(`/login?oauth_complete=${providerSlug}&next=%2Finbox`, origin);
   const accept = req.headers.get("accept") || "";
+  const starJwt = signStarWebSessionJwt(record, spec);
+  const maxAgeSec = Math.max(60, Math.floor((record.expiresAt - now) / 1000));
   const res = accept.includes("application/json")
-    ? NextResponse.json({ ok: true, redirectTo: targetUrl.toString() })
+    ? NextResponse.json({
+        ok: true,
+        redirectTo: targetUrl.toString(),
+        star_access_token: starJwt,
+      })
     : NextResponse.redirect(targetUrl);
 
   res.cookies.set(
     spec.sessionCookieName,
     encodeAccountSessionCookie(record, spec.envPrefix),
-    sessionCookieOptions(Math.floor((record.expiresAt - now) / 1000)),
+    sessionCookieOptions(maxAgeSec),
   );
+  res.cookies.set("star_session", starJwt, {
+    httpOnly: true,
+    secure: isProduction(),
+    sameSite: "lax",
+    path: "/",
+    maxAge: maxAgeSec,
+  });
+  res.cookies.set("star_auth_exp", String(record.expiresAt), {
+    httpOnly: false,
+    secure: isProduction(),
+    sameSite: "lax",
+    path: "/",
+    maxAge: maxAgeSec,
+  });
   res.cookies.delete(spec.stateCookieName);
   return res;
 }
@@ -698,6 +780,13 @@ export function handleAccountSessionGet(
   spec: AccountProviderSpec,
 ): NextResponse {
   const record = readAccountSessionFromRequest(req, spec);
+  const exchangeStar = req.nextUrl.searchParams.get("exchange") === "star";
+  if (exchangeStar && record) {
+    return NextResponse.json({
+      session: { ...toPublicAccountSession(record), region: spec.region },
+      star_access_token: signStarWebSessionJwt(record, spec),
+    });
+  }
   return NextResponse.json({ session: toPublicAccountSession(record) });
 }
 
