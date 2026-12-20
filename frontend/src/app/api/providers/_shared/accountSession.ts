@@ -336,26 +336,74 @@ function maskApiKey(raw?: string): string | null {
   return `${trimmed.slice(0, 3)}***${trimmed.slice(-3)}`;
 }
 
-function extractRequestActorId(req: NextRequest): string | null {
-  const bearer = req.headers
-    .get("authorization")
-    ?.replace(/^Bearer\s+/i, "")
-    .trim();
-  const cookieToken = req.cookies.get("star_session")?.value?.trim();
-  const rawJwt = bearer || cookieToken;
-  if (!rawJwt) return null;
+function verifyJwtAndExtractActorId(rawJwt: string): string | null {
   const parts = rawJwt.split(".");
   if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, sigB64] = parts;
+  if (!headerB64 || !payloadB64 || !sigB64) return null;
+
   try {
-    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as {
+    const header = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8")) as {
+      alg?: string;
+    };
+    const signingInput = `${headerB64}.${payloadB64}`;
+
+    if (header.alg === "HS256") {
+      const expected = crypto
+        .createHmac("sha256", getSigningSecret("STAR"))
+        .update(signingInput)
+        .digest("base64url");
+      if (!safeEqualString(sigB64, expected)) {
+        return null;
+      }
+    } else if (header.alg === "RS256") {
+      const pubPem = process.env.JWT_PUBLIC_KEY_PEM?.trim();
+      if (!pubPem) {
+        return null;
+      }
+      const sigBuf = Buffer.from(sigB64, "base64url");
+      const valid = crypto.verify(
+        "RSA-SHA256",
+        Buffer.from(signingInput, "utf8"),
+        pubPem,
+        sigBuf,
+      );
+      if (!valid) {
+        return null;
+      }
+    } else {
+      return null;
+    }
+
+    const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as {
       user_id?: string;
       sub?: string;
+      exp?: number;
     };
+    if (typeof payload.exp === "number" && payload.exp * 1000 <= Date.now()) {
+      return null;
+    }
     const id = (payload.user_id || payload.sub || "").trim();
     return id.length > 0 ? id : null;
   } catch {
     return null;
   }
+}
+
+function extractRequestActorId(req: NextRequest): string | null {
+  // Prefer HttpOnly star_session cookie over JS-accessible Authorization header
+  const cookieToken = req.cookies.get("star_session")?.value?.trim();
+  if (cookieToken) {
+    return verifyJwtAndExtractActorId(cookieToken);
+  }
+  const bearer = req.headers
+    .get("authorization")
+    ?.replace(/^Bearer\s+/i, "")
+    .trim();
+  if (bearer) {
+    return verifyJwtAndExtractActorId(bearer);
+  }
+  return null;
 }
 
 export function encodeAccountSessionCookie(
@@ -742,7 +790,44 @@ export async function handleAccountCallbackGet(
   const providerSlug = spec.providerId === "doubao-work" ? "doubao" : spec.providerId === "workbuddy" ? "workbuddy" : "google";
   const targetUrl = new URL(`/login?oauth_complete=${providerSlug}&next=%2Finbox`, origin);
   const accept = req.headers.get("accept") || "";
-  const starJwt = signStarWebSessionJwt(record, spec);
+  // Prefer unified Rust backend RS256 Star JWT when Feishu OAuth & STAR_GOOGLE_AUTH_API_ORIGIN are configured
+  let starJwt: string | null = null;
+  const rustAuthOrigin = process.env.STAR_GOOGLE_AUTH_API_ORIGIN?.trim().replace(/\/+$/, "");
+  if (
+    rustAuthOrigin &&
+    record.authMode === "oauth" &&
+    record.accessToken &&
+    spec.providerId === "doubao-work"
+  ) {
+    try {
+      const rustRes = await fetch(`${rustAuthOrigin}/api/v1/auth/feishu`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ feishu_access_token: record.accessToken }),
+        signal:
+          typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+            ? AbortSignal.timeout(4_000)
+            : undefined,
+      });
+      if (rustRes.ok) {
+        const rustData = (await rustRes.json()) as {
+          access_token?: string;
+          user?: { user_id?: string };
+        };
+        if (rustData.access_token) {
+          starJwt = rustData.access_token;
+          if (rustData.user?.user_id) {
+            record.ownerUserId = rustData.user.user_id;
+          }
+        }
+      }
+    } catch {
+      // Fallback to HS256 web session JWT when Rust auth backend is unreachable
+    }
+  }
+  if (!starJwt) {
+    starJwt = signStarWebSessionJwt(record, spec);
+  }
   const maxAgeSec = Math.max(60, Math.floor((record.expiresAt - now) / 1000));
   const res = accept.includes("application/json")
     ? NextResponse.json({

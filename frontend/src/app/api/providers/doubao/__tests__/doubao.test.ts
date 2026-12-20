@@ -4,6 +4,7 @@ import {
   DOUBAO_WORK_SPEC,
   decodeAccountSessionCookie,
   encodeAccountSessionCookie,
+  signStarWebSessionJwt,
   toPublicAccountSession,
 } from "../../_shared/accountSession";
 
@@ -141,10 +142,20 @@ describe("Doubao Work auth & models API routes", () => {
   });
 
   it("encrypts personal API key with AES-256-GCM and strictly isolates sessions across users", async () => {
-    const jwtFor = (userId: string) => {
-      const payload = Buffer.from(JSON.stringify({ user_id: userId, sub: userId })).toString("base64url");
-      return `hdr.${payload}.sig`;
-    };
+    const jwtFor = (userId: string) =>
+      signStarWebSessionJwt(
+        {
+          accountId: userId,
+          accountName: userId,
+          workspaceName: "test",
+          authMode: "token",
+          ownerUserId: userId,
+          baseUrl: DOUBAO_WORK_SPEC.defaultBaseUrl,
+          issuedAt: Date.now(),
+          expiresAt: Date.now() + 60_000,
+        },
+        DOUBAO_WORK_SPEC,
+      );
     const userAJwt = jwtFor("user-alice-001");
     const userBJwt = jwtFor("user-bob-002");
 

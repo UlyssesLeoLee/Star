@@ -132,6 +132,10 @@ fn google_subject_uuid(issuer: &str, google_sub: &str) -> Uuid {
     deterministic_uuid(&format!("google:{}:{}", issuer, google_sub))
 }
 
+fn feishu_subject_uuid(feishu_sub: &str) -> Uuid {
+    deterministic_uuid(&format!("feishu:https://open.feishu.cn:{feishu_sub}"))
+}
+
 fn google_personal_tenant_id(user_id: Uuid) -> Uuid {
     deterministic_uuid(&format!("star:google:personal:{user_id}"))
 }
@@ -489,6 +493,136 @@ pub async fn login_handler(
         resp.headers_mut().append(header::SET_COOKIE, hv);
     }
     Ok(resp)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FeishuLoginRequest {
+    pub feishu_access_token: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct FeishuUserInfoEnvelope {
+    code: i64,
+    data: Option<FeishuUserInfoData>,
+}
+
+#[derive(Debug, Deserialize)]
+struct FeishuUserInfoData {
+    open_id: Option<String>,
+    union_id: Option<String>,
+    name: Option<String>,
+    en_name: Option<String>,
+    email: Option<String>,
+    enterprise_email: Option<String>,
+}
+
+/// `POST /api/v1/auth/feishu` — verify a Feishu OIDC access_token live against open.feishu.cn,
+/// ensure the actor's PostgreSQL personal tenant membership, and issue a unified RS256 Star JWT.
+pub async fn feishu_login_handler(
+    State(state): State<GoogleAuthState>,
+    req_headers: HeaderMap,
+    Json(req): Json<FeishuLoginRequest>,
+) -> Result<Response, GoogleAuthError> {
+    let token = req.feishu_access_token.trim();
+    if token.is_empty() || token.len() > 8192 {
+        return Err(GoogleAuthError::InvalidRequest);
+    }
+    let user_info_url = std::env::var("FEISHU_USER_INFO_URL")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| "https://open.feishu.cn/open-apis/authen/v1/user_info".to_string());
+    let resp = state
+        .http
+        .get(&user_info_url)
+        .bearer_auth(token)
+        .timeout(Duration::from_secs(8))
+        .send()
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("feishu user_info fetch failed".to_string()))?;
+    if !resp.status().is_success() {
+        return Err(GoogleAuthError::InvalidToken(
+            "feishu token rejected".to_string(),
+        ));
+    }
+    let envelope: FeishuUserInfoEnvelope = resp
+        .json()
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("feishu user_info parse failed".to_string()))?;
+    if envelope.code != 0 {
+        return Err(GoogleAuthError::InvalidToken(
+            "feishu user_info error".to_string(),
+        ));
+    }
+    let profile = envelope
+        .data
+        .ok_or_else(|| GoogleAuthError::InvalidToken("feishu profile missing".to_string()))?;
+    let subject = profile
+        .union_id
+        .as_deref()
+        .or(profile.open_id.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| GoogleAuthError::InvalidToken("feishu subject missing".to_string()))?;
+    let display_name = profile
+        .name
+        .as_deref()
+        .or(profile.en_name.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let email = profile
+        .enterprise_email
+        .as_deref()
+        .or(profile.email.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{subject}@feishu.star.local"));
+
+    let issuer = "https://open.feishu.cn";
+    let user_id = feishu_subject_uuid(subject);
+    let personal_tenant_id = google_personal_tenant_id(user_id);
+    let subject_hash = sha2::Sha256::digest(format!("feishu:{issuer}:{subject}").as_bytes());
+    let membership = state
+        .identity_repository()?
+        .resolve_google_login(
+            user_id,
+            personal_tenant_id,
+            issuer,
+            subject_hash.as_slice(),
+            &email,
+            display_name.as_deref(),
+        )
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("identity owner login failed".to_string()))?
+        .ok_or(GoogleAuthError::Forbidden)?;
+
+    let session = issue_membership_session(&state, &membership, &email).await?;
+    let cookie = build_session_cookie(
+        &session.access_token,
+        state.jwt.ttl_seconds,
+        is_secure_cookie_context(&req_headers),
+    );
+    let mut http_resp = Json(GoogleLoginResponse {
+        access_token: session.access_token,
+        token_type: "Bearer",
+        expires_in: state.jwt.ttl_seconds,
+        user: GoogleUserInfo {
+            user_id: membership.user_id,
+            tenant_id: membership.tenant_id,
+            membership_id: membership.membership_id,
+            membership_generation: membership.generation,
+            email,
+            name: display_name,
+            is_admin: session.platform_operator,
+            roles: session.roles,
+        },
+    })
+    .into_response();
+    if let Ok(hv) = HeaderValue::from_str(&cookie) {
+        http_resp.headers_mut().append(header::SET_COOKIE, hv);
+    }
+    Ok(http_resp)
 }
 
 fn membership_json(membership: &GoogleTenantMembership) -> serde_json::Value {
@@ -1138,7 +1272,10 @@ pub async fn google_membership_currentness_middleware(
     // This is the only endpoint that must work without a Star session.
     // Every other endpoint is guarded here, including future routes mounted
     // under /auth; route extractors still perform their own authentication.
-    if path == "/api/v1/auth/google" || path == "/api/v1/auth/logout" {
+    if path == "/api/v1/auth/google"
+        || path == "/api/v1/auth/feishu"
+        || path == "/api/v1/auth/logout"
+    {
         return next.run(request).await;
     }
     let Some(token) = request
@@ -1364,6 +1501,7 @@ async fn no_store_auth_responses(request: Request, next: Next) -> Response {
 pub fn router(state: GoogleAuthState) -> Router {
     Router::new()
         .route("/api/v1/auth/google", post(login_handler))
+        .route("/api/v1/auth/feishu", post(feishu_login_handler))
         .route("/api/v1/auth/logout", post(logout_handler))
         .route("/api/v1/auth/me", get(me_handler))
         .route(
@@ -2012,5 +2150,25 @@ mod tests {
             .filter_map(|v| v.to_str().ok().map(str::to_owned))
             .collect();
         assert!(cookies.iter().any(|c| c.starts_with("star_session=; HttpOnly; Path=/; Max-Age=0")));
+    }
+
+    #[tokio::test]
+    async fn feishu_subject_uuid_is_deterministic_and_empty_token_rejected() {
+        let a1 = feishu_subject_uuid("on_feishu_union_123");
+        let a2 = feishu_subject_uuid("on_feishu_union_123");
+        let b1 = feishu_subject_uuid("on_feishu_union_456");
+        assert_eq!(a1, a2);
+        assert_ne!(a1, b1);
+
+        let (state, _, _) = test_state_and_actor(false);
+        let err = feishu_login_handler(
+            State(state),
+            HeaderMap::new(),
+            Json(FeishuLoginRequest {
+                feishu_access_token: "   ".to_string(),
+            }),
+        )
+        .await;
+        assert!(matches!(err, Err(GoogleAuthError::InvalidRequest)));
     }
 }

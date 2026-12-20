@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
-import { WORKBUDDY_SPEC } from "../../_shared/accountSession";
+import { WORKBUDDY_SPEC, signStarWebSessionJwt } from "../../_shared/accountSession";
 import { POST as loginPost } from "../login/route";
 import { GET as callbackGet } from "../callback/route";
 import { GET as sessionGet, PATCH as sessionPatch, DELETE as sessionDelete } from "../session/route";
@@ -88,10 +88,20 @@ describe("WorkBuddy auth & models API routes", () => {
   });
 
   it("encrypts WorkBuddy personal API key with AES-256-GCM and enforces cross-user isolation", async () => {
-    const jwtFor = (userId: string) => {
-      const payload = Buffer.from(JSON.stringify({ user_id: userId, sub: userId })).toString("base64url");
-      return `hdr.${payload}.sig`;
-    };
+    const jwtFor = (userId: string) =>
+      signStarWebSessionJwt(
+        {
+          accountId: userId,
+          accountName: userId,
+          workspaceName: "test",
+          authMode: "token",
+          ownerUserId: userId,
+          baseUrl: WORKBUDDY_SPEC.defaultBaseUrl,
+          issuedAt: Date.now(),
+          expiresAt: Date.now() + 60_000,
+        },
+        WORKBUDDY_SPEC,
+      );
     const aliceJwt = jwtFor("wb-alice-001");
     const bobJwt = jwtFor("wb-bob-002");
 
