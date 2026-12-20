@@ -22,6 +22,7 @@ import { MessageSquare, PanelRightClose, PanelRightOpen, Braces, MessagesSquare 
 import { clsx } from "clsx";
 import { SideChatPanel } from "./SideChatPanel";
 import { useChatStore, CHAT_MODELS, type ChatEffort } from "@/lib/chat/chatStore";
+import { MODEL_SOURCE_LABELS, useAvailableModels } from "@/lib/providers/useAvailableModels";
 import { ContextPanel, estimateTokens } from "@/components/agent/ContextPanel";
 import { DmCenterPanel } from "@/components/chat/DmCenterPanel";
 import { useTranslation } from "@/lib/i18n";
@@ -85,6 +86,28 @@ const [open, setOpen] = useState(false);
 
   const agentSettings = useChatStore((s) => s.agentSettings);
   const setAgentSettings = useChatStore((s) => s.setAgentSettings);
+  const dynamicModels = useAvailableModels(open);
+  const modelOptions = (() => {
+    const seen = new Set<string>();
+    const list: { id: string; label: string }[] = [];
+    for (const m of dynamicModels) {
+      if (seen.has(m.id)) continue;
+      seen.add(m.id);
+      list.push({
+        id: m.id,
+        label:
+          m.source === "doubao_work" || m.source === "workbuddy"
+            ? `${MODEL_SOURCE_LABELS[m.source]} · ${m.name}`
+            : `${m.providerName} · ${m.id}`,
+      });
+    }
+    for (const id of CHAT_MODELS) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      list.push({ id, label: id });
+    }
+    return list;
+  })();
 
   const totalMessages = topics.reduce((acc, t) => acc + t.messages.length, 0);
 
@@ -156,8 +179,8 @@ const [open, setOpen] = useState(false);
               data-testid="chat-rail-model"
               className="h-6 flex-1 min-w-0 rounded border border-line bg-bg-soft px-1.5 text-[10px] text-ink focus:border-accent focus:outline-none"
             >
-              {CHAT_MODELS.map((m) => (
-                <option key={m} value={m}>{m}</option>
+              {modelOptions.map((m) => (
+                <option key={m.id} value={m.id}>{m.label}</option>
               ))}
             </select>
           </div>

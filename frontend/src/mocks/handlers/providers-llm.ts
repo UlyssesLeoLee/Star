@@ -136,4 +136,163 @@ export const providersLlmHandlers = [
 /** 测试 helper: 重置 state counter (用于 vitest 隔离) */
 export function __resetLlmMockState() {
   _stateCounter = 0;
+  _mockDoubaoConnected = false;
+  _mockWorkbuddyConnected = false;
 }
+
+let _mockDoubaoConnected = false;
+let _mockWorkbuddyConnected = false;
+
+interface MockAccountConfig {
+  prefix: "doubao" | "workbuddy";
+  accountId: string;
+  defaultAccountName: string;
+  defaultWorkspace: string;
+  baseUrl: string;
+  isConnected: () => boolean;
+  setConnected: (v: boolean) => void;
+  models: Array<{
+    id: string;
+    name: string;
+    provider: string;
+    contextWindow: number;
+    capabilities: string[];
+  }>;
+}
+
+function createAccountMockHandlers(cfg: MockAccountConfig) {
+  const disconnected = {
+    connected: false,
+    accountId: null,
+    accountName: null,
+    workspaceName: null,
+    authMode: null,
+    baseUrl: null,
+    issuedAt: null,
+    expiresAt: null,
+    hasToken: false,
+  };
+  const makeSession = (accountName?: string, workspaceName?: string) => ({
+    connected: true,
+    accountId: cfg.accountId,
+    accountName: accountName || cfg.defaultAccountName,
+    workspaceName: workspaceName || cfg.defaultWorkspace,
+    authMode: "token",
+    baseUrl: cfg.baseUrl,
+    issuedAt: Date.now(),
+    expiresAt: Date.now() + 86_400_000,
+    hasToken: true,
+  });
+
+  return [
+    http.get(`/api/providers/${cfg.prefix}/session`, () =>
+      HttpResponse.json({ session: cfg.isConnected() ? makeSession() : disconnected }),
+    ),
+    http.post(`/api/providers/${cfg.prefix}/login`, async ({ request }) => {
+      const body = (await request.json().catch(() => ({}))) as {
+        mode?: string;
+        accountName?: string;
+        workspaceName?: string;
+        accessToken?: string;
+      };
+      if (body.mode === "token") {
+        if (!body.accessToken) {
+          return HttpResponse.json({ error: "MISSING_ACCESS_TOKEN" }, { status: 400 });
+        }
+        cfg.setConnected(true);
+        return HttpResponse.json({
+          session: makeSession(body.accountName, body.workspaceName),
+          models: cfg.models,
+        });
+      }
+      cfg.setConnected(true);
+      return HttpResponse.json({
+        oauthMode: "local_oauth",
+        authorizeUrl: `/api/providers/${cfg.prefix}/callback?code=mock&state=mock`,
+        state: "mock",
+      });
+    }),
+    http.get(`/api/providers/${cfg.prefix}/callback`, () => {
+      cfg.setConnected(true);
+      return HttpResponse.json({ ok: true });
+    }),
+    http.get(`/api/providers/${cfg.prefix}/models`, () => {
+      if (!cfg.isConnected()) {
+        return HttpResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+      }
+      return HttpResponse.json({
+        session: makeSession(),
+        models: cfg.models,
+      });
+    }),
+    http.delete(`/api/providers/${cfg.prefix}/session`, () => {
+      cfg.setConnected(false);
+      return HttpResponse.json({ session: disconnected });
+    }),
+  ];
+}
+
+export const doubaoWorkMockHandlers = [
+  ...createAccountMockHandlers({
+    prefix: "doubao",
+    accountId: "dbw_mock_01",
+    defaultAccountName: "豆包工作测试账号",
+    defaultWorkspace: "默认工作空间",
+    baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
+    isConnected: () => _mockDoubaoConnected,
+    setConnected: (v) => {
+      _mockDoubaoConnected = v;
+    },
+    models: [
+      {
+        id: "doubao-seed-1.6",
+        name: "Doubao Seed 1.6",
+        provider: "doubao-work",
+        contextWindow: 256_000,
+        capabilities: ["chat", "vision", "tools"],
+      },
+      {
+        id: "doubao-1.5-pro-32k",
+        name: "Doubao 1.5 Pro 32K",
+        provider: "doubao-work",
+        contextWindow: 32_768,
+        capabilities: ["chat", "tools"],
+      },
+    ],
+  }),
+  ...createAccountMockHandlers({
+    prefix: "workbuddy",
+    accountId: "wb_mock_01",
+    defaultAccountName: "WorkBuddy 测试账号",
+    defaultWorkspace: "WorkBuddy 工作空间",
+    baseUrl: "https://api.workbuddy.ai/v1",
+    isConnected: () => _mockWorkbuddyConnected,
+    setConnected: (v) => {
+      _mockWorkbuddyConnected = v;
+    },
+    models: [
+      {
+        id: "workbuddy-pro",
+        name: "WorkBuddy Pro",
+        provider: "workbuddy",
+        contextWindow: 200_000,
+        capabilities: ["chat", "thinking", "tools"],
+      },
+      {
+        id: "workbuddy-coder",
+        name: "WorkBuddy Coder",
+        provider: "workbuddy",
+        contextWindow: 200_000,
+        capabilities: ["chat", "tools"],
+      },
+    ],
+  }),
+  http.post("/api/providers/test", () => {
+    return HttpResponse.json({
+      ok: true,
+      status: 200,
+      latencyMs: 42,
+      message: "连接成功 (200, 42ms)",
+    });
+  }),
+];

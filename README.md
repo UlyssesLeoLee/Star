@@ -71,4 +71,4 @@ npm run dev
 
 ## 许可证
 
-本项目基于 [MIT License](LICENSE) 开源。
+本项目采用 No License（保留所有权利 / All Rights Reserved），详情见 [LICENSE](LICENSE)。

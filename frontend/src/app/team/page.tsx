@@ -42,6 +42,7 @@ import { authApi, getSession, type GoogleTenantMembership } from "@/lib/auth";
 import { probeBackendHealth, getBackendTarget, type BackendProbeResult } from "@/lib/backendTarget";
 import type { Identity, AgentSession, Tenant } from "@/types/ids";
 import type { AgentSettings } from "@/lib/agent/settings";
+import { useAvailableModels } from "@/lib/providers/useAvailableModels";
 import { agentKindDisplayLabel } from "@/lib/agent/types";
 import { MODEL_OPTIONS } from "@/lib/agent/settings";
 import { CelCard3D } from "@/components/effects/CelCard3D";
@@ -128,7 +129,19 @@ function AgentProviderRow({
   onSave,
   onDeleteKey,
 }: AgentProviderRowProps) {
-  const models = MODEL_OPTIONS[agent.agent_kind] ?? [agent.agent_kind];
+  const dynamicModels = useAvailableModels(true);
+  const models = useMemo(() => {
+    const base = MODEL_OPTIONS[agent.agent_kind] ?? [agent.agent_kind];
+    const seen = new Set<string>(base);
+    const merged = [...base];
+    for (const dm of dynamicModels) {
+      if (!seen.has(dm.id)) {
+        seen.add(dm.id);
+        merged.push(dm.id);
+      }
+    }
+    return merged;
+  }, [agent.agent_kind, dynamicModels]);
   const [model, setModel] = useState(settings?.model ?? agent.agent_kind);
   const [baseUrl, setBaseUrl] = useState(settings?.baseUrl ?? "https://api.example.com/v1");
   const [enabled, setEnabled] = useState(settings?.enabled ?? true);
@@ -188,7 +201,14 @@ function AgentProviderRow({
           <label className="text-[10px] text-ink-mute block mb-1">模型</label>
           <select
             value={model}
-            onChange={(e) => setModel(e.target.value)}
+            onChange={(e) => {
+              const nextModel = e.target.value;
+              setModel(nextModel);
+              const matched = dynamicModels.find((m) => m.id === nextModel);
+              if (matched?.baseUrl) {
+                setBaseUrl(matched.baseUrl);
+              }
+            }}
             className="w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-xs text-ink outline-none focus:border-accent"
           >
             {models.map((m: string) => (

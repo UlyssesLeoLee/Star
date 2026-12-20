@@ -54,7 +54,7 @@ import { commentsHandlers } from "./comments";
 import { tenantsHandlers } from "./tenants";
 import { graphHandlers } from "./graph";
 import { auditHandlers } from "./audit";
-import { providersLlmHandlers } from "./providers-llm";
+import { providersLlmHandlers, doubaoWorkMockHandlers } from "./providers-llm";
 import { kmsHandlers } from "./kms";
 import { worktreeCanvasHandlers } from "./worktree-canvas";
 import { annotationsHandlers } from "./annotations";
@@ -79,6 +79,7 @@ export const handlers = [
   ...graphHandlers,
   ...auditHandlers,
   ...providersLlmHandlers,
+  ...doubaoWorkMockHandlers,
   ...kmsHandlers,
   ...worktreeCanvasHandlers,
   ...annotationsHandlers,

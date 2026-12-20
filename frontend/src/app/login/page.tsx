@@ -10,7 +10,6 @@ MERGE (self)-[:DEFINES]->(page)
 import Script from "next/script";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { GitBranch, Layers, ShieldCheck, Sparkles } from "lucide-react";
 
 import { authApi, clearSession, getSession, setSessionToken } from "@/lib/auth";
 import { getBackendTarget } from "@/lib/backendTarget";
@@ -172,54 +171,9 @@ export default function LoginPage() {
         <div className="absolute -bottom-36 -right-36 h-96 w-96 rounded-full bg-accent/10 blur-[140px]" />
       </div>
 
-      <div className="relative z-10 w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 rounded-2xl border border-line bg-bg-card shadow-2xl overflow-hidden">
-        {/* 左侧产品价值与安全边界说明 */}
-        <section className="md:col-span-6 p-7 sm:p-9 bg-bg-soft/70 border-b md:border-b-0 md:border-r border-line flex flex-col justify-between gap-6">
-          <div className="space-y-4">
-            <div className="inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-[11px] font-mono text-accent">
-              <Sparkles size={12} /> STAR WORKSPACE
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-ink">
-              Star · 工程工作区控制面
-            </h1>
-            <p className="text-sm text-ink-dim leading-relaxed">
-              面向多 Agent 协作与工程交付的统一工作台。所有业务路由均受租户身份与会话有效期保护。
-            </p>
-          </div>
-
-          <ul className="space-y-3 text-xs text-ink-dim">
-            <li className="flex items-start gap-2.5">
-              <GitBranch size={15} className="text-accent shrink-0 mt-0.5" />
-              <div>
-                <div className="font-semibold text-ink">Project → Lane → Worktree → Branch</div>
-                <div className="text-ink-mute mt-0.5">隔离工作区、IPA 工程流程与任务卡全链路追踪</div>
-              </div>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <Layers size={15} className="text-accent shrink-0 mt-0.5" />
-              <div>
-                <div className="font-semibold text-ink">无限画布 & LangGraph 编排</div>
-                <div className="text-ink-mute mt-0.5">可视化 StateGraph 拓扑、检查点时间旅行与并发冲突保护</div>
-              </div>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <ShieldCheck size={15} className="text-accent shrink-0 mt-0.5" />
-              <div>
-                <div className="font-semibold text-ink">严格会话边界与过期锁屏</div>
-                <div className="text-ink-mute mt-0.5">未登录禁止访问内部页面；自动登录到期后自动回退登录页</div>
-              </div>
-            </li>
-          </ul>
-        </section>
-
-        {/* 右侧登录卡片 */}
-        <section className="md:col-span-6 p-7 sm:p-9 flex flex-col justify-center space-y-5">
-          <div>
-            <h2 className="text-xl font-bold text-ink">登录账户</h2>
-            <p className="mt-1 text-xs text-ink-dim">
-              使用 Google 账号安全登录，首次登录将自动为你创建个人租户。
-            </p>
-          </div>
+      <div className="relative z-10 w-full max-w-md rounded-2xl border border-line bg-bg-card shadow-2xl overflow-hidden">
+        <section className="p-7 sm:p-8 flex flex-col justify-center space-y-5">
+          <h1 className="text-xl font-bold text-ink">登录账户</h1>
 
           {expiredNotice && (
             <div
@@ -227,7 +181,7 @@ export default function LoginPage() {
               data-testid="login-expired-notice"
               className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn"
             >
-              登录会话已过期，请重新登录以继续访问工作区。
+              登录会话已过期，请重新登录。
             </div>
           )}
 
@@ -242,14 +196,14 @@ export default function LoginPage() {
                   onChange={(e) => setAutoLogin(e.target.checked)}
                   className="h-4 w-4 rounded border-line accent-accent"
                 />
-                自动登录（保存当前登录状态）
+                自动登录
               </span>
               <span className="text-[10px] font-mono text-ink-mute">
-                {autoLogin ? `有效 ${retentionDays} 天` : "仅本次会话"}
+                {autoLogin ? `${retentionDays} 天` : "仅本次会话"}
               </span>
             </label>
 
-            {autoLogin ? (
+            {autoLogin && (
               <div className="flex items-center justify-between gap-2 pt-1 border-t border-line/60 text-[11px]">
                 <span className="text-ink-dim">保存期限</span>
                 <select
@@ -266,10 +220,6 @@ export default function LoginPage() {
                   ))}
                 </select>
               </div>
-            ) : (
-              <p className="text-[11px] text-ink-mute">
-                未勾选时仅在当前浏览器会话有效，关闭后需重新登录。
-              </p>
             )}
           </div>
 
@@ -283,13 +233,13 @@ export default function LoginPage() {
               data-testid="login-missing-client-id"
               className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-xs text-warn"
             >
-              Google 登录尚未配置；当前环境没有 NEXT_PUBLIC_GOOGLE_CLIENT_ID。
+              未配置 NEXT_PUBLIC_GOOGLE_CLIENT_ID
             </p>
           )}
 
           {busy && (
             <p role="status" className="text-xs text-center text-ink-dim">
-              正在建立并复核 Star 会话…
+              正在登录…
             </p>
           )}
           {error && (
@@ -297,10 +247,6 @@ export default function LoginPage() {
               {error}
             </p>
           )}
-
-          <p className="text-[11px] text-ink-mute leading-relaxed border-t border-line/60 pt-3">
-            Google 凭据仅在本次登录请求中用于换取 Star 会话；Star 不会保存 Google ID Token，到达保存期限或令牌过期后将强制退出并要求重新验证。
-          </p>
         </section>
       </div>
     </main>

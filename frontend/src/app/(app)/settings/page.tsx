@@ -41,6 +41,7 @@ import {
   SlidersHorizontal,
   MessageSquareText,
   HardDrive,
+  Cpu,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { IdentityPanel, ProfilePanel, PermissionPanel, TenantPanel } from "@/components/settings/IdentityPanels";
@@ -50,6 +51,7 @@ import { MemorySettingsPanel } from "@/components/settings/MemorySettingsPanel";
 import { McpSettingsPanel } from "@/components/settings/McpSettingsPanel";
 import { SkillsSettingsPanel } from "@/components/settings/SkillsSettingsPanel";
 import { StoragePanel } from "@/components/storage/StoragePanel";
+import { ProvidersSettingsPanel } from "@/components/settings/ProvidersSettingsPanel";
 
 interface NavItem {
   id: string;
@@ -72,6 +74,7 @@ const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
   {
     group: "Agent",
     items: [
+      { id: "providers", label: "大模型供应商", icon: <Cpu size={13} />, href: "" },
       { id: "memory", label: "总记忆", icon: <Brain size={13} />, href: "" },
       { id: "storage", label: "存储位置", icon: <HardDrive size={13} />, href: "" },
     ],
@@ -178,6 +181,9 @@ const LEGACY_TAB_MAP: Record<string, { id: string; label: string }> = {
   "cli-profiles": { id: "cli-profiles", label: "CLI 配置" },
   memory: { id: "memory", label: "总记忆" },
   storage: { id: "storage", label: "存储位置" },
+  providers: { id: "providers", label: "大模型供应商" },
+  models: { id: "providers", label: "大模型供应商" },
+  llm: { id: "providers", label: "大模型供应商" },
 };
 
 function SettingsInner() {
@@ -298,6 +304,8 @@ function SettingsInner() {
             <PermissionPanel />
           ) : activeId === "tenant" ? (
             <TenantPanel />
+          ) : activeId === "providers" ? (
+            <ProvidersSettingsPanel />
           ) : activeId === "memory" ? (
             <MemorySettingsPanel projects={projects} />
           ) : activeId === "storage" ? (

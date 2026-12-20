@@ -77,4 +77,13 @@ describe("SettingsPage query tab routing", () => {
     expect(screen.queryByTestId("mcp-servers-panel")).not.toBeInTheDocument();
     expect(screen.getByTestId("settings-nav-plugins").className).toContain("text-accent");
   });
+
+  it("maps ?tab=providers to the ProvidersSettingsPanel", async () => {
+    window.history.replaceState({}, "", "/settings?tab=providers");
+    render(<SettingsPage />);
+    await waitFor(() => {
+      expect(screen.getByTestId("settings-providers-panel")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("settings-nav-providers").className).toContain("text-accent");
+  });
 });

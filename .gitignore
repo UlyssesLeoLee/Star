@@ -167,3 +167,6 @@ coverage-*/
 0
 .coverage
 server.err
+
+.vercel
+.env*
