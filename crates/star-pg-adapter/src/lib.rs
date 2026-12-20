@@ -72,22 +72,48 @@ impl PgAdapterError {
 pub struct PgConfig {
     /// 完整 URL (e.g. "postgres://user:pass@host:5432/dbname")
     pub url: String,
-    /// 最大连接数 (默认 10)
+    /// 最大连接数 (默认 10, 可通过 `STAR_PG_MAX_CONNECTIONS` 覆盖)
     pub max_connections: u32,
-    /// 最小连接数 (默认 1)
+    /// 最小连接数 (默认 1, 可通过 `STAR_PG_MIN_CONNECTIONS` 覆盖)
     pub min_connections: u32,
-    /// 连接超时 (默认 30s)
+    /// 连接超时 (默认 30s, 可通过 `STAR_PG_CONNECT_TIMEOUT_SECS` 覆盖)
     pub connect_timeout: Duration,
-    /// 空闲超时 (默认 600s)
+    /// 空闲超时 (默认 600s, 可通过 `STAR_PG_IDLE_TIMEOUT_SECS` 覆盖)
     pub idle_timeout: Duration,
+    /// 单连接最大生命周期 (默认 1800s, 防止负载均衡/PgBouncer 后陈旧连接积压)
+    pub max_lifetime: Duration,
+}
+
+fn env_u32(name: &str) -> Option<u32> {
+    env::var(name).ok()?.trim().parse::<u32>().ok()
+}
+
+fn env_u64(name: &str) -> Option<u64> {
+    env::var(name).ok()?.trim().parse::<u64>().ok()
 }
 
 impl PgConfig {
-    /// 从 `DATABASE_URL` 环境变量构造 (守门 #5 v2: env var 安全, 不打印)
+    /// 从 `DATABASE_URL` 及可选连接池环境变量构造 (守门 #5 v2: env var 安全, 不打印)
     pub fn from_env() -> Result<Self, PgAdapterError> {
         let url = env::var("DATABASE_URL")
             .map_err(|_| PgAdapterError::Config("DATABASE_URL env var not set".to_string()))?;
-        Self::from_url(url)
+        let mut cfg = Self::from_url(url)?;
+        if let Some(max_conn) = env_u32("STAR_PG_MAX_CONNECTIONS").filter(|&v| v > 0) {
+            cfg.max_connections = max_conn;
+        }
+        if let Some(min_conn) = env_u32("STAR_PG_MIN_CONNECTIONS") {
+            cfg.min_connections = min_conn.min(cfg.max_connections);
+        }
+        if let Some(secs) = env_u64("STAR_PG_CONNECT_TIMEOUT_SECS").filter(|&v| v > 0) {
+            cfg.connect_timeout = Duration::from_secs(secs);
+        }
+        if let Some(secs) = env_u64("STAR_PG_IDLE_TIMEOUT_SECS").filter(|&v| v > 0) {
+            cfg.idle_timeout = Duration::from_secs(secs);
+        }
+        if let Some(secs) = env_u64("STAR_PG_MAX_LIFETIME_SECS").filter(|&v| v > 0) {
+            cfg.max_lifetime = Duration::from_secs(secs);
+        }
+        Ok(cfg)
     }
 
     /// 从 URL 构造, 含默认配置
@@ -102,6 +128,7 @@ impl PgConfig {
             min_connections: 1,
             connect_timeout: Duration::from_secs(30),
             idle_timeout: Duration::from_secs(600),
+            max_lifetime: Duration::from_secs(1800),
         })
     }
 }
@@ -111,6 +138,7 @@ pub async fn connect_pool(config: &PgConfig) -> Result<PgPool, PgAdapterError> {
     debug!(
         max_conn = config.max_connections,
         min_conn = config.min_connections,
+        max_lifetime_secs = config.max_lifetime.as_secs(),
         "构造 PG 连接池"
     );
     let opts = PgConnectOptions::from_str(&config.url)
@@ -121,6 +149,7 @@ pub async fn connect_pool(config: &PgConfig) -> Result<PgPool, PgAdapterError> {
         .min_connections(config.min_connections)
         .acquire_timeout(config.connect_timeout)
         .idle_timeout(Some(config.idle_timeout))
+        .max_lifetime(Some(config.max_lifetime))
         .connect_with(opts)
         .await
         .map_err(|e| PgAdapterError::Connection(format!("pool connect failed: {}", e)))?;

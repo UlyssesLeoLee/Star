@@ -245,8 +245,9 @@ function writeLocalStorageAuditLog(payload: {
   };
   try {
     const existing = JSON.parse(window.localStorage.getItem("star:onboarding-audit") || "[]");
-    existing.push(entry);
-    window.localStorage.setItem("star:onboarding-audit", JSON.stringify(existing));
+    const bounded = Array.isArray(existing) ? existing.slice(-99) : [];
+    bounded.push(entry);
+    window.localStorage.setItem("star:onboarding-audit", JSON.stringify(bounded));
   } catch {
     // 静默失败, 不影响主流程
   }

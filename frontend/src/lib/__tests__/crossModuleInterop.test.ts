@@ -21,6 +21,8 @@ import { buildStarSpatialGraph } from "@/lib/graph3d/graphTheory";
 import { useNavStore } from "@/lib/nav/navStore";
 import { useStore } from "@/lib/store";
 import { useNemaStore } from "@/lib/nema/nemaStore";
+import { searchAll } from "@/lib/search/globalSearch";
+import { useCollaborationCoordinator } from "@/lib/exclusion/collaborationCoordinator";
 
 describe("Cross-module data interoperability", () => {
   beforeEach(() => {
@@ -185,5 +187,105 @@ describe("Cross-module data interoperability", () => {
     expect(promotedWi?.status).toBe("todo");
     expect(promotedWi?.sprint_id).toBeUndefined();
     expect(promotedWi?.title).toContain("调度器死锁修复");
+  });
+
+  it("deduplicates addWorkItem by id and recovers orphaned .nema links after deletion", async () => {
+    const main = useStore.getState();
+    const fixedId = "wi-dedup-001";
+    main.addWorkItem({
+      id: fixedId,
+      tenant_id: "ten-test",
+      project_id: "prj-test",
+      title: "初始缺陷标题",
+      kind: "bug",
+      status: "todo",
+      priority: "p1",
+      reporter_id: "usr-001",
+      labels: ["defect"],
+    });
+    main.addWorkItem({
+      id: fixedId,
+      tenant_id: "ten-test",
+      project_id: "prj-test",
+      title: "更新后的缺陷标题",
+      kind: "bug",
+      status: "in_progress",
+      priority: "p0",
+      reporter_id: "usr-001",
+      labels: ["defect"],
+    });
+    const matches = useStore.getState().workItems.filter((w) => w.id === fixedId);
+    expect(matches).toHaveLength(1);
+    expect(matches[0]?.title).toBe("更新后的缺陷标题");
+    expect(matches[0]?.status).toBe("in_progress");
+
+    // Orphan .nema link recovery: delete linked WorkItem, then re-promote cleanly
+    useNemaStore.setState({
+      nemaTasks: [
+        {
+          id: "nema-orphan-1",
+          filePath: "src/app/router.ts",
+          nemaPath: "src/app/router.ts.nema",
+          title: "路由守卫重构",
+          editors: ["Alice"],
+          workItemId: fixedId,
+          source: "@what 路由守卫重构\n@where src/app/router.ts",
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    });
+    useStore.getState().removeWorkItem(fixedId);
+    const recreatedId = await useNemaStore.getState().openNemaAsStarTask("nema-orphan-1");
+    expect(recreatedId).toBeTruthy();
+    expect(recreatedId).not.toBe(fixedId);
+    expect(useStore.getState().workItems.some((w) => w.id === recreatedId)).toBe(true);
+  });
+
+  it("routes global search worktree hits to /worktree/<id>/group and tracks Exclusion conflicts for Inbox/Header", () => {
+    const res = searchAll("wt-001");
+    const wtHit = res.groups.flatMap((g) => g.hits).find((h) => h.type === "worktree");
+    expect(wtHit?.href).toMatch(/^\/worktree\/.+\/group$/);
+
+    useCollaborationCoordinator.setState({
+      humanLeases: [],
+      conflicts: [],
+      revisions: {},
+    });
+    const coord = useCollaborationCoordinator.getState();
+    coord.submitHumanDraftProposal({
+      resourceKey: "canvas:cvs-001",
+      actorId: "u-1",
+      actorName: "Alice",
+      expectedRevision: 0,
+      summary: "移动节点 A",
+      contentDigest: "digest-1",
+      nowMs: 1000,
+    });
+    const sealed = coord.submitHumanDraftProposal({
+      resourceKey: "canvas:cvs-001",
+      actorId: "u-2",
+      actorName: "Bob",
+      expectedRevision: 0,
+      summary: "并发修改节点 A",
+      contentDigest: "digest-2",
+      nowMs: 1500,
+    });
+    expect(sealed.ok).toBe(false);
+    expect(
+      useCollaborationCoordinator
+        .getState()
+        .conflicts.filter((c) => c.status === "unread"),
+    ).toHaveLength(1);
+    if (!sealed.ok) {
+      useCollaborationCoordinator
+        .getState()
+        .resolveConflict(sealed.conflict.conflictId, "keep_server");
+    }
+    expect(
+      useCollaborationCoordinator
+        .getState()
+        .conflicts.filter((c) => c.status === "unread"),
+    ).toHaveLength(0);
   });
 });

@@ -19,9 +19,9 @@ export function PageHeader({
   const desc = subtitle ?? description;
   const act = action ?? actions;
   return (
-    <div className="mb-7 flex items-end justify-between gap-4 border-b-2 border-black pb-4">
-      <div>
-        <div className="flex items-center gap-2.5 mb-1.5">
+    <div className="mb-7 flex flex-wrap items-start sm:items-end justify-between gap-4 border-b-2 border-[var(--cel-ink,var(--color-border))] pb-4">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2.5 mb-1.5">
           {icon}
           <h1 className="text-2xl font-black text-ink tracking-tight">{title}</h1>
           {track && (
@@ -85,7 +85,7 @@ export function Stat({
       </div>
       <div
         style={{ transform: "translateZ(2px)" }}
-        className={clsx("text-2xl font-bold mt-1 font-mono tracking-tight", color)}
+        className={clsx("text-2xl font-bold mt-1 font-mono tabular-nums tracking-tight", color)}
       >
         {value}
       </div>
@@ -100,7 +100,7 @@ export function Stat({
 
 export function SectionTitle({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between mb-4 pb-2.5 border-b-2 border-black">
+    <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-2.5 border-b-2 border-[var(--cel-ink,var(--color-border))]">
       <h2 className="text-sm uppercase tracking-wider text-ink font-black font-mono">{children}</h2>
       {action}
     </div>

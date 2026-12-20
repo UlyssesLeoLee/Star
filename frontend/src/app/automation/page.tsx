@@ -1,9 +1,10 @@
 "use client";
 
+import { useState } from "react";
+import toast from "react-hot-toast";
 import { useStore } from "@/lib/store";
 import { PageHeader, SectionTitle, Stat } from "@/components/PageHeader";
-import { StatusPill } from "@/components/StatusPill";
-import { Zap, Webhook, Tag, UserPlus, GitBranch, Bot, Bell } from "lucide-react";
+import { Zap, Webhook, Tag, UserPlus, GitBranch, Bot, Bell, Search } from "lucide-react";
 import { useTranslation } from "@/lib/i18n";
 
 const TRIGGER_ICON = {
@@ -27,8 +28,31 @@ const ACTION_ICON = {
 export default function AutomationPage() {
   const { t } = useTranslation();
   const rules = useStore((s) => s.automationRules);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "enabled" | "disabled">("all");
   const enabled = rules.filter((r) => r.enabled).length;
   const totalFired24h = rules.reduce((s, r) => s + r.execution_count_24h, 0);
+
+  const toggleRule = (ruleId: string, nextEnabled: boolean, name: string) => {
+    useStore.setState((s) => ({
+      automationRules: s.automationRules.map((item) =>
+        item.id === ruleId ? { ...item, enabled: nextEnabled } : item,
+      ),
+    }));
+    toast.success(`${name} 已${nextEnabled ? "启用" : "禁用"}`);
+  };
+
+  const q = query.trim().toLowerCase();
+  const visibleRules = rules.filter((r) => {
+    if (statusFilter === "enabled" && !r.enabled) return false;
+    if (statusFilter === "disabled" && r.enabled) return false;
+    if (!q) return true;
+    return (
+      r.name.toLowerCase().includes(q) ||
+      r.id.toLowerCase().includes(q) ||
+      r.trigger_kind.toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="max-w-7xl">
@@ -47,9 +71,38 @@ export default function AutomationPage() {
         <Stat label="Fired (24h)" value={totalFired24h} tone="warn" />
       </div>
 
-      <SectionTitle>Rules</SectionTitle>
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <div className="flex items-center gap-1.5 rounded-lg border border-line bg-bg-card px-2.5 py-1.5 flex-1 min-w-[200px]">
+          <Search size={13} className="text-ink-mute" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索规则名称 / ID / 触发器..."
+            data-testid="automation-search-input"
+            className="w-full bg-transparent text-xs text-ink placeholder:text-ink-mute focus:outline-none"
+          />
+        </div>
+        {(["all", "enabled", "disabled"] as const).map((st) => (
+          <button
+            key={st}
+            type="button"
+            onClick={() => setStatusFilter(st)}
+            data-testid={`automation-filter-${st}`}
+            className={`rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
+              statusFilter === st
+                ? "border-accent bg-accent/10 text-accent font-semibold"
+                : "border-line bg-bg-card text-ink-dim hover:text-ink"
+            }`}
+          >
+            {st === "all" ? "全部" : st === "enabled" ? "已启用" : "已禁用"}
+          </button>
+        ))}
+      </div>
+
+      <SectionTitle>Rules ({visibleRules.length})</SectionTitle>
       <div className="space-y-3">
-        {rules.map((r) => {
+        {visibleRules.map((r) => {
           const TIcon = TRIGGER_ICON[r.trigger_kind] ?? Zap;
           return (
             <div key={r.id} className={`card ${!r.enabled ? "opacity-60" : ""}`}>
@@ -58,7 +111,7 @@ export default function AutomationPage() {
                   <TIcon size={14} />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
+                  <div className="flex items-center gap-2 mb-1 flex-wrap">
                     <span className="font-mono text-xs text-ink-mute">{r.id}</span>
                     <span className="text-sm font-semibold">{r.name}</span>
                     {r.enabled ? (
@@ -66,6 +119,14 @@ export default function AutomationPage() {
                     ) : (
                       <span className="pill border-ink-mute/40 text-ink-dim text-[10px]">disabled</span>
                     )}
+                    <button
+                      type="button"
+                      data-testid={`automation-toggle-${r.id}`}
+                      onClick={() => toggleRule(r.id, !r.enabled, r.name)}
+                      className="rounded border border-line bg-bg-soft px-2 py-0.5 text-[10px] font-medium text-ink hover:border-accent hover:text-accent transition-colors"
+                    >
+                      {r.enabled ? "禁用" : "启用"}
+                    </button>
                     <span className="ml-auto text-[10px] text-ink-mute font-mono">
                       fired {r.execution_count_24h}× in 24h
                       {r.last_fired_at && ` · last ${new Date(r.last_fired_at).toLocaleTimeString()}`}
@@ -102,6 +163,11 @@ export default function AutomationPage() {
             </div>
           );
         })}
+        {visibleRules.length === 0 && (
+          <div className="card text-center text-ink-mute text-xs py-8">
+            暂无匹配的自动化规则
+          </div>
+        )}
       </div>
     </div>
   );

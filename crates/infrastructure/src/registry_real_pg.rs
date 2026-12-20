@@ -195,9 +195,17 @@ impl RealPostgresAdapterRegistry {
                 "pg_url 必填非空 (per register_pg_pool_for_tenant spec, 守门 #11)".to_string(),
             ));
         }
-        // 1) 插入 per-tenant pool 索引
-        let mut tenant_pools = self.tenant_pools.write().expect("lock");
-        tenant_pools.insert(tenant_id, pool);
+        // 1) 插入 per-tenant pool 索引；如覆盖旧连接池，释放锁后再异步关闭以防连接泄漏
+        let replaced_pool = {
+            let mut tenant_pools = self
+                .tenant_pools
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            tenant_pools.insert(tenant_id, pool)
+        };
+        if let Some(old_pool) = replaced_pool {
+            old_pool.close().await;
+        }
         // 2) 同时加到 state descriptors (跟 v1/v2 spec 一致)
         let desc = AdapterDescriptor {
             id: Uuid::new_v4(),
@@ -205,7 +213,7 @@ impl RealPostgresAdapterRegistry {
             pg_url: Some(pg_url),
             registered_at: Some(chrono::Utc::now()),
         };
-        let mut state = self.state.write().expect("lock");
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
         state
             .entry(AdapterKind::Postgres.as_str().to_string())
             .or_default()
@@ -218,7 +226,7 @@ impl RealPostgresAdapterRegistry {
     /// 查询 tenant 专属 PgPool (return cloned Option`<PgPool>` 避免 lifetime issue).
     /// 未注册的 tenant 返回 None (per 守门 #11 缺标比错标 + caller 自行 fallback).
     pub fn get_pg_pool_for_tenant(&self, tenant_id: Uuid) -> Option<sqlx::PgPool> {
-        let tenant_pools = self.tenant_pools.read().expect("lock");
+        let tenant_pools = self.tenant_pools.read().unwrap_or_else(|e| e.into_inner());
         tenant_pools.get(&tenant_id).cloned()
     }
 
@@ -226,25 +234,25 @@ impl RealPostgresAdapterRegistry {
     ///
     /// 当前注册的 per-tenant pool 总数 (用于 application crate 跨域编排时的健康检查).
     pub fn count_tenant_pools(&self) -> usize {
-        let tenant_pools = self.tenant_pools.read().expect("lock");
+        let tenant_pools = self.tenant_pools.read().unwrap_or_else(|e| e.into_inner());
         tenant_pools.len()
     }
 
     /// 当前注册的 adapter 总数
     pub fn count(&self) -> usize {
-        let state = self.state.read().expect("lock");
+        let state = self.state.read().unwrap_or_else(|e| e.into_inner());
         state.values().map(|v| v.len()).sum()
     }
 
     /// 按 kind 列出 descriptors
     pub fn list_by_kind(&self, kind: AdapterKind) -> Vec<AdapterDescriptor> {
-        let state = self.state.read().expect("lock");
+        let state = self.state.read().unwrap_or_else(|e| e.into_inner());
         state.get(kind.as_str()).cloned().unwrap_or_default()
     }
 
     /// 按 tenant_id 列出 descriptors (跨 kind)
     pub fn list_by_tenant(&self, tenant_id: Uuid) -> Vec<AdapterDescriptor> {
-        let state = self.state.read().expect("lock");
+        let state = self.state.read().unwrap_or_else(|e| e.into_inner());
         state
             .values()
             .flat_map(|v| v.iter())
@@ -268,7 +276,7 @@ impl RealPostgresAdapterRegistry {
             // 2. registered_at: Some(now)  填入当前 UTC 时间
             registered_at: Some(chrono::Utc::now()),
         };
-        let mut state = self.state.write().expect("lock");
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
         state
             .entry(kind.as_str().to_string())
             .or_default()
@@ -352,7 +360,7 @@ impl AdapterRegistry for RealPostgresAdapterRegistry {
             pg_url: Some(cmd.pg_url.clone()),
             registered_at: Some(chrono::Utc::now()),
         };
-        let mut state = self.state.write().expect("lock");
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
         state
             .entry(AdapterKind::Postgres.as_str().to_string())
             .or_default()
@@ -382,7 +390,7 @@ impl AdapterRegistry for RealPostgresAdapterRegistry {
             pg_url: None,
             registered_at: Some(chrono::Utc::now()),
         };
-        let mut state = self.state.write().expect("lock");
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
         state
             .entry(AdapterKind::Nats.as_str().to_string())
             .or_default()
@@ -409,7 +417,7 @@ impl AdapterRegistry for RealPostgresAdapterRegistry {
             pg_url: None,
             registered_at: Some(chrono::Utc::now()),
         };
-        let mut state = self.state.write().expect("lock");
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
         state
             .entry(AdapterKind::ObjectStorage.as_str().to_string())
             .or_default()
@@ -437,7 +445,7 @@ impl AdapterRegistry for RealPostgresAdapterRegistry {
             pg_url: None,
             registered_at: Some(chrono::Utc::now()),
         };
-        let mut state = self.state.write().expect("lock");
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
         state
             .entry(AdapterKind::Scm.as_str().to_string())
             .or_default()
@@ -463,7 +471,7 @@ impl AdapterRegistry for RealPostgresAdapterRegistry {
             pg_url: None,
             registered_at: Some(chrono::Utc::now()),
         };
-        let mut state = self.state.write().expect("lock");
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
         state
             .entry(AdapterKind::Agent.as_str().to_string())
             .or_default()
@@ -479,7 +487,7 @@ impl AdapterQuery for RealPostgresAdapterRegistry {
         _dummy: (),
         _viewer: ActorContext,
     ) -> Result<Vec<AdapterDescriptor>, InfrastructureError> {
-        let state = self.state.read().expect("lock");
+        let state = self.state.read().unwrap_or_else(|e| e.into_inner());
         let all: Vec<AdapterDescriptor> = state.values().flat_map(|v| v.iter()).cloned().collect();
         Ok(all)
     }

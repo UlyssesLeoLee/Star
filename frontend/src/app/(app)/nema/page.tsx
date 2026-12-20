@@ -379,27 +379,6 @@ export default function NemaPage() {
                       <Users size={10} /> {f.people} 人
                     </span>
                     {!f.task.workItemId ? (
-                      <button
-                        type="button"
-                        data-testid={`nema-to-backlog-${f.name}`}
-                        onClick={async () => {
-                          await openNemaAsStarTask(f.task.id, { status: "todo" });
-                        }}
-                        className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent hover:bg-accent/20 shrink-0"
-                      >
-                        入 Backlog
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        data-testid={`nema-linked-badge-${f.name}`}
-                        onClick={() => router.push("/sprint")}
-                        className="rounded border border-ok/40 bg-ok/10 px-1.5 py-0.5 text-[10px] text-ok hover:bg-ok/20 shrink-0"
-                      >
-                        已在 Backlog
-                      </button>
-                    )}
-                    {!f.task.workItemId ? (
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
@@ -424,14 +403,24 @@ export default function NemaPage() {
                         </button>
                       </div>
                     ) : (
-                      <button
-                        type="button"
-                        data-testid={`nema-linked-badge-${f.name}`}
-                        onClick={() => router.push("/sprint")}
-                        className="rounded border border-ok/40 bg-ok/10 px-1.5 py-0.5 text-[10px] text-ok hover:bg-ok/20 shrink-0"
-                      >
-                        已在 Backlog
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          data-testid={`nema-linked-badge-${f.name}`}
+                          onClick={() => router.push("/sprint")}
+                          className="rounded border border-ok/40 bg-ok/10 px-1.5 py-0.5 text-[10px] text-ok hover:bg-ok/20"
+                        >
+                          已在 Backlog
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`nema-open-kanban-${f.name}`}
+                          onClick={() => router.push(`/work-item/${f.task.workItemId}`)}
+                          className="rounded border border-line bg-bg-soft px-1.5 py-0.5 text-[10px] text-ink-dim hover:border-accent/50 hover:text-ink"
+                        >
+                          详情
+                        </button>
+                      </div>
                     )}
                   </li>
                 ))}
@@ -440,7 +429,7 @@ export default function NemaPage() {
           </div>
 
           <div>
-            <div className="text-[10px] font-mono uppercase tracking-wider text-ink-mute mb-1.5">文档与表格 <span className="text-ink-mute">2</span></div>
+            <div className="text-[10px] font-mono uppercase tracking-wider text-ink-mute mb-1.5">文档与表格 <span className="text-ink-mute">{docFiles.length}</span></div>
             {docFiles.length === 0 ? (
               <p className="text-[11px] text-ink-mute px-1 py-2">暂无文档/表格</p>
             ) : (

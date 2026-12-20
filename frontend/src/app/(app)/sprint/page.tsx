@@ -647,7 +647,7 @@ function TreeNodeRow({
         data-testid={`issues-tree-row-${node.id}`}
         className="cursor-pointer hover:bg-bg-soft/60"
       >
-        <td colSpan={5} style={{ paddingLeft: 8 + node.depth * 20 }}>
+        <td style={{ paddingLeft: 8 + node.depth * 20 }}>
           <div className="flex items-center gap-1.5">
             {hasChildren && (
               <button

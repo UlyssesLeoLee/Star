@@ -365,7 +365,7 @@ export function UserMenu() {
           {/* 设置入口 */}
           <div className="py-1.5 border-b border-line">
             <Link
-              href="/settings/profile"
+              href="/settings?tab=profile"
               role="menuitem"
               onNavigate={() => setOpen(false)}
               className="flex items-center gap-2.5 px-3.5 py-1.5 text-xs text-ink hover:bg-bg-soft hover:text-accent transition-colors"

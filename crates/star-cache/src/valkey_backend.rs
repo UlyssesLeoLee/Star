@@ -12,16 +12,17 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use redis::aio::ConnectionManager;
 use redis::AsyncCommands;
-use tokio::sync::Mutex;
+use tokio::sync::RwLock;
 
 use super::{CacheBackend, CacheError};
 
 /// Valkey 后端 (Phase G+ 完整实装)
 ///
-/// 内部用 `Arc<Mutex<Option<ConnectionManager>>>` 管理连接:
+/// 内部用 `Arc<RwLock<Option<ConnectionManager>>>` 管理连接:
 /// - `Arc` 让后端可以 clone + 跨 await 共享
-/// - `Mutex<Option<>>` 让 `connect()` 可以延迟到第一次使用前
-/// - `ConnectionManager` 自带 reconnect, 适合长跑 cache 服务
+/// - `RwLock<Option<>>` 让 `connect()` 可以延迟到第一次使用前，同时读路径不互斥
+/// - 每次命令先 clone 出廉价可多路复用的 `ConnectionManager` 句柄再释放锁执行 `.await`，
+///   避免锁跨网络 I/O 串行化所有并发缓存请求
 ///
 /// 用法 (典型):
 /// ```ignore
@@ -30,7 +31,7 @@ use super::{CacheBackend, CacheError};
 /// let v = backend.get("k").await?;
 /// ```
 pub struct ValkeyBackend {
-    conn: Arc<Mutex<Option<ConnectionManager>>>,
+    conn: Arc<RwLock<Option<ConnectionManager>>>,
     /// VALKEY_URL (per docs/operation-design.md line 309)
     /// 8/27 11:06 JST secret 安全: 错误消息不打印 URL
     #[allow(dead_code)]
@@ -51,7 +52,7 @@ impl ValkeyBackend {
     /// 给定 URL, 构造 (未连接) 实例 (sync)
     pub fn from_url(url: String) -> Self {
         Self {
-            conn: Arc::new(Mutex::new(None)),
+            conn: Arc::new(RwLock::new(None)),
             url,
         }
     }
@@ -67,9 +68,17 @@ impl ValkeyBackend {
         let manager = ConnectionManager::new(client)
             .await
             .map_err(|e| CacheError::Connection(format!("connect failed: {e}")))?;
-        let mut guard = self.conn.lock().await;
+        let mut guard = self.conn.write().await;
         *guard = Some(manager);
         Ok(())
+    }
+
+    /// 克隆一份可并发多路复用的 `ConnectionManager` 句柄并立即释放读锁
+    async fn get_conn(&self) -> Result<ConnectionManager, CacheError> {
+        let guard = self.conn.read().await;
+        guard
+            .clone()
+            .ok_or_else(|| CacheError::Connection("not connected; call connect() first".into()))
     }
 
     /// 便捷方法: 从 env 读 URL + async 连接 (一次性完成)
@@ -83,12 +92,9 @@ impl ValkeyBackend {
     ///
     /// 未连接时返 `CacheError::Connection`, 已连接但 PING 失败返 `CacheError::Network`.
     pub async fn ping(&self) -> Result<(), CacheError> {
-        let mut guard = self.conn.lock().await;
-        let conn = guard
-            .as_mut()
-            .ok_or_else(|| CacheError::Connection("not connected; call connect() first".into()))?;
+        let mut conn = self.get_conn().await?;
         let pong: String = redis::cmd("PING")
-            .query_async(conn)
+            .query_async(&mut conn)
             .await
             .map_err(|e| CacheError::Network(e.to_string()))?;
         if pong != "PONG" {
@@ -101,10 +107,7 @@ impl ValkeyBackend {
 #[async_trait]
 impl CacheBackend for ValkeyBackend {
     async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, CacheError> {
-        let mut guard = self.conn.lock().await;
-        let conn = guard
-            .as_mut()
-            .ok_or_else(|| CacheError::Connection("not connected; call connect() first".into()))?;
+        let mut conn = self.get_conn().await?;
         let val: Option<Vec<u8>> = conn
             .get(key)
             .await
@@ -113,10 +116,7 @@ impl CacheBackend for ValkeyBackend {
     }
 
     async fn set(&self, key: &str, value: &[u8], ttl_sec: u32) -> Result<(), CacheError> {
-        let mut guard = self.conn.lock().await;
-        let conn = guard
-            .as_mut()
-            .ok_or_else(|| CacheError::Connection("not connected; call connect() first".into()))?;
+        let mut conn = self.get_conn().await?;
         // ttl_sec=0 含义: 不设过期 (per trait doc)
         // Redis 语义: SETEX 必须 ttl>0, 不传 ttl 用 SET K V
         if ttl_sec == 0 {
@@ -134,10 +134,7 @@ impl CacheBackend for ValkeyBackend {
     }
 
     async fn del(&self, key: &str) -> Result<(), CacheError> {
-        let mut guard = self.conn.lock().await;
-        let conn = guard
-            .as_mut()
-            .ok_or_else(|| CacheError::Connection("not connected; call connect() first".into()))?;
+        let mut conn = self.get_conn().await?;
         let _: i64 = conn
             .del(key)
             .await
@@ -146,10 +143,7 @@ impl CacheBackend for ValkeyBackend {
     }
 
     async fn exists(&self, key: &str) -> Result<bool, CacheError> {
-        let mut guard = self.conn.lock().await;
-        let conn = guard
-            .as_mut()
-            .ok_or_else(|| CacheError::Connection("not connected; call connect() first".into()))?;
+        let mut conn = self.get_conn().await?;
         let exists: bool = conn
             .exists(key)
             .await
@@ -158,10 +152,7 @@ impl CacheBackend for ValkeyBackend {
     }
 
     async fn incr(&self, key: &str, delta: i64) -> Result<i64, CacheError> {
-        let mut guard = self.conn.lock().await;
-        let conn = guard
-            .as_mut()
-            .ok_or_else(|| CacheError::Connection("not connected; call connect() first".into()))?;
+        let mut conn = self.get_conn().await?;
         let val: i64 = conn
             .incr(key, delta)
             .await
@@ -170,10 +161,7 @@ impl CacheBackend for ValkeyBackend {
     }
 
     async fn expire(&self, key: &str, ttl_sec: u32) -> Result<(), CacheError> {
-        let mut guard = self.conn.lock().await;
-        let conn = guard
-            .as_mut()
-            .ok_or_else(|| CacheError::Connection("not connected; call connect() first".into()))?;
+        let mut conn = self.get_conn().await?;
         // Redis EXPIRE 返回 bool (1 = 成功设了 TTL, 0 = key 不存在)
         // CacheBackend trait 要求 (), 丢弃 bool
         let _: bool = conn

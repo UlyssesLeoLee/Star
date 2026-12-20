@@ -101,7 +101,7 @@ describe("Physis 3D graph-theory theme", () => {
     expect(document.documentElement.classList.contains("physis")).toBe(true);
     expect(document.documentElement.classList.contains("dark")).toBe(false);
 
-    expect(screen.getByTestId("physis-backdrop")).toBeInTheDocument();
+    expect(await screen.findByTestId("physis-backdrop")).toBeInTheDocument();
     expect(screen.getByTestId("physis-axis-gizmo")).toBeInTheDocument();
     expect(screen.getByTestId("physis-empty-live-badge")).toHaveTextContent("0 LIVE");
     // 默认纯 node-edge 全景: 不显示其他功能窗口

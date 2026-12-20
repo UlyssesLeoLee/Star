@@ -8,7 +8,7 @@ MERGE (self)-[:IMPORTS]->(guardedLink)
 "use client";
 
 import { GuardedLink as Link } from "@/components/navigation/GuardedLink";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { moduleHrefMatches } from "@/lib/nav/activeMatch";
 import { clsx } from "clsx";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { useCommandBarStore } from "@/lib/commandBarStore";
+import { useCollaborationCoordinator } from "@/lib/exclusion/collaborationCoordinator";
 import { UserMenu } from "@/components/UserMenu";
 import { GoogleTenantSwitcher } from "@/components/auth/GoogleTenantSwitcher";
 import { ThemeSwitcher } from "@/components/theme/ThemeSwitcher";
@@ -43,11 +44,15 @@ const WORKTREE_BRANCH =
   "";
 
 export function AppHeader() {
+  const router = useRouter();
   const pathname = usePathname() ?? "/";
   const searchParams = useSearchParams();
   const openCommandBar = useCommandBarStore((s) => s.open);
   const { t, tx } = useTranslation();
-  const [notifCount] = useState(3); // mock — Phase I+ 接 SSE
+  const unreadConflictCount = useCollaborationCoordinator(
+    (s) => s.conflicts.filter((c) => c.status === "unread").length,
+  );
+  const notifCount = 3 + unreadConflictCount;
 
   const headerTabIds = useNavStore((s) => s.headerTabIds);
   const removeHeaderTab = useNavStore((s) => s.removeHeaderTab);
@@ -321,7 +326,9 @@ export function AppHeader() {
             <button
               type="button"
               data-testid="notifications-bell"
+              onClick={() => router.push("/inbox")}
               aria-label={tx(t.appHeader.notifications, { count: notifCount })}
+              title={tx(t.appHeader.notifications, { count: notifCount })}
               className="cel-btn-3d relative size-9 grid place-items-center text-[var(--cel-text-primary,var(--color-text))] hover:text-[var(--cel-gold,var(--color-accent))] border-2 border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-sub,var(--color-surface))] hover:bg-[var(--cel-surface-card,var(--color-surface-2))] transition-all shrink-0"
             >
               <Bell size={15} />

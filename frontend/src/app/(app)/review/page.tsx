@@ -12,8 +12,10 @@ MERGE (self)-[:DEFINES]->(page)
 // =====================================================================
 "use client";
 
-import { useMemo } from "react";
-import { ShieldCheck, UserRound, Bot, Clock } from "lucide-react";
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import toast from "react-hot-toast";
+import { ShieldCheck, UserRound, Bot, Clock, Search, CheckCircle2, XCircle, MessageSquareWarning } from "lucide-react";
 import { useTranslation } from "@/lib/i18n";
 
 export type ReviewStatus = "IN_PROGRESS" | "APPROVED" | "CHANGES_REQUESTED" | "REJECTED" | "SUPERSEDED";
@@ -105,20 +107,98 @@ const STATUS_ORDER: ReviewStatus[] = ["IN_PROGRESS", "CHANGES_REQUESTED", "APPRO
 
 export default function ReviewPage() {
   const { t } = useTranslation();
+  const [reviews, setReviews] = useState<ReviewRecord[]>(MOCK_REVIEWS);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<ReviewStatus | "ALL">("ALL");
+
+  const applyDecision = (
+    id: string,
+    decision: "Approve" | "RequestChanges" | "Reject",
+    nextStatus: ReviewStatus,
+  ) => {
+    const completedAt = new Date().toISOString().slice(0, 16).replace("T", " ");
+    setReviews((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? { ...item, decision, status: nextStatus, completedAt }
+          : item,
+      ),
+    );
+    toast.success(`评审 ${id} 已更新为 ${decision}`);
+  };
 
   const grouped = useMemo(() => {
+    const q = query.trim().toLowerCase();
     const map = new Map<ReviewStatus, ReviewRecord[]>();
     for (const s of STATUS_ORDER) map.set(s, []);
-    for (const r of MOCK_REVIEWS) map.get(r.status)?.push(r);
+    for (const r of reviews) {
+      if (statusFilter !== "ALL" && r.status !== statusFilter) continue;
+      if (
+        q &&
+        !`${r.id} ${r.target} ${r.worktreeId} ${r.workItemId} ${r.author} ${r.reviewer}`
+          .toLowerCase()
+          .includes(q)
+      ) {
+        continue;
+      }
+      map.get(r.status)?.push(r);
+    }
     return [...map.entries()].filter(([, list]) => list.length > 0);
-  }, []);
+  }, [reviews, query, statusFilter]);
 
   return (
     <div className="w-full">
-      <header className="mb-6">
+      <header className="mb-4">
         <h1 className="text-2xl font-bold tracking-tight text-ink">{t.review.title}</h1>
         <p className="mt-1 text-sm text-ink-dim">{t.review.subtitle}</p>
       </header>
+
+      <div className="mb-5 flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5 rounded-lg border border-line bg-bg-card px-2.5 py-1.5 flex-1 min-w-[200px]">
+          <Search size={13} className="text-ink-mute" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索评审 ID / ChangeSet / Worktree / 任务..."
+            data-testid="review-search-input"
+            className="w-full bg-transparent text-xs text-ink placeholder:text-ink-mute focus:outline-none"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => setStatusFilter("ALL")}
+          data-testid="review-filter-all"
+          className={`rounded-lg border px-2.5 py-1.5 text-xs ${
+            statusFilter === "ALL"
+              ? "border-accent bg-accent/10 text-accent font-semibold"
+              : "border-line bg-bg-card text-ink-dim hover:text-ink"
+          }`}
+        >
+          全部 ({reviews.length})
+        </button>
+        {STATUS_ORDER.map((s) => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => setStatusFilter(s)}
+            data-testid={`review-filter-${s.toLowerCase()}`}
+            className={`rounded-lg border px-2.5 py-1.5 text-xs ${
+              statusFilter === s
+                ? "border-accent bg-accent/10 text-accent font-semibold"
+                : "border-line bg-bg-card text-ink-dim hover:text-ink"
+            }`}
+          >
+            {t.review.status[s]}
+          </button>
+        ))}
+      </div>
+
+      {grouped.length === 0 && (
+        <div className="rounded-xl border border-line bg-bg-card p-6 text-center text-xs text-ink-mute">
+          暂无匹配的评审记录
+        </div>
+      )}
 
       {grouped.map(([status, items]) => (
         <section key={status} className="mb-6" data-testid={`review-group-${status.toLowerCase()}`}>
@@ -153,10 +233,24 @@ export default function ReviewPage() {
                       </span>
                     )}
                   </div>
-                  <div className="mt-1 text-xs text-ink-dim">
-                    {r.target} · {r.worktreeId} · {r.workItemId}
+                  <div className="mt-1 text-xs text-ink-dim flex flex-wrap items-center gap-1.5">
+                    <span>{r.target}</span>
+                    <span>·</span>
+                    <Link
+                      href={`/worktree/${encodeURIComponent(r.worktreeId)}/group`}
+                      className="font-mono text-accent hover:underline"
+                    >
+                      {r.worktreeId}
+                    </Link>
+                    <span>·</span>
+                    <Link
+                      href={`/work-item/${encodeURIComponent(r.workItemId)}`}
+                      className="font-mono text-accent hover:underline"
+                    >
+                      {r.workItemId}
+                    </Link>
                   </div>
-                  <div className="mt-1 text-xs text-ink-mute flex items-center gap-3">
+                  <div className="mt-1 text-xs text-ink-mute flex items-center gap-3 flex-wrap">
                     <span>
                       {t.review.author}: {r.author}
                     </span>
@@ -168,6 +262,34 @@ export default function ReviewPage() {
                       {r.completedAt ? ` → ${r.completedAt}` : ""}
                     </span>
                   </div>
+                  {(r.status === "IN_PROGRESS" || r.status === "CHANGES_REQUESTED") && (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid={`review-approve-${r.id}`}
+                        onClick={() => applyDecision(r.id, "Approve", "APPROVED")}
+                        className="inline-flex items-center gap-1 rounded border border-ok/40 bg-ok/10 px-2 py-1 text-[11px] font-medium text-ok hover:bg-ok/20"
+                      >
+                        <CheckCircle2 size={12} /> 通过
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`review-changes-${r.id}`}
+                        onClick={() => applyDecision(r.id, "RequestChanges", "CHANGES_REQUESTED")}
+                        className="inline-flex items-center gap-1 rounded border border-warn/40 bg-warn/10 px-2 py-1 text-[11px] font-medium text-warn hover:bg-warn/20"
+                      >
+                        <MessageSquareWarning size={12} /> 要求修改
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`review-reject-${r.id}`}
+                        onClick={() => applyDecision(r.id, "Reject", "REJECTED")}
+                        className="inline-flex items-center gap-1 rounded border border-err/40 bg-err/10 px-2 py-1 text-[11px] font-medium text-err hover:bg-err/20"
+                      >
+                        <XCircle size={12} /> 驳回
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <ShieldCheck size={16} className="text-ink-mute shrink-0" aria-hidden="true" />
               </li>

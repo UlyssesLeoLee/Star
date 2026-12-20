@@ -877,6 +877,25 @@ export default function DefectPage() {
           defaultKind="bug"
           lockKind={true}
           onCreate={handleOwnerCreate}
+          onUpdate={(id, patch) => {
+            setDefects((prev) =>
+              prev.map((d) =>
+                d.id === id
+                  ? {
+                      ...d,
+                      ...(patch.title !== undefined ? { title: patch.title } : {}),
+                      ...(patch.status !== undefined ? { status: patch.status } : {}),
+                      ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
+                      ...(patch.description !== undefined ? { description: patch.description } : {}),
+                      ...(patch.labels !== undefined ? { labels: patch.labels } : {}),
+                    }
+                  : d,
+              ),
+            );
+          }}
+          onDelete={(id) => {
+            setDefects((prev) => prev.filter((d) => d.id !== id));
+          }}
         />
 
         {/* 缺陷扩展字段 (现象/实际结果/修复版本/验证状态)，仅在选中缺陷时展示 */}

@@ -220,7 +220,7 @@ function buildIndex(): IndexEntry[] {
       type: "worktree",
       label: t.name,
       subLabel: `${t.branch} · ${t.status}`,
-      href: `/worktree/${encodeURIComponent(t.id)}`,
+      href: `/worktree/${encodeURIComponent(t.id)}/group`,
       tone: toneFor(t.status),
       score: 0,
     };

@@ -691,7 +691,7 @@ export function CanvasView(props: CanvasViewProps) {
       return;
     }
 
-    // 联动 2:work_item_card / worktree_node / agent_cursor / automation_node → 跳详情
+    // 联动 2:work_item_card / worktree_node / agent_cursor / automation_node → 跳真实详情路由
     const ref = el.entity_ref
       ? el.entity_ref.ref_id
       : el.content.work_item_id || el.content.worktree_id || el.content.agent_session_id || el.content.automation_id;
@@ -706,7 +706,16 @@ export function CanvasView(props: CanvasViewProps) {
       : el.content.automation_id ? "automation"
       : null;
     if (ref && kind) {
-      window.location.href = `/${kind}?selected=${ref}`;
+      const encoded = encodeURIComponent(ref);
+      const targetHref =
+        kind === "work-item"
+          ? `/work-item/${encoded}`
+          : kind === "worktree"
+            ? `/worktree/${encoded}/group`
+            : kind === "agent"
+              ? `/agents?selected=${encoded}`
+              : `/automation?selected=${encoded}`;
+      window.location.href = targetHref;
     }
   };
 

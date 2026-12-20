@@ -11,22 +11,38 @@ struct Entry {
     value: Vec<u8>,
     /// Unix 时间戳 (秒) — 0 表示不过期
     expires_at: u64,
+    /// 写入序号 (用于满容时淘汰最旧条目)
+    inserted_seq: u64,
 }
 
 /// 进程内缓存后端 (per spec/cache/01 §5)
 pub struct InMemoryBackend {
     inner: Arc<RwLock<HashMap<String, Entry>>>,
-    /// 默认 TTL (秒) — set 时 ttl_sec=0 时启用
+    /// 默认 TTL (秒)
     #[allow(dead_code)]
     default_ttl: u32,
+    /// 最大缓存条目数 (防 OOM 无界增长)
+    max_entries: usize,
+    /// 单调写入序号
+    seq: std::sync::atomic::AtomicU64,
 }
 
 impl InMemoryBackend {
-    /// 创建新实例
+    /// 默认最大条目数上限 (防止内存无界增长)
+    pub const DEFAULT_MAX_ENTRIES: usize = 10_000;
+
+    /// 创建新实例 (使用默认容量上限)
     pub fn new(default_ttl: u32) -> Self {
+        Self::with_max_entries(default_ttl, Self::DEFAULT_MAX_ENTRIES)
+    }
+
+    /// 创建指定容量上限的实例
+    pub fn with_max_entries(default_ttl: u32, max_entries: usize) -> Self {
         Self {
             inner: Arc::new(RwLock::new(HashMap::new())),
             default_ttl,
+            max_entries: max_entries.max(1),
+            seq: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
@@ -51,17 +67,36 @@ impl CacheBackend for InMemoryBackend {
     }
 
     async fn set(&self, key: &str, value: &[u8], ttl_sec: u32) -> Result<(), CacheError> {
+        let now = Self::now();
         let mut g = self.inner.write().await;
+        if !g.contains_key(key) && g.len() >= self.max_entries {
+            // 先清理已过期键
+            g.retain(|_, e| e.expires_at == 0 || e.expires_at > now);
+            // 仍满容则淘汰最早写入的一条，保证有界内存
+            if g.len() >= self.max_entries {
+                if let Some(oldest_key) = g
+                    .iter()
+                    .min_by_key(|(_, e)| e.inserted_seq)
+                    .map(|(k, _)| k.clone())
+                {
+                    g.remove(&oldest_key);
+                }
+            }
+        }
         let expires_at = if ttl_sec == 0 {
             0
         } else {
-            Self::now() + ttl_sec as u64
+            now + ttl_sec as u64
         };
+        let inserted_seq = self
+            .seq
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         g.insert(
             key.to_string(),
             Entry {
                 value: value.to_vec(),
                 expires_at,
+                inserted_seq,
             },
         );
         Ok(())
@@ -74,7 +109,9 @@ impl CacheBackend for InMemoryBackend {
     }
 
     async fn exists(&self, key: &str) -> Result<bool, CacheError> {
-        Ok(self.get(key).await?.is_some())
+        let g = self.inner.read().await;
+        Ok(g.get(key)
+            .is_some_and(|e| e.expires_at == 0 || e.expires_at > Self::now()))
     }
 
     async fn incr(&self, _key: &str, _delta: i64) -> Result<i64, CacheError> {
@@ -126,5 +163,16 @@ mod tests {
         let c = InMemoryBackend::new(0);
         c.set("k", b"v", 0).await.unwrap();
         assert_eq!(c.get("k").await.unwrap(), Some(b"v".to_vec()));
+    }
+
+    #[tokio::test]
+    async fn respects_max_entries_bound() {
+        let c = InMemoryBackend::with_max_entries(60, 2);
+        c.set("k1", b"v1", 60).await.unwrap();
+        c.set("k2", b"v2", 60).await.unwrap();
+        c.set("k3", b"v3", 60).await.unwrap();
+        assert_eq!(c.get("k1").await.unwrap(), None);
+        assert_eq!(c.get("k2").await.unwrap(), Some(b"v2".to_vec()));
+        assert_eq!(c.get("k3").await.unwrap(), Some(b"v3".to_vec()));
     }
 }

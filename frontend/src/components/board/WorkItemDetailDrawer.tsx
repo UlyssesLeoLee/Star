@@ -132,6 +132,10 @@ export interface WorkItemDetailDrawerProps {
    * 未提供时：回退到本地 store（其它模块的既有行为，不受影响）。
    */
   onCreate?: (command: WorkItemCreateCommand) => Promise<string | null>;
+  /** 详情页保存字段后的通知回调（供 defect / serverMode 同步宿主读模型或本地列表） */
+  onUpdate?: (workItemId: string, patch: Partial<WorkItem>) => void | Promise<void>;
+  /** 详情页删除任务后的通知回调（供 defect / serverMode 同步宿主读模型或本地列表） */
+  onDelete?: (workItemId: string) => void | Promise<void>;
 }
 
 // ---- Static enums (跟 types/ids.ts 同步) ----
@@ -143,7 +147,7 @@ const KINDS: WorkItemKind[] = ["story", "task", "bug", "spike", "epic"];
 
 export function WorkItemDetailDrawer({
   open, onClose, projectId, projectKey, tenantId, reporterId, onOpenChildTask,
-  defaultKind, lockKind, onCreate,
+  defaultKind, lockKind, onCreate, onUpdate, onDelete,
 }: WorkItemDetailDrawerProps) {
   // ---- 读 store ----
   const workItems = useStore((s) => s.workItems);
@@ -428,25 +432,56 @@ export function WorkItemDetailDrawer({
   };
   const handleSave = () => {
     if (!draft || !currentWi) return;
+    const patch: Partial<WorkItem> = {};
     // 字段分别 update (走 store 单字段更新 + 状态机)
-    if (draft.title !== currentWi.title) updateWorkItemField(currentWi.id, "title", draft.title.trim());
-    if (draft.status !== currentWi.status) updateWorkItemField(currentWi.id, "status", draft.status);
-    if (draft.priority !== currentWi.priority) updateWorkItemField(currentWi.id, "priority", draft.priority);
-    if (draft.kind !== currentWi.kind) updateWorkItemField(currentWi.id, "kind", draft.kind);
-    if (draft.description !== currentWi.description) updateWorkItemField(currentWi.id, "description", draft.description);
-    if (draft.assignee_id !== currentWi.assignee_id) updateWorkItemField(currentWi.id, "assignee_id", draft.assignee_id);
-    if (draft.worktree_id !== currentWi.worktree_id) updateWorkItemField(currentWi.id, "worktree_id", draft.worktree_id);
+    if (draft.title !== currentWi.title) {
+      const trimmed = draft.title.trim();
+      updateWorkItemField(currentWi.id, "title", trimmed);
+      patch.title = trimmed;
+    }
+    if (draft.status !== currentWi.status) {
+      updateWorkItemField(currentWi.id, "status", draft.status);
+      patch.status = draft.status;
+    }
+    if (draft.priority !== currentWi.priority) {
+      updateWorkItemField(currentWi.id, "priority", draft.priority);
+      patch.priority = draft.priority;
+    }
+    if (draft.kind !== currentWi.kind) {
+      updateWorkItemField(currentWi.id, "kind", draft.kind);
+      patch.kind = draft.kind;
+    }
+    if (draft.description !== currentWi.description) {
+      updateWorkItemField(currentWi.id, "description", draft.description);
+      patch.description = draft.description;
+    }
+    if (draft.assignee_id !== currentWi.assignee_id) {
+      updateWorkItemField(currentWi.id, "assignee_id", draft.assignee_id);
+      patch.assignee_id = draft.assignee_id;
+    }
+    if (draft.worktree_id !== currentWi.worktree_id) {
+      updateWorkItemField(currentWi.id, "worktree_id", draft.worktree_id);
+      patch.worktree_id = draft.worktree_id;
+    }
     // labels 走数组比较
     if (JSON.stringify(draft.labels) !== JSON.stringify(currentWi.labels)) {
       updateWorkItemField(currentWi.id, "labels", draft.labels);
+      patch.labels = draft.labels;
+    }
+    if (Object.keys(patch).length > 0 && onUpdate) {
+      void onUpdate(currentWi.id, patch);
     }
   };
   const handleDelete = () => {
     if (!currentWi) return;
     if (typeof window !== "undefined" && !window.confirm(`删除任务卡 "${currentWi.title}"?`)) return;
-    removeWorkItem(currentWi.id);
+    const deletedId = currentWi.id;
+    removeWorkItem(deletedId);
     // 删除任务卡时一并清除其指令绑定: 否则孤儿绑定会永久阻止所选配置被删除, 且界面无法解除。
-    useInstructionStore.getState().forgetTaskBinding(currentWi.id);
+    useInstructionStore.getState().forgetTaskBinding(deletedId);
+    if (onDelete) {
+      void onDelete(deletedId);
+    }
     onClose();
   };
   // 跨 branch 互传: 仅服务端卡 (有 worktree_id + lifecycle_version) 可用;

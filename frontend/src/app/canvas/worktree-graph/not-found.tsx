@@ -7,7 +7,7 @@ export default function NotFound() {
     <div data-testid="worktree-canvas-not-found" className="flex h-full flex-col items-center justify-center gap-3 p-4 text-sm">
       <h2 className="text-base font-semibold">404</h2>
       <p className="text-slate-500">Worktree Canvas route not found</p>
-      <Link href="/worktree-canvas" className="text-blue-500 hover:underline">
+      <Link href="/canvas/worktree-graph" className="text-blue-500 hover:underline">
         返回画布
       </Link>
     </div>

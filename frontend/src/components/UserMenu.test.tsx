@@ -96,7 +96,7 @@ describe("UserMenu guarded navigation", () => {
     fireEvent.click(screen.getByTestId("user-avatar"));
     const menu = screen.getByRole("menu");
     const profileLink = menu.querySelector<HTMLAnchorElement>(
-      '[data-destination="/settings/profile"]',
+      '[data-destination="/settings?tab=profile"]',
     );
     expect(profileLink).not.toBeNull();
 
@@ -108,7 +108,7 @@ describe("UserMenu guarded navigation", () => {
     confirm.mockReturnValue(true);
     fireEvent.click(profileLink!);
     expect(confirm).toHaveBeenCalledTimes(2);
-    expect(navigation.push).toHaveBeenCalledWith("/settings/profile");
+    expect(navigation.push).toHaveBeenCalledWith("/settings?tab=profile");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 });

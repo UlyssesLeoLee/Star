@@ -692,6 +692,37 @@ const initialState = (set: any, get?: any): StoreState => ({
         created_at: nowIso,
         updated_at: nowIso,
       };
+      const existingIdx = s.workItems.findIndex((w) => w.id === newWi.id);
+      if (existingIdx !== -1) {
+        const existing = s.workItems[existingIdx];
+        const merged: WorkItem = {
+          ...existing,
+          ...newWi,
+          created_at: existing.created_at,
+          updated_at: nowIso,
+        };
+        const updatedItems = s.workItems.slice();
+        updatedItems[existingIdx] = merged;
+        const cleanedCols = s.board.columns.map((c) => ({
+          ...c,
+          work_item_ids: c.work_item_ids.filter((id) => id !== merged.id),
+        }));
+        const hasTargetCol = cleanedCols.some((c) => c.status === merged.status);
+        const reconciledCols = hasTargetCol
+          ? cleanedCols.map((c) =>
+              c.status === merged.status
+                ? { ...c, work_item_ids: [...c.work_item_ids, merged.id] }
+                : c,
+            )
+          : [
+              ...cleanedCols,
+              { status: merged.status, work_item_ids: [merged.id] },
+            ];
+        return {
+          workItems: updatedItems,
+          board: { ...s.board, columns: reconciledCols },
+        };
+      }
       // status 列不在 board.columns -> 走 addBoardColumn 等价行为,
       // 兜底保底: 直接 reconcile 把它加到对应 status 列, 缺列就自动加
       const hasCol = s.board.columns.some((c) => c.status === newWi.status);

@@ -77,6 +77,7 @@ impl Default for WorktreeSseHub {
 }
 
 /// 序列化 SSE event 为 wire format: `event: <name>\ndata: <json>\n\n`.
+#[cfg_attr(not(test), allow(dead_code))]
 fn encode_sse_frame(event: &WorktreeSseEvent) -> Result<String, serde_json::Error> {
     let name = event.event_name();
     let data = serde_json::to_string(event)?;
@@ -93,10 +94,13 @@ pub const SSE_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
 pub fn sse_routes(state: Arc<WorktreeCanvasState>) -> Router {
     let mut router = Router::new();
 
-    // 15 SSE 端点 (per spec §4.5 event 列表, 1:1 镜像).
-    for name in WorktreeSseEvent::ALL_NAMES {
+    // 15 SSE 端点 (per spec §4.5 event 列表, 1:1 镜像; 按路由事件名精确过滤避免跨事件扇出).
+    for &name in WorktreeSseEvent::ALL_NAMES {
         let path = format!("/v1/worktree-canvas/events/{name}");
-        router = router.route(&path, get(sse_handler));
+        router = router.route(
+            &path,
+            get(move |state: State<Arc<WorktreeCanvasState>>| sse_handler(state, name)),
+        );
     }
 
     // 健康检查 SSE (per IMPL-PLAN §4.13.2 BFF health endpoint).
@@ -105,9 +109,10 @@ pub fn sse_routes(state: Arc<WorktreeCanvasState>) -> Router {
     router.with_state(state)
 }
 
-/// SSE handler (per event 端点) — 阶段 1 占位: 立即返回空 stream + 401 if no permission.
+/// SSE handler (per event 端点) — 仅推送匹配 `expected_event` 的事件，并以单层 JSON 作为 `data:` 负载。
 async fn sse_handler(
     State(state): State<Arc<WorktreeCanvasState>>,
+    expected_event: &'static str,
 ) -> Result<
     Sse<impl tokio_stream::Stream<Item = Result<axum::response::sse::Event, Infallible>>>,
     Response,
@@ -123,10 +128,16 @@ async fn sse_handler(
         loop {
             match rx.recv().await {
                 Ok(event) => {
-                    let frame = encode_sse_frame(&event).unwrap_or_default();
+                    if event.event_name() != expected_event {
+                        continue;
+                    }
+                    let json = match serde_json::to_string(&event) {
+                        Ok(payload) => payload,
+                        Err(_) => continue,
+                    };
                     yield Ok(axum::response::sse::Event::default()
-                        .event(event.event_name().to_string())
-                        .data(frame));
+                        .event(expected_event)
+                        .data(json));
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(broadcast::error::RecvError::Closed) => break,

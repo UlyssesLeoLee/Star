@@ -12,7 +12,6 @@ import { Sidebar } from "@/components/Sidebar";
 import { AppMatrixDrawer } from "@/components/nav/AppMatrixDrawer";
 import { Providers } from "./providers";
 import { I18nProvider } from "@/lib/i18n";
-import { Toaster } from "react-hot-toast";
 import { CommandBar } from "@/components/CommandBar"; // per DRIFT-α-020 (2026-08-31 12:07 JST 试水)
 import { MobileHeader } from "@/components/MobileHeader";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
@@ -75,6 +74,12 @@ export default function RootLayout({
     // 字体策略: system 字体栈, 不挂 next/font variable, 走 globals.css 的 --font-anime / --font-mono / --font-serif-jp fallback 链
     <html lang="zh-CN" suppressHydrationWarning className={fontClassName}>
       <body className="min-h-screen bg-[color:var(--color-surface)] text-[color:var(--color-text)] antialiased transition-colors">
+        <a
+          href="#app-main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[10000] focus:rounded-lg focus:border-2 focus:border-[var(--cel-ink,var(--color-border))] focus:bg-[color:var(--color-surface)] focus:px-3 focus:py-1.5 focus:text-xs focus:font-semibold focus:text-ink focus:shadow-lg"
+        >
+          跳至主内容
+        </a>
         <I18nProvider>
           <Providers>
             <AuthGate
@@ -118,20 +123,6 @@ export default function RootLayout({
               {/* CommandBar: ⌘K 全局命令面板消费组件 (per DRIFT-α-020 修复) */}
               <CommandBar />
             </AuthGate>
-            <Toaster
-              position="top-right"
-              toastOptions={{
-                duration: 4000,
-                style: {
-                  background: "var(--color-surface-2)",
-                  color: "var(--color-text)",
-                  border: "1px solid var(--color-border)",
-                  fontSize: "13px",
-                },
-                success: { iconTheme: { primary: "#10b981", secondary: "#fff" } },
-                error: { iconTheme: { primary: "#ff3366", secondary: "#fff" } },
-              }}
-            />
           </Providers>
         </I18nProvider>
       </body>
