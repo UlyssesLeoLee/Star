@@ -2565,3 +2565,5 @@ pub mod capability_profile;
 pub mod plugin_lifecycle;
 /// Stage-aware dynamic tool gating and deferred tool loading.
 pub mod tool_gating;
+/// Interactive one-time approval tokens and shadow checkpoint rollback guard.
+pub mod approval_checkpoint;
