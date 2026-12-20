@@ -2567,3 +2567,5 @@ pub mod plugin_lifecycle;
 pub mod tool_gating;
 /// Interactive one-time approval tokens and shadow checkpoint rollback guard.
 pub mod approval_checkpoint;
+/// Swarm file-ownership lease lock, independent verifier verdict, and oscillation circuit breaker.
+pub mod swarm_governance;
