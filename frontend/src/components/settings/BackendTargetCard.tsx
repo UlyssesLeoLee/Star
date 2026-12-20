@@ -33,7 +33,7 @@ interface BackendTargetCardProps {
 const ONE_CLICK_WIN =
   "powershell -ExecutionPolicy Bypass -File scripts/install-local-backend.ps1";
 const ONE_CLICK_REMOTE_WIN =
-  "irm https://raw.githubusercontent.com/UlyssesLeoLee/Star/main/scripts/install-local-backend.ps1 | iex";
+  "irm https://star-ca.vercel.app/scripts/install-local-backend.ps1 | iex";
 const ONE_CLICK_UNIX =
   "bash scripts/start-local-backend.sh --pull --generate-dev-keys";
 export const STAR_GITHUB_RELEASES_URL = "https://github.com/UlyssesLeoLee/Star/releases";

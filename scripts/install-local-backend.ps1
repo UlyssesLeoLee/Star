@@ -140,6 +140,14 @@ if (-not $InstalledBinary) {
     Write-Host "      Built and installed star-api-rest.exe to $InstallRoot" -ForegroundColor Green
 }
 
+# Ensure latest background-capable start-local-backend.ps1 is installed (fallback to local copy if offline)
+try {
+    $LatestStartScript = Join-Path $InstallRoot 'start-local-backend.ps1'
+    Invoke-WebRequest -Uri 'https://star-ca.vercel.app/scripts/start-local-backend.ps1' -OutFile $LatestStartScript -UseBasicParsing -TimeoutSec 15
+} catch {
+    # Keep start-local-backend.ps1 from release package or cloned repo
+}
+
 # Configure .env.local if DATABASE_URL provided or missing
 $EnvLocalPath = Join-Path $InstallRoot '.env.local'
 if (-not (Test-Path -LiteralPath $EnvLocalPath) -and [string]::IsNullOrWhiteSpace($DatabaseUrl)) {

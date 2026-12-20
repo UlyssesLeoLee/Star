@@ -23,9 +23,16 @@ import {
 export type LocalBackendModalKind = "launch" | "install" | null;
 
 const DRIVE_CHOICES = ["C", "D", "E", "F"] as const;
-const INSTALL_SCRIPT_RAW_URL =
-  "https://raw.githubusercontent.com/UlyssesLeoLee/Star/main/scripts/install-local-backend.ps1";
+const DEFAULT_VERCEL_ORIGIN = "https://star-ca.vercel.app";
+const INSTALL_SCRIPT_PATH = "/scripts/install-local-backend.ps1";
 const LATEST_RELEASE_URL = "https://github.com/UlyssesLeoLee/Star/releases/latest";
+
+function resolveInstallScriptUrl(): string {
+  if (typeof window !== "undefined" && window.location?.origin?.startsWith("http")) {
+    return `${window.location.origin}${INSTALL_SCRIPT_PATH}`;
+  }
+  return `${DEFAULT_VERCEL_ORIGIN}${INSTALL_SCRIPT_PATH}`;
+}
 
 interface LocalBackendModalProps {
   openKind: LocalBackendModalKind;
@@ -95,8 +102,9 @@ export function LocalBackendModal({
 
   const effectiveInstallPath =
     normalizeInstallPath(pathInput) ?? buildInstallPathFromDrive(drive);
-  const installCommand = `$env:STAR_INSTALL_DRIVE='${drive}'; irm ${INSTALL_SCRIPT_RAW_URL} | iex`;
-  const launchCommand = `powershell -ExecutionPolicy Bypass -File "${effectiveInstallPath}\\启动Star本地后端.ps1"`;
+  const installScriptUrl = resolveInstallScriptUrl();
+  const installCommand = `$env:STAR_INSTALL_DRIVE='${drive}'; irm ${installScriptUrl} | iex`;
+  const launchCommand = `powershell -ExecutionPolicy Bypass -File "${effectiveInstallPath}\\start-star-backend.ps1"`;
 
   const copyText = async (key: string, text: string) => {
     try {
@@ -111,7 +119,7 @@ export function LocalBackendModal({
   const downloadInstallPs1 = () => {
     const script = [
       `$env:STAR_INSTALL_DRIVE = '${drive}'`,
-      `irm '${INSTALL_SCRIPT_RAW_URL}' | iex`,
+      `irm '${installScriptUrl}' | iex`,
       "",
     ].join("\r\n");
     const blob = new Blob([script], { type: "text/plain;charset=utf-8" });
