@@ -38,18 +38,22 @@ describe("LoginPage", () => {
     expect(text).not.toContain("未登录禁止访问内部页面；自动登录到期后自动回退登录页");
   });
 
-  it("provides China-edition Doubao and WorkBuddy login, model import, and auto-refresh controls", () => {
+  it("provides Google-matched China-edition Doubao and WorkBuddy login buttons, model import, and auto-refresh", () => {
     render(<LoginPage />);
 
-    expect(screen.getByTestId("login-tab-doubao-cn")).toHaveTextContent("豆包（中国版）");
-    expect(screen.getByTestId("login-tab-workbuddy-cn")).toHaveTextContent("WorkBuddy（中国版）");
+    expect(screen.getByTestId("login-doubao-oauth-btn")).toHaveTextContent(
+      "使用 豆包（中国版）账号继续",
+    );
+    expect(screen.getByTestId("login-workbuddy-oauth-btn")).toHaveTextContent(
+      "使用 WorkBuddy（中国版）账号继续",
+    );
 
     // Open Doubao CN token form and verify China-edition default URL
     fireEvent.click(screen.getByTestId("login-doubao-token-toggle"));
     expect(screen.getByDisplayValue("https://ark.cn-beijing.volces.com/api/v3")).toBeInTheDocument();
 
-    // Switch to WorkBuddy CN tab and verify China-edition default URL
-    fireEvent.click(screen.getByTestId("login-tab-workbuddy-cn"));
+    // Open WorkBuddy CN token form and verify China-edition default URL
+    fireEvent.click(screen.getByTestId("login-workbuddy-token-toggle"));
     expect(screen.getByDisplayValue("https://api.workbuddy.cn/v1")).toBeInTheDocument();
 
     // Verify bulk model import & auto-refresh state in providerStore

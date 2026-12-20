@@ -172,7 +172,7 @@ export default function LoginPage() {
         <div className="absolute -bottom-36 -right-36 h-96 w-96 rounded-full bg-accent/10 blur-[140px]" />
       </div>
 
-      <div className="relative z-10 w-full max-w-lg rounded-2xl border border-line bg-bg-card shadow-2xl overflow-hidden">
+      <div className="relative z-10 w-full max-w-md rounded-2xl border border-line bg-bg-card shadow-2xl overflow-hidden">
         <section className="p-7 sm:p-8 flex flex-col justify-center space-y-5">
           <h1 className="text-xl font-bold text-ink">登录账户</h1>
 
@@ -227,19 +227,23 @@ export default function LoginPage() {
           {/* 后端接入模式（云端 / 本地） */}
           <BackendTargetCard compact />
 
-          {clientId ? (
-            <div className="min-h-11 flex justify-center py-1" ref={buttonRef} />
-          ) : (
-            <p
-              data-testid="login-missing-client-id"
-              className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-xs text-warn"
-            >
-              未配置 NEXT_PUBLIC_GOOGLE_CLIENT_ID
-            </p>
-          )}
+          <div className="flex flex-col items-center gap-2.5 py-1">
+            {clientId ? (
+              <div className="min-h-10 flex justify-center" ref={buttonRef} />
+            ) : (
+              <p
+                data-testid="login-missing-client-id"
+                className="w-full max-w-[320px] rounded-lg border border-warn/40 bg-warn/10 p-3 text-xs text-warn"
+              >
+                未配置 NEXT_PUBLIC_GOOGLE_CLIENT_ID
+              </p>
+            )}
 
-          {/* 豆包（中国版）与 WorkBuddy（中国版）账号登录、大模型导入与自动刷新 */}
-          <ChinaProviderLoginSection />
+            {/* 豆包（中国版）与 WorkBuddy（中国版）登录按钮（与 Google 登录按钮样式一致） */}
+            <div className="w-full">
+              <ChinaProviderLoginSection />
+            </div>
+          </div>
 
           {busy && (
             <p role="status" className="text-xs text-center text-ink-dim">

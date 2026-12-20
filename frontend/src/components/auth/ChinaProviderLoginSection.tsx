@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   KeyRound,
-  LogIn,
   LogOut,
   RefreshCw,
-  Sparkles,
 } from "lucide-react";
 
 import {
@@ -18,7 +18,33 @@ import {
 import { useProviderStore } from "@/lib/providers/providerStore";
 import { useAvailableModels } from "@/lib/providers/useAvailableModels";
 
-type ChinaProviderTab = "doubao" | "workbuddy";
+type ChinaProviderId = "doubao" | "workbuddy";
+
+function DoubaoBrandIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" className="shrink-0">
+      <circle cx="12" cy="12" r="10" fill="#2563EB" />
+      <path
+        d="M8.5 11.2c0-1.9 1.6-3.4 3.5-3.4s3.5 1.5 3.5 3.4c0 1.4-.8 2.6-2 3.1v1.4c0 .4-.3.8-.8.8h-1.4c-.4 0-.8-.3-.8-.8v-1.4c-1.2-.5-2-1.7-2-3.1Z"
+        fill="#FFFFFF"
+      />
+      <circle cx="10.6" cy="11" r="1" fill="#2563EB" />
+      <circle cx="13.4" cy="11" r="1" fill="#2563EB" />
+    </svg>
+  );
+}
+
+function WorkbuddyBrandIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" className="shrink-0">
+      <rect x="2" y="2" width="20" height="20" rx="5" fill="#0F766E" />
+      <path
+        d="M6.5 8.5 8.8 16h1.6L12 11.2 13.6 16h1.6l2.3-7.5h-1.9l-1.2 4.6L12.9 8.5h-1.8l-1.5 4.6-1.2-4.6H6.5Z"
+        fill="#FFFFFF"
+      />
+    </svg>
+  );
+}
 
 function formatSyncTime(ts: number | null): string {
   if (!ts) return "尚未同步";
@@ -41,13 +67,19 @@ function parseModelIds(raw: string): Array<{ id: string; name?: string }> {
     .map((id) => ({ id, name: id }));
 }
 
+const GOOGLE_MATCHED_BTN_CLASS =
+  "relative flex h-10 w-full max-w-[320px] items-center justify-center rounded-[4px] border border-[#dadce0] bg-white px-3 text-[14px] font-medium tracking-[0.01em] text-[#3c4043] transition-colors hover:border-[#d2e3fc] hover:bg-[#f8faff] active:bg-[#e8f0fe] disabled:cursor-not-allowed disabled:opacity-60";
+
 export function ChinaProviderLoginSection() {
-  const [activeTab, setActiveTab] = useState<ChinaProviderTab>("doubao");
-  const [showTokenForm, setShowTokenForm] = useState(false);
+  const [tokenProvider, setTokenProvider] = useState<ChinaProviderId | null>(null);
+  const [expandedProvider, setExpandedProvider] = useState<ChinaProviderId | null>(null);
   const [accountName, setAccountName] = useState("");
   const [accessToken, setAccessToken] = useState("");
   const [baseUrl, setBaseUrl] = useState(DOUBAO_WORK_DEFAULT_BASE_URL);
-  const [importInput, setImportInput] = useState("");
+  const [importInputs, setImportInputs] = useState<Record<ChinaProviderId, string>>({
+    doubao: "",
+    workbuddy: "",
+  });
   const [importNotice, setImportNotice] = useState<string | null>(null);
 
   // Activates session hydration + focus/visibility/interval auto-refresh
@@ -81,314 +113,341 @@ export function ChinaProviderLoginSection() {
   const importWorkbuddyModels = useProviderStore((s) => s.importWorkbuddyModels);
   const setWorkbuddyAutoRefresh = useProviderStore((s) => s.setWorkbuddyAutoRefresh);
 
-  const isDoubao = activeTab === "doubao";
-  const defaultUrl = isDoubao ? DOUBAO_WORK_DEFAULT_BASE_URL : WORKBUDDY_DEFAULT_BASE_URL;
-  const label = isDoubao ? "豆包（中国版）" : "WorkBuddy（中国版）";
-  const session = isDoubao ? doubaoSession : workbuddySession;
-  const models = isDoubao ? doubaoModels : workbuddyModels;
-  const lastSyncedAt = isDoubao ? doubaoLastSyncedAt : workbuddyLastSyncedAt;
-  const autoRefresh = isDoubao ? doubaoAutoRefresh : workbuddyAutoRefresh;
-  const loading = isDoubao ? doubaoLoading : workbuddyLoading;
-  const error = isDoubao ? doubaoError : workbuddyError;
-
-  useEffect(() => {
-    setBaseUrl(defaultUrl);
+  const openTokenFormFor = (provider: ChinaProviderId) => {
+    setTokenProvider(provider);
+    setBaseUrl(
+      provider === "doubao" ? DOUBAO_WORK_DEFAULT_BASE_URL : WORKBUDDY_DEFAULT_BASE_URL,
+    );
     setAccessToken("");
     setImportNotice(null);
-  }, [defaultUrl]);
+  };
 
-  const handleOAuthLogin = async () => {
+  const handlePrimaryClick = async (provider: ChinaProviderId) => {
     setImportNotice(null);
-    if (isDoubao) {
-      await loginDoubaoOAuth({ accountName: accountName.trim() || undefined });
+    const isConnected =
+      provider === "doubao" ? doubaoSession.connected : workbuddySession.connected;
+    if (isConnected) {
+      setExpandedProvider((prev) => (prev === provider ? null : provider));
+      return;
+    }
+    if (provider === "doubao") {
+      await loginDoubaoOAuth();
+      if (!useProviderStore.getState().doubaoSession.connected) {
+        openTokenFormFor("doubao");
+      }
     } else {
-      await loginWorkbuddyOAuth({ accountName: accountName.trim() || undefined });
+      await loginWorkbuddyOAuth();
+      if (!useProviderStore.getState().workbuddySession.connected) {
+        openTokenFormFor("workbuddy");
+      }
     }
   };
 
   const handleTokenSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!accessToken.trim()) return;
+    if (!tokenProvider || !accessToken.trim()) return;
     setImportNotice(null);
+    const defaultUrl =
+      tokenProvider === "doubao" ? DOUBAO_WORK_DEFAULT_BASE_URL : WORKBUDDY_DEFAULT_BASE_URL;
     const payload = {
       accountName: accountName.trim() || undefined,
       accessToken: accessToken.trim(),
       baseUrl: baseUrl.trim() || defaultUrl,
     };
-    if (isDoubao) {
+    if (tokenProvider === "doubao") {
       await loginDoubaoToken(payload);
+      if (useProviderStore.getState().doubaoSession.connected) {
+        setExpandedProvider("doubao");
+        setTokenProvider(null);
+      }
     } else {
       await loginWorkbuddyToken(payload);
+      if (useProviderStore.getState().workbuddySession.connected) {
+        setExpandedProvider("workbuddy");
+        setTokenProvider(null);
+      }
     }
     setAccessToken("");
-    setShowTokenForm(false);
   };
 
-  const handleImportSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleImportSubmit = (provider: ChinaProviderId, event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const parsed = parseModelIds(importInput);
+    const parsed = parseModelIds(importInputs[provider]);
     if (parsed.length === 0) return;
-    const count = isDoubao ? importDoubaoModels(parsed) : importWorkbuddyModels(parsed);
-    setImportInput("");
+    const count =
+      provider === "doubao" ? importDoubaoModels(parsed) : importWorkbuddyModels(parsed);
+    const label = provider === "doubao" ? "豆包（中国版）" : "WorkBuddy（中国版）";
+    setImportInputs((prev) => ({ ...prev, [provider]: "" }));
     setImportNotice(`已导入 ${count} 个${label}模型并同步至模型列表。`);
   };
 
-  const handleRefresh = async () => {
-    setImportNotice(null);
-    if (isDoubao) {
-      await refreshDoubaoModels();
-    } else {
-      await refreshWorkbuddyModels();
-    }
-  };
+  const renderConnectedDrawer = (provider: ChinaProviderId) => {
+    const isDoubao = provider === "doubao";
+    const label = isDoubao ? "豆包（中国版）" : "WorkBuddy（中国版）";
+    const session = isDoubao ? doubaoSession : workbuddySession;
+    const models = isDoubao ? doubaoModels : workbuddyModels;
+    const lastSyncedAt = isDoubao ? doubaoLastSyncedAt : workbuddyLastSyncedAt;
+    const autoRefresh = isDoubao ? doubaoAutoRefresh : workbuddyAutoRefresh;
+    const loading = isDoubao ? doubaoLoading : workbuddyLoading;
 
-  const handleLogout = async () => {
-    setImportNotice(null);
-    if (isDoubao) {
-      await logoutDoubaoWork();
-    } else {
-      await logoutWorkbuddy();
-    }
+    if (!session.connected || expandedProvider !== provider) return null;
+
+    return (
+      <div
+        data-testid={`login-${provider}-connected`}
+        className="w-full max-w-[320px] rounded-lg border border-line bg-bg p-3 space-y-2.5 text-left"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-ink truncate">
+              <CheckCircle2 size={13} className="text-ok shrink-0" />
+              <span className="truncate">{session.accountName || label}</span>
+            </div>
+            <div className="text-[10px] text-ink-mute mt-0.5">
+              已导入 {models.filter((m) => m.enabled).length}/{models.length} 个模型 · 同步于 {formatSyncTime(lastSyncedAt)}
+            </div>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              disabled={loading}
+              aria-label={`刷新${label}模型列表`}
+              data-testid={`login-${provider}-refresh-btn`}
+              onClick={() => void (isDoubao ? refreshDoubaoModels() : refreshWorkbuddyModels())}
+              className="btn-secondary p-1.5"
+              title="立即刷新模型列表"
+            >
+              <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              aria-label={`退出${label}`}
+              onClick={() => {
+                setExpandedProvider(null);
+                void (isDoubao ? logoutDoubaoWork() : logoutWorkbuddy());
+              }}
+              className="btn-secondary p-1.5 text-ink-mute hover:text-err"
+              title="退出登录"
+            >
+              <LogOut size={12} />
+            </button>
+          </div>
+        </div>
+
+        <label className="flex items-center justify-between gap-2 text-[11px] text-ink-dim cursor-pointer">
+          <span>随本地{isDoubao ? "豆包" : "WorkBuddy"}更新自动刷新模型</span>
+          <input
+            type="checkbox"
+            data-testid={`login-${provider}-autorefresh-toggle`}
+            checked={autoRefresh}
+            onChange={(e) =>
+              isDoubao
+                ? setDoubaoAutoRefresh(e.target.checked)
+                : setWorkbuddyAutoRefresh(e.target.checked)
+            }
+            className="h-3.5 w-3.5 rounded border-line accent-accent"
+          />
+        </label>
+
+        <form onSubmit={(e) => handleImportSubmit(provider, e)} className="flex gap-1.5">
+          <input
+            type="text"
+            value={importInputs[provider]}
+            onChange={(e) =>
+              setImportInputs((prev) => ({ ...prev, [provider]: e.target.value }))
+            }
+            placeholder={
+              isDoubao ? "导入模型/接入点 ID（逗号分隔）" : "导入 WorkBuddy 模型 ID（逗号分隔）"
+            }
+            aria-label={`导入${label}模型`}
+            data-testid={`login-${provider}-import-input`}
+            className="min-w-0 flex-1 rounded border border-line bg-bg-card px-2 py-1 text-[11px] text-ink"
+          />
+          <button
+            type="submit"
+            disabled={!importInputs[provider].trim()}
+            data-testid={`login-${provider}-import-btn`}
+            className="btn-secondary inline-flex items-center gap-1 px-2 py-1 text-[11px] shrink-0"
+          >
+            <Download size={11} />
+            导入
+          </button>
+        </form>
+
+        <div className="max-h-28 overflow-y-auto rounded-lg border border-line bg-bg-card divide-y divide-line/60">
+          {models.map((m) => (
+            <label
+              key={m.id}
+              className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] cursor-pointer hover:bg-bg-soft/50"
+            >
+              <span className="truncate text-ink">{m.name}</span>
+              <input
+                type="checkbox"
+                checked={m.enabled}
+                onChange={() =>
+                  isDoubao ? toggleDoubaoModel(m.id) : toggleWorkbuddyModel(m.id)
+                }
+                className="h-3.5 w-3.5 rounded border-line accent-accent shrink-0"
+              />
+            </label>
+          ))}
+        </div>
+      </div>
+    );
   };
 
   return (
     <div
       data-testid="china-provider-login-section"
-      className="rounded-xl border border-line bg-bg p-3.5 space-y-3"
+      className="flex flex-col items-center gap-2.5"
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-          <Sparkles size={14} className="text-accent" />
-          <span>中国版 AI 账号登录与模型导入</span>
-        </div>
-        <span className="rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent">
-          自动刷新模型
+      {/* 豆包（中国版）登录按钮 — 与 Google outline large (320px × 40px) 保持一致 */}
+      <button
+        type="button"
+        disabled={doubaoLoading}
+        data-testid="login-doubao-oauth-btn"
+        onClick={() => void handlePrimaryClick("doubao")}
+        className={GOOGLE_MATCHED_BTN_CLASS}
+      >
+        <span className="absolute left-3 flex items-center">
+          <DoubaoBrandIcon />
         </span>
-      </div>
+        <span className="truncate px-7">
+          {doubaoSession.connected
+            ? `豆包（中国版）已连接 · ${doubaoModels.length} 模型`
+            : "使用 豆包（中国版）账号继续"}
+        </span>
+        {doubaoSession.connected && (
+          <span className="absolute right-3 flex items-center text-[#5f6368]">
+            {expandedProvider === "doubao" ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          </span>
+        )}
+      </button>
+      {renderConnectedDrawer("doubao")}
 
-      {/* 豆包（中国版） / WorkBuddy（中国版）切换标签 */}
-      <div className="grid grid-cols-2 gap-1.5" role="tablist" aria-label="中国版 AI 服务选择">
+      {/* WorkBuddy（中国版）登录按钮 — 与 Google outline large (320px × 40px) 保持一致 */}
+      <button
+        type="button"
+        disabled={workbuddyLoading}
+        data-testid="login-workbuddy-oauth-btn"
+        onClick={() => void handlePrimaryClick("workbuddy")}
+        className={GOOGLE_MATCHED_BTN_CLASS}
+      >
+        <span className="absolute left-3 flex items-center">
+          <WorkbuddyBrandIcon />
+        </span>
+        <span className="truncate px-7">
+          {workbuddySession.connected
+            ? `WorkBuddy（中国版）已连接 · ${workbuddyModels.length} 模型`
+            : "使用 WorkBuddy（中国版）账号继续"}
+        </span>
+        {workbuddySession.connected && (
+          <span className="absolute right-3 flex items-center text-[#5f6368]">
+            {expandedProvider === "workbuddy" ? (
+              <ChevronUp size={15} />
+            ) : (
+              <ChevronDown size={15} />
+            )}
+          </span>
+        )}
+      </button>
+      {renderConnectedDrawer("workbuddy")}
+
+      {/* Token / API Key 快捷入口（折叠不破坏主按钮整齐感） */}
+      <div className="flex w-full max-w-[320px] items-center justify-between pt-0.5 text-[11px] text-ink-mute">
         <button
           type="button"
-          role="tab"
-          aria-selected={activeTab === "doubao"}
-          data-testid="login-tab-doubao-cn"
-          onClick={() => setActiveTab("doubao")}
-          className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-            activeTab === "doubao"
-              ? "border-accent bg-accent/15 text-accent"
-              : "border-line bg-bg-card text-ink-dim hover:text-ink"
-          }`}
+          data-testid="login-doubao-token-toggle"
+          onClick={() =>
+            tokenProvider === "doubao" ? setTokenProvider(null) : openTokenFormFor("doubao")
+          }
+          className="inline-flex items-center gap-1 hover:text-ink transition-colors"
         >
-          <span>豆包（中国版）</span>
-          {doubaoSession.connected && (
-            <span className="text-[10px] text-ok font-mono">{doubaoModels.length}</span>
-          )}
+          <KeyRound size={11} />
+          豆包 Token 登录
         </button>
         <button
           type="button"
-          role="tab"
-          aria-selected={activeTab === "workbuddy"}
-          data-testid="login-tab-workbuddy-cn"
-          onClick={() => setActiveTab("workbuddy")}
-          className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-            activeTab === "workbuddy"
-              ? "border-accent bg-accent/15 text-accent"
-              : "border-line bg-bg-card text-ink-dim hover:text-ink"
-          }`}
+          data-testid="login-workbuddy-token-toggle"
+          onClick={() =>
+            tokenProvider === "workbuddy"
+              ? setTokenProvider(null)
+              : openTokenFormFor("workbuddy")
+          }
+          className="inline-flex items-center gap-1 hover:text-ink transition-colors"
         >
-          <span>WorkBuddy（中国版）</span>
-          {workbuddySession.connected && (
-            <span className="text-[10px] text-ok font-mono">{workbuddyModels.length}</span>
-          )}
+          <KeyRound size={11} />
+          WorkBuddy Token 登录
         </button>
       </div>
 
-      {!session.connected ? (
-        <div className="space-y-2.5">
-          <p className="text-[11px] text-ink-dim">
-            登录{label}后将自动导入可用大模型，并随本地客户端与服务端更新自动刷新模型列表。
-          </p>
-          <div className="flex flex-wrap gap-2">
+      {tokenProvider && (
+        <form
+          onSubmit={(e) => void handleTokenSubmit(e)}
+          data-testid={`login-${tokenProvider}-token-form`}
+          className="w-full max-w-[320px] space-y-2 rounded-lg border border-line bg-bg p-3 text-left"
+        >
+          <div className="text-xs font-medium text-ink">
+            {tokenProvider === "doubao" ? "豆包（中国版）" : "WorkBuddy（中国版）"} Token / API Key 登录
+          </div>
+          <input
+            type="text"
+            value={accountName}
+            onChange={(e) => setAccountName(e.target.value)}
+            placeholder="账号名称（可选）"
+            aria-label="账号名称"
+            className="w-full rounded border border-line bg-bg-card px-2.5 py-1.5 text-xs text-ink"
+          />
+          <input
+            type="password"
+            required
+            value={accessToken}
+            onChange={(e) => setAccessToken(e.target.value)}
+            placeholder={
+              tokenProvider === "doubao"
+                ? "火山方舟 / 豆包中国版 API Key 或 Token"
+                : "WorkBuddy 中国版 Access Token / API Key"
+            }
+            aria-label="Access Token"
+            data-testid={`login-${tokenProvider}-token-input`}
+            className="w-full rounded border border-line bg-bg-card px-2.5 py-1.5 text-xs text-ink"
+          />
+          <input
+            type="url"
+            value={baseUrl}
+            onChange={(e) => setBaseUrl(e.target.value)}
+            aria-label="中国版接口地址"
+            className="w-full rounded border border-line bg-bg-card px-2.5 py-1.5 text-[11px] font-mono text-ink-dim"
+          />
+          <div className="flex justify-end gap-1.5">
             <button
               type="button"
-              disabled={loading}
-              data-testid={`login-${activeTab}-oauth-btn`}
-              onClick={() => void handleOAuthLogin()}
-              className="btn-primary flex-1 inline-flex items-center justify-center gap-1.5 text-xs py-1.5"
+              onClick={() => setTokenProvider(null)}
+              className="btn-secondary text-[11px] px-2.5 py-1"
             >
-              <LogIn size={13} />
-              {loading ? "连接中…" : `${label} OAuth 登录`}
+              取消
             </button>
-            <button
-              type="button"
-              data-testid={`login-${activeTab}-token-toggle`}
-              onClick={() => setShowTokenForm((v) => !v)}
-              className="btn-secondary inline-flex items-center justify-center gap-1 text-xs py-1.5 px-2.5"
-            >
-              <KeyRound size={12} />
-              Token / API Key
-            </button>
-          </div>
-
-          {showTokenForm && (
-            <form
-              onSubmit={(e) => void handleTokenSubmit(e)}
-              data-testid={`login-${activeTab}-token-form`}
-              className="space-y-2 rounded-lg border border-line bg-bg-card p-2.5"
-            >
-              <input
-                type="text"
-                value={accountName}
-                onChange={(e) => setAccountName(e.target.value)}
-                placeholder={`${label}账号名称（可选）`}
-                aria-label={`${label}账号名称`}
-                className="w-full rounded border border-line bg-bg px-2.5 py-1.5 text-xs text-ink"
-              />
-              <input
-                type="password"
-                required
-                value={accessToken}
-                onChange={(e) => setAccessToken(e.target.value)}
-                placeholder={isDoubao ? "火山方舟 / 豆包中国版 API Key 或 Token" : "WorkBuddy 中国版 Access Token / API Key"}
-                aria-label={`${label} Access Token`}
-                data-testid={`login-${activeTab}-token-input`}
-                className="w-full rounded border border-line bg-bg px-2.5 py-1.5 text-xs text-ink"
-              />
-              <input
-                type="url"
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder={defaultUrl}
-                aria-label={`${label} 接口地址`}
-                className="w-full rounded border border-line bg-bg px-2.5 py-1.5 text-[11px] font-mono text-ink-dim"
-              />
-              <div className="flex justify-end gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setShowTokenForm(false)}
-                  className="btn-secondary text-[11px] px-2.5 py-1"
-                >
-                  取消
-                </button>
-                <button
-                  type="submit"
-                  disabled={loading || !accessToken.trim()}
-                  data-testid={`login-${activeTab}-token-submit`}
-                  className="btn-primary text-[11px] px-3 py-1"
-                >
-                  登录并导入模型
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-2.5" data-testid={`login-${activeTab}-connected`}>
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-ok/30 bg-ok/5 px-2.5 py-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-ink truncate">
-                <CheckCircle2 size={13} className="text-ok shrink-0" />
-                <span className="truncate">{session.accountName || label}</span>
-                <span className="rounded bg-ok/15 px-1.5 py-0.5 text-[9px] text-ok shrink-0">中国版</span>
-              </div>
-              <div className="text-[10px] text-ink-mute mt-0.5">
-                已导入 {models.filter((m) => m.enabled).length}/{models.length} 个模型 · 上次同步 {formatSyncTime(lastSyncedAt)}
-              </div>
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                disabled={loading}
-                aria-label={`刷新${label}模型列表`}
-                data-testid={`login-${activeTab}-refresh-btn`}
-                onClick={() => void handleRefresh()}
-                className="btn-secondary p-1.5"
-                title="立即刷新模型列表"
-              >
-                <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
-              </button>
-              <button
-                type="button"
-                disabled={loading}
-                aria-label={`退出${label}`}
-                onClick={() => void handleLogout()}
-                className="btn-secondary p-1.5 text-ink-mute hover:text-err"
-                title="退出登录"
-              >
-                <LogOut size={12} />
-              </button>
-            </div>
-          </div>
-
-          {/* 自动刷新开关 */}
-          <label className="flex items-center justify-between gap-2 text-[11px] text-ink-dim cursor-pointer">
-            <span>随本地{isDoubao ? "豆包" : "WorkBuddy"}更新自动刷新模型列表</span>
-            <input
-              type="checkbox"
-              data-testid={`login-${activeTab}-autorefresh-toggle`}
-              checked={autoRefresh}
-              onChange={(e) =>
-                isDoubao
-                  ? setDoubaoAutoRefresh(e.target.checked)
-                  : setWorkbuddyAutoRefresh(e.target.checked)
-              }
-              className="h-3.5 w-3.5 rounded border-line accent-accent"
-            />
-          </label>
-
-          {/* 批量导入自定义模型 ID（如火山方舟接入点 ep-xxx 或 WorkBuddy 新增模型） */}
-          <form onSubmit={handleImportSubmit} className="flex gap-1.5">
-            <input
-              type="text"
-              value={importInput}
-              onChange={(e) => setImportInput(e.target.value)}
-              placeholder={isDoubao ? "导入模型/接入点 ID（逗号分隔，如 ep-2026...）" : "导入 WorkBuddy 模型 ID（逗号分隔）"}
-              aria-label={`导入${label}模型`}
-              data-testid={`login-${activeTab}-import-input`}
-              className="min-w-0 flex-1 rounded border border-line bg-bg-card px-2 py-1 text-[11px] text-ink"
-            />
             <button
               type="submit"
-              disabled={!importInput.trim()}
-              data-testid={`login-${activeTab}-import-btn`}
-              className="btn-secondary inline-flex items-center gap-1 px-2 py-1 text-[11px] shrink-0"
+              disabled={(tokenProvider === "doubao" ? doubaoLoading : workbuddyLoading) || !accessToken.trim()}
+              data-testid={`login-${tokenProvider}-token-submit`}
+              className="btn-primary text-[11px] px-3 py-1"
             >
-              <Download size={11} />
-              导入
+              登录并导入模型
             </button>
-          </form>
-
-          {/* 已导入模型预览与启停 */}
-          <div className="max-h-28 overflow-y-auto rounded-lg border border-line bg-bg-card divide-y divide-line/60">
-            {models.map((m) => (
-              <label
-                key={m.id}
-                className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] cursor-pointer hover:bg-bg-soft/50"
-              >
-                <span className="truncate text-ink">{m.name}</span>
-                <input
-                  type="checkbox"
-                  checked={m.enabled}
-                  onChange={() =>
-                    isDoubao ? toggleDoubaoModel(m.id) : toggleWorkbuddyModel(m.id)
-                  }
-                  className="h-3.5 w-3.5 rounded border-line accent-accent shrink-0"
-                />
-              </label>
-            ))}
           </div>
-        </div>
+        </form>
       )}
 
       {importNotice && (
-        <p role="status" className="text-[11px] text-ok">
+        <p role="status" className="text-[11px] text-center text-ok">
           {importNotice}
         </p>
       )}
-      {error && (
-        <p role="alert" className="text-[11px] text-err">
-          {error}
+      {(doubaoError || workbuddyError) && (
+        <p role="alert" className="text-[11px] text-center text-err">
+          {doubaoError || workbuddyError}
         </p>
       )}
     </div>
