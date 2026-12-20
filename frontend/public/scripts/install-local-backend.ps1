@@ -115,14 +115,24 @@ if (-not $InstalledBinary) {
     if (-not $GitCmd) {
         throw 'git not found in PATH. Please install Git for Windows (https://git-scm.com/).'
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $RepoDir '.git'))) {
-        Write-Host "      Cloning repository to $RepoDir ..." -ForegroundColor Cyan
-        $rc = Invoke-NativeSafe -Exe $GitCmd.Source -ArgList @('clone', '--depth', '1', '--branch', 'main', 'https://github.com/UlyssesLeoLee/Star.git', $RepoDir)
+    $InstallBranch = if ([string]::IsNullOrWhiteSpace($env:STAR_INSTALL_BRANCH)) { 'dev' } else { $env:STAR_INSTALL_BRANCH.Trim() }
+    $NeedsClone = -not (Test-Path -LiteralPath (Join-Path $RepoDir '.git'))
+    if (-not $NeedsClone) {
+        Write-Host "      Updating managed repository $RepoDir (branch: $InstallBranch)..." -ForegroundColor Cyan
+        $rcFetch = Invoke-NativeSafe -Exe $GitCmd.Source -ArgList @('-C', $RepoDir, 'fetch', '--depth', '1', 'origin', $InstallBranch)
+        $rcReset = if ($rcFetch -eq 0) { Invoke-NativeSafe -Exe $GitCmd.Source -ArgList @('-C', $RepoDir, 'reset', '--hard', 'FETCH_HEAD') } else { $rcFetch }
+        if ($rcReset -eq 0) {
+            Invoke-NativeSafe -Exe $GitCmd.Source -ArgList @('-C', $RepoDir, 'clean', '-fd') | Out-Null
+        } else {
+            Write-Host '      Managed repo update failed; re-cloning a clean copy...' -ForegroundColor Yellow
+            Remove-Item -LiteralPath $RepoDir -Recurse -Force -ErrorAction SilentlyContinue
+            $NeedsClone = $true
+        }
+    }
+    if ($NeedsClone) {
+        Write-Host "      Cloning repository to $RepoDir (branch: $InstallBranch)..." -ForegroundColor Cyan
+        $rc = Invoke-NativeSafe -Exe $GitCmd.Source -ArgList @('clone', '--depth', '1', '--branch', $InstallBranch, 'https://github.com/UlyssesLeoLee/Star.git', $RepoDir)
         if ($rc -ne 0) { throw 'git clone failed. Please check network connectivity.' }
-    } else {
-        Write-Host "      Updating repository $RepoDir ..." -ForegroundColor Cyan
-        $rc = Invoke-NativeSafe -Exe $GitCmd.Source -ArgList @('-C', $RepoDir, 'pull', '--ff-only')
-        if ($rc -ne 0) { throw 'git pull failed. Please check local repository state.' }
     }
 
     $CargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
