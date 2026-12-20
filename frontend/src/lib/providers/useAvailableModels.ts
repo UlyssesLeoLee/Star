@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
+import { getSession, subscribeToAuthSessionChanges } from "@/lib/auth";
 import {
   selectAvailableModels,
   useProviderStore,
@@ -8,6 +9,7 @@ import {
 export const MODEL_SOURCE_LABELS: Record<AvailableModelOption["source"], string> = {
   doubao_work: "豆包（中国版）",
   workbuddy: "WorkBuddy（中国版）",
+  google_ai: "Google Gemini",
   builtin: "内置",
   custom: "自定义",
 };
@@ -22,9 +24,13 @@ export function useAvailableModels(enabled = true): AvailableModelOption[] {
   const workbuddySession = useProviderStore((s) => s.workbuddySession);
   const workbuddyModels = useProviderStore((s) => s.workbuddyModels);
   const workbuddyAutoRefresh = useProviderStore((s) => s.workbuddyAutoRefresh);
+  const googleSession = useProviderStore((s) => s.googleSession);
+  const googleModels = useProviderStore((s) => s.googleModels);
+  const googleAutoRefresh = useProviderStore((s) => s.googleAutoRefresh);
   const providers = useProviderStore((s) => s.providers);
   const ensureAccountSessionsHydrated = useProviderStore((s) => s.ensureAccountSessionsHydrated);
   const refreshConnectedProviders = useProviderStore((s) => s.refreshConnectedProviders);
+  const resetForUserSwitch = useProviderStore((s) => s.resetForUserSwitch);
   const lastAutoRefreshRef = useRef(0);
 
   useEffect(() => {
@@ -33,10 +39,22 @@ export function useAvailableModels(enabled = true): AvailableModelOption[] {
     }
   }, [enabled, ensureAccountSessionsHydrated]);
 
+  // Strict per-user isolation on Star account login/logout/switch
+  useEffect(() => {
+    if (!enabled || typeof window === "undefined") return;
+    return subscribeToAuthSessionChanges(() => {
+      const nextUid = getSession()?.payload.user_id ?? null;
+      resetForUserSwitch(nextUid);
+      void useProviderStore.persist.rehydrate();
+      void ensureAccountSessionsHydrated();
+    });
+  }, [enabled, ensureAccountSessionsHydrated, resetForUserSwitch]);
+
   const shouldAutoRefresh =
     enabled &&
     ((doubaoSession.connected && doubaoAutoRefresh) ||
-      (workbuddySession.connected && workbuddyAutoRefresh));
+      (workbuddySession.connected && workbuddyAutoRefresh) ||
+      (googleSession.connected && googleAutoRefresh));
 
   useEffect(() => {
     if (!shouldAutoRefresh || typeof window === "undefined") return;
@@ -55,7 +73,7 @@ export function useAvailableModels(enabled = true): AvailableModelOption[] {
     };
 
     const onStorage = (event: StorageEvent) => {
-      if (event.key === "star.providers.v1") {
+      if (event.key && event.key.startsWith("star.providers.v1")) {
         void useProviderStore.persist.rehydrate();
       }
     };
@@ -85,8 +103,18 @@ export function useAvailableModels(enabled = true): AvailableModelOption[] {
         doubaoModels,
         workbuddySession,
         workbuddyModels,
+        googleSession,
+        googleModels,
         providers,
       }),
-    [doubaoSession, doubaoModels, workbuddySession, workbuddyModels, providers],
+    [
+      doubaoSession,
+      doubaoModels,
+      workbuddySession,
+      workbuddyModels,
+      googleSession,
+      googleModels,
+      providers,
+    ],
   );
 }

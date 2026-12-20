@@ -490,7 +490,18 @@ export const authApi = {
       `/api/v1/auth/memberships/${encodeURIComponent(membershipId)}`,
       { role },
     ),
-  logout: () => apiPost<void>("/api/v1/auth/logout", {}),
+  logout: async () => {
+    const res = await apiPost<void>("/api/v1/auth/logout", {});
+    // Also clear all per-user encrypted provider cookies so the next user on this browser starts clean
+    if (typeof window !== "undefined") {
+      await Promise.allSettled([
+        fetch("/api/providers/doubao/session", { method: "DELETE", credentials: "include" }),
+        fetch("/api/providers/workbuddy/session", { method: "DELETE", credentials: "include" }),
+        fetch("/api/providers/google/session", { method: "DELETE", credentials: "include" }),
+      ]);
+    }
+    return res;
+  },
   invitations: () => apiGet<{ items: GoogleTenantInvitation[] }>("/api/v1/auth/invitations"),
   createInvitation: (email: string, role: "member" | "admin") =>
     apiPost<{ invitation: GoogleTenantInvitation; token: string }>("/api/v1/auth/invitations", { email, role }),

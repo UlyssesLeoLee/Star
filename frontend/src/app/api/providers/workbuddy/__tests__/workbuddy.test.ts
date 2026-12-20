@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { WORKBUDDY_SPEC } from "../../_shared/accountSession";
 import { POST as loginPost } from "../login/route";
 import { GET as callbackGet } from "../callback/route";
-import { GET as sessionGet, DELETE as sessionDelete } from "../session/route";
+import { GET as sessionGet, PATCH as sessionPatch, DELETE as sessionDelete } from "../session/route";
 import { GET as modelsGet } from "../models/route";
 
 describe("WorkBuddy auth & models API routes", () => {
@@ -85,5 +85,74 @@ describe("WorkBuddy auth & models API routes", () => {
     const delRes = await sessionDelete();
     const delJson = await delRes.json();
     expect(delJson.session.connected).toBe(false);
+  });
+
+  it("encrypts WorkBuddy personal API key with AES-256-GCM and enforces cross-user isolation", async () => {
+    const jwtFor = (userId: string) => {
+      const payload = Buffer.from(JSON.stringify({ user_id: userId, sub: userId })).toString("base64url");
+      return `hdr.${payload}.sig`;
+    };
+    const aliceJwt = jwtFor("wb-alice-001");
+    const bobJwt = jwtFor("wb-bob-002");
+
+    const loginRes = await loginPost(
+      new NextRequest("http://localhost:3000/api/providers/workbuddy/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${aliceJwt}`,
+        },
+        body: JSON.stringify({
+          mode: "token",
+          accountName: "Alice WorkBuddy",
+          accessToken: "wb-alice-secret-111",
+        }),
+      }),
+    );
+    expect(loginRes.status).toBe(200);
+    const cookieA = loginRes.cookies.get(WORKBUDDY_SPEC.sessionCookieName)?.value ?? "";
+    expect(cookieA.startsWith("v2.")).toBe(true);
+    expect(cookieA).not.toContain("wb-alice-secret-111");
+
+    const patchRes = await sessionPatch(
+      new NextRequest("http://localhost:3000/api/providers/workbuddy/session", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: `${WORKBUDDY_SPEC.sessionCookieName}=${cookieA}`,
+          Authorization: `Bearer ${aliceJwt}`,
+        },
+        body: JSON.stringify({ apiKey: "wb-alice-rotated-key-555" }),
+      }),
+    );
+    expect(patchRes.status).toBe(200);
+    const patchJson = await patchRes.json();
+    expect(patchJson.session.hasApiKey).toBe(true);
+    expect(patchJson.session.apiKeyPreview).toBe("wb-***555");
+    expect(patchJson.session.ownerBound).toBe(true);
+    expect(JSON.stringify(patchJson)).not.toContain("wb-alice-rotated-key-555");
+
+    const updatedCookieA = patchRes.cookies.get(WORKBUDDY_SPEC.sessionCookieName)?.value ?? "";
+
+    // Bob MUST NOT be able to view or use Alice's WorkBuddy session or key
+    const bobSess = await sessionGet(
+      new NextRequest("http://localhost:3000/api/providers/workbuddy/session", {
+        headers: {
+          Cookie: `${WORKBUDDY_SPEC.sessionCookieName}=${updatedCookieA}`,
+          Authorization: `Bearer ${bobJwt}`,
+        },
+      }),
+    );
+    expect((await bobSess.json()).session.connected).toBe(false);
+
+    const bobModels = await modelsGet(
+      new NextRequest("http://localhost:3000/api/providers/workbuddy/models", {
+        headers: {
+          Cookie: `${WORKBUDDY_SPEC.sessionCookieName}=${updatedCookieA}`,
+          Authorization: `Bearer ${bobJwt}`,
+        },
+      }),
+    );
+    expect(bobModels.status).toBe(401);
   });
 });

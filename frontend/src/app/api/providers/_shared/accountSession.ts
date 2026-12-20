@@ -35,7 +35,7 @@ export interface AccountPublicSession {
   workspaceName: string | null;
   authMode: AccountAuthMode | null;
   baseUrl: string | null;
-  region?: "cn";
+  region?: "cn" | "global";
   issuedAt: number | null;
   expiresAt: number | null;
   hasToken: boolean;
@@ -46,9 +46,9 @@ export interface AccountPublicSession {
 }
 
 export interface AccountProviderSpec {
-  providerId: "doubao-work" | "workbuddy";
+  providerId: "doubao-work" | "workbuddy" | "google-ai";
   displayName: string;
-  region: "cn";
+  region: "cn" | "global";
   defaultWorkspace: string;
   sessionCookieName: string;
   stateCookieName: string;
@@ -56,8 +56,10 @@ export interface AccountProviderSpec {
   defaultBaseUrl: string;
   callbackPath: string;
   connectedQueryParam: string;
-  envPrefix: "DOUBAO_WORK" | "WORKBUDDY";
+  envPrefix: "DOUBAO_WORK" | "WORKBUDDY" | "GOOGLE_AI";
   defaultModels: AccountProviderModel[];
+  /** When true, session creation/updates require an active Star user_id (strict identity binding). */
+  requireStarUser?: boolean;
 }
 
 export const DOUBAO_WORK_DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3";
@@ -178,6 +180,51 @@ export const WORKBUDDY_SPEC: AccountProviderSpec = {
   connectedQueryParam: "workbuddy=connected",
   envPrefix: "WORKBUDDY",
   defaultModels: DEFAULT_WORKBUDDY_MODELS,
+};
+
+export const GOOGLE_AI_DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
+
+export const DEFAULT_GOOGLE_AI_MODELS: AccountProviderModel[] = [
+  {
+    id: "gemini-2.5-pro",
+    name: "Gemini 2.5 Pro",
+    provider: "google-ai",
+    contextWindow: 1_000_000,
+    capabilities: ["chat", "thinking", "vision", "tools"],
+    description: "Google Gemini 旗舰多模态与深度推理模型（仅使用当前用户个人密钥）",
+  },
+  {
+    id: "gemini-2.5-flash",
+    name: "Gemini 2.5 Flash",
+    provider: "google-ai",
+    contextWindow: 1_000_000,
+    capabilities: ["chat", "vision", "tools"],
+    description: "Google Gemini 高速低延迟多模态模型",
+  },
+  {
+    id: "gemini-2.0-flash",
+    name: "Gemini 2.0 Flash",
+    provider: "google-ai",
+    contextWindow: 1_000_000,
+    capabilities: ["chat", "vision", "tools"],
+    description: "Google Gemini 通用高频工程协作模型",
+  },
+];
+
+export const GOOGLE_AI_SPEC: AccountProviderSpec = {
+  providerId: "google-ai",
+  displayName: "Google Gemini",
+  region: "global",
+  defaultWorkspace: "Google 个人工作空间",
+  sessionCookieName: "star_google_ai_session",
+  stateCookieName: "star_google_ai_oauth_state",
+  idPrefix: "gai_",
+  defaultBaseUrl: GOOGLE_AI_DEFAULT_BASE_URL,
+  callbackPath: "/api/providers/google/callback",
+  connectedQueryParam: "google_ai=connected",
+  envPrefix: "GOOGLE_AI",
+  defaultModels: DEFAULT_GOOGLE_AI_MODELS,
+  requireStarUser: true,
 };
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -676,7 +723,29 @@ export async function handleAccountApiKeyPatch(
   req: NextRequest,
   spec: AccountProviderSpec,
 ): Promise<NextResponse> {
-  const record = readAccountSessionFromRequest(req, spec);
+  const actorId = extractRequestActorId(req);
+  if (spec.requireStarUser && !actorId) {
+    return NextResponse.json(
+      { error: "UNAUTHORIZED", message: "请先完成 Google / Star 身份登录后再配置个人 API Key" },
+      { status: 401 },
+    );
+  }
+
+  let record = readAccountSessionFromRequest(req, spec);
+  if (!record && spec.requireStarUser && actorId) {
+    // Allow signed-in Star user to initialize their owner-bound Google AI encrypted key vault directly
+    const now = Date.now();
+    record = {
+      accountId: `${spec.idPrefix}${crypto.createHash("sha256").update(actorId).digest("hex").slice(0, 12)}`,
+      accountName: `${spec.displayName} 个人密钥`,
+      workspaceName: spec.defaultWorkspace,
+      authMode: "token",
+      ownerUserId: actorId,
+      baseUrl: spec.defaultBaseUrl,
+      issuedAt: now,
+      expiresAt: now + SESSION_TTL_MS,
+    };
+  }
   if (!record) {
     return NextResponse.json(
       { error: "UNAUTHORIZED", message: `请先登录${spec.displayName}账号后再配置个人 API Key` },
@@ -720,7 +789,6 @@ export async function handleAccountApiKeyPatch(
     nextApiKey = trimmed;
   }
 
-  const actorId = extractRequestActorId(req);
   const now = Date.now();
   const updated: AccountSessionRecord = {
     ...record,

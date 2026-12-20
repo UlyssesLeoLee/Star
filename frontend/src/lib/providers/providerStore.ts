@@ -3,11 +3,38 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import {
+  GOOGLE_AI_DEFAULT_BASE_URL,
   WORKBUDDY_DEFAULT_BASE_URL,
   type AccountProviderModel,
   type AccountPublicSession,
 } from "@/app/api/providers/_shared/accountSession";
 import { getSession } from "@/lib/auth";
+
+function getActiveStarUserId(): string | null {
+  return typeof window !== "undefined" ? (getSession()?.payload.user_id ?? null) : null;
+}
+
+function userScopedStorageKey(baseName: string): string {
+  const userId = getActiveStarUserId();
+  return userId ? `${baseName}.user.${userId}` : `${baseName}.anon`;
+}
+
+function createUserScopedStorage() {
+  return {
+    getItem: (name: string) => {
+      if (typeof window === "undefined") return null;
+      return window.localStorage.getItem(userScopedStorageKey(name));
+    },
+    setItem: (name: string, value: string) => {
+      if (typeof window === "undefined") return;
+      window.localStorage.setItem(userScopedStorageKey(name), value);
+    },
+    removeItem: (name: string) => {
+      if (typeof window === "undefined") return;
+      window.localStorage.removeItem(userScopedStorageKey(name));
+    },
+  };
+}
 
 function buildProviderAuthHeaders(extra?: Record<string, string>): Record<string, string> {
   const headers: Record<string, string> = { ...(extra ?? {}) };
@@ -53,7 +80,7 @@ export interface AvailableModelOption {
   providerId: string;
   providerName: string;
   baseUrl: string;
-  source: "doubao_work" | "workbuddy" | "builtin" | "custom";
+  source: "doubao_work" | "workbuddy" | "google_ai" | "builtin" | "custom";
   capabilities?: ("chat" | "thinking" | "vision" | "tools")[];
 }
 
@@ -176,21 +203,35 @@ function mapAccountModels(
   }));
 }
 
-type AccountPrefix = "doubao" | "workbuddy";
+type AccountPrefix = "doubao" | "workbuddy" | "google";
 
 interface AccountDescriptor {
   prefix: AccountPrefix;
   apiBase: string;
   label: string;
-  sessionKey: "doubaoSession" | "workbuddySession";
-  modelsKey: "doubaoModels" | "workbuddyModels";
-  importedModelsKey: "doubaoImportedModels" | "workbuddyImportedModels";
-  lastSyncedKey: "doubaoLastSyncedAt" | "workbuddyLastSyncedAt";
-  syncSourceKey: "doubaoSyncSource" | "workbuddySyncSource";
-  autoRefreshKey: "doubaoAutoRefresh" | "workbuddyAutoRefresh";
-  loadingKey: "doubaoLoading" | "workbuddyLoading";
-  errorKey: "doubaoError" | "workbuddyError";
+  sessionKey: "doubaoSession" | "workbuddySession" | "googleSession";
+  modelsKey: "doubaoModels" | "workbuddyModels" | "googleModels";
+  importedModelsKey: "doubaoImportedModels" | "workbuddyImportedModels" | "googleImportedModels";
+  lastSyncedKey: "doubaoLastSyncedAt" | "workbuddyLastSyncedAt" | "googleLastSyncedAt";
+  syncSourceKey: "doubaoSyncSource" | "workbuddySyncSource" | "googleSyncSource";
+  autoRefreshKey: "doubaoAutoRefresh" | "workbuddyAutoRefresh" | "googleAutoRefresh";
+  loadingKey: "doubaoLoading" | "workbuddyLoading" | "googleLoading";
+  errorKey: "doubaoError" | "workbuddyError" | "googleError";
 }
+
+const GOOGLE_DESC: AccountDescriptor = {
+  prefix: "google",
+  apiBase: "/api/providers/google",
+  label: "Google Gemini",
+  sessionKey: "googleSession",
+  modelsKey: "googleModels",
+  importedModelsKey: "googleImportedModels",
+  lastSyncedKey: "googleLastSyncedAt",
+  syncSourceKey: "googleSyncSource",
+  autoRefreshKey: "googleAutoRefresh",
+  loadingKey: "googleLoading",
+  errorKey: "googleError",
+};
 
 const DOUBAO_DESC: AccountDescriptor = {
   prefix: "doubao",
@@ -239,11 +280,22 @@ export interface ProviderStoreState {
   workbuddyLoading: boolean;
   workbuddyError: string | null;
 
+  googleSession: AccountPublicSession;
+  googleModels: ProviderModelEntry[];
+  googleImportedModels: ProviderModelEntry[];
+  googleLastSyncedAt: number | null;
+  googleSyncSource: string | null;
+  googleAutoRefresh: boolean;
+  googleLoading: boolean;
+  googleError: string | null;
+
+  activeOwnerUserId: string | null;
   sessionsHydrated: boolean;
   providers: LlmProviderConfig[];
 
   ensureAccountSessionsHydrated: () => Promise<void>;
   refreshConnectedProviders: (opts?: { silent?: boolean }) => Promise<void>;
+  resetForUserSwitch: (nextUserId: string | null) => void;
 
   syncDoubaoSession: () => Promise<void>;
   refreshDoubaoModels: (opts?: { silent?: boolean }) => Promise<void>;
@@ -277,6 +329,15 @@ export interface ProviderStoreState {
   saveWorkbuddyApiKey: (opts: { apiKey: string; baseUrl?: string }) => Promise<boolean>;
   clearWorkbuddyApiKey: () => Promise<void>;
 
+  syncGoogleSession: () => Promise<void>;
+  refreshGoogleModels: (opts?: { silent?: boolean }) => Promise<void>;
+  logoutGoogleAi: () => Promise<void>;
+  toggleGoogleModel: (modelId: string) => void;
+  importGoogleModels: (models: Array<{ id: string; name?: string; contextWindow?: number }>) => number;
+  setGoogleAutoRefresh: (enabled: boolean) => void;
+  saveGoogleApiKey: (opts: { apiKey: string; baseUrl?: string }) => Promise<boolean>;
+  clearGoogleApiKey: () => Promise<void>;
+
   addProvider: (input: AddProviderInput) => LlmProviderConfig;
   removeProvider: (providerId: string) => void;
   toggleProviderEnabled: (providerId: string) => void;
@@ -293,7 +354,12 @@ export function selectAvailableModels(
     ProviderStoreState,
     "doubaoSession" | "doubaoModels" | "providers"
   > &
-    Partial<Pick<ProviderStoreState, "workbuddySession" | "workbuddyModels">>,
+    Partial<
+      Pick<
+        ProviderStoreState,
+        "workbuddySession" | "workbuddyModels" | "googleSession" | "googleModels"
+      >
+    >,
 ): AvailableModelOption[] {
   const options: AvailableModelOption[] = [];
 
@@ -322,9 +388,25 @@ export function selectAvailableModels(
         id: m.id,
         name: m.name,
         providerId: "workbuddy",
-        providerName: "WorkBuddy",
+        providerName: "WorkBuddy（中国版）",
         baseUrl,
         source: "workbuddy",
+        capabilities: m.capabilities,
+      });
+    }
+  }
+
+  if (state.googleSession?.connected) {
+    const baseUrl = state.googleSession.baseUrl ?? GOOGLE_AI_DEFAULT_BASE_URL;
+    for (const m of state.googleModels ?? []) {
+      if (!m.enabled) continue;
+      options.push({
+        id: m.id,
+        name: m.name,
+        providerId: "google-ai",
+        providerName: "Google Gemini",
+        baseUrl,
+        source: "google_ai",
         capabilities: m.capabilities,
       });
     }
@@ -695,10 +777,50 @@ export const useProviderStore = create<ProviderStoreState>()(
       workbuddyLoading: false,
       workbuddyError: null,
 
+      googleSession: EMPTY_ACCOUNT_SESSION,
+      googleModels: [],
+      googleImportedModels: [],
+      googleLastSyncedAt: null,
+      googleSyncSource: null,
+      googleAutoRefresh: true,
+      googleLoading: false,
+      googleError: null,
+
+      activeOwnerUserId: getActiveStarUserId(),
       sessionsHydrated: false,
       providers: BUILTIN_PROVIDERS,
 
+      resetForUserSwitch: (nextUserId) => {
+        set({
+          activeOwnerUserId: nextUserId,
+          sessionsHydrated: false,
+          doubaoSession: EMPTY_ACCOUNT_SESSION,
+          doubaoModels: [],
+          doubaoImportedModels: [],
+          doubaoLastSyncedAt: null,
+          doubaoSyncSource: null,
+          doubaoError: null,
+          workbuddySession: EMPTY_ACCOUNT_SESSION,
+          workbuddyModels: [],
+          workbuddyImportedModels: [],
+          workbuddyLastSyncedAt: null,
+          workbuddySyncSource: null,
+          workbuddyError: null,
+          googleSession: EMPTY_ACCOUNT_SESSION,
+          googleModels: [],
+          googleImportedModels: [],
+          googleLastSyncedAt: null,
+          googleSyncSource: null,
+          googleError: null,
+          providers: BUILTIN_PROVIDERS,
+        });
+      },
+
       ensureAccountSessionsHydrated: async () => {
+        const currentUid = getActiveStarUserId();
+        if (get().activeOwnerUserId !== currentUid) {
+          get().resetForUserSwitch(currentUid);
+        }
         if (get().sessionsHydrated) return;
         if (accountSessionsHydrationInFlight) return accountSessionsHydrationInFlight;
         accountSessionsHydrationInFlight = (async () => {
@@ -706,8 +828,9 @@ export const useProviderStore = create<ProviderStoreState>()(
             await Promise.all([
               syncAccountSessionImpl(DOUBAO_DESC, set, get),
               syncAccountSessionImpl(WORKBUDDY_DESC, set, get),
+              syncAccountSessionImpl(GOOGLE_DESC, set, get),
             ]);
-            if (!get().doubaoError && !get().workbuddyError) {
+            if (!get().doubaoError && !get().workbuddyError && !get().googleError) {
               set({ sessionsHydrated: true });
             }
           } finally {
@@ -725,6 +848,9 @@ export const useProviderStore = create<ProviderStoreState>()(
         }
         if (state.workbuddySession.connected && state.workbuddyAutoRefresh) {
           tasks.push(refreshAccountModelsImpl(WORKBUDDY_DESC, set, get, opts));
+        }
+        if (state.googleSession.connected && state.googleAutoRefresh) {
+          tasks.push(refreshAccountModelsImpl(GOOGLE_DESC, set, get, opts));
         }
         if (tasks.length > 0) {
           await Promise.all(tasks);
@@ -767,6 +893,23 @@ export const useProviderStore = create<ProviderStoreState>()(
       saveWorkbuddyApiKey: (opts) => saveAccountApiKeyImpl(WORKBUDDY_DESC, set, get, opts),
       clearWorkbuddyApiKey: async () => {
         await saveAccountApiKeyImpl(WORKBUDDY_DESC, set, get, { clearApiKey: true });
+      },
+
+      syncGoogleSession: () => syncAccountSessionImpl(GOOGLE_DESC, set, get),
+      refreshGoogleModels: (opts) => refreshAccountModelsImpl(GOOGLE_DESC, set, get, opts),
+      logoutGoogleAi: () => logoutAccountImpl(GOOGLE_DESC, set),
+      toggleGoogleModel: (modelId) => {
+        set((s) => ({
+          googleModels: s.googleModels.map((m) =>
+            m.id === modelId ? { ...m, enabled: !m.enabled } : m,
+          ),
+        }));
+      },
+      importGoogleModels: (models) => importAccountModelsImpl(GOOGLE_DESC, set, get, models),
+      setGoogleAutoRefresh: (enabled) => set({ googleAutoRefresh: enabled }),
+      saveGoogleApiKey: (opts) => saveAccountApiKeyImpl(GOOGLE_DESC, set, get, opts),
+      clearGoogleApiKey: async () => {
+        await saveAccountApiKeyImpl(GOOGLE_DESC, set, get, { clearApiKey: true });
       },
 
       addProvider: (input) => {
@@ -861,21 +1004,15 @@ export const useProviderStore = create<ProviderStoreState>()(
     }),
     {
       name: "star.providers.v1",
-      storage: createJSONStorage(() =>
-        typeof window !== "undefined"
-          ? window.localStorage
-          : {
-              getItem: () => null,
-              setItem: () => undefined,
-              removeItem: () => undefined,
-            },
-      ),
+      storage: createJSONStorage(() => createUserScopedStorage()),
       partialize: (s) => ({
         providers: s.providers,
         doubaoImportedModels: s.doubaoImportedModels,
         doubaoAutoRefresh: s.doubaoAutoRefresh,
         workbuddyImportedModels: s.workbuddyImportedModels,
         workbuddyAutoRefresh: s.workbuddyAutoRefresh,
+        googleImportedModels: s.googleImportedModels,
+        googleAutoRefresh: s.googleAutoRefresh,
       }),
     },
   ),

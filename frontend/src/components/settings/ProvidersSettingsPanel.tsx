@@ -25,6 +25,7 @@ import {
 } from "@/lib/providers/providerStore";
 import { useChatStore } from "@/lib/chat/chatStore";
 import {
+  GOOGLE_AI_DEFAULT_BASE_URL,
   WORKBUDDY_DEFAULT_BASE_URL,
   type AccountPublicSession,
 } from "@/app/api/providers/_shared/accountSession";
@@ -432,6 +433,11 @@ export function ProvidersSettingsPanel() {
   const workbuddyLoading = useProviderStore((s) => s.workbuddyLoading);
   const workbuddyError = useProviderStore((s) => s.workbuddyError);
 
+  const googleSession = useProviderStore((s) => s.googleSession);
+  const googleModels = useProviderStore((s) => s.googleModels);
+  const googleLoading = useProviderStore((s) => s.googleLoading);
+  const googleError = useProviderStore((s) => s.googleError);
+
   const providers = useProviderStore((s) => s.providers);
 
   const syncDoubaoSession = useProviderStore((s) => s.syncDoubaoSession);
@@ -452,6 +458,13 @@ export function ProvidersSettingsPanel() {
   const saveWorkbuddyApiKey = useProviderStore((s) => s.saveWorkbuddyApiKey);
   const clearWorkbuddyApiKey = useProviderStore((s) => s.clearWorkbuddyApiKey);
 
+  const syncGoogleSession = useProviderStore((s) => s.syncGoogleSession);
+  const refreshGoogleModels = useProviderStore((s) => s.refreshGoogleModels);
+  const logoutGoogleAi = useProviderStore((s) => s.logoutGoogleAi);
+  const toggleGoogleModel = useProviderStore((s) => s.toggleGoogleModel);
+  const saveGoogleApiKey = useProviderStore((s) => s.saveGoogleApiKey);
+  const clearGoogleApiKey = useProviderStore((s) => s.clearGoogleApiKey);
+
   const addProvider = useProviderStore((s) => s.addProvider);
   const removeProvider = useProviderStore((s) => s.removeProvider);
   const toggleProviderEnabled = useProviderStore((s) => s.toggleProviderEnabled);
@@ -467,6 +480,8 @@ export function ProvidersSettingsPanel() {
     doubaoModels,
     workbuddySession,
     workbuddyModels,
+    googleSession,
+    googleModels,
     providers,
   });
 
@@ -494,7 +509,8 @@ export function ProvidersSettingsPanel() {
   useEffect(() => {
     void syncDoubaoSession();
     void syncWorkbuddySession();
-  }, [syncDoubaoSession, syncWorkbuddySession]);
+    void syncGoogleSession();
+  }, [syncDoubaoSession, syncWorkbuddySession, syncGoogleSession]);
 
   const handleTestNewProvider = async () => {
     setTestingNew(true);
@@ -666,7 +682,37 @@ export function ProvidersSettingsPanel() {
         onClearApiKey={clearWorkbuddyApiKey}
       />
 
-      {/* 3. 其他大模型供应商与自定义模型 */}
+      {/* 3. Google Gemini 个人加密 API Key 卡片 */}
+      <AccountProviderCard
+        testIdPrefix="google"
+        title="Google Gemini（个人加密密钥）"
+        disconnectedDesc="已使用 Google 身份登录后，在此保存你个人的 Gemini API Key（AES-256-GCM 加密并绑定当前用户 ID，与其他用户严格隔离）。"
+        accountPlaceholder="例如：我的 Google AI 个人密钥"
+        workspacePlaceholder="Google 个人工作空间"
+        tokenPlaceholder="输入你的个人 Gemini API Key (AIza...)"
+        defaultBaseUrl={GOOGLE_AI_DEFAULT_BASE_URL}
+        modelsListTitle="已同步的 Google Gemini 个人模型（仅当前用户可用）"
+        loginLabel="配置个人 Gemini Key"
+        session={googleSession}
+        models={googleModels}
+        loading={googleLoading}
+        error={googleError}
+        activeChatModel={activeChatModel}
+        onLoginOAuth={async () => {
+          await syncGoogleSession();
+        }}
+        onLoginToken={async ({ accessToken, baseUrl }) => {
+          await saveGoogleApiKey({ apiKey: accessToken, baseUrl });
+        }}
+        onRefreshModels={refreshGoogleModels}
+        onLogout={logoutGoogleAi}
+        onToggleModel={toggleGoogleModel}
+        onSelectChatModel={(model) => setChatAgentSettings({ model })}
+        onSaveApiKey={saveGoogleApiKey}
+        onClearApiKey={clearGoogleApiKey}
+      />
+
+      {/* 4. 其他大模型供应商与自定义模型 */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
