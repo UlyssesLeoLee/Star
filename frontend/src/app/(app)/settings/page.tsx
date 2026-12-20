@@ -185,6 +185,7 @@ function SettingsInner() {
   const [rawTab, setRawTab] = useState("");
   const [navSearch, setNavSearch] = useState("");
   const [devModePreview, setDevModePreview] = useState(false);
+  const projects = useStore((s) => s.projects);
   useEffect(() => {
     if (typeof window === "undefined") return;
     setRawTab(new URLSearchParams(window.location.search).get("tab") ?? "");
@@ -298,7 +299,7 @@ function SettingsInner() {
           ) : activeId === "tenant" ? (
             <TenantPanel />
           ) : activeId === "memory" ? (
-            <MemorySettingsPanel projects={useStore((s) => s.projects)} />
+            <MemorySettingsPanel projects={projects} />
           ) : activeId === "storage" ? (
             <StoragePanel />
           ) : activeId === "hooks" ? (

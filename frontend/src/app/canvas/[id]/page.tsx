@@ -55,6 +55,7 @@ MERGE (page)-[:CALLS]->(createCanvasLocal)
 // =====================================================================
 
 import { Suspense, use, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { GitBranch, Network, Plus, X } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { CanvasView } from "@/components/CanvasView";
@@ -157,6 +158,7 @@ interface CanvasConflictView {
 
 export default function CanvasDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const router = useRouter();
   // 独立路由可能不在 I18nProvider 内 (深链/测试直渲): 缺 ctx 时回退 zh-CN, 不抛错
   const i18n = useContext(I18nContext);
   const uiLang = uiLangOf(i18n?.language);
@@ -575,6 +577,7 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
             onCreateElement={canWrite ? handleCreateElement : undefined}
             onElementPositionChange={canWrite ? handleElementPositionChange : undefined}
             onDeleteElements={canWrite ? handleDeleteElements : undefined}
+            onOpenWorkItem={(workItemId) => router.push(`/work-item/${encodeURIComponent(workItemId)}`)}
           />
           {!canWrite && (
             <p
@@ -643,6 +646,7 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
               connectors={canvasConnectors}
               readOnly={false}
               groupWorkItems={workItems}
+              onOpenWorkItem={(workItemId) => router.push(`/work-item/${encodeURIComponent(workItemId)}`)}
               groupWorktrees={worktrees}
               onCreateElement={async (input) => {
                 const el = {

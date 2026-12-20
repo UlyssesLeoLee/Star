@@ -49,6 +49,10 @@ async fn ws_handler(
 async fn handle_socket(socket: WebSocket, state: Arc<WorktreeCanvasState>) {
     let (mut sender, mut receiver) = socket.split();
     let mut rx = state.sse_hub.subscribe();
+    let mut heartbeat = tokio::time::interval(WS_HEARTBEAT_INTERVAL);
+    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // 跳过构造后立即触发的首个 tick，保持首次心跳在 WS_HEARTBEAT_INTERVAL 后发出
+    heartbeat.tick().await;
 
     loop {
         tokio::select! {
@@ -111,8 +115,8 @@ async fn handle_socket(socket: WebSocket, state: Arc<WorktreeCanvasState>) {
                 }
             }
 
-            // 3. 心跳 (per IMPL-PLAN §4.13.4).
-            _ = tokio::time::sleep(WS_HEARTBEAT_INTERVAL) => {
+            // 3. 心跳 (per IMPL-PLAN §4.13.4; 复用 interval 避免每消息重建 timer).
+            _ = heartbeat.tick() => {
                 let pong = WsServerMessage::Pong;
                 let json = serde_json::to_string(&pong).unwrap_or_default();
                 if sender.send(Message::Text(json.into())).await.is_err() {

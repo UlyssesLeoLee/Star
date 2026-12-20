@@ -74,54 +74,58 @@ describe("scanAllDetectors", () => {
 // ---- 2. retry: 5 attempts success ----
 describe("testKeyWithRetry", () => {
   it("returns success when test passes on attempt 0", async () => {
-    const key: DetectedKey = {
-      id: "k-test-1", provider: "openai", label: "Test",
-      preview: "sk-***xyz", source: "localStorage",
-      detected_at: new Date().toISOString(),
-      source_label: "test",
-    };
-    // 内部 mock 90% success rate, 跑 10 次 至少 1 次 success
-    let foundSuccess = false;
-    for (let i = 0; i < 20 && !foundSuccess; i++) {
-      const r = await testKeyWithRetry(key);
-      if (r.status === "success") {
-        foundSuccess = true;
-        expect(r.attempt).toBeGreaterThanOrEqual(0);
-        expect(r.attempt).toBeLessThan(5);
-      }
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+      const key: DetectedKey = {
+        id: "k-test-1", provider: "openai", label: "Test",
+        preview: "sk-***xyz", source: "localStorage",
+        detected_at: new Date().toISOString(),
+        source_label: "test",
+      };
+      const pending = testKeyWithRetry(key);
+      await vi.runAllTimersAsync();
+      const r = await pending;
+      expect(r.status).toBe("success");
+      expect(r.attempt).toBe(0);
+    } finally {
+      vi.useRealTimers();
     }
-    expect(foundSuccess).toBe(true);
-  }, 60_000);
+  });
 
   it("returns failed + writes audit log when all 5 attempts fail", async () => {
-    // 强制 mock 100% fail (Math.random 返回 0 → 走 unauthorized 分支)
-    const originalRandom = Math.random;
-    Math.random = () => 0;  // 永远触发 10% fail 分支
+    vi.useFakeTimers();
+    try {
+      // 强制 mock 100% fail (Math.random 返回 0 → 走 unauthorized 分支)
+      vi.spyOn(Math, "random").mockReturnValue(0);
 
-    const key: DetectedKey = {
-      id: "k-test-fail", provider: "openai", label: "Test Fail",
-      preview: "sk-***fail", source: "localStorage",
-      detected_at: new Date().toISOString(),
-      source_label: "test",
-    };
-    const progressResults: number[] = [];
-    const final = await testKeyWithRetry(key, (partial) => {
-      if (partial.status === "failed") progressResults.push(partial.attempt);
-    });
+      const key: DetectedKey = {
+        id: "k-test-fail", provider: "openai", label: "Test Fail",
+        preview: "sk-***fail", source: "localStorage",
+        detected_at: new Date().toISOString(),
+        source_label: "test",
+      };
+      const progressResults: number[] = [];
+      const pending = testKeyWithRetry(key, (partial) => {
+        if (partial.status === "failed") progressResults.push(partial.attempt);
+      });
+      await vi.runAllTimersAsync();
+      const final = await pending;
 
-    expect(final.status).toBe("failed");
-    expect(final.attempt).toBe(4);  // 最后一次 attempt (0-indexed)
-    expect(final.max_attempts).toBe(5);
-    expect(final.status_code).toBe(401);
-    expect(final.error_message).toMatch(/unauthorized/i);
-    // audit_event_id 必須 (per ADR-0043 §2.4, Phase 2: backend POST → 201 + audit_event_id)
-    expect(final.audit_event_id).toBeDefined();
-    // MSW mock handler 返 audit-{uuid} 形式, 验证非 SSR fallback
-    expect(final.audit_event_id).toMatch(/^audit-[0-9a-f-]+$/);
-    expect(progressResults.length).toBeGreaterThanOrEqual(5);  // 5 次 failed 回调
-
-    Math.random = originalRandom;
-  }, 60_000);
+      expect(final.status).toBe("failed");
+      expect(final.attempt).toBe(4);  // 最后一次 attempt (0-indexed)
+      expect(final.max_attempts).toBe(5);
+      expect(final.status_code).toBe(401);
+      expect(final.error_message).toMatch(/unauthorized/i);
+      // audit_event_id 必須 (per ADR-0043 §2.4, Phase 2: backend POST → 201 + audit_event_id)
+      expect(final.audit_event_id).toBeDefined();
+      // MSW mock handler 返 audit-{uuid} 形式, 验证非 SSR fallback
+      expect(final.audit_event_id).toMatch(/^audit-[0-9a-f-]+$/);
+      expect(progressResults.length).toBeGreaterThanOrEqual(5);  // 5 次 failed 回调
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 // ---- 3. ERROR_RESOLUTIONS 全 5 code ----

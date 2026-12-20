@@ -82,7 +82,7 @@ MERGE (reconcile)-[:CALLS]->(load)
 //   已读/未读: PATCH /api/v1/notifications/{id} (乐观更新 + 失败回滚)
 // =====================================================================
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bell, CheckCircle2, GitBranch, RefreshCw } from "lucide-react";
 import { clsx } from "clsx";
 import { getRealModeState } from "@/mocks/real-mode";
@@ -99,6 +99,8 @@ import {
   type NoticeState,
 } from "@/components/status/StatusNotice";
 import { useTranslation } from "@/lib/i18n";
+import { useCollaborationCoordinator } from "@/lib/exclusion/collaborationCoordinator";
+import Link from "next/link";
 
 type Category = "all" | "unread" | "mention" | "audit" | "comment" | "notice";
 type ItemBadgeKind = "review" | "comment" | "notice";
@@ -107,6 +109,7 @@ const CATEGORY_IDS = ["all", "unread", "mention", "audit", "comment", "notice"] 
 const TYPE_TO_CATEGORY: Record<string, Category> = {
   all: "all",
   unread: "unread",
+  audit: "audit",
   review: "all",
   comment: "comment",
   notice: "notice",
@@ -156,6 +159,12 @@ const REAL_MODE_STORAGE_KEYS = new Set(["real_api_key", "real_api_base", "use_re
 
 export default function InboxPage() {
   const { t, tx, language } = useTranslation();
+  const exclusionConflicts = useCollaborationCoordinator((s) => s.conflicts);
+  const resolveExclusionConflict = useCollaborationCoordinator((s) => s.resolveConflict);
+  const unreadExclusionConflicts = useMemo(
+    () => exclusionConflicts.filter((c) => c.status === "unread"),
+    [exclusionConflicts],
+  );
   const [notifs, setNotifs] = useState<ReadonlyArray<Notification>>([]);
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -408,6 +417,52 @@ export default function InboxPage() {
           );
         })}
       </div>
+
+      {/* 跨模块多人协作冲突聚合 (Exclusion Coordinator → Inbox) */}
+      {unreadExclusionConflicts.length > 0 && (
+        <section
+          data-testid="inbox-exclusion-conflicts"
+          className="border-b border-warn/40 bg-warn/10 px-4 py-3 space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-warn">
+              多人协作冲突待裁决（{unreadExclusionConflicts.length}）
+            </span>
+            <Link
+              href="/team"
+              className="text-[11px] font-medium text-accent hover:underline"
+            >
+              前往 Team 冲突控制台 →
+            </Link>
+          </div>
+          <ul className="space-y-1.5">
+            {unreadExclusionConflicts.map((c) => (
+              <li
+                key={c.conflictId}
+                data-testid={`inbox-conflict-${c.conflictId}`}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/30 bg-bg-card px-3 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-mono text-[11px] text-ink">
+                    {c.resourceKey} · #{c.conflictId}
+                  </div>
+                  <div className="text-[11px] text-ink-dim">
+                    服务端 r{c.serverRevision.revision} ({c.serverRevision.actorName}) vs 并发提案 ({c.incomingProposal.actorName}: {c.incomingProposal.summary})
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid={`inbox-resolve-conflict-${c.conflictId}`}
+                  onClick={() => resolveExclusionConflict(c.conflictId, "keep_server")}
+                  className="rounded border border-warn/50 bg-warn/15 px-2 py-1 text-[11px] font-medium text-warn hover:bg-warn/25 shrink-0"
+                >
+                  保留服务端并标为已裁决
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {loadState === "ready" && writeUnconfirmed && (
         <div className="space-y-2 border-b border-line p-3" data-testid="inbox-write-unconfirmed">

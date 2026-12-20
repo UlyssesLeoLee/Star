@@ -1054,7 +1054,7 @@ function TabsComponent({
           >
             <span className="text-ink-mute">{item.icon}</span>
             {item.label}
-            {item.badge && (
+            {typeof item.badge === "number" && item.badge > 0 && (
               <span className="ml-auto rounded-full bg-bg-soft px-1.5 py-0.5 text-[9px] font-semibold text-ink-mute">
                 {item.badge}
               </span>

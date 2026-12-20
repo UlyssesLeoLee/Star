@@ -209,11 +209,13 @@ fn api_error_to_response(e: ApiError) -> (axum::http::StatusCode, axum::Json<ser
 async fn handle_socket(mut socket: WebSocket, state: Arc<CollaborationState>) {
     let mut rx = state.wss_hub.subscribe();
     let tenant = state.tenant_id;
+    let canvas_id = state.canvas_id;
 
     // Send a welcome frame so the client can confirm the connection.
     let welcome = serde_json::json!({
         "type": "hello",
         "tenant_id": tenant,
+        "canvas_id": canvas_id,
         "subscribers": state.wss_hub.receiver_count(),
     });
     if socket
@@ -230,9 +232,9 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<CollaborationState>) {
             event = rx.recv() => {
                 match event {
                     Ok(evt) => {
-                        // Per-tenant filter: skip events from other tenants.
-                        if let Some(evt_tenant) = event_tenant(&evt) {
-                            if evt_tenant != tenant {
+                        // Per-canvas filter: skip events belonging to other canvases.
+                        if let Some(evt_canvas) = event_tenant(&evt) {
+                            if evt_canvas != canvas_id {
                                 continue;
                             }
                         }

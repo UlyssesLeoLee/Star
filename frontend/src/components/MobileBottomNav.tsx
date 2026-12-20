@@ -101,6 +101,15 @@ export function MobileBottomNav() {
         </button>
       </nav>
 
+      {open && (
+        <div
+          aria-hidden="true"
+          data-testid="mobile-project-directory-backdrop"
+          onClick={() => setOpen(false)}
+          className="md:hidden fixed inset-0 z-[9997] bg-black/40 backdrop-blur-[2px]"
+        />
+      )}
+
       <section
         id="mobile-project-directory"
         data-testid="mobile-project-directory"

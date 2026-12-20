@@ -312,7 +312,10 @@ export const useNemaStore = create<NemaState>()(
       openNemaAsStarTask: async (nemaId, options) => withNemaOperationLock(`task:${nemaId}`, async () => {
         const entry = get().nemaTasks.find((t) => t.id === nemaId);
         if (!entry) return null;
-        if (entry.workItemId) return entry.workItemId;
+        const main = useMainStore.getState();
+        if (entry.workItemId && main.workItems.some((w) => w.id === entry.workItemId)) {
+          return entry.workItemId;
+        }
 
         const view = await parseNemaEntryView(
           entry.source,
@@ -320,7 +323,6 @@ export const useNemaStore = create<NemaState>()(
           entry.legacyFormat === true,
         );
         // 跨 store 创建 WorkItem (main store, sprint_id 缺省即入 Backlog), 文档关联 .nema 侧车 + 源文件
-        const main = useMainStore.getState();
         const nav = useNavStore.getState();
         const activeProject =
           (nav.selectedProjectId
@@ -358,12 +360,14 @@ export const useNemaStore = create<NemaState>()(
             activeProject?.id ??
             "00000000-0000-0000-0000-000000000001",
           worktree_id: options?.worktreeId ?? (nav.selectedWorktreeId || undefined),
+          branch_name: nav.selectedBranch || null,
+          file_path: view.filePath || entry.filePath,
           title: resolvedTitle,
           description: workItemDescriptionFromView(view),
           kind: "task",
           status: options?.status ?? "todo",
           priority: "p2",
-          reporter_id: "usr-001",
+          reporter_id: activeProject?.owner_id ?? "usr-001",
           labels: ["nema", "file-as-task"],
           documents,
         });

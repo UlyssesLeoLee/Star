@@ -402,7 +402,7 @@ function AnalyticsPageInner() {
         icon: BarChart3,
       },
     ];
-  }, [scopedWorkItems, agents]);
+  }, [scopedWorkItems, agents, biScope.kind]);
 
   const preview = (
     <p className="mb-2 flex items-center gap-1.5 rounded-lg border border-warn/40 bg-warn/10 px-3 py-1.5 text-[10px] text-warn">

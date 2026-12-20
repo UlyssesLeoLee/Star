@@ -98,6 +98,15 @@ export function CommandBar() {
     }
   }, [flat.length, activeIdx]);
 
+  // 键盘上下导航时自动将高亮项滚入视口，避免高亮滚出可见区
+  useEffect(() => {
+    if (!isOpen || !listRef.current) return;
+    const activeEl = listRef.current.querySelector<HTMLElement>('[data-active="true"]');
+    if (activeEl && typeof activeEl.scrollIntoView === "function") {
+      activeEl.scrollIntoView({ block: "nearest" });
+    }
+  }, [activeIdx, isOpen, flat.length]);
+
   const navigateTo = (href: string, recentItem?: RecentItem) => {
     if (!confirmNavigation()) return false;
     if (recentItem) pushRecent(recentItem);
@@ -125,6 +134,12 @@ export function CommandBar() {
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setActiveIdx((i) => Math.max(0, i - 1));
+    } else if (e.key === "Home" && flat.length > 0) {
+      e.preventDefault();
+      setActiveIdx(0);
+    } else if (e.key === "End" && flat.length > 0) {
+      e.preventDefault();
+      setActiveIdx(flat.length - 1);
     } else if (e.key === "Enter") {
       e.preventDefault();
       const target = flat[activeIdx];
@@ -154,14 +169,14 @@ export function CommandBar() {
       role="dialog"
       aria-modal="true"
       aria-label={t.commandBar.ariaLabel}
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] bg-black/40 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[6vh] sm:pt-[10vh] bg-black/45 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) close();
       }}
     >
       <div
         data-testid="command-bar-panel"
-        className="w-full max-w-2xl mx-4 border-2 border-[var(--cel-ink)] bg-[color:var(--color-surface)] cel-shadow-lg overflow-hidden"
+        className="w-full max-w-2xl mx-3 sm:mx-4 rounded-xl border-2 border-[var(--cel-ink,var(--color-border))] bg-[color:var(--color-surface)] cel-shadow-lg overflow-hidden animate-[commandBarIn_140ms_cubic-bezier(0.16,1,0.3,1)]"
         onKeyDown={onListKeyDown}
       >
         {/* 顶部: 搜索框 */}
@@ -179,9 +194,23 @@ export function CommandBar() {
             spellCheck={false}
           />
           {query && (
-            <span className="text-[10px] font-mono text-ink-mute">
-              {result.total} {t.commandBar.hitSuffix}
-            </span>
+            <>
+              <span className="text-[10px] font-mono tabular-nums text-ink-mute shrink-0">
+                {result.total} {t.commandBar.hitSuffix}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  inputRef.current?.focus();
+                }}
+                data-testid="command-bar-clear"
+                aria-label="清空搜索"
+                className="px-1.5 py-0.5 text-[10px] font-mono text-ink-mute hover:text-ink rounded border border-line/70 hover:border-accent/50 transition-colors"
+              >
+                清空
+              </button>
+            </>
           )}
           <button
             type="button"

@@ -306,6 +306,16 @@ export default function ProjectsClient({ initialTab }: { initialTab: ProjectsTab
     () => workItems.filter((w) => w.project_id === selectedProjectId),
     [workItems, selectedProjectId],
   );
+  const filteredTimelineWorkItems = useMemo(() => {
+    const q = projectFilter.query.trim().toLowerCase();
+    return projectWorkItems.filter((w) => {
+      if (projectFilter.statuses.length > 0 && !projectFilter.statuses.includes(w.status)) return false;
+      if (projectFilter.priorities.length > 0 && !projectFilter.priorities.includes(w.priority)) return false;
+      if (projectFilter.memberIds.length > 0 && (!w.assignee_id || !projectFilter.memberIds.includes(w.assignee_id))) return false;
+      if (q && !`${w.key} ${w.title} ${w.labels.join(" ")}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [projectWorkItems, projectFilter]);
   const projectSprints = useMemo(
     () => sprints.filter((s) => s.project_id === selectedProjectId),
     [sprints, selectedProjectId],
@@ -592,7 +602,7 @@ export default function ProjectsClient({ initialTab }: { initialTab: ProjectsTab
           <GanttChart
             sprints={projectSprints}
             milestones={projectMilestones}
-            workItems={projectWorkItems}
+            workItems={filteredTimelineWorkItems}
             relations={projectRelations}
             dateRange={ganttDateRange}
             onMilestoneUpdate={handleMilestoneUpdate}
@@ -607,7 +617,7 @@ export default function ProjectsClient({ initialTab }: { initialTab: ProjectsTab
             <CalendarView
               sprints={projectSprints}
               milestones={projectMilestones}
-              workItems={projectWorkItems}
+              workItems={filteredTimelineWorkItems}
               onEventMove={handleCalendarEventMove}
               view={calendarView}
               onViewChange={setCalendarView}

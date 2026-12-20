@@ -203,38 +203,44 @@ async fn chat_send(
         ));
     }
 
-    let mut sessions = state.sessions.lock().await;
     let now = Utc::now();
-
-    // Create session if missing.
-    let session = sessions
-        .entry(req.session_id)
-        .or_insert_with(|| ChatSession {
-            id: req.session_id,
-            user_id: req.user_id,
-            messages: Vec::new(),
-            created_at: now,
-            updated_at: now,
-        });
-
-    // Append user message.
-    session
-        .messages
-        .push(ChatMessage::user(req.content.clone()));
-    session.updated_at = now;
-
-    // Build ChatRequest for the provider.
     let model = req
         .model
         .clone()
         .unwrap_or_else(|| "claude-3-5-sonnet-20241022".to_string());
-    let chat_req = ChatRequest {
-        model: model.clone(),
-        messages: session.messages.clone(),
-        temperature: None,
-        max_tokens: Some(1024),
-        request_id: Some(Uuid::new_v4()),
-        thinking_level: None,
+
+    // Acquire session lock only long enough to append the user message and
+    // snapshot history; never hold the global sessions mutex across external
+    // LLM or metering awaits.
+    let chat_req = {
+        let mut sessions = state.sessions.lock().await;
+
+        // Create session if missing.
+        let session = sessions
+            .entry(req.session_id)
+            .or_insert_with(|| ChatSession {
+                id: req.session_id,
+                user_id: req.user_id,
+                messages: Vec::new(),
+                created_at: now,
+                updated_at: now,
+            });
+
+        // Append user message.
+        session
+            .messages
+            .push(ChatMessage::user(req.content.clone()));
+        session.updated_at = now;
+
+        // Build ChatRequest for the provider.
+        ChatRequest {
+            model: model.clone(),
+            messages: session.messages.clone(),
+            temperature: None,
+            max_tokens: Some(1024),
+            request_id: Some(Uuid::new_v4()),
+            thinking_level: None,
+        }
     };
 
     // Dispatch to the provider (real LLM when key present + no_network_mode=false;
@@ -268,9 +274,14 @@ async fn chat_send(
     );
     state.metering.record(usage.clone()).await;
 
-    // Append assistant reply.
-    session.messages.push(resp.message.clone());
-    session.updated_at = Utc::now();
+    // Re-acquire lock briefly to append assistant reply.
+    {
+        let mut sessions = state.sessions.lock().await;
+        if let Some(session) = sessions.get_mut(&req.session_id) {
+            session.messages.push(resp.message.clone());
+            session.updated_at = Utc::now();
+        }
+    }
 
     let message_id = resp.id;
     Ok(Json(ChatSendResponse {

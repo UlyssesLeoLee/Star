@@ -52,9 +52,9 @@ import {
   inferNoticeState,
   type NoticeState,
 } from "@/components/status/StatusNotice";
+import dynamic from "next/dynamic";
 import { useTranslation } from "@/lib/i18n";
-import { AnimeCelShaderCanvas, CelPalette } from "@/components/effects/AnimeCelShaderCanvas";
-import { TacticalCore3D } from "@/components/effects/TacticalCore3D";
+import type { CelPalette } from "@/components/effects/AnimeCelShaderCanvas";
 import {
   CelButton3D,
   CelToggle3D,
@@ -62,6 +62,21 @@ import {
   CelDial3D,
 } from "@/components/effects/Cel3DUI";
 import { CelCard3D } from "@/components/effects/CelCard3D";
+
+const AnimeCelShaderCanvas = dynamic(
+  () =>
+    import("@/components/effects/AnimeCelShaderCanvas").then(
+      (m) => m.AnimeCelShaderCanvas,
+    ),
+  { ssr: false },
+);
+const TacticalCore3D = dynamic(
+  () =>
+    import("@/components/effects/TacticalCore3D").then(
+      (m) => m.TacticalCore3D,
+    ),
+  { ssr: false },
+);
 
 type AgentsPhase = "loading" | "ready" | "error";
 

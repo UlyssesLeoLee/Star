@@ -5,14 +5,19 @@
 //! Phase F+ 切换到 redis pub/sub 时保持 API 兼容。
 
 use super::{Event, EventType, SseError};
-use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
+/// 默认最大保留事件数 (防长跑 OOM)
+pub const DEFAULT_MAX_EVENTS: usize = 10_000;
+
 /// 路由器内部状态
 struct RouterInner {
-    /// 事件存储 (id → Event)
-    events: HashMap<String, Event>,
+    /// 有界有序事件环形队列 ((seq, Event), 按 seq 严格单调递增)
+    events: VecDeque<(u64, Event)>,
+    /// 最大事件保留上限
+    max_events: usize,
     /// monotonic 计数器 (分配 evt-N)
     last_id: u64,
 }
@@ -24,42 +29,66 @@ pub struct EventRouter {
 }
 
 impl EventRouter {
-    /// 创建新路由器
+    /// 创建新路由器 (使用默认容量上限 `DEFAULT_MAX_EVENTS`)
     pub fn new() -> Self {
+        Self::with_capacity(DEFAULT_MAX_EVENTS)
+    }
+
+    /// 创建指定最大保留容量的路由器
+    pub fn with_capacity(max_events: usize) -> Self {
+        let cap = max_events.max(1);
         Self {
             inner: Arc::new(RwLock::new(RouterInner {
-                events: HashMap::new(),
+                events: VecDeque::new(),
+                max_events: cap,
                 last_id: 0,
             })),
         }
     }
 
+    /// 解析 `evt-<u64>` 格式的数值序号
+    fn parse_event_seq(id: &str) -> Option<u64> {
+        id.strip_prefix("evt-")?.parse::<u64>().ok()
+    }
+
     /// 发布事件,返回分配的事件 id
     ///
-    /// 自动分配 `evt-<n>` 格式 id 并存入存储。发布失败仅在内部状态错误时发生。
+    /// 自动分配 `evt-<n>` 格式 id 并存入有界有序队列；超出容量时淘汰最旧事件。
     pub async fn publish(&self, mut event: Event) -> Result<String, SseError> {
         let mut g = self.inner.write().await;
         g.last_id += 1;
-        let id = format!("evt-{}", g.last_id);
+        let seq = g.last_id;
+        let id = format!("evt-{seq}");
         // 覆盖调用方传入的 id,确保 monotonic
         event.id = id.clone();
-        g.events.insert(id.clone(), event);
+        if g.events.len() >= g.max_events {
+            g.events.pop_front();
+        }
+        g.events.push_back((seq, event));
         Ok(id)
     }
 
     /// 查询指定 Last-Event-ID 之后的所有事件 (per spec/services/02 §3 重连协议)
     ///
-    /// 字符串字典序比较:由于 id 格式 `evt-<u64>`,且 u64 部分单调递增,
-    /// 字典序 == 数值序。返回按 id 升序排序的事件列表。
+    /// 使用数值序号二分定位 (`partition_point`), O(log N) 定位起始点并返回按序号升序排列的事件,
+    /// 避免字符串字典序 `"evt-10" < "evt-2"` 导致的漏推与乱序。
     pub async fn since(&self, last_event_id: &str) -> Result<Vec<Event>, SseError> {
         let g = self.inner.read().await;
-        let mut out: Vec<Event> = g
+        if let Some(last_seq) = Self::parse_event_seq(last_event_id) {
+            let start = g.events.partition_point(|(seq, _)| *seq <= last_seq);
+            let out = g
+                .events
+                .range(start..)
+                .map(|(_, e)| e.clone())
+                .collect();
+            return Ok(out);
+        }
+        let out: Vec<Event> = g
             .events
-            .values()
-            .filter(|e| e.id.as_str() > last_event_id)
-            .cloned()
+            .iter()
+            .filter(|(_, e)| e.id.as_str() > last_event_id)
+            .map(|(_, e)| e.clone())
             .collect();
-        out.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(out)
     }
 
@@ -146,5 +175,29 @@ mod tests {
         r.publish(mk_event("a")).await.unwrap();
         r.publish(mk_event("b")).await.unwrap();
         assert_eq!(r.len().await, 2);
+    }
+
+    #[tokio::test]
+    async fn since_orders_numerically_past_ten() {
+        let r = EventRouter::new();
+        for i in 1..=12 {
+            r.publish(mk_event(&format!("e{i}"))).await.unwrap();
+        }
+        let after = r.since("evt-2").await.unwrap();
+        assert_eq!(after.len(), 10);
+        assert_eq!(after.first().unwrap().id, "evt-3");
+        assert_eq!(after.last().unwrap().id, "evt-12");
+    }
+
+    #[tokio::test]
+    async fn publish_evicts_oldest_when_at_capacity() {
+        let r = EventRouter::with_capacity(3);
+        for i in 1..=5 {
+            r.publish(mk_event(&format!("e{i}"))).await.unwrap();
+        }
+        assert_eq!(r.len().await, 3);
+        let after = r.since("evt-0").await.unwrap();
+        let ids: Vec<&str> = after.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, vec!["evt-3", "evt-4", "evt-5"]);
     }
 }

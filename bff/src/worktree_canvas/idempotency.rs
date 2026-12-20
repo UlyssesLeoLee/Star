@@ -43,25 +43,35 @@ pub struct IdempotencyCache {
     map: RwLock<HashMap<Uuid, IdempotencyRecord>>,
     /// TTL (default 24h, per FR-ACTION-006).
     ttl: Duration,
+    /// 最大条目上限 (防止无界增长导致 OOM).
+    max_entries: usize,
 }
 
 impl IdempotencyCache {
     /// 24h TTL 默认 cache.
     pub const DEFAULT_TTL_HOURS: u64 = 24;
+    /// 默认最大缓存条目数.
+    pub const DEFAULT_MAX_ENTRIES: usize = 10_000;
 
-    /// 构造一个新的 cache (24h TTL).
+    /// 构造一个新的 cache (24h TTL, 默认容量上限).
     pub fn new() -> Self {
-        Self {
-            map: RwLock::new(HashMap::new()),
-            ttl: Duration::from_secs(Self::DEFAULT_TTL_HOURS * 3600),
-        }
+        Self::with_capacity_and_ttl(
+            Self::DEFAULT_MAX_ENTRIES,
+            Duration::from_secs(Self::DEFAULT_TTL_HOURS * 3600),
+        )
     }
 
     /// 构造一个自定义 TTL 的 cache (测试用).
     pub fn with_ttl(ttl: Duration) -> Self {
+        Self::with_capacity_and_ttl(Self::DEFAULT_MAX_ENTRIES, ttl)
+    }
+
+    /// 构造自定义容量上限与 TTL 的 cache.
+    pub fn with_capacity_and_ttl(max_entries: usize, ttl: Duration) -> Self {
         Self {
             map: RwLock::new(HashMap::new()),
             ttl,
+            max_entries: max_entries.max(1),
         }
     }
 
@@ -110,6 +120,18 @@ impl IdempotencyCache {
                 "idempotency::store",
             )
         })?;
+        if !map.contains_key(&key) && map.len() >= self.max_entries {
+            map.retain(|_, r| r.created_at.elapsed() <= self.ttl);
+            if map.len() >= self.max_entries {
+                if let Some(oldest_key) = map
+                    .iter()
+                    .min_by_key(|(_, r)| r.created_at)
+                    .map(|(k, _)| *k)
+                {
+                    map.remove(&oldest_key);
+                }
+            }
+        }
         map.insert(key, record);
         Ok(())
     }
@@ -223,5 +245,21 @@ mod tests {
         assert_eq!(removed, 1);
         assert_eq!(c.len(), 1);
         assert!(c.lookup(new_key).is_some());
+    }
+
+    #[test]
+    fn store_respects_max_entries_cap() {
+        let c = IdempotencyCache::with_capacity_and_ttl(2, Duration::from_secs(60));
+        let k1 = Uuid::new_v4();
+        let k2 = Uuid::new_v4();
+        let k3 = Uuid::new_v4();
+        c.store(k1, actor(), "Lock".into(), serde_json::json!({}))
+            .unwrap();
+        c.store(k2, actor(), "Lock".into(), serde_json::json!({}))
+            .unwrap();
+        c.store(k3, actor(), "Lock".into(), serde_json::json!({}))
+            .unwrap();
+        assert_eq!(c.len(), 2);
+        assert!(c.lookup(k3).is_some());
     }
 }

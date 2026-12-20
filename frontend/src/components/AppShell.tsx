@@ -19,13 +19,22 @@ MERGE (self:File {path:"frontend/src/components/AppShell.tsx"})
 "use client";
 
 import { ReactNode, Suspense, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
 import { Columns2, LayoutPanelTop, Maximize2, Minimize2, X } from "lucide-react";
 import { AppHeader } from "./AppHeader";
 import { RightChatRail } from "./chat/RightChatRail";
-import { PhysisBackdrop } from "./effects/PhysisBackdrop";
-import { PhysisHud } from "./effects/PhysisHud";
 import { usePhysisSpatialStore } from "@/lib/theme/physisSpatialStore";
+
+// 仅在 physis 主题激活时按需加载 Three.js 3D 场景与 HUD，避免将 ~600KB+ three.js 打入所有页面首屏包
+const PhysisBackdrop = dynamic(
+  () => import("./effects/PhysisBackdrop").then((m) => m.PhysisBackdrop),
+  { ssr: false },
+);
+const PhysisHud = dynamic(
+  () => import("./effects/PhysisHud").then((m) => m.PhysisHud),
+  { ssr: false },
+);
 
 export interface AppShellProps {
   children: ReactNode;
@@ -66,8 +75,8 @@ export function AppShell({ children, fullBleed = false, wide = false }: AppShell
       className="min-h-screen bg-bg bg-[var(--cel-bg)] text-ink text-[var(--cel-text-primary)] transition-colors duration-200 relative"
     >
       {/* Physis 3D 图论构造交互场景 + GOSKernel HUD (仅 physis 主题挂载) */}
-      <PhysisBackdrop />
-      <PhysisHud />
+      {isPhysis && <PhysisBackdrop />}
+      {isPhysis && <PhysisHud />}
       {/* 3渲2 Ambient Screentone & Glow Backdrops */}
       <div className="physis-ambient-2d fixed inset-0 pointer-events-none z-0 overflow-hidden">
         <div className="absolute inset-0 bg-screentone opacity-15" />
@@ -110,6 +119,8 @@ export function AppShell({ children, fullBleed = false, wide = false }: AppShell
         style={{ height: "calc(100vh - 76px)", paddingRight: "var(--chat-rail-w, 56px)" }}
       >
         <main
+          id="app-main-content"
+          tabIndex={-1}
           data-testid="app-main"
           style={isPhysis ? undefined : { minHeight: "calc(100vh - 76px)" }}
           className={

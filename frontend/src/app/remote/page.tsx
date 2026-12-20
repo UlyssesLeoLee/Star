@@ -4,7 +4,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import toast from "react-hot-toast";
 import { useStore } from "@/lib/store";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
@@ -15,9 +15,14 @@ import { useTranslation } from "@/lib/i18n";
 export default function RemoteHomePage() {
   const { t } = useTranslation();
   const runtimes = useStore((s) => s.localRuntimes);
-  const router = useRouter();
 
   const online = runtimes.filter((r) => r.status === "online");
+  const guardOffline = (e: React.MouseEvent, status: string, hostname: string, target: string) => {
+    if (status === "offline") {
+      e.preventDefault();
+      toast.error(`${hostname} 当前 offline，无法连接${target}`);
+    }
+  };
 
   return (
     <div className="max-w-5xl">
@@ -65,12 +70,7 @@ export default function RemoteHomePage() {
                 href={`/remote/desktop/${r.id}`}
                 data-testid={`remote-desktop-${r.id}`}
                 className="flex flex-col items-center gap-1 px-3 py-2.5 border-2 border-[var(--cel-ink)] bg-bg-soft/40 hover:text-accent text-ink-dim transition-colors cel-btn-3d shadow-[2px_2px_0px_0px_var(--cel-ink)]"
-                onClick={(e) => {
-                  if (r.status === "offline") {
-                    e.preventDefault();
-                    alert(`${r.hostname} 当前 offline，无法连接远程桌面`);
-                  }
-                }}
+                onClick={(e) => guardOffline(e, r.status, r.hostname, "远程桌面")}
               >
                 <Monitor size={16} />
                 <span className="text-[10px] font-mono">Desktop</span>
@@ -79,6 +79,7 @@ export default function RemoteHomePage() {
                 href={`/remote/terminal/${r.id}`}
                 data-testid={`remote-terminal-${r.id}`}
                 className="flex flex-col items-center gap-1 px-3 py-2.5 border-2 border-[var(--cel-ink)] bg-bg-soft/40 hover:text-accent text-ink-dim transition-colors cel-btn-3d shadow-[2px_2px_0px_0px_var(--cel-ink)]"
+                onClick={(e) => guardOffline(e, r.status, r.hostname, "远程终端")}
               >
                 <TerminalIcon size={16} />
                 <span className="text-[10px] font-mono">Terminal</span>
@@ -87,6 +88,7 @@ export default function RemoteHomePage() {
                 href={`/remote/files/${r.id}`}
                 data-testid={`remote-files-${r.id}`}
                 className="flex flex-col items-center gap-1 px-3 py-2.5 border-2 border-[var(--cel-ink)] bg-bg-soft/40 hover:text-accent text-ink-dim transition-colors cel-btn-3d shadow-[2px_2px_0px_0px_var(--cel-ink)]"
+                onClick={(e) => guardOffline(e, r.status, r.hostname, "远程文件")}
               >
                 <FolderOpen size={16} />
                 <span className="text-[10px] font-mono">Files</span>

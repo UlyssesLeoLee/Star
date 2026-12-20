@@ -970,7 +970,7 @@ export default function KanbanPage() {
             <KanbanBoard
               board={serverMode ? (unifiedBoard ?? board) : board}
               workItems={
-                serverMode ? filteredServerBoardItems : visibleWorkItems
+                serverMode ? filteredServerBoardItems : filteredBoardWorkItems
               }
               identities={identities}
               onTransition={
@@ -1207,6 +1207,20 @@ export default function KanbanPage() {
                 setServerRefreshKey((k) => k + 1);
                 toast.success("任务卡已创建 (服务端真源)");
                 return created.id;
+              }
+            : undefined
+        }
+        onUpdate={
+          serverMode
+            ? () => {
+                setServerRefreshKey((k) => k + 1);
+              }
+            : undefined
+        }
+        onDelete={
+          serverMode
+            ? () => {
+                setServerRefreshKey((k) => k + 1);
               }
             : undefined
         }

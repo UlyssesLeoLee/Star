@@ -48,8 +48,8 @@ use crate::ApiError;
 /// Diff annotation API state (per chat.rs ChatState 同模式)
 #[derive(Clone)]
 pub struct DiffAnnotationState {
-    /// Annotation registry (per PR #84 ULYS-201)
-    pub registry: Arc<std::sync::Mutex<AnnotationRegistry>>,
+    /// Annotation registry (per PR #84 ULYS-201; RwLock 支持多并发 GET 读)
+    pub registry: Arc<std::sync::RwLock<AnnotationRegistry>>,
     /// 默认 tenant_id (守门 #13 b)
     pub tenant_id: Uuid,
     /// 默认 workspace_id
@@ -62,7 +62,7 @@ impl DiffAnnotationState {
     /// 构造 InMemory 版 (per MVP / test)
     pub fn new_in_memory(tenant_id: Uuid, workspace_id: Uuid, default_actor_id: Uuid) -> Arc<Self> {
         Arc::new(Self {
-            registry: Arc::new(std::sync::Mutex::new(AnnotationRegistry::new())),
+            registry: Arc::new(std::sync::RwLock::new(AnnotationRegistry::new())),
             tenant_id,
             workspace_id,
             default_actor_id,
@@ -73,8 +73,8 @@ impl DiffAnnotationState {
     pub fn register_agent_run(&self, agent_run_id: Uuid) {
         let mut reg = self
             .registry
-            .lock()
-            .expect("diff annotation mutex poisoned");
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
         reg.register_agent_run(agent_run_id);
     }
 }
@@ -211,8 +211,8 @@ pub async fn create_annotation(
 
     let mut reg = state
         .registry
-        .lock()
-        .expect("diff annotation mutex poisoned");
+        .write()
+        .map_err(|_| ApiError::internal("diff annotation lock poisoned"))?;
     let id = reg
         .add(
             req.file_path,
@@ -236,8 +236,8 @@ pub async fn list_annotations(
 ) -> Result<Json<Vec<AnnotationView>>, ApiError> {
     let reg = state
         .registry
-        .lock()
-        .expect("diff annotation mutex poisoned");
+        .read()
+        .map_err(|_| ApiError::internal("diff annotation lock poisoned"))?;
     let anns: Vec<&DiffAnnotation> = if let Some(path) = filter.file_path.as_deref() {
         reg.list_for_file(path)
     } else if let Some(agent_run_id) = filter.agent_run_id {
@@ -256,8 +256,8 @@ pub async fn get_annotation(
 ) -> Result<Json<AnnotationView>, ApiError> {
     let reg = state
         .registry
-        .lock()
-        .expect("diff annotation mutex poisoned");
+        .read()
+        .map_err(|_| ApiError::internal("diff annotation lock poisoned"))?;
     reg.get(comment_id)
         .map(AnnotationView::from)
         .map(Json)
@@ -271,8 +271,8 @@ pub async fn delete_annotation(
 ) -> Result<StatusCode, ApiError> {
     let mut reg = state
         .registry
-        .lock()
-        .expect("diff annotation mutex poisoned");
+        .write()
+        .map_err(|_| ApiError::internal("diff annotation lock poisoned"))?;
     reg.delete(comment_id).map_err(annotation_to_api_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -286,8 +286,8 @@ pub async fn refeed_annotations(
 ) -> Result<Json<RefeedResponse>, ApiError> {
     let reg = state
         .registry
-        .lock()
-        .expect("diff annotation mutex poisoned");
+        .read()
+        .map_err(|_| ApiError::internal("diff annotation lock poisoned"))?;
     let fragment = reg.feed_to_agent(agent_run_id).ok_or_else(|| {
         ApiError::not_found(&format!("agent_run {agent_run_id} or no annotations"))
     })?;

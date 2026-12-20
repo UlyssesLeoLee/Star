@@ -42,6 +42,9 @@ pub struct LockAuditRecord {
 }
 
 impl LockAuditLogger {
+    /// 进程内审计缓冲上限 (防止长时间运行无界增长导致 OOM).
+    pub const DEFAULT_MAX_RECORDS: usize = 10_000;
+
     /// 创建新 logger.
     pub fn new() -> Self {
         Self {
@@ -70,14 +73,20 @@ impl LockAuditLogger {
             actor_id,
             trace_id,
         };
-        self.records.lock().unwrap().push(record);
+        let mut records = self.records.lock().unwrap_or_else(|e| e.into_inner());
+        if records.len() >= Self::DEFAULT_MAX_RECORDS {
+            let drain_count = records.len() - Self::DEFAULT_MAX_RECORDS + 1;
+            records.drain(..drain_count);
+        }
+        records.push(record);
     }
 
-    /// 记录锁释放事件.
+    /// 记录锁释放事件 (逆序查找最近一次未释放记录, 避免线性扫描全量历史).
     pub fn log_released(&self, lock_target: &str, hold_ms: i32) {
-        let mut records = self.records.lock().unwrap();
+        let mut records = self.records.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(record) = records
             .iter_mut()
+            .rev()
             .find(|r| r.lock_target == lock_target && r.released_at.is_none())
         {
             record.released_at = Some(chrono::Utc::now());
@@ -93,17 +102,26 @@ impl LockAuditLogger {
 
     /// 测用: 获取所有记录.
     pub fn records(&self) -> Vec<LockAuditRecord> {
-        self.records.lock().unwrap().clone()
+        self.records
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// 测用: 记录数.
     pub fn len(&self) -> usize {
-        self.records.lock().unwrap().len()
+        self.records
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len()
     }
 
     /// 测用: 是否空.
     pub fn is_empty(&self) -> bool {
-        self.records.lock().unwrap().is_empty()
+        self.records
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty()
     }
 }
 

@@ -2575,11 +2575,38 @@ html:is(.light, .charisma, .shanghai, .cel, .physis) :is(button, a, input, selec
   outline: 2px solid var(--color-primary);
   outline-offset: 3px;
 }
-@media (prefers-reduced-motion: reduce) {
-  html:is(.light, .charisma, .shanghai, .cel, .physis) :is(.card, .anime-panel, .btn, .btn-primary, .btn-primary-ghost, .lift-on-hover) {
-    transition: none;
+
+/* 跨 6 主题统一的文本选中高亮与标准细滚动条 */
+::selection {
+  background-color: color-mix(in srgb, var(--color-primary, #38bdf8) 28%, transparent);
+  color: var(--color-text, inherit);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-text-muted, #64748b) 40%, transparent) transparent;
+}
+
+/* 弹层与命令面板轻盈入场动效 */
+@keyframes commandBarIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
   }
-  html:is(.light, .charisma, .shanghai, .cel, .physis) :is(.card, .anime-panel, .btn, .btn-primary, .btn-primary-ghost, .lift-on-hover):hover {
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+  html:is(.dark, .light, .charisma, .shanghai, .cel, .physis, .christmas) :is(.card, .anime-panel, .btn, .btn-primary, .btn-primary-ghost, .lift-on-hover, .ui-3d-tab, .cel-btn-3d) {
+    transition: none !important;
+    animation: none !important;
+  }
+  html:is(.dark, .light, .charisma, .shanghai, .cel, .physis, .christmas) :is(.card, .anime-panel, .btn, .btn-primary, .btn-primary-ghost, .lift-on-hover, .ui-3d-tab, .cel-btn-3d):hover {
     transform: none !important;
   }
 }
