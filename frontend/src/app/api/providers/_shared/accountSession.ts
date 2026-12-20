@@ -371,10 +371,16 @@ export async function handleAccountLoginPost(
 
   if (clientId && authEndpoint) {
     const url = new URL(authEndpoint);
+    const isFeishuAuth = url.hostname.endsWith(".feishu.cn") || url.hostname === "feishu.cn";
+    const configuredScope = process.env[`${spec.envPrefix}_SCOPE`]?.trim();
+    const defaultScope = isFeishuAuth ? "" : "openid profile models.read";
+    const scope = configuredScope !== undefined && configuredScope.length > 0 ? configuredScope : defaultScope;
     url.searchParams.set("client_id", clientId);
     url.searchParams.set("redirect_uri", redirectUri);
     url.searchParams.set("response_type", "code");
-    url.searchParams.set("scope", "openid profile models.read");
+    if (scope) {
+      url.searchParams.set("scope", scope);
+    }
     url.searchParams.set("state", state);
     authorizeUrl = url.toString();
     oauthMode = "external";
@@ -489,10 +495,36 @@ export async function handleAccountCallbackGet(
           { status: 502 },
         );
       }
+      let resolvedAccountId = tokenData.account_id;
+      let resolvedAccountName = tokenData.account_name;
+      // Fetch Feishu user profile when using Feishu OIDC v2 so real display name is shown
+      const isFeishuToken =
+        tokenUrlCheck.url.hostname.endsWith(".feishu.cn") ||
+        tokenUrlCheck.url.hostname === "feishu.cn";
+      if (isFeishuToken && (!resolvedAccountName || !resolvedAccountId)) {
+        try {
+          const userInfoRes = await fetch("https://open.feishu.cn/open-apis/authen/v1/user_info", {
+            headers: { Authorization: `Bearer ${tokenData.access_token}` },
+            signal:
+              typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+                ? AbortSignal.timeout(4_000)
+                : undefined,
+          });
+          if (userInfoRes.ok) {
+            const profile = (await userInfoRes.json()) as {
+              data?: { open_id?: string; union_id?: string; name?: string; en_name?: string };
+            };
+            resolvedAccountId = resolvedAccountId || profile.data?.open_id || profile.data?.union_id;
+            resolvedAccountName = resolvedAccountName || profile.data?.name || profile.data?.en_name;
+          }
+        } catch {
+          // Best-effort profile lookup; fallback to default display name
+        }
+      }
       const ttlMs = (tokenData.expires_in ?? 7 * 24 * 3600) * 1000;
       record = {
-        accountId: tokenData.account_id || `${spec.idPrefix}${crypto.randomBytes(6).toString("hex")}`,
-        accountName: tokenData.account_name || `${spec.displayName}账号`,
+        accountId: resolvedAccountId || `${spec.idPrefix}${crypto.randomBytes(6).toString("hex")}`,
+        accountName: resolvedAccountName || `${spec.displayName}账号`,
         workspaceName: tokenData.workspace_name || spec.defaultWorkspace,
         authMode: "oauth",
         accessToken: tokenData.access_token,
@@ -582,17 +614,19 @@ async function discoverUpstreamModels(
   spec: AccountProviderSpec,
 ): Promise<{ models: AccountProviderModel[]; source: "remote" | "account_catalog" }> {
   const envModelsUrl = process.env[`${spec.envPrefix}_MODELS_URL`]?.trim();
+  const envApiKey = process.env[`${spec.envPrefix}_API_KEY`]?.trim();
+  const authToken = envApiKey || record.accessToken;
   const candidateUrl =
     envModelsUrl ||
-    (record.accessToken && record.baseUrl ? `${record.baseUrl.replace(/\/+$/, "")}/models` : "");
+    (authToken && record.baseUrl ? `${record.baseUrl.replace(/\/+$/, "")}/models` : "");
 
-  if (candidateUrl && record.accessToken) {
+  if (candidateUrl && authToken) {
     const remoteCheck = validateOutboundHttpsUrl(candidateUrl);
     if (remoteCheck.ok) {
       try {
         const upstream = await fetch(remoteCheck.url.toString(), {
           redirect: "manual",
-          headers: { Authorization: `Bearer ${record.accessToken}` },
+          headers: { Authorization: `Bearer ${authToken}` },
           signal: typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(4_000) : undefined,
         });
         if (upstream.ok) {
