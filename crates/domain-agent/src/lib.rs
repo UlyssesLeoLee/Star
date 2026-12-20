@@ -2563,3 +2563,5 @@ pub mod queue;
 // 热卸载 = 先停新准入再 drain)。纯逻辑 + 测试, 插件不加载进主进程。
 pub mod capability_profile;
 pub mod plugin_lifecycle;
+/// Stage-aware dynamic tool gating and deferred tool loading.
+pub mod tool_gating;
