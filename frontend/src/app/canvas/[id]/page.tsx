@@ -54,13 +54,14 @@ MERGE (page)-[:CALLS]->(createCanvasLocal)
 //   断线横幅; 409 冲突 → 双方内容对话框 (不静默覆盖); 无会话 → 本地降级标注。
 // =====================================================================
 
-import { Suspense, use, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { GitBranch, Network, Plus, X } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { CanvasView } from "@/components/CanvasView";
 import { RelationshipView } from "@/app/(app)/agent-relationships/view/RelationshipView";
 import { AgentViewPage } from "@/components/agent-view/AgentViewPage";
+import { DEFAULT_CANVAS_VIEWPORT, type ViewportLike } from "@/lib/canvas/coords";
 import { WorkflowBuilder } from "@/components/agent-workflow/WorkflowBuilder";
 import { GitCanvas } from "../components/GitCanvas";
 import { LangGraphCanvas } from "@/components/canvas/LangGraphCanvas";
@@ -282,6 +283,22 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
   const [connection, setConnection] = useState<"connected" | "reconnecting">("connected");
   const [conflict, setConflict] = useState<CanvasConflictView | null>(null);
   const [createServerCanvasPending, setCreateServerCanvasPending] = useState(false);
+  // 共享无限视口 (WBS 8.5.5 / AC-W1.3-VIEWPORT-SHARED): CanvasView 与 WorkflowBuilder 共用同一世界坐标视口
+  const [sharedViewport, setSharedViewport] = useState<ViewportLike>(
+    () => canvas?.viewport ?? DEFAULT_CANVAS_VIEWPORT,
+  );
+  const viewportSyncedCanvasRef = useRef<string | null>(canvas?.id ?? null);
+  useEffect(() => {
+    const serverCanvas = groupViewState.mode === "live" ? groupViewState.snapshot.canvas : null;
+    const nextKey = serverCanvas ? `group:${serverCanvas.canvasId}` : canvas ? `local:${canvas.id}` : null;
+    if (!nextKey || viewportSyncedCanvasRef.current === nextKey) return;
+    viewportSyncedCanvasRef.current = nextKey;
+    const initial = serverCanvas?.viewport ?? canvas?.viewport ?? DEFAULT_CANVAS_VIEWPORT;
+    setSharedViewport(initial);
+  }, [canvas, groupViewState]);
+  const handleViewportChange = useCallback((nextViewport: ViewportLike) => {
+    setSharedViewport(nextViewport);
+  }, []);
 
   useEffect(() => {
     if (source.mode !== "group" || !groupApi) {
@@ -566,7 +583,7 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
             key={`group:${snapshot.canvas.canvasId}:${snapshot.canvas.version}`}
             canvas={{
               id: snapshot.canvas.canvasId,
-              viewport: snapshot.canvas.viewport,
+              viewport: sharedViewport,
               frames: snapshot.canvas.frames,
             }}
             elements={viewElements}
@@ -574,6 +591,7 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
             readOnly={!canWrite}
             groupWorkItems={workItems.length > 0 ? workItems : undefined}
             groupWorktrees={worktrees.length > 0 ? worktrees : undefined}
+            onViewportChange={handleViewportChange}
             onCreateElement={canWrite ? handleCreateElement : undefined}
             onElementPositionChange={canWrite ? handleElementPositionChange : undefined}
             onDeleteElements={canWrite ? handleDeleteElements : undefined}
@@ -641,11 +659,12 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
         {canvas ? (
           <>
             <CanvasView
-              canvas={canvas}
+              canvas={{ ...canvas, viewport: sharedViewport }}
               elements={canvasElements}
               connectors={canvasConnectors}
               readOnly={false}
               groupWorkItems={workItems}
+              onViewportChange={handleViewportChange}
               onOpenWorkItem={(workItemId) => router.push(`/work-item/${encodeURIComponent(workItemId)}`)}
               groupWorktrees={worktrees}
               onCreateElement={async (input) => {
@@ -790,7 +809,17 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
                 </div>
               ) : (
                 <div className="h-full overflow-y-auto">
-                  <WorkflowBuilder />
+                  <WorkflowBuilder
+                    viewport={sharedViewport}
+                    onViewportChange={handleViewportChange}
+                    readOnly={source.mode === "group" ? !canWrite : false}
+                    scopeContext={{
+                      canvasId: id,
+                      worktreeId: selectedWorktreeId,
+                      laneId: selectedLaneId,
+                      tenantId: relationTenantId,
+                    }}
+                  />
                 </div>
               )}
             </div>

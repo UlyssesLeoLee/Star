@@ -70,6 +70,15 @@ import {
   type SimulationResult,
   type WorkflowIssue,
 } from "@/lib/agent-workflow/workflowLib";
+import {
+  CANVAS_VIEWBOX,
+  clampViewportZoom,
+  clientToWorld,
+  panViewportByClientDelta,
+  viewportTransformAttr,
+  zoomViewportAtClient,
+  type ViewportLike,
+} from "@/lib/canvas/coords";
 import { IPA_PHASE_COLUMNS, IPA_SKILL_CATALOG, type IpaSkillEntry } from "@/lib/ipa-skills/catalog";
 
 const KIND_ICON: Record<string, React.ReactNode> = {
@@ -142,16 +151,47 @@ interface DragState {
   startY: number;
   originX?: number;
   originY?: number;
+  panOrigin?: ViewportLike;
   fromNode?: string;
   fromPort?: string;
 }
 
-export function WorkflowBuilder() {
+export interface WorkflowBuilderProps {
+  /** 与 CanvasView 共享的世界坐标视口（受控模式）。 */
+  viewport?: ViewportLike;
+  /** 视口平移/缩放回调，用于与 CanvasView 双向同步。 */
+  onViewportChange?: (next: ViewportLike) => void;
+  /** 继承自外层画布授权上下文的只读守门。 */
+  readOnly?: boolean;
+  /** 可选作用域上下文标签（canvas / worktree / lane / tenant）。 */
+  scopeContext?: {
+    canvasId?: string;
+    worktreeId?: string | null;
+    laneId?: string | null;
+    tenantId?: string | null;
+  };
+}
+
+export function WorkflowBuilder(props: WorkflowBuilderProps = {}) {
+  const { viewport: controlledViewport, onViewportChange, readOnly = false, scopeContext } = props;
   const [workflow, setWorkflow] = useState<{ nodes: WorkflowNode[]; wires: WorkflowWire[] }>(
     createExampleWorkflow,
   );
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [viewport, setViewport] = useState({ x: 0, y: 0, zoom: 0.85 });
+  const [internalViewport, setInternalViewport] = useState<ViewportLike>(
+    () => controlledViewport ?? { x: 0, y: 0, zoom: 0.85 },
+  );
+  const viewport = controlledViewport ?? internalViewport;
+  const updateViewport = useCallback(
+    (updater: ViewportLike | ((prev: ViewportLike) => ViewportLike)) => {
+      const next = typeof updater === "function" ? updater(viewport) : updater;
+      if (controlledViewport === undefined) {
+        setInternalViewport(next);
+      }
+      onViewportChange?.(next);
+    },
+    [controlledViewport, onViewportChange, viewport],
+  );
   const [paletteOpen, setPaletteOpen] = useState(true);
   const [paletteQuery, setPaletteQuery] = useState("");
   const dragRef = useRef<DragState | null>(null);
@@ -182,11 +222,11 @@ export function WorkflowBuilder() {
   }, [workflow.nodes, workflow.wires]);
 
   const onSaveDraft = useCallback(() => {
-    if (!draftName.trim()) return;
+    if (readOnly || !draftName.trim()) return;
     saveWorkflowDraft(draftName, workflow.nodes, workflow.wires);
     setSaveFlash(true);
     window.setTimeout(() => setSaveFlash(false), 1200);
-  }, [draftName, workflow.nodes, workflow.wires, saveWorkflowDraft]);
+  }, [readOnly, draftName, workflow.nodes, workflow.wires, saveWorkflowDraft]);
 
   const onLoadDraft = useCallback((id: string) => {
     const draft = useStore.getState().savedWorkflows.find((w) => w.id === id);
@@ -207,10 +247,7 @@ export function WorkflowBuilder() {
   const toCanvas = useCallback(
     (clientX: number, clientY: number, svg: SVGSVGElement) => {
       const rect = svg.getBoundingClientRect();
-      return {
-        x: (clientX - rect.left - viewport.x) / viewport.zoom,
-        y: (clientY - rect.top - viewport.y) / viewport.zoom,
-      };
+      return clientToWorld({ clientX, clientY }, rect, CANVAS_VIEWBOX, viewport);
     },
     [viewport],
   );
@@ -222,6 +259,7 @@ export function WorkflowBuilder() {
       const nodeHit = target.closest("[data-node-id]");
       const portHit = target.closest("[data-port]");
       if (portHit) {
+        if (readOnly) return;
         const nodeId = portHit.getAttribute("data-node")!;
         const portId = portHit.getAttribute("data-port")!;
         const direction = portHit.getAttribute("data-direction")! as "in" | "out";
@@ -239,6 +277,7 @@ export function WorkflowBuilder() {
       if (nodeHit) {
         const nodeId = nodeHit.getAttribute("data-node-id")!;
         setSelectedNodeId(nodeId);
+        if (readOnly) return;
         const node = workflow.nodes.find((n) => n.id === nodeId)!;
         const point = toCanvas(event.clientX, event.clientY, svg);
         dragRef.current = {
@@ -251,10 +290,15 @@ export function WorkflowBuilder() {
         };
         return;
       }
-      dragRef.current = { kind: "pan", startX: event.clientX - viewport.x, startY: event.clientY - viewport.y };
+      dragRef.current = {
+        kind: "pan",
+        startX: event.clientX,
+        startY: event.clientY,
+        panOrigin: viewport,
+      };
       setSelectedNodeId(null);
     },
-    [workflow.nodes, toCanvas, viewport],
+    [readOnly, workflow.nodes, toCanvas, viewport],
   );
 
   const onPointerMove = useCallback(
@@ -262,10 +306,20 @@ export function WorkflowBuilder() {
       const drag = dragRef.current;
       if (!drag) return;
       const svg = event.currentTarget;
-      if (drag.kind === "pan") {
-        setViewport((v) => ({ ...v, x: event.clientX - drag.startX, y: event.clientY - drag.startY }));
+      if (drag.kind === "pan" && drag.panOrigin) {
+        const rect = svg.getBoundingClientRect();
+        updateViewport(
+          panViewportByClientDelta(
+            event.clientX - drag.startX,
+            event.clientY - drag.startY,
+            rect,
+            CANVAS_VIEWBOX,
+            drag.panOrigin,
+          ),
+        );
         return;
       }
+      if (readOnly) return;
       const point = toCanvas(event.clientX, event.clientY, svg);
       if (drag.kind === "node" && drag.nodeId) {
         setWorkflow((w) => ({
@@ -286,7 +340,25 @@ export function WorkflowBuilder() {
         setTempWire((t) => (t ? { ...t, toX: point.x, toY: point.y } : t));
       }
     },
-    [toCanvas],
+    [readOnly, toCanvas, updateViewport],
+  );
+
+  const onWheel = useCallback(
+    (event: React.WheelEvent<SVGSVGElement>) => {
+      event.preventDefault();
+      const rect = event.currentTarget.getBoundingClientRect();
+      const factor = event.deltaY < 0 ? 1.1 : 0.9;
+      updateViewport(
+        zoomViewportAtClient(
+          { clientX: event.clientX, clientY: event.clientY },
+          rect,
+          CANVAS_VIEWBOX,
+          viewport,
+          viewport.zoom * factor,
+        ),
+      );
+    },
+    [updateViewport, viewport],
   );
 
   const onPointerUp = useCallback(
@@ -332,28 +404,32 @@ export function WorkflowBuilder() {
 
   const addNode = useCallback(
     (node: WorkflowNode) => {
+      if (readOnly) return;
       setWorkflow((w) => ({ ...w, nodes: [...w.nodes, node] }));
       setSelectedNodeId(node.id);
     },
-    [],
+    [readOnly],
   );
 
   const deleteNode = useCallback(
     (nodeId: string) => {
+      if (readOnly) return;
       setWorkflow((w) => ({
         nodes: w.nodes.filter((n) => n.id !== nodeId),
         wires: w.wires.filter((wire) => wire.fromNode !== nodeId && wire.toNode !== nodeId),
       }));
       setSelectedNodeId(null);
     },
-    [],
+    [readOnly],
   );
 
   const deleteWire = useCallback((wireId: string) => {
+    if (readOnly) return;
     setWorkflow((w) => ({ ...w, wires: w.wires.filter((wire) => wire.id !== wireId) }));
-  }, []);
+  }, [readOnly]);
 
   const updateNodeConfig = useCallback((nodeId: string, patch: Record<string, unknown>) => {
+    if (readOnly) return;
     setWorkflow((w) => {
       const nodes = w.nodes.map((n) =>
         n.id === nodeId ? { ...n, config: { ...n.config, ...patch } } : n,
@@ -361,7 +437,7 @@ export function WorkflowBuilder() {
       // 配置驱动端口: switch 分支 / merge 输入数变化时同步重算端口并清理悬空连线
       return reconcileNodePorts(nodes, w.wires);
     });
-  }, []);
+  }, [readOnly]);
 
   const addSkillNode = useCallback((skill: IpaSkillEntry) => {
     addNode(makeIpaSkillNode(skill, { x: 140 + Math.random() * 120, y: 120 + Math.random() * 160 }));
@@ -378,9 +454,16 @@ export function WorkflowBuilder() {
     ).slice(0, 40);
   }, [paletteQuery]);
 
-  const zoomBy = useCallback((delta: number) => {
-    setViewport((v) => ({ ...v, zoom: Math.min(2, Math.max(0.4, v.zoom + delta)) }));
-  }, []);
+  const zoomBy = useCallback(
+    (delta: number) => {
+      updateViewport((v) => ({ ...v, zoom: clampViewportZoom(v.zoom + delta) }));
+    },
+    [updateViewport],
+  );
+
+  const resetViewport = useCallback(() => {
+    updateViewport({ x: 0, y: 0, zoom: 1 });
+  }, [updateViewport]);
 
   return (
     <div className="flex h-[calc(100vh-140px)] min-h-[520px] rounded-lg border border-line bg-[var(--cel-surface-stage, var(--color-surface))] overflow-hidden">
@@ -506,10 +589,13 @@ export function WorkflowBuilder() {
       <div className="flex-1 relative">
         <svg
           data-testid="workflow-canvas"
+          viewBox={`${CANVAS_VIEWBOX.x} ${CANVAS_VIEWBOX.y} ${CANVAS_VIEWBOX.width} ${CANVAS_VIEWBOX.height}`}
+          preserveAspectRatio="xMidYMid meet"
           className="w-full h-full touch-none"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
+          onWheel={onWheel}
           onPointerLeave={() => {
             dragRef.current = null;
             setTempWire(null);
@@ -520,7 +606,7 @@ export function WorkflowBuilder() {
               <path d="M 24 0 L 0 0 0 24" fill="none" stroke="rgba(120,140,160,0.10)" strokeWidth="1" />
             </pattern>
           </defs>
-          <g transform={`translate(${viewport.x},${viewport.y}) scale(${viewport.zoom})`}>
+          <g data-testid="workflow-viewport-group" transform={viewportTransformAttr(viewport)}>
             <rect x={-4000} y={-4000} width={8000} height={8000} fill="url(#wf-grid)" />
             {workflow.wires.map((wire) => {
               const path = wirePath(workflow.nodes, wire);
@@ -620,7 +706,32 @@ export function WorkflowBuilder() {
             )}
           </div>
         )}
-        <div className="absolute bottom-3 right-3 flex gap-1.5">
+        {readOnly && (
+          <div
+            data-testid="workflow-readonly-badge"
+            className="absolute bottom-3 left-3 rounded border border-warn/40 bg-warn/10 px-2 py-1 font-mono text-[10px] text-warn"
+          >
+            只读模式（继承画布授权上下文）
+          </div>
+        )}
+        <div
+          data-testid="workflow-viewport-hud"
+          className="absolute bottom-3 right-3 flex items-center gap-1.5"
+        >
+          {scopeContext?.canvasId && (
+            <span className="rounded border border-line bg-bg-card/80 px-2 py-1 font-mono text-[10px] text-ink-dim">
+              共享视口 · ({Math.round(viewport.x)}, {Math.round(viewport.y)})
+            </span>
+          )}
+          <button
+            type="button"
+            data-testid="workflow-zoom-reset"
+            className="btn-ghost px-2 py-1 rounded border border-line font-mono text-[10px] text-ink"
+            onClick={resetViewport}
+            aria-label="reset zoom"
+          >
+            {Math.round(viewport.zoom * 100)}%
+          </button>
           <button className="btn-ghost p-1.5 rounded border border-line" onClick={() => zoomBy(0.1)} aria-label="zoom in">
             <ZoomIn size={14} />
           </button>

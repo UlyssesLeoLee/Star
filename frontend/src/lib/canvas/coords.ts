@@ -64,6 +64,62 @@ export interface ViewportLike {
   zoom: number;
 }
 
+/** CanvasView 与 WorkflowBuilder 共享的主 SVG viewBox (单一真源)。 */
+export const CANVAS_VIEWBOX: ViewBoxLike = { x: 0, y: 0, width: 1200, height: 800 } as const;
+
+/** 共享无限画布默认视口。 */
+export const DEFAULT_CANVAS_VIEWPORT: ViewportLike = { x: 0, y: 0, zoom: 1 };
+
+/** 将缩放倍率限制在合法区间，避免非有限值或除零。 */
+export function clampViewportZoom(zoom: number, min = 0.25, max = 3): number {
+  if (!Number.isFinite(zoom)) return 1;
+  return Math.max(min, Math.min(max, Math.round(zoom * 100) / 100));
+}
+
+/**
+ * 与 worldToSvg 完全一致的 SVG transform 属性字符串：
+ * world (wx, wy) → svg ((wx - viewport.x) * zoom, (wy - viewport.y) * zoom)。
+ */
+export function viewportTransformAttr(viewport: ViewportLike): string {
+  return `scale(${viewport.zoom}) translate(${-viewport.x}, ${-viewport.y})`;
+}
+
+/** 按客户端像素平移增量更新世界坐标视口（拖动方向与画布内容移动一致）。 */
+export function panViewportByClientDelta(
+  dx: number,
+  dy: number,
+  rect: RectLike,
+  viewBox: ViewBoxLike,
+  viewport: ViewportLike,
+  preserveAspectRatio: PreserveAspectRatio = "xMidYMid meet",
+): ViewportLike {
+  const delta = clientDeltaToWorld(dx, dy, rect, viewBox, viewport, preserveAspectRatio);
+  return {
+    x: viewport.x - delta.x,
+    y: viewport.y - delta.y,
+    zoom: viewport.zoom,
+  };
+}
+
+/** 以给定客户端坐标为锚点缩放视口，保持锚点对应的世界坐标在屏幕上不动。 */
+export function zoomViewportAtClient(
+  client: ClientPointLike,
+  rect: RectLike,
+  viewBox: ViewBoxLike,
+  viewport: ViewportLike,
+  nextZoomRaw: number,
+  preserveAspectRatio: PreserveAspectRatio = "xMidYMid meet",
+): ViewportLike {
+  const nextZoom = clampViewportZoom(nextZoomRaw);
+  const svgPt = clientToSvg(client, rect, viewBox, preserveAspectRatio);
+  const worldAnchor = svgToWorld(svgPt, viewport);
+  return {
+    x: worldAnchor.x - svgPt.x / nextZoom,
+    y: worldAnchor.y - svgPt.y / nextZoom,
+    zoom: nextZoom,
+  };
+}
+
 /** 目前只实现 meet 语义 (CanvasView 主 SVG 默认 preserveAspectRatio)。 */
 export type PreserveAspectRatio = "xMidYMid meet";
 

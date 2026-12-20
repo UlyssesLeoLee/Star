@@ -73,10 +73,7 @@ import { useTranslation } from "@/lib/i18n";
 import { ContextMenu, type ContextMenuItem } from "./context-menu/ContextMenu";
 import { useContextMenu } from "./context-menu/useContextMenu";
 import { uiLangOf, type UiLang } from "./context-menu/messages";
-import { clientToWorld, clientDeltaToWorld, clientToSvg, svgToWorld, worldToSvg, type RectLike } from "@/lib/canvas/coords";
-
-/** 主 SVG viewBox — 坐标换算与 svg 属性共用这一常量 (单一真源) */
-const CANVAS_VIEWBOX = { x: 0, y: 0, width: 1200, height: 800 } as const;
+import { CANVAS_VIEWBOX, clientToWorld, clientDeltaToWorld, clientToSvg, svgToWorld, worldToSvg, type RectLike } from "@/lib/canvas/coords";
 
 /** 右键菜单文案 (三语, 不碰共享 dictionary; 按 useTranslation().language 取值) */
 interface CanvasMenuLabels {
@@ -231,8 +228,17 @@ export function CanvasView(props: CanvasViewProps) {
   const lang = uiLangOf(language);
   const L = CANVAS_MENU_LABELS[lang];
   const { menu, openMenu, closeMenu } = useContextMenu();
-  // viewport: 世界坐标
+  // viewport: 世界坐标 (与外部共享视口保持同步)
   const [viewport, setViewport] = useState(canvas.viewport);
+  useEffect(() => {
+    setViewport((prev) =>
+      prev.x === canvas.viewport.x &&
+      prev.y === canvas.viewport.y &&
+      prev.zoom === canvas.viewport.zoom
+        ? prev
+        : canvas.viewport,
+    );
+  }, [canvas.viewport]);
   const [selected, setSelected] = useState<string[]>([]);
   const [tool, setTool] = useState<CanvasTool>("select");
   // Miro 级形状库 (per WBS-BACKEND-SUPPORT-001 W3.1)
