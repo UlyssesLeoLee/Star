@@ -314,6 +314,39 @@ interface TokenResponse {
   tenant: GoogleTenantMembership;
 }
 
+export interface OwnerTransferResponse {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  previous_owner: GoogleTenantMembership;
+  new_owner: GoogleTenantMembership;
+}
+
+export interface TenantStatusResponse {
+  tenant_id: string;
+  tenant_name: string;
+  status: "active" | "suspended";
+  version: number;
+  access_token?: string;
+  token_type?: string;
+  expires_in?: number;
+  tenant?: GoogleTenantMembership;
+}
+
+export interface AccountProfileResponse {
+  account: {
+    user_id: string;
+    email: string;
+    display_name?: string | null;
+    version: number;
+  };
+}
+
+export interface AccountDeactivateResponse {
+  status: "deactivated";
+  revoked_memberships: number;
+}
+
 export interface AdminStatusBody {
   server_time: string;
   version: string;
@@ -442,6 +475,16 @@ export const authApi = {
     apiPost<TokenResponse>("/api/v1/auth/tenants", { name, idempotency_key: idempotencyKey }),
   selectTenant: (tenant_id: string) => apiPost<TokenResponse>("/api/v1/auth/tenant", { tenant_id }),
   renameTenant: (name: string) => apiPatch<{ tenant: GoogleTenantMembership }>("/api/v1/auth/tenant", { name }),
+  transferOwnership: (targetMembershipId: string) =>
+    apiPost<OwnerTransferResponse>("/api/v1/auth/tenant/owner-transfer", {
+      target_membership_id: targetMembershipId,
+    }),
+  updateTenantStatus: (status: "active" | "suspended") =>
+    apiPatch<TenantStatusResponse>("/api/v1/auth/tenant/status", { status }),
+  updateAccountProfile: (displayName: string) =>
+    apiPatch<AccountProfileResponse>("/api/v1/auth/account", { display_name: displayName }),
+  deactivateAccount: () =>
+    apiPost<AccountDeactivateResponse>("/api/v1/auth/account/deactivate", { confirm: true }),
   updateMembershipRole: (membershipId: string, role: "owner" | "admin" | "member") =>
     apiPatch<{ membership: GoogleTenantMembership }>(
       `/api/v1/auth/memberships/${encodeURIComponent(membershipId)}`,

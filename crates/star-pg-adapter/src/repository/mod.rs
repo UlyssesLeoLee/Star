@@ -71,8 +71,9 @@ pub use device_bindings::{
     MAX_ACTIVE_DEVICE_ENROLLMENT_CHALLENGES, PgDeviceBindingRepository,
 };
 pub use google_tenant_auth::{
-    GoogleTenantAuthRepository, GoogleTenantInvitation, GoogleTenantInvitationPreview,
-    GoogleTenantMembership, PgGoogleTenantAuthRepository,
+    AccountDeactivationOutcome, AccountProfileUpdate, GoogleTenantAuthRepository,
+    GoogleTenantInvitation, GoogleTenantInvitationPreview, GoogleTenantMembership,
+    OwnerTransferResult, PgGoogleTenantAuthRepository, TenantStatusUpdate,
 };
 pub use ops_cluster_action_log::{
     OpsClusterActionLog, OpsClusterActionLogRepository, PgOpsClusterActionLogRepository,

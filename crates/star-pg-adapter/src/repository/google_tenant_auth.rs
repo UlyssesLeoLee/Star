@@ -129,6 +129,53 @@ pub struct GoogleTenantInvitationPreview {
     pub expires_at: DateTime<Utc>,
 }
 
+/// Updated memberships returned after an atomic team ownership transfer.
+#[derive(Debug, Clone)]
+pub struct OwnerTransferResult {
+    /// Former owner's updated membership (demoted to `admin` with bumped generation).
+    pub previous_owner: GoogleTenantMembership,
+    /// New owner's updated membership (promoted to `owner` with bumped generation).
+    pub new_owner: GoogleTenantMembership,
+}
+
+/// Current version metadata returned after updating a team tenant's lifecycle status.
+#[derive(Debug, Clone)]
+pub struct TenantStatusUpdate {
+    /// Team tenant identifier.
+    pub tenant_id: Uuid,
+    /// Current display name of the team tenant.
+    pub tenant_name: String,
+    /// New lifecycle status (`active` or `suspended`).
+    pub status: String,
+    /// Resulting SCD2 version number.
+    pub version: i64,
+}
+
+/// Current profile version returned after updating an account's display name.
+#[derive(Debug, Clone)]
+pub struct AccountProfileUpdate {
+    /// Stable Star user identity.
+    pub user_id: Uuid,
+    /// Verified email preserved from the Google identity.
+    pub email: String,
+    /// Updated display name.
+    pub display_name: Option<String>,
+    /// Resulting SCD2 version number.
+    pub version: i64,
+}
+
+/// Outcome of an account deactivation request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AccountDeactivationOutcome {
+    /// Account memberships were revoked without deleting retained audit facts.
+    Deactivated {
+        /// Number of active memberships revoked across personal and team tenants.
+        revoked_memberships: usize,
+    },
+    /// Rejected because the user is still the sole active owner of an active team tenant.
+    BlockedLastTeamOwner,
+}
+
 #[async_trait]
 /// Persistence contract for Google identities and tenant membership lifecycle.
 pub trait GoogleTenantAuthRepository: Send + Sync {
@@ -256,6 +303,39 @@ pub trait GoogleTenantAuthRepository: Send + Sync {
         new_role: &str,
         now: DateTime<Utc>,
     ) -> Result<Option<GoogleTenantMembership>, PgAdapterError>;
+
+    /// Atomically transfer team ownership from the active owner to another active member.
+    async fn transfer_team_ownership(
+        &self,
+        actor_id: Uuid,
+        tenant_id: Uuid,
+        target_membership_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<Option<OwnerTransferResult>, PgAdapterError>;
+
+    /// Transition a team tenant's SCD2 lifecycle status (`active` or `suspended`).
+    async fn update_team_tenant_status(
+        &self,
+        actor_id: Uuid,
+        tenant_id: Uuid,
+        status: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<TenantStatusUpdate>, PgAdapterError>;
+
+    /// Append a new SCD2 user profile version updating the actor's display name.
+    async fn update_account_profile(
+        &self,
+        user_id: Uuid,
+        display_name: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<AccountProfileUpdate>, PgAdapterError>;
+
+    /// Revoke all active memberships for an actor unless they are the sole owner of an active team.
+    async fn deactivate_account(
+        &self,
+        user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<AccountDeactivationOutcome, PgAdapterError>;
 
     /// Read the live platform operator grant for a user.
     async fn is_platform_operator(&self, user_id: Uuid) -> Result<bool, PgAdapterError>;
@@ -1280,6 +1360,333 @@ impl GoogleTenantAuthRepository for PgGoogleTenantAuthRepository {
             .await
             .map_err(query_error("commit membership role update"))?;
         Ok(updated)
+    }
+
+    async fn transfer_team_ownership(
+        &self,
+        actor_id: Uuid,
+        tenant_id: Uuid,
+        target_membership_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<Option<OwnerTransferResult>, PgAdapterError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(query_error("begin team ownership transfer"))?;
+        set_scope(&mut tx, actor_id, Some(tenant_id), None, false).await?;
+        if !lock_team_tenant(&mut tx, tenant_id).await? {
+            tx.rollback()
+                .await
+                .map_err(query_error("rollback missing owner-transfer tenant"))?;
+            return Ok(None);
+        }
+        let actor_membership: Option<Uuid> = sqlx::query_scalar(
+            "SELECT membership_id FROM star_identity.tenant_memberships \
+             WHERE tenant_id=$1 AND user_id=$2 AND status='active' AND role='owner' FOR UPDATE",
+        )
+        .bind(tenant_id)
+        .bind(actor_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query_error("read actor owner membership"))?;
+        let Some(actor_membership_id) = actor_membership else {
+            tx.rollback()
+                .await
+                .map_err(query_error("rollback non-owner transfer attempt"))?;
+            return Ok(None);
+        };
+        let target_user: Option<Uuid> = sqlx::query_scalar(
+            "SELECT user_id FROM star_identity.tenant_memberships \
+             WHERE tenant_id=$1 AND membership_id=$2 AND status='active' FOR UPDATE",
+        )
+        .bind(tenant_id)
+        .bind(target_membership_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query_error("read target membership for owner transfer"))?;
+        let Some(target_user_id) = target_user else {
+            tx.rollback()
+                .await
+                .map_err(query_error("rollback missing owner-transfer target"))?;
+            return Ok(None);
+        };
+        if target_user_id == actor_id {
+            tx.rollback()
+                .await
+                .map_err(query_error("rollback self owner transfer"))?;
+            return Ok(None);
+        }
+        set_scope(&mut tx, actor_id, Some(tenant_id), None, true).await?;
+        sqlx::query(
+            "UPDATE star_identity.tenant_memberships \
+             SET role='owner',updated_at=$3,updated_by=$4 \
+             WHERE tenant_id=$1 AND membership_id=$2 AND status='active'",
+        )
+        .bind(tenant_id)
+        .bind(target_membership_id)
+        .bind(now)
+        .bind(actor_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_error("promote new team owner"))?;
+        sqlx::query(
+            "UPDATE star_identity.tenant_memberships \
+             SET role='admin',updated_at=$3,updated_by=$4 \
+             WHERE tenant_id=$1 AND membership_id=$2 AND status='active'",
+        )
+        .bind(tenant_id)
+        .bind(actor_membership_id)
+        .bind(now)
+        .bind(actor_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_error("demote previous team owner"))?;
+        let previous_owner = find_membership(&mut tx, actor_id, tenant_id, None).await?;
+        let new_owner = find_membership(&mut tx, target_user_id, tenant_id, None).await?;
+        let (Some(previous_owner), Some(new_owner)) = (previous_owner, new_owner) else {
+            tx.rollback()
+                .await
+                .map_err(query_error("rollback incomplete owner transfer"))?;
+            return Ok(None);
+        };
+        tx.commit()
+            .await
+            .map_err(query_error("commit team ownership transfer"))?;
+        Ok(Some(OwnerTransferResult {
+            previous_owner,
+            new_owner,
+        }))
+    }
+
+    async fn update_team_tenant_status(
+        &self,
+        actor_id: Uuid,
+        tenant_id: Uuid,
+        status: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<TenantStatusUpdate>, PgAdapterError> {
+        if !matches!(status, "active" | "suspended") {
+            return Ok(None);
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(query_error("begin team tenant status update"))?;
+        set_scope(&mut tx, actor_id, Some(tenant_id), None, false).await?;
+        if !lock_team_tenant(&mut tx, tenant_id).await? {
+            tx.rollback()
+                .await
+                .map_err(query_error("rollback missing status tenant"))?;
+            return Ok(None);
+        }
+        let is_owner: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM star_identity.tenant_memberships \
+             WHERE tenant_id=$1 AND user_id=$2 AND status='active' AND role='owner')",
+        )
+        .bind(tenant_id)
+        .bind(actor_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(query_error("check owner for tenant status update"))?;
+        if !is_owner {
+            tx.rollback()
+                .await
+                .map_err(query_error("rollback non-owner tenant status update"))?;
+            return Ok(None);
+        }
+        let current: Option<(i64, String, String)> = sqlx::query_as(
+            "SELECT version,display_name,status FROM star_identity.tenant_versions \
+             WHERE tenant_id=$1 AND is_current FOR UPDATE",
+        )
+        .bind(tenant_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query_error("read current tenant status version"))?;
+        let Some((ver, display_name, current_status)) = current else {
+            tx.rollback()
+                .await
+                .map_err(query_error("rollback missing tenant version"))?;
+            return Ok(None);
+        };
+        if current_status == status {
+            tx.commit()
+                .await
+                .map_err(query_error("commit idempotent tenant status"))?;
+            return Ok(Some(TenantStatusUpdate {
+                tenant_id,
+                tenant_name: display_name,
+                status: current_status,
+                version: ver,
+            }));
+        }
+        sqlx::query(
+            "UPDATE star_identity.tenant_versions \
+             SET is_current=FALSE,valid_to=$2 \
+             WHERE tenant_id=$1 AND is_current",
+        )
+        .bind(tenant_id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_error("close previous tenant status version"))?;
+        let next_ver = ver + 1;
+        sqlx::query(
+            "INSERT INTO star_identity.tenant_versions \
+             (tenant_id,version,display_name,status,is_current,valid_from,updated_by) \
+             VALUES ($1,$2,$3,$4,TRUE,$5,$6)",
+        )
+        .bind(tenant_id)
+        .bind(next_ver)
+        .bind(&display_name)
+        .bind(status)
+        .bind(now)
+        .bind(actor_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_error("insert updated tenant status version"))?;
+        tx.commit()
+            .await
+            .map_err(query_error("commit team tenant status update"))?;
+        Ok(Some(TenantStatusUpdate {
+            tenant_id,
+            tenant_name: display_name,
+            status: status.to_string(),
+            version: next_ver,
+        }))
+    }
+
+    async fn update_account_profile(
+        &self,
+        user_id: Uuid,
+        display_name: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<AccountProfileUpdate>, PgAdapterError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(query_error("begin account profile update"))?;
+        set_scope(&mut tx, user_id, None, None, false).await?;
+        let current: Option<(i64, String)> = sqlx::query_as(
+            "SELECT version,email FROM star_identity.identity_user_versions \
+             WHERE user_id=$1 AND is_current FOR UPDATE",
+        )
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query_error("read current user profile version"))?;
+        let Some((ver, email)) = current else {
+            tx.rollback()
+                .await
+                .map_err(query_error("rollback missing user profile"))?;
+            return Ok(None);
+        };
+        sqlx::query(
+            "UPDATE star_identity.identity_user_versions \
+             SET is_current=FALSE,valid_to=$2 \
+             WHERE user_id=$1 AND is_current",
+        )
+        .bind(user_id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_error("close previous user profile version"))?;
+        let next_ver = ver + 1;
+        sqlx::query(
+            "INSERT INTO star_identity.identity_user_versions \
+             (user_id,version,email,display_name,is_current,valid_from,updated_by) \
+             VALUES ($1,$2,$3,$4,TRUE,$5,$6)",
+        )
+        .bind(user_id)
+        .bind(next_ver)
+        .bind(&email)
+        .bind(display_name)
+        .bind(now)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_error("insert updated user profile version"))?;
+        tx.commit()
+            .await
+            .map_err(query_error("commit account profile update"))?;
+        Ok(Some(AccountProfileUpdate {
+            user_id,
+            email,
+            display_name: Some(display_name.to_string()),
+            version: next_ver,
+        }))
+    }
+
+    async fn deactivate_account(
+        &self,
+        user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<AccountDeactivationOutcome, PgAdapterError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(query_error("begin account deactivation"))?;
+        set_scope(&mut tx, user_id, None, None, false).await?;
+        let active_memberships: Vec<(Uuid, Uuid, String, String)> = sqlx::query_as(
+            "SELECT m.membership_id,m.tenant_id,c.tenant_kind,m.role \
+             FROM star_identity.tenant_memberships m \
+             JOIN star_identity.tenant_catalog c ON c.tenant_id=m.tenant_id \
+             JOIN star_identity.tenant_versions v ON v.tenant_id=m.tenant_id AND v.is_current \
+             WHERE m.user_id=$1 AND m.status='active' AND v.status='active'",
+        )
+        .bind(user_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(query_error("list active memberships for deactivation"))?;
+        for (_, tenant_id, tenant_kind, role) in &active_memberships {
+            if tenant_kind == "team" && role == "owner" {
+                set_scope(&mut tx, user_id, Some(*tenant_id), None, false).await?;
+                if lock_team_tenant(&mut tx, *tenant_id).await? {
+                    let owners: i64 = sqlx::query_scalar(
+                        "SELECT COUNT(*) FROM star_identity.tenant_memberships \
+                         WHERE tenant_id=$1 AND status='active' AND role='owner'",
+                    )
+                    .bind(tenant_id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(query_error("count team owners during account deactivation"))?;
+                    if owners <= 1 {
+                        tx.rollback()
+                            .await
+                            .map_err(query_error("rollback last-owner account deactivation"))?;
+                        return Ok(AccountDeactivationOutcome::BlockedLastTeamOwner);
+                    }
+                }
+            }
+        }
+        let mut revoked_memberships = 0usize;
+        for (membership_id, tenant_id, _, _) in &active_memberships {
+            set_scope(&mut tx, user_id, Some(*tenant_id), None, false).await?;
+            let result = sqlx::query(
+                "UPDATE star_identity.tenant_memberships \
+                 SET status='revoked',revoked_at=$3,updated_at=$3,updated_by=$4 \
+                 WHERE tenant_id=$1 AND membership_id=$2 AND user_id=$4 AND status='active'",
+            )
+            .bind(tenant_id)
+            .bind(membership_id)
+            .bind(now)
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(query_error("revoke membership during account deactivation"))?;
+            if result.rows_affected() > 0 {
+                revoked_memberships += 1;
+            }
+        }
+        tx.commit()
+            .await
+            .map_err(query_error("commit account deactivation"))?;
+        Ok(AccountDeactivationOutcome::Deactivated {
+            revoked_memberships,
+        })
     }
 
     async fn is_platform_operator(&self, user_id: Uuid) -> Result<bool, PgAdapterError> {

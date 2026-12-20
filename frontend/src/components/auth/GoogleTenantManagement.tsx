@@ -54,11 +54,12 @@ MERGE (component)-[:CALLS]->(subscribeSession)
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Copy, Mail, RefreshCw, UserMinus, UserPlus } from "lucide-react";
+import { ArrowRightLeft, Copy, Mail, PauseCircle, RefreshCw, UserMinus, UserPlus } from "lucide-react";
 
 import {
   authApi,
   getSession,
+  setSessionToken,
   subscribeToAuthSessionChanges,
   type GoogleTenantInvitation,
   type GoogleTenantMembership,
@@ -264,6 +265,87 @@ export function GoogleTenantManagement() {
     else await load();
   };
 
+  const changeMemberRole = async (membershipId: string, nextRole: "admin" | "member") => {
+    const session = getSession();
+    const generation = sessionGeneration.current;
+    const member = members.find((item) => item.membership_id === membershipId);
+    if (!canManageMembers || !session || active?.tenant_id !== session.payload.tenant_id || member?.tenant_id !== session.payload.tenant_id || member.role === "owner") {
+      void load();
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    const response = await authApi.updateMembershipRole(membershipId, nextRole);
+    if (!sessionIsCurrent(session, generation)) return;
+    setBusy(false);
+    if (!response.body) {
+      setError(`无法更新成员角色：${response.error ?? response.status}`);
+      return;
+    }
+    setNotice(`已将 ${member.email} 的角色更新为 ${nextRole}。`);
+    await load();
+  };
+
+  const transferOwnership = async (membershipId: string) => {
+    const session = getSession();
+    const generation = sessionGeneration.current;
+    const member = members.find((item) => item.membership_id === membershipId);
+    if (
+      !canManageMembers ||
+      active?.role !== "owner" ||
+      !session ||
+      active.tenant_id !== session.payload.tenant_id ||
+      member?.tenant_id !== session.payload.tenant_id ||
+      member.role === "owner"
+    ) {
+      void load();
+      return;
+    }
+    if (!window.confirm(`确认将团队所有权转移给 ${member.email}？转移后您的角色将降级为团队管理员。`)) return;
+    if (!sessionIsCurrent(session, generation)) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    const response = await authApi.transferOwnership(membershipId);
+    if (!sessionIsCurrent(session, generation)) return;
+    setBusy(false);
+    if (!response.body) {
+      setError(`无法转移所有权：${response.error ?? response.status}`);
+      return;
+    }
+    setSessionToken(response.body.access_token);
+    setNotice(`已将团队所有权转移给 ${member.email}。`);
+  };
+
+  const suspendTeam = async () => {
+    const session = getSession();
+    const generation = sessionGeneration.current;
+    if (!canManageMembers || active?.role !== "owner" || !session || active.tenant_id !== session.payload.tenant_id) {
+      void load();
+      return;
+    }
+    if (!window.confirm(`确认停用团队「${active.tenant_name}」？停用后成员将无法继续访问此团队。`)) return;
+    if (!sessionIsCurrent(session, generation)) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    const response = await authApi.updateTenantStatus("suspended");
+    if (!sessionIsCurrent(session, generation)) return;
+    setBusy(false);
+    if (!response.body) {
+      setError(`无法停用团队：${response.error ?? response.status}`);
+      return;
+    }
+    if (response.body.access_token) {
+      setSessionToken(response.body.access_token);
+      setNotice(`团队「${response.body.tenant_name}」已停用。`);
+      return;
+    }
+    setNotice(`团队「${response.body.tenant_name}」已停用。`);
+    await load();
+  };
+
   if (!active) {
     return (
       <section data-testid="google-tenant-management" className="rounded-xl border border-line bg-bg-card p-4">
@@ -289,7 +371,20 @@ export function GoogleTenantManagement() {
           <h3 className="flex items-center gap-2 text-sm font-semibold text-ink"><Mail size={15} />{active.tenant_name} · 成员与邀请</h3>
           <p className="mt-1 text-xs text-ink-dim">仅团队所有者或管理员可发送邀请和撤销成员。邮箱只用于邀请匹配。</p>
         </div>
-        <button type="button" aria-label="刷新成员与邀请" onClick={() => void load()} className="btn-secondary p-2"><RefreshCw size={13} /></button>
+        <div className="flex items-center gap-1.5">
+          {canManageMembers && active.role === "owner" && (
+            <button
+              type="button"
+              disabled={busy}
+              aria-label="停用当前团队"
+              onClick={() => void suspendTeam()}
+              className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-err hover:bg-err/10"
+            >
+              <PauseCircle size={13} />停用团队
+            </button>
+          )}
+          <button type="button" aria-label="刷新成员与邀请" onClick={() => void load()} className="btn-secondary p-2"><RefreshCw size={13} /></button>
+        </div>
       </div>
 
       <form onSubmit={(event) => void createInvitation(event)} className="grid gap-2 md:grid-cols-[1fr_140px_auto]">
@@ -303,7 +398,7 @@ export function GoogleTenantManagement() {
           aria-label="受邀成员邮箱"
           className="rounded-md border border-line bg-bg px-3 py-2 text-xs text-ink"
         />
-        <select disabled={!canManageMembers || busy} value={inviteRole} onChange={(event) => setInviteRole(event.target.value as "member" | "admin")} className="rounded-md border border-line bg-bg px-2 py-2 text-xs text-ink">
+        <select aria-label="受邀成员角色" disabled={!canManageMembers || busy} value={inviteRole} onChange={(event) => setInviteRole(event.target.value as "member" | "admin")} className="rounded-md border border-line bg-bg px-2 py-2 text-xs text-ink">
           <option value="member">成员</option>
           <option value="admin">团队管理员</option>
         </select>
@@ -329,9 +424,34 @@ export function GoogleTenantManagement() {
                 <div className="truncate text-xs font-medium text-ink">{member.display_name || member.email}</div>
                 <div className="truncate text-[10px] text-ink-mute">{member.email}</div>
               </div>
-              <span className="text-[10px] text-ink-dim">{member.role}</span>
-              {member.role !== "owner" && (
-                <button type="button" disabled={!canManageMembers || busy} aria-label={`撤销 ${member.email}`} onClick={() => void revokeMember(member.membership_id)} className="rounded p-1.5 text-ink-mute hover:bg-err/10 hover:text-err"><UserMinus size={13} /></button>
+              {member.role !== "owner" && canManageMembers ? (
+                <div className="flex items-center gap-1.5">
+                  <select
+                    aria-label={`调整 ${member.email} 角色`}
+                    disabled={busy}
+                    value={member.role}
+                    onChange={(event) => void changeMemberRole(member.membership_id, event.target.value as "admin" | "member")}
+                    className="rounded border border-line bg-bg px-1.5 py-1 text-[10px] text-ink"
+                  >
+                    <option value="member">member</option>
+                    <option value="admin">admin</option>
+                  </select>
+                  {active.role === "owner" && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={`转移所有权给 ${member.email}`}
+                      title="转移团队所有权"
+                      onClick={() => void transferOwnership(member.membership_id)}
+                      className="rounded p-1.5 text-ink-mute hover:bg-accent/10 hover:text-accent"
+                    >
+                      <ArrowRightLeft size={13} />
+                    </button>
+                  )}
+                  <button type="button" disabled={busy} aria-label={`撤销 ${member.email}`} onClick={() => void revokeMember(member.membership_id)} className="rounded p-1.5 text-ink-mute hover:bg-err/10 hover:text-err"><UserMinus size={13} /></button>
+                </div>
+              ) : (
+                <span className="text-[10px] text-ink-dim">{member.role}</span>
               )}
             </li>
           ))}

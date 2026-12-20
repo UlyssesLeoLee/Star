@@ -112,7 +112,9 @@ use uuid::Uuid;
 use crate::auth::{
     AuthUser, Claims, JwtConfig, JwtError, issue_google_membership_token, verify_token,
 };
-use star_pg_adapter::repository::{GoogleTenantAuthRepository, GoogleTenantMembership};
+use star_pg_adapter::repository::{
+    AccountDeactivationOutcome, GoogleTenantAuthRepository, GoogleTenantMembership,
+};
 
 /// Reserved identity for rejecting pre-migration shared-tenant Google sessions.
 const GOOGLE_TENANT_PLACEHOLDER: &str = "star.google.tenant.placeholder";
@@ -713,6 +715,206 @@ pub async fn update_membership_role_handler(
     Ok(Json(json!({ "membership": membership_json(&updated) })))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct TransferOwnershipRequest {
+    pub target_membership_id: Uuid,
+}
+
+/// Atomically transfer team ownership to another active member and re-issue the actor's session.
+pub async fn transfer_team_ownership_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, claims): GoogleUser,
+    req_headers: HeaderMap,
+    Json(request): Json<TransferOwnershipRequest>,
+) -> Result<Response, GoogleAuthError> {
+    if request.target_membership_id.is_nil() {
+        return Err(GoogleAuthError::InvalidRequest);
+    }
+    let result = state
+        .identity_repository()?
+        .transfer_team_ownership(
+            user.user_id,
+            claims.tenant_id,
+            request.target_membership_id,
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("ownership transfer failed".to_string()))?
+        .ok_or(GoogleAuthError::Forbidden)?;
+    let session = issue_membership_session(
+        &state,
+        &result.previous_owner,
+        &result.previous_owner.email,
+    )
+    .await?;
+    let cookie = build_session_cookie(
+        &session.access_token,
+        state.jwt.ttl_seconds,
+        is_secure_cookie_context(&req_headers),
+    );
+    let mut resp = Json(json!({
+        "access_token": session.access_token,
+        "token_type": "Bearer",
+        "expires_in": state.jwt.ttl_seconds,
+        "previous_owner": membership_json(&result.previous_owner),
+        "new_owner": membership_json(&result.new_owner),
+    }))
+    .into_response();
+    if let Ok(hv) = HeaderValue::from_str(&cookie) {
+        resp.headers_mut().append(header::SET_COOKIE, hv);
+    }
+    Ok(resp)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateTenantStatusRequest {
+    pub status: String,
+}
+
+/// Update an active team tenant's lifecycle status (`active` or `suspended`).
+/// When suspending the active team tenant, issues a fallback personal-tenant session if available.
+pub async fn update_team_tenant_status_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, claims): GoogleUser,
+    req_headers: HeaderMap,
+    Json(request): Json<UpdateTenantStatusRequest>,
+) -> Result<Response, GoogleAuthError> {
+    let status = request.status.trim().to_ascii_lowercase();
+    if !matches!(status.as_str(), "active" | "suspended") {
+        return Err(GoogleAuthError::InvalidRequest);
+    }
+    let repository = state.identity_repository()?;
+    let updated = repository
+        .update_team_tenant_status(user.user_id, claims.tenant_id, &status, chrono::Utc::now())
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("tenant status update failed".to_string()))?
+        .ok_or(GoogleAuthError::Forbidden)?;
+
+    let mut fallback_token: Option<String> = None;
+    let mut fallback_tenant: Option<serde_json::Value> = None;
+    if updated.status == "suspended" {
+        if let Ok(memberships) = repository.list_memberships(user.user_id).await {
+            if let Some(personal) = memberships
+                .into_iter()
+                .find(|m| m.tenant_kind == "personal")
+            {
+                if let Ok(session) =
+                    issue_membership_session(&state, &personal, &personal.email).await
+                {
+                    fallback_token = Some(session.access_token);
+                    fallback_tenant = Some(membership_json(&personal));
+                }
+            }
+        }
+    }
+
+    let mut body = json!({
+        "tenant_id": updated.tenant_id,
+        "tenant_name": updated.tenant_name,
+        "status": updated.status,
+        "version": updated.version,
+    });
+    if let (Some(token), Some(tenant)) = (&fallback_token, &fallback_tenant) {
+        body["access_token"] = json!(token);
+        body["token_type"] = json!("Bearer");
+        body["expires_in"] = json!(state.jwt.ttl_seconds);
+        body["tenant"] = tenant.clone();
+    }
+
+    let mut resp = Json(body).into_response();
+    if let Some(token) = fallback_token {
+        let cookie = build_session_cookie(
+            &token,
+            state.jwt.ttl_seconds,
+            is_secure_cookie_context(&req_headers),
+        );
+        if let Ok(hv) = HeaderValue::from_str(&cookie) {
+            resp.headers_mut().append(header::SET_COOKIE, hv);
+        }
+    }
+    Ok(resp)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateAccountProfileRequest {
+    pub display_name: String,
+}
+
+/// Update the signed-in actor's display name via an SCD2 version append.
+pub async fn update_account_profile_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, _claims): GoogleUser,
+    Json(request): Json<UpdateAccountProfileRequest>,
+) -> Result<Json<serde_json::Value>, GoogleAuthError> {
+    let trimmed = request.display_name.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 120 || trimmed.chars().any(char::is_control)
+    {
+        return Err(GoogleAuthError::InvalidRequest);
+    }
+    let updated = state
+        .identity_repository()?
+        .update_account_profile(user.user_id, trimmed, chrono::Utc::now())
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("account profile update failed".to_string()))?
+        .ok_or(GoogleAuthError::NotFound)?;
+    Ok(Json(json!({
+        "account": {
+            "user_id": updated.user_id,
+            "email": updated.email,
+            "display_name": updated.display_name,
+            "version": updated.version,
+        }
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DeactivateAccountRequest {
+    pub confirm: bool,
+}
+
+/// Deactivate the signed-in actor's account by revoking all active memberships.
+/// Fails closed with 409 Conflict if the actor is the sole active owner of an active team tenant.
+pub async fn deactivate_account_handler(
+    State(state): State<GoogleAuthState>,
+    GoogleUser(user, _claims): GoogleUser,
+    req_headers: HeaderMap,
+    Json(request): Json<DeactivateAccountRequest>,
+) -> Result<Response, GoogleAuthError> {
+    if !request.confirm {
+        return Err(GoogleAuthError::InvalidRequest);
+    }
+    let outcome = state
+        .identity_repository()?
+        .deactivate_account(user.user_id, chrono::Utc::now())
+        .await
+        .map_err(|_| GoogleAuthError::Unavailable("account deactivation failed".to_string()))?;
+    match outcome {
+        AccountDeactivationOutcome::BlockedLastTeamOwner => Err(GoogleAuthError::Conflict),
+        AccountDeactivationOutcome::Deactivated {
+            revoked_memberships,
+        } => {
+            let secure = is_secure_cookie_context(&req_headers);
+            let clear_session = build_session_cookie("", 0, secure);
+            let mut clear_exp = "star_auth_exp=; Path=/; Max-Age=0; SameSite=Lax".to_string();
+            if secure {
+                clear_exp.push_str("; Secure");
+            }
+            let mut resp = Json(json!({
+                "status": "deactivated",
+                "revoked_memberships": revoked_memberships,
+            }))
+            .into_response();
+            if let Ok(hv) = HeaderValue::from_str(&clear_session) {
+                resp.headers_mut().append(header::SET_COOKIE, hv);
+            }
+            if let Ok(hv) = HeaderValue::from_str(&clear_exp) {
+                resp.headers_mut().append(header::SET_COOKIE, hv);
+            }
+            Ok(resp)
+        }
+    }
+}
+
 pub async fn logout_handler(req_headers: HeaderMap) -> Response {
     let secure = is_secure_cookie_context(&req_headers);
     let clear_session = build_session_cookie("", 0, secure);
@@ -1174,6 +1376,22 @@ pub fn router(state: GoogleAuthState) -> Router {
             post(select_tenant_handler).patch(rename_team_tenant_handler),
         )
         .route(
+            "/api/v1/auth/tenant/owner-transfer",
+            post(transfer_team_ownership_handler),
+        )
+        .route(
+            "/api/v1/auth/tenant/status",
+            patch(update_team_tenant_status_handler),
+        )
+        .route(
+            "/api/v1/auth/account",
+            patch(update_account_profile_handler),
+        )
+        .route(
+            "/api/v1/auth/account/deactivate",
+            post(deactivate_account_handler),
+        )
+        .route(
             "/api/v1/auth/invitations",
             get(list_invitations_handler).post(create_invitation_handler),
         )
@@ -1370,5 +1588,429 @@ mod tests {
             .collect();
         assert!(cookies.iter().any(|c| c.starts_with("star_session=; HttpOnly; Path=/; Max-Age=0")));
         assert!(cookies.iter().any(|c| c.starts_with("star_auth_exp=; Path=/; Max-Age=0")));
+    }
+
+    struct MockGoogleRepo {
+        personal: GoogleTenantMembership,
+        owner_member: GoogleTenantMembership,
+        target_member: GoogleTenantMembership,
+        block_deactivate_last_owner: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl GoogleTenantAuthRepository for MockGoogleRepo {
+        async fn resolve_home_tenant_anchor(
+            &self,
+            _actor_id: Uuid,
+        ) -> Result<
+            Option<star_pg_adapter::repository::google_tenant_auth::GoogleIdentityHomeTenantAnchor>,
+            star_pg_adapter::PgAdapterError,
+        > {
+            Ok(None)
+        }
+        async fn resolve_google_login(
+            &self,
+            _user_id: Uuid,
+            _personal_tenant_id: Uuid,
+            _issuer: &str,
+            _subject_hash: &[u8],
+            _email: &str,
+            _display_name: Option<&str>,
+        ) -> Result<Option<GoogleTenantMembership>, star_pg_adapter::PgAdapterError> {
+            Ok(Some(self.personal.clone()))
+        }
+        async fn list_memberships(
+            &self,
+            user_id: Uuid,
+        ) -> Result<Vec<GoogleTenantMembership>, star_pg_adapter::PgAdapterError> {
+            if user_id == self.personal.user_id {
+                Ok(vec![self.personal.clone(), self.owner_member.clone()])
+            } else {
+                Ok(vec![])
+            }
+        }
+        async fn list_tenant_members(
+            &self,
+            _actor_id: Uuid,
+            _tenant_id: Uuid,
+        ) -> Result<Option<Vec<GoogleTenantMembership>>, star_pg_adapter::PgAdapterError> {
+            Ok(Some(vec![
+                self.owner_member.clone(),
+                self.target_member.clone(),
+            ]))
+        }
+        async fn current_membership(
+            &self,
+            user_id: Uuid,
+            tenant_id: Uuid,
+            membership_id: Uuid,
+            generation: i64,
+        ) -> Result<Option<GoogleTenantMembership>, star_pg_adapter::PgAdapterError> {
+            for m in [&self.personal, &self.owner_member, &self.target_member] {
+                if m.user_id == user_id
+                    && m.tenant_id == tenant_id
+                    && m.membership_id == membership_id
+                    && m.generation == generation
+                {
+                    return Ok(Some(m.clone()));
+                }
+            }
+            Ok(None)
+        }
+        async fn create_team_tenant(
+            &self,
+            _user_id: Uuid,
+            _tenant_id: Uuid,
+            _membership_id: Uuid,
+            _display_name: &str,
+            _max_team_tenants: i64,
+        ) -> Result<Option<GoogleTenantMembership>, star_pg_adapter::PgAdapterError> {
+            Ok(None)
+        }
+        async fn create_invitation(
+            &self,
+            _user_id: Uuid,
+            _tenant_id: Uuid,
+            _invitation_id: Uuid,
+            _email: &str,
+            _role: &str,
+            _token_hash: &[u8],
+            _expires_at: chrono::DateTime<chrono::Utc>,
+        ) -> Result<
+            Option<star_pg_adapter::repository::GoogleTenantInvitation>,
+            star_pg_adapter::PgAdapterError,
+        > {
+            Ok(None)
+        }
+        async fn list_invitations(
+            &self,
+            _user_id: Uuid,
+            _tenant_id: Uuid,
+            _now: chrono::DateTime<chrono::Utc>,
+        ) -> Result<
+            Option<Vec<star_pg_adapter::repository::GoogleTenantInvitation>>,
+            star_pg_adapter::PgAdapterError,
+        > {
+            Ok(Some(vec![]))
+        }
+        async fn preview_invitation(
+            &self,
+            _user_id: Uuid,
+            _verified_email: &str,
+            _token_hash: &[u8],
+            _now: chrono::DateTime<chrono::Utc>,
+        ) -> Result<
+            Option<star_pg_adapter::repository::GoogleTenantInvitationPreview>,
+            star_pg_adapter::PgAdapterError,
+        > {
+            Ok(None)
+        }
+        async fn revoke_invitation(
+            &self,
+            _user_id: Uuid,
+            _tenant_id: Uuid,
+            _invitation_id: Uuid,
+            _now: chrono::DateTime<chrono::Utc>,
+        ) -> Result<bool, star_pg_adapter::PgAdapterError> {
+            Ok(false)
+        }
+        async fn accept_invitation(
+            &self,
+            _user_id: Uuid,
+            _verified_email: &str,
+            _token_hash: &[u8],
+            _membership_id: Uuid,
+            _now: chrono::DateTime<chrono::Utc>,
+        ) -> Result<Option<GoogleTenantMembership>, star_pg_adapter::PgAdapterError> {
+            Ok(None)
+        }
+        async fn revoke_membership(
+            &self,
+            _actor_id: Uuid,
+            _tenant_id: Uuid,
+            _membership_id: Uuid,
+            _now: chrono::DateTime<chrono::Utc>,
+        ) -> Result<bool, star_pg_adapter::PgAdapterError> {
+            Ok(false)
+        }
+        async fn rename_team_tenant(
+            &self,
+            _actor_id: Uuid,
+            _tenant_id: Uuid,
+            _display_name: &str,
+            _now: chrono::DateTime<chrono::Utc>,
+        ) -> Result<Option<GoogleTenantMembership>, star_pg_adapter::PgAdapterError> {
+            Ok(None)
+        }
+        async fn update_membership_role(
+            &self,
+            _actor_id: Uuid,
+            _tenant_id: Uuid,
+            _membership_id: Uuid,
+            _new_role: &str,
+            _now: chrono::DateTime<chrono::Utc>,
+        ) -> Result<Option<GoogleTenantMembership>, star_pg_adapter::PgAdapterError> {
+            Ok(None)
+        }
+        async fn transfer_team_ownership(
+            &self,
+            actor_id: Uuid,
+            tenant_id: Uuid,
+            target_membership_id: Uuid,
+            _now: chrono::DateTime<chrono::Utc>,
+        ) -> Result<
+            Option<star_pg_adapter::repository::OwnerTransferResult>,
+            star_pg_adapter::PgAdapterError,
+        > {
+            if actor_id != self.owner_member.user_id
+                || tenant_id != self.owner_member.tenant_id
+                || target_membership_id != self.target_member.membership_id
+            {
+                return Ok(None);
+            }
+            let mut prev = self.owner_member.clone();
+            prev.role = "admin".to_string();
+            prev.generation += 1;
+            let mut next = self.target_member.clone();
+            next.role = "owner".to_string();
+            next.generation += 1;
+            Ok(Some(star_pg_adapter::repository::OwnerTransferResult {
+                previous_owner: prev,
+                new_owner: next,
+            }))
+        }
+        async fn update_team_tenant_status(
+            &self,
+            actor_id: Uuid,
+            tenant_id: Uuid,
+            status: &str,
+            _now: chrono::DateTime<chrono::Utc>,
+        ) -> Result<
+            Option<star_pg_adapter::repository::TenantStatusUpdate>,
+            star_pg_adapter::PgAdapterError,
+        > {
+            if actor_id != self.owner_member.user_id || tenant_id != self.owner_member.tenant_id {
+                return Ok(None);
+            }
+            Ok(Some(star_pg_adapter::repository::TenantStatusUpdate {
+                tenant_id,
+                tenant_name: self.owner_member.tenant_name.clone(),
+                status: status.to_string(),
+                version: 2,
+            }))
+        }
+        async fn update_account_profile(
+            &self,
+            user_id: Uuid,
+            display_name: &str,
+            _now: chrono::DateTime<chrono::Utc>,
+        ) -> Result<
+            Option<star_pg_adapter::repository::AccountProfileUpdate>,
+            star_pg_adapter::PgAdapterError,
+        > {
+            if user_id != self.personal.user_id {
+                return Ok(None);
+            }
+            Ok(Some(star_pg_adapter::repository::AccountProfileUpdate {
+                user_id,
+                email: self.personal.email.clone(),
+                display_name: Some(display_name.to_string()),
+                version: 2,
+            }))
+        }
+        async fn deactivate_account(
+            &self,
+            _user_id: Uuid,
+            _now: chrono::DateTime<chrono::Utc>,
+        ) -> Result<AccountDeactivationOutcome, star_pg_adapter::PgAdapterError> {
+            if self.block_deactivate_last_owner {
+                Ok(AccountDeactivationOutcome::BlockedLastTeamOwner)
+            } else {
+                Ok(AccountDeactivationOutcome::Deactivated {
+                    revoked_memberships: 2,
+                })
+            }
+        }
+        async fn is_platform_operator(
+            &self,
+            _user_id: Uuid,
+        ) -> Result<bool, star_pg_adapter::PgAdapterError> {
+            Ok(false)
+        }
+    }
+
+    fn test_state_and_actor(
+        block_deactivate_last_owner: bool,
+    ) -> (GoogleAuthState, GoogleUser, Uuid) {
+        let (private, public) = test_rsa_keypair();
+        let priv_pem = private.to_pkcs8_pem(LineEnding::LF).expect("priv pem");
+        let pub_pem = rsa::pkcs8::EncodePublicKey::to_public_key_pem(&public, LineEnding::LF)
+            .expect("pub pem");
+        let jwt = Arc::new(JwtConfig {
+            private_key_pem: priv_pem.to_string(),
+            public_key_pem: pub_pem,
+            issuer: "star-test".to_string(),
+            audience: "star-api".to_string(),
+            ttl_seconds: 3600,
+        });
+        let owner_user_id = Uuid::new_v4();
+        let member_user_id = Uuid::new_v4();
+        let personal_tenant_id = Uuid::new_v4();
+        let team_tenant_id = Uuid::new_v4();
+        let owner_membership_id = Uuid::new_v4();
+        let target_membership_id = Uuid::new_v4();
+        let repo = MockGoogleRepo {
+            personal: GoogleTenantMembership {
+                membership_id: Uuid::new_v4(),
+                tenant_id: personal_tenant_id,
+                tenant_kind: "personal".to_string(),
+                tenant_name: "Personal".to_string(),
+                user_id: owner_user_id,
+                role: "owner".to_string(),
+                generation: 1,
+                email: "owner@example.com".to_string(),
+                display_name: Some("Owner".to_string()),
+            },
+            owner_member: GoogleTenantMembership {
+                membership_id: owner_membership_id,
+                tenant_id: team_tenant_id,
+                tenant_kind: "team".to_string(),
+                tenant_name: "Alpha Team".to_string(),
+                user_id: owner_user_id,
+                role: "owner".to_string(),
+                generation: 1,
+                email: "owner@example.com".to_string(),
+                display_name: Some("Owner".to_string()),
+            },
+            target_member: GoogleTenantMembership {
+                membership_id: target_membership_id,
+                tenant_id: team_tenant_id,
+                tenant_kind: "team".to_string(),
+                tenant_name: "Alpha Team".to_string(),
+                user_id: member_user_id,
+                role: "admin".to_string(),
+                generation: 1,
+                email: "admin@example.com".to_string(),
+                display_name: Some("Admin".to_string()),
+            },
+            block_deactivate_last_owner,
+        };
+        let state = GoogleAuthState::from_env(jwt).with_repository(Arc::new(repo));
+        let now_ts = chrono::Utc::now().timestamp();
+        let claims = Claims {
+            sub: owner_user_id,
+            iss: "star-test".to_string(),
+            aud: "star-api".to_string(),
+            exp: now_ts + 3600,
+            iat: now_ts,
+            nbf: now_ts,
+            jti: Uuid::new_v4(),
+            tenant_id: team_tenant_id,
+            user_id: owner_user_id,
+            roles: vec!["tenant_admin".to_string(), "user".to_string()],
+            scope: "worktree:read worktree:write".to_string(),
+            device_id: None,
+            device_generation: None,
+            email: Some("owner@example.com".to_string()),
+            auth_provider: Some("google".to_string()),
+            tenant_membership_id: Some(owner_membership_id),
+            tenant_membership_generation: Some(1),
+            platform_operator: false,
+            projects: vec![],
+        };
+        let actor = GoogleUser(claims.to_auth_user(), claims);
+        (state, actor, target_membership_id)
+    }
+
+    #[tokio::test]
+    async fn owner_transfer_reissues_session_and_cookie() {
+        let (state, actor, target_id) = test_state_and_actor(false);
+        let resp = transfer_team_ownership_handler(
+            State(state),
+            actor,
+            HeaderMap::new(),
+            Json(TransferOwnershipRequest {
+                target_membership_id: target_id,
+            }),
+        )
+        .await
+        .expect("owner transfer succeeds");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(resp.headers().get(header::SET_COOKIE).is_some());
+        let body = axum::body::to_bytes(resp.into_body(), 16_384)
+            .await
+            .expect("body bytes");
+        let parsed: serde_json::Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(parsed["previous_owner"]["role"], "admin");
+        assert_eq!(parsed["previous_owner"]["generation"], 2);
+        assert_eq!(parsed["new_owner"]["role"], "owner");
+        assert_eq!(parsed["new_owner"]["generation"], 2);
+        assert!(parsed["access_token"].as_str().is_some_and(|t| !t.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn suspend_team_returns_personal_fallback_session() {
+        let (state, actor, _) = test_state_and_actor(false);
+        let resp = update_team_tenant_status_handler(
+            State(state),
+            actor,
+            HeaderMap::new(),
+            Json(UpdateTenantStatusRequest {
+                status: "suspended".to_string(),
+            }),
+        )
+        .await
+        .expect("suspend succeeds");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(resp.headers().get(header::SET_COOKIE).is_some());
+        let body = axum::body::to_bytes(resp.into_body(), 16_384)
+            .await
+            .expect("body bytes");
+        let parsed: serde_json::Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(parsed["status"], "suspended");
+        assert_eq!(parsed["tenant"]["tenant_kind"], "personal");
+        assert!(parsed["access_token"].as_str().is_some_and(|t| !t.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn account_profile_and_deactivation_enforce_guards() {
+        let (state, actor, _) = test_state_and_actor(true);
+        let profile = update_account_profile_handler(
+            State(state.clone()),
+            GoogleUser(actor.0.clone(), actor.1.clone()),
+            Json(UpdateAccountProfileRequest {
+                display_name: "New Name".to_string(),
+            }),
+        )
+        .await
+        .expect("profile update succeeds");
+        assert_eq!(profile.0["account"]["display_name"], "New Name");
+
+        let blocked = deactivate_account_handler(
+            State(state),
+            actor,
+            HeaderMap::new(),
+            Json(DeactivateAccountRequest { confirm: true }),
+        )
+        .await;
+        assert!(matches!(blocked, Err(GoogleAuthError::Conflict)));
+
+        let (state_ok, actor_ok, _) = test_state_and_actor(false);
+        let deactivated = deactivate_account_handler(
+            State(state_ok),
+            actor_ok,
+            HeaderMap::new(),
+            Json(DeactivateAccountRequest { confirm: true }),
+        )
+        .await
+        .expect("deactivation succeeds when not sole team owner");
+        assert_eq!(deactivated.status(), StatusCode::OK);
+        let cookies: Vec<String> = deactivated
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok().map(str::to_owned))
+            .collect();
+        assert!(cookies.iter().any(|c| c.starts_with("star_session=; HttpOnly; Path=/; Max-Age=0")));
     }
 }

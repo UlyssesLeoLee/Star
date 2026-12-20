@@ -7,7 +7,7 @@ MERGE (self)-[:DEFINES]->(component)
 */
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Building2, ChevronDown, Users } from "lucide-react";
 
@@ -15,6 +15,7 @@ import {
   authApi,
   getSession,
   setSessionToken,
+  subscribeToAuthSessionChanges,
   type GoogleTenantMembership,
 } from "@/lib/auth";
 
@@ -34,17 +35,33 @@ export function GoogleTenantSwitcher() {
   const [createIdempotencyKey, setCreateIdempotencyKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestGeneration = useRef(0);
 
   const refresh = useCallback(async () => {
+    const generation = ++requestGeneration.current;
     const session = getSession();
     if (!session || session.payload.auth_provider !== "google") {
       setMemberships([]);
       setActiveTenantId("");
+      setOpen(false);
+      setRenameOpen(false);
+      setCreateOpen(false);
+      setError(null);
       return;
     }
     setActiveTenantId(session.payload.tenant_id);
     const response = await authApi.tenants();
+    const latest = getSession();
+    if (
+      requestGeneration.current !== generation ||
+      latest?.token !== session.token ||
+      latest.payload.user_id !== session.payload.user_id ||
+      latest.payload.tenant_id !== session.payload.tenant_id
+    ) {
+      return;
+    }
     if (!response.body) {
+      setMemberships([]);
       setError(`租户列表不可用：${response.error ?? response.status}`);
       return;
     }
@@ -55,10 +72,19 @@ export function GoogleTenantSwitcher() {
 
   useEffect(() => {
     setMounted(true);
+    const unsubscribe = subscribeToAuthSessionChanges(() => {
+      setMemberships([]);
+      setActiveTenantId("");
+      setOpen(false);
+      setRenameOpen(false);
+      setCreateOpen(false);
+      setError(null);
+      void refresh();
+    });
     void refresh();
     const session = getSession();
     const pending = window.sessionStorage.getItem(PENDING_TEAM_CREATE_KEY);
-    if (!session || !pending) return;
+    if (!session || !pending) return unsubscribe;
     try {
       const request = JSON.parse(pending) as { userId?: string; name?: string; idempotencyKey?: string };
       if (
@@ -77,6 +103,7 @@ export function GoogleTenantSwitcher() {
     } catch {
       window.sessionStorage.removeItem(PENDING_TEAM_CREATE_KEY);
     }
+    return unsubscribe;
   }, [refresh]);
 
   const current = memberships.find((membership) => membership.tenant_id === activeTenantId);

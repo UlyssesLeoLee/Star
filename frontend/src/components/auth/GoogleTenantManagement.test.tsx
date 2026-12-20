@@ -142,7 +142,7 @@ describe("GoogleTenantManagement session isolation", () => {
 
     expect(await screen.findByText("Team B · 成员与邀请")).toBeTruthy();
     expect((screen.getByLabelText("受邀成员邮箱") as HTMLInputElement).value).toBe("");
-    expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("member");
+    expect((screen.getByLabelText("受邀成员角色") as HTMLSelectElement).value).toBe("member");
     await act(async () => {
       membersPending.resolve(ok({ items: [memberA] }));
       invitationsPending.resolve(ok({ items: [] }));
@@ -288,5 +288,93 @@ describe("GoogleTenantManagement session isolation", () => {
 
     await waitFor(() => expect(screen.queryByText("member-a@example.test")).toBeNull());
     expect(await screen.findByText(/租户读取失败/)).toBeTruthy();
+  });
+
+  it("allows team owner to transfer ownership and refreshes the session token", async () => {
+    const ownerTeamA: GoogleTenantMembership = { ...teamA, role: "owner" };
+    const demotedTeamA: GoogleTenantMembership = { ...teamA, role: "admin", generation: 2 };
+    const promotedMemberA: GoogleTenantMembership = { ...memberA, role: "owner", generation: 2 };
+    const refreshedToken = tokenFor("user-a", "tenant-a");
+
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.spyOn(authApi, "tenants")
+      .mockResolvedValueOnce(ok({ items: [ownerTeamA], team_creation_enabled: true }))
+      .mockResolvedValueOnce(ok({ items: [demotedTeamA], team_creation_enabled: true }));
+    vi.spyOn(authApi, "tenantMembers")
+      .mockResolvedValueOnce(ok({ items: [ownerTeamA, memberA] }))
+      .mockResolvedValueOnce(ok({ items: [demotedTeamA, promotedMemberA] }));
+    vi.spyOn(authApi, "invitations").mockResolvedValue(ok({ items: [] }));
+    const transferSpy = vi.spyOn(authApi, "transferOwnership").mockResolvedValue(
+      ok({
+        access_token: refreshedToken,
+        token_type: "Bearer",
+        expires_in: 3600,
+        previous_owner: demotedTeamA,
+        new_owner: promotedMemberA,
+      }),
+    );
+
+    expect(setSessionToken(tokenFor("user-a", "tenant-a"))).not.toBeNull();
+    render(<GoogleTenantManagement />);
+
+    const transferBtn = await screen.findByLabelText("转移所有权给 member-a@example.test");
+    fireEvent.click(transferBtn);
+
+    await waitFor(() => expect(transferSpy).toHaveBeenCalledWith(memberA.membership_id));
+    await waitFor(() => expect(screen.queryByLabelText("停用当前团队")).toBeNull());
+  });
+
+  it("allows team owner to suspend team and falls back to personal session", async () => {
+    const ownerTeamA: GoogleTenantMembership = { ...teamA, role: "owner" };
+    const personalA = membership("personal-a", "Personal", "personal", "user-a", "owner-a@example.test");
+    const personalToken = tokenFor("user-a", "personal-a");
+
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.spyOn(authApi, "tenants")
+      .mockResolvedValueOnce(ok({ items: [ownerTeamA, personalA], team_creation_enabled: true }))
+      .mockResolvedValueOnce(ok({ items: [personalA], team_creation_enabled: true }));
+    vi.spyOn(authApi, "tenantMembers").mockResolvedValue(ok({ items: [ownerTeamA] }));
+    vi.spyOn(authApi, "invitations").mockResolvedValue(ok({ items: [] }));
+    const statusSpy = vi.spyOn(authApi, "updateTenantStatus").mockResolvedValue(
+      ok({
+        tenant_id: "tenant-a",
+        tenant_name: "Team A",
+        status: "suspended",
+        version: 2,
+        access_token: personalToken,
+        token_type: "Bearer",
+        expires_in: 3600,
+        tenant: personalA,
+      }),
+    );
+
+    expect(setSessionToken(tokenFor("user-a", "tenant-a"))).not.toBeNull();
+    render(<GoogleTenantManagement />);
+
+    const suspendBtn = await screen.findByLabelText("停用当前团队");
+    fireEvent.click(suspendBtn);
+
+    await waitFor(() => expect(statusSpy).toHaveBeenCalledWith("suspended"));
+    expect(await screen.findByText(/当前是个人租户/)).toBeTruthy();
+  });
+
+  it("allows team manager to update a member role", async () => {
+    const updatedMember: GoogleTenantMembership = { ...memberA, role: "member", generation: 2 };
+    vi.spyOn(authApi, "tenants").mockResolvedValue(ok({ items: [teamA], team_creation_enabled: true }));
+    vi.spyOn(authApi, "tenantMembers")
+      .mockResolvedValueOnce(ok({ items: [teamA, memberA] }))
+      .mockResolvedValueOnce(ok({ items: [teamA, updatedMember] }));
+    vi.spyOn(authApi, "invitations").mockResolvedValue(ok({ items: [] }));
+    const roleSpy = vi.spyOn(authApi, "updateMembershipRole").mockResolvedValue(
+      ok({ membership: updatedMember }),
+    );
+
+    expect(setSessionToken(tokenFor("user-a", "tenant-a"))).not.toBeNull();
+    render(<GoogleTenantManagement />);
+
+    const roleSelect = await screen.findByLabelText("调整 member-a@example.test 角色");
+    fireEvent.change(roleSelect, { target: { value: "member" } });
+
+    await waitFor(() => expect(roleSpy).toHaveBeenCalledWith(memberA.membership_id, "member"));
   });
 });

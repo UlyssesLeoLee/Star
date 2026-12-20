@@ -212,6 +212,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.99.1"
 authors = ["Star Team"]
+license = "LicenseRef-Proprietary"
 publish = false
 repository = "https://github.com/UlyssesLeoLee/Star"
 
