@@ -412,6 +412,9 @@ pub struct AgentPolicy {
     pub require_test: bool,
     /// 是否强制要求人工审批
     pub require_approval: bool,
+    /// 删除权限策略 (默认 Deny，防止 Agent / Subagent 误删代码、分支或用户数据)
+    #[serde(default)]
+    pub delete_policy: DeletePermissionPolicy,
     /// `PolicyHooks` 注入 (per SRS-PI-BORROW-001 §4 FR-25 + ULYS-181 PI-5).
     ///
     /// 运行时由 application 层注册, 序列化时**跳过**(hooks 不能从 JSON 反序列化,
@@ -440,9 +443,102 @@ impl AgentPolicy {
             require_review: true,
             require_test: true,
             require_approval: true,
+            delete_policy: DeletePermissionPolicy::Deny,
             // PI-5: 默认保守策略 = 0 hooks (per SRS-PI-BORROW-001 §4 FR-26).
             // 12 强制点由 application 层按需注入 (per ULYS-175 §"关键发现").
             policy_hooks: crate::policy_hooks::PolicyHooks::new(),
+        }
+    }
+
+    /// 项目管理型总控 Agent (L0 PM Coordinator) 调优预设：
+    /// - 大上下文预算 (160K tokens) 与长编排时长 (1800s)
+    /// - 开放规划、任务拆解、子代理/蜂群派发与上下文压缩工具
+    /// - 删除权限默认需要显式人工审批 (`RequireApproval`) 并注入 `DeleteGuardHook` 强制审计
+    pub fn project_manager() -> Self {
+        let delete_policy = DeletePermissionPolicy::RequireApproval;
+        Self {
+            allowed_repositories: vec![],
+            allowed_worktrees: vec![],
+            allowed_paths: vec![],
+            forbidden_paths: vec![
+                "**/.env".to_string(),
+                "**/.env.*".to_string(),
+                "**/secrets/**".to_string(),
+                "**/.git/**".to_string(),
+            ],
+            allowed_tools: vec![
+                "read_file".to_string(),
+                "grep".to_string(),
+                "list_tasks".to_string(),
+                "update_wbs".to_string(),
+                "spawn_subagent".to_string(),
+                "dispatch_swarm".to_string(),
+                "handoff".to_string(),
+                "compact_context".to_string(),
+                "request_approval".to_string(),
+            ],
+            allowed_command_categories: vec![
+                "query".to_string(),
+                "plan".to_string(),
+                "orchestrate".to_string(),
+                "verify".to_string(),
+            ],
+            network_access: NetworkAccess::Scoped,
+            secret_access: SecretAccess::BrokerOnly,
+            max_runtime_seconds: 1_800,
+            max_context_tokens: 160_000,
+            max_change_files: 30,
+            max_change_lines: 2_000,
+            require_review: true,
+            require_test: true,
+            require_approval: true,
+            delete_policy: delete_policy.clone(),
+            policy_hooks: crate::policy_hooks::PolicyHooks::new()
+                .with_before(crate::policy_hooks::DeleteGuardHook::new(delete_policy)),
+        }
+    }
+
+    /// 蜂群执行子代理 (L1 Swarm Worker) 调优预设：
+    /// - 严格绑定 Worktree 与允许路径，禁止跨目录越权
+    /// - 紧凑上下文预算 (64K tokens) 配合高频压缩
+    /// - 默认禁止所有删除操作 (`DeletePermissionPolicy::Deny`)，并预置 `DeleteGuardHook`
+    pub fn swarm_worker(allowed_worktrees: Vec<WorktreeId>, allowed_paths: Vec<String>) -> Self {
+        let delete_policy = DeletePermissionPolicy::Deny;
+        Self {
+            allowed_repositories: vec![],
+            allowed_worktrees,
+            allowed_paths,
+            forbidden_paths: vec![
+                "**/.env".to_string(),
+                "**/.env.*".to_string(),
+                "**/secrets/**".to_string(),
+                "**/.git/**".to_string(),
+            ],
+            allowed_tools: vec![
+                "read_file".to_string(),
+                "grep".to_string(),
+                "edit_file".to_string(),
+                "write_file".to_string(),
+                "run_tests".to_string(),
+                "compact_context".to_string(),
+            ],
+            allowed_command_categories: vec![
+                "query".to_string(),
+                "build".to_string(),
+                "test".to_string(),
+            ],
+            network_access: NetworkAccess::Deny,
+            secret_access: SecretAccess::None,
+            max_runtime_seconds: 900,
+            max_context_tokens: 64_000,
+            max_change_files: 15,
+            max_change_lines: 1_000,
+            require_review: true,
+            require_test: true,
+            require_approval: false,
+            delete_policy: delete_policy.clone(),
+            policy_hooks: crate::policy_hooks::PolicyHooks::new()
+                .with_before(crate::policy_hooks::DeleteGuardHook::new(delete_policy)),
         }
     }
 
@@ -458,16 +554,48 @@ impl AgentPolicy {
                 )));
             }
         }
-        // 2. forbidden_paths 永远拒绝
+        // 2. forbidden_paths 永远拒绝 (支持 ** 前缀/目录通配与前缀匹配)
         if self
             .forbidden_paths
             .iter()
-            .any(|p| check.path.starts_with(p))
+            .any(|p| path_matches_forbidden(&check.path, p))
         {
             return Err(AgentError::PolicyViolation(format!(
                 "forbidden path: {}",
                 check.path
             )));
+        }
+        // 2.5 删除工具权限强制检查
+        if is_delete_tool_name(&check.tool) {
+            match &self.delete_policy {
+                DeletePermissionPolicy::Deny => {
+                    return Err(AgentError::PolicyViolation(format!(
+                        "delete denied by policy: tool={} path={}",
+                        check.tool, check.path
+                    )));
+                }
+                DeletePermissionPolicy::RequireApproval => {
+                    return Err(AgentError::PolicyViolation(format!(
+                        "delete requires explicit approval: tool={} path={}",
+                        check.tool, check.path
+                    )));
+                }
+                DeletePermissionPolicy::ScopedAllow {
+                    allowed_delete_paths,
+                    ..
+                } => {
+                    if allowed_delete_paths.is_empty()
+                        || !allowed_delete_paths
+                            .iter()
+                            .any(|prefix| check.path.starts_with(prefix))
+                    {
+                        return Err(AgentError::PolicyViolation(format!(
+                            "delete path outside allowed_delete_paths: {}",
+                            check.path
+                        )));
+                    }
+                }
+            }
         }
         // 3. tool 必须在 allowed_tools
         if !self.allowed_tools.is_empty() && !self.allowed_tools.contains(&check.tool) {
@@ -521,6 +649,63 @@ pub struct PolicyCheck {
     pub elapsed_seconds: u32,
     /// 已变更文件数
     pub changed_files: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+/// 删除权限策略 (项目管理型 Agent / 蜂群子代理删除边界)
+pub enum DeletePermissionPolicy {
+    /// 默认完全禁止所有删除类工具与破坏性命令
+    #[default]
+    Deny,
+    /// 允许删除但必须携带人工审批凭证 (`approval_token`) 并强制写入 WORM 审计
+    RequireApproval,
+    /// 仅允许在限定路径白名单内执行删除，并受单会话次数与递归开关约束
+    ScopedAllow {
+        /// 允许删除的路径前缀白名单 (不能为空)
+        allowed_delete_paths: Vec<String>,
+        /// 单会话最大删除次数上限
+        max_deletes_per_session: u32,
+        /// 是否允许递归删除目录
+        allow_recursive: bool,
+    },
+}
+
+/// 判断工具名是否属于删除/破坏性清理工具
+pub fn is_delete_tool_name(tool: &str) -> bool {
+    let t = tool.trim().to_ascii_lowercase();
+    matches!(
+        t.as_str(),
+        "rm" | "rmdir" | "unlink" | "delete" | "remove" | "git_reset_hard" | "git_clean"
+    ) || t.starts_with("delete_")
+        || t.starts_with("remove_")
+        || t.starts_with("purge_")
+        || t.starts_with("drop_")
+}
+
+/// 路径是否命中 `forbidden_paths` 规则 (兼容 `**/.env`、`**/secrets/**` 与直接前缀)
+pub fn path_matches_forbidden(path: &str, pattern: &str) -> bool {
+    let norm_path = path.replace('\\', "/");
+    let norm_pat = pattern.replace('\\', "/");
+    if norm_path.starts_with(&norm_pat) {
+        return true;
+    }
+    if let Some(rest) = norm_pat.strip_prefix("**/") {
+        if let Some(dir) = rest.strip_suffix("/**") {
+            return norm_path == dir
+                || norm_path.starts_with(&format!("{dir}/"))
+                || norm_path.contains(&format!("/{dir}/"))
+                || norm_path.ends_with(&format!("/{dir}"));
+        }
+        if let Some(prefix) = rest.strip_suffix('*') {
+            return norm_path
+                .rsplit('/')
+                .next()
+                .is_some_and(|name| name.starts_with(prefix));
+        }
+        return norm_path == rest || norm_path.ends_with(&format!("/{rest}"));
+    }
+    false
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

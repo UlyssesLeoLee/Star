@@ -104,6 +104,18 @@ describe("validateSettings", () => {
     expect(r.ok).toBe(false);
     expect(r.errors.some((e) => e.includes("baseUrl"))).toBe(true);
   });
+
+  it("PM harness 深度/扇出/压缩水位越界时校验失败", () => {
+    const s = {
+      ...createInitialAgentSettings(baseAgent),
+      maxSubagentDepth: 0,
+      maxSwarmFanout: 99,
+      autoCompactThresholdPct: 99,
+    };
+    const r = validateSettings(s);
+    expect(r.ok).toBe(false);
+    expect(r.errors).toHaveLength(3);
+  });
 });
 
 describe("modelOptionsFor", () => {

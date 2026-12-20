@@ -75,19 +75,35 @@ export interface GlobalSession {
  */
 export type ChatScope = "WORKTREE" | "GLOBAL";
 
-/** 聊天 agent 设置 (per 2026-11-15: 主流 agent 功能 — 模型/effort/思考模式/自动模式) */
+/** 聊天 agent 设置 (per 2026-11-15 + PM Harness 调优 — 模型/effort/思考模式/自动模式/上下文压缩/删除权限/蜂群上限) */
 export type ChatEffort = "low" | "medium" | "high";
+export type DeletePermissionMode = "deny" | "require_approval" | "scoped_allow";
 export interface ChatAgentSettings {
   model: string;
   effort: ChatEffort;
   thinkingMode: boolean;
   autoMode: boolean;
+  /** 上下文最大 token 预算 (默认 160000，适配项目管理总控) */
+  maxContextTokens?: number;
+  /** 自动触发压缩的水位线百分比 (30..95，默认 75) */
+  autoCompactThresholdPct?: number;
+  /** 删除权限策略 (默认 require_approval) */
+  deletePolicy?: DeletePermissionMode;
+  /** Subagent 最大嵌套深度 (1..4，默认 2) */
+  maxSubagentDepth?: number;
+  /** 蜂群最大并行扇出 (1..32，默认 8) */
+  maxSwarmFanout?: number;
 }
 export const DEFAULT_AGENT_SETTINGS: ChatAgentSettings = {
   model: "deepseek-v4-pro",
   effort: "medium",
   thinkingMode: false,
   autoMode: true,
+  maxContextTokens: 160_000,
+  autoCompactThresholdPct: 75,
+  deletePolicy: "require_approval",
+  maxSubagentDepth: 2,
+  maxSwarmFanout: 8,
 };
 export const CHAT_MODELS = ["deepseek-v4-pro", "MiniMax-M3", "gpt-4o", "claude-sonnet-4"] as const;
 
@@ -122,8 +138,11 @@ interface ChatState {
     setAgentSettings: (patch: Partial<ChatAgentSettings>) => void;
     /** 清除某话题的所有消息 (保留话题结构) */
     clearTopicMessages: (topicId: string) => void;
-    /** 压缩上下文 — 仅保留最近 N 条 + 系统消息 */
-    compressContext: (topicId: string, keepLast?: number) => void;
+    /** 压缩上下文 — 保留系统消息、PM 锚点与最近 N 条原文，折叠历史为结构化摘要 */
+    compressContext: (
+      topicId: string,
+      keepLast?: number,
+    ) => { beforeCount: number; afterCount: number; foldedCount: number; savedTokens: number };
   }
 
 const nowIso = () => new Date().toISOString();
@@ -299,18 +318,72 @@ export const useChatStore = create<ChatState>()(
           ),
         })),
 
-      /** 压缩上下文 — 仅保留最近 N 条 + 系统消息 (stub, 后续接后端摘要) */
-      compressContext: (topicId: string, keepLast: number = 20) =>
+      /** 压缩上下文 — 保留系统消息、PM 锚点 (WBS/任务契约/验收标准/权限) 与最近 N 条原文，折叠其余历史为摘要 */
+      compressContext: (topicId: string, keepLast: number = 10) => {
+        const target = get().topics.find((t) => t.id === topicId);
+        if (!target || target.messages.length <= keepLast) {
+          return {
+            beforeCount: target?.messages.length ?? 0,
+            afterCount: target?.messages.length ?? 0,
+            foldedCount: 0,
+            savedTokens: 0,
+          };
+        }
+        const est = (text: string) => Math.ceil(text.length / 4);
+        const beforeTokens = target.messages.reduce((s, m) => s + est(m.text), 0);
+        const isPmAnchor = (m: ChatMessage) => {
+          if (m.authorKind === "system") return true;
+          const lower = m.text.toLowerCase();
+          return (
+            lower.includes("wbs") ||
+            lower.includes("task contract") ||
+            lower.includes("acceptance criteria") ||
+            lower.includes("milestone") ||
+            m.text.includes("任务契约") ||
+            m.text.includes("验收标准") ||
+            m.text.includes("里程碑") ||
+            m.text.includes("删除权限")
+          );
+        };
+        const splitIdx = Math.max(0, target.messages.length - keepLast);
+        const older = target.messages.slice(0, splitIdx);
+        const recent = target.messages.slice(splitIdx);
+        const anchors = older.filter(isPmAnchor);
+        const folded = older.filter((m) => !isPmAnchor(m));
+
+        const nextMessages: ChatMessage[] = [...anchors];
+        if (folded.length > 0) {
+          const highlights = folded
+            .slice(-10)
+            .map((m) => {
+              const snippet = m.text.trim().slice(0, 72);
+              return `- [${m.author}] ${snippet}${m.text.trim().length > 72 ? "…" : ""}`;
+            })
+            .join("\n");
+          const maxSeq = older[older.length - 1]?.sequence ?? 0;
+          nextMessages.push({
+            id: uid("msg-compact"),
+            author: "Context Compactor",
+            authorKind: "system",
+            text: `[Compacted PM Context Summary] 已折叠 ${folded.length} 条历史消息，保留 ${anchors.length} 条项目锚点与最近 ${recent.length} 条原文：\n${highlights}`,
+            at: nowIso(),
+            sequence: maxSeq,
+            state: "read",
+          });
+        }
+        nextMessages.push(...recent);
+
+        const afterTokens = nextMessages.reduce((s, m) => s + est(m.text), 0);
         set((s) => ({
-          topics: s.topics.map((t) => {
-            if (t.id !== topicId) return t;
-            const systemMsgs = t.messages.filter((m) => m.authorKind === "system");
-            const recentMsgs = t.messages
-              .filter((m) => m.authorKind !== "system")
-              .slice(-keepLast);
-            return { ...t, messages: [...systemMsgs, ...recentMsgs] };
-          }),
-        })),
+          topics: s.topics.map((t) => (t.id === topicId ? { ...t, messages: nextMessages } : t)),
+        }));
+        return {
+          beforeCount: target.messages.length,
+          afterCount: nextMessages.length,
+          foldedCount: folded.length,
+          savedTokens: Math.max(0, beforeTokens - afterTokens),
+        };
+      },
 
     }),
     {

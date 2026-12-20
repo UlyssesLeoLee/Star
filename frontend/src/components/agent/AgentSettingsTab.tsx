@@ -31,12 +31,16 @@ MERGE (agentSettingsTab)-[:CALLS]->(agentKindDisplayLabel)
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { useStore } from "@/lib/store";
 import {
-  validateSettings, modelOptionsFor,
+  validateSettings,
+  modelOptionsFor,
+  HARNESS_PRESETS,
   type AgentSettings,
+  type DeletePolicyMode,
+  type HarnessRolePreset,
 } from "@/lib/agent/settings";
 import { StatusPill } from "@/components/StatusPill";
 import { agentKindDisplayLabel } from "@/lib/agent/types";
-import { Check, Key, Cpu, Zap, FileText, Globe, Power, Save, AlertCircle, Bot } from "lucide-react";
+import { Check, Key, Cpu, Zap, FileText, Globe, Power, Save, AlertCircle, Bot, ShieldAlert, Layers } from "lucide-react";
 
 interface AgentSettingsTabProps {
   /** 初始选中 agent id (默认第一个) */
@@ -255,6 +259,141 @@ export function AgentSettingsTab({ initialAgentId = null }: AgentSettingsTabProp
                   className="input text-xs w-full resize-none"
                 />
               </FieldRow>
+
+              {/* PM / Swarm Harness 调优 + 上下文压缩 + 删除权限 */}
+              <div
+                data-testid="agent-settings-harness-section"
+                className="rounded-lg border border-line bg-bg-soft/40 p-3 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-ink font-mono font-semibold">
+                    <Layers size={12} className="text-accent" />
+                    <span>PM Harness · Subagent / 蜂群 / 压缩 / 删除权限</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {(Object.keys(HARNESS_PRESETS) as HarnessRolePreset[]).map((presetKey) => {
+                      const preset = HARNESS_PRESETS[presetKey];
+                      const active = (settings.harnessPreset ?? "pm_coordinator") === presetKey;
+                      return (
+                        <button
+                          key={presetKey}
+                          type="button"
+                          data-testid={`agent-settings-preset-${presetKey}`}
+                          onClick={() => {
+                            replaceAgentSettings(selected.id, {
+                              ...settings,
+                              harnessPreset: presetKey,
+                              maxTokens: preset.maxTokens,
+                              maxSubagentDepth: preset.maxSubagentDepth,
+                              maxSwarmFanout: preset.maxSwarmFanout,
+                              autoCompactThresholdPct: preset.autoCompactThresholdPct,
+                              keepRecentMessages: preset.keepRecentMessages,
+                              deletePolicy: preset.deletePolicy,
+                            });
+                          }}
+                          title={preset.description}
+                          className={`rounded border px-1.5 py-0.5 text-[10px] transition-colors ${
+                            active
+                              ? "border-accent bg-accent/15 text-accent font-semibold"
+                              : "border-line text-ink-mute hover:text-ink"
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <FieldRow
+                    icon={<Layers size={11} />}
+                    label="Subagent 深度"
+                    hint="1..4"
+                    testId="agent-settings-field-subagent-depth"
+                  >
+                    <input
+                      data-testid="agent-settings-input-subagent-depth"
+                      type="number"
+                      min={1}
+                      max={4}
+                      value={settings.maxSubagentDepth ?? 2}
+                      onChange={(e) =>
+                        updateAgentSetting(selected.id, "maxSubagentDepth", Number(e.target.value))
+                      }
+                      className="input text-xs font-mono w-full"
+                    />
+                  </FieldRow>
+                  <FieldRow
+                    icon={<Layers size={11} />}
+                    label="蜂群扇出上限"
+                    hint="1..32"
+                    testId="agent-settings-field-swarm-fanout"
+                  >
+                    <input
+                      data-testid="agent-settings-input-swarm-fanout"
+                      type="number"
+                      min={1}
+                      max={32}
+                      value={settings.maxSwarmFanout ?? 8}
+                      onChange={(e) =>
+                        updateAgentSetting(selected.id, "maxSwarmFanout", Number(e.target.value))
+                      }
+                      className="input text-xs font-mono w-full"
+                    />
+                  </FieldRow>
+                  <FieldRow
+                    icon={<Zap size={11} />}
+                    label="自动压缩水位 %"
+                    hint="30..95"
+                    testId="agent-settings-field-compact-threshold"
+                  >
+                    <input
+                      data-testid="agent-settings-input-compact-threshold"
+                      type="number"
+                      min={30}
+                      max={95}
+                      value={settings.autoCompactThresholdPct ?? 75}
+                      onChange={(e) =>
+                        updateAgentSetting(
+                          selected.id,
+                          "autoCompactThresholdPct",
+                          Number(e.target.value),
+                        )
+                      }
+                      className="input text-xs font-mono w-full"
+                    />
+                  </FieldRow>
+                </div>
+
+                <FieldRow
+                  icon={<ShieldAlert size={12} />}
+                  label="删除权限策略 (Delete Guard)"
+                  hint="拦截 delete_* 与 rm -rf / git reset --hard 等破坏性操作"
+                  testId="agent-settings-field-delete-policy"
+                >
+                  <select
+                    data-testid="agent-settings-input-delete-policy"
+                    value={settings.deletePolicy ?? "require_approval"}
+                    onChange={(e) =>
+                      updateAgentSetting(
+                        selected.id,
+                        "deletePolicy",
+                        e.target.value as DeletePolicyMode,
+                      )
+                    }
+                    className="input text-xs font-mono w-full"
+                  >
+                    <option value="deny">Deny — 完全禁止删除（推荐蜂群子代理）</option>
+                    <option value="require_approval">
+                      RequireApproval — 需人工审批凭证 + WORM 审计（推荐 PM 总控）
+                    </option>
+                    <option value="scoped_allow">
+                      ScopedAllow — 仅允许白名单路径内有限删除 + 审计
+                    </option>
+                  </select>
+                </FieldRow>
+              </div>
 
               {/* 校验提示 */}
               {!validation.ok && (

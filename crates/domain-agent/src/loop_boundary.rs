@@ -419,6 +419,227 @@ impl AgentLoopBoundary for DefaultLoopBoundary {
 }
 
 // =====================================================================
+// ProjectManagementLoopBoundary — 项目管理型 Agent 智能上下文压缩边界
+// =====================================================================
+
+/// 项目管理型 Agent 上下文压缩策略配置。
+///
+/// 在 token 达到水位线 (`max_context_tokens * compact_trigger_ratio_pct / 100`) 时自动触发压缩：
+/// 1. 永远保留 `System`、`Steering` 以及包含任务契约/WBS/验收标准/权限边界的锚点消息；
+/// 2. 优先截断过长的历史 `Tool` 输出日志；
+/// 3. 将较早轮次折叠为一条结构化 `[Compacted PM Context Summary]` 摘要消息，并保留最近 `keep_recent_messages` 条原文。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextCompactionPolicy {
+    /// 上下文最大 token 预算 (默认 160_000，适配 L0 项目管理总控)
+    pub max_context_tokens: u64,
+    /// 自动触发压缩的水位线百分比 (1..=95，默认 75)
+    pub compact_trigger_ratio_pct: u8,
+    /// 压缩后保留的最近消息条数 (默认 10)
+    pub keep_recent_messages: usize,
+    /// 历史 Tool 输出截断最大字符数 (默认 240)
+    pub max_tool_output_chars: usize,
+    /// 是否强制保留任务契约 / WBS / 验收标准 / 权限范围锚点消息
+    pub preserve_pm_anchors: bool,
+}
+
+impl Default for ContextCompactionPolicy {
+    fn default() -> Self {
+        Self::project_manager()
+    }
+}
+
+impl ContextCompactionPolicy {
+    /// L0 项目管理总控推荐配置 (160K 预算、75% 触发、保留 10 条近期原文 + PM 锚点)
+    pub fn project_manager() -> Self {
+        Self {
+            max_context_tokens: 160_000,
+            compact_trigger_ratio_pct: 75,
+            keep_recent_messages: 10,
+            max_tool_output_chars: 240,
+            preserve_pm_anchors: true,
+        }
+    }
+
+    /// L1 蜂群执行子代理推荐配置 (64K 预算、70% 触发、保留 6 条近期原文)
+    pub fn swarm_worker() -> Self {
+        Self {
+            max_context_tokens: 64_000,
+            compact_trigger_ratio_pct: 70,
+            keep_recent_messages: 6,
+            max_tool_output_chars: 180,
+            preserve_pm_anchors: true,
+        }
+    }
+
+    /// 计算触发压缩的 token 阈值
+    pub fn trigger_tokens(&self) -> u64 {
+        let pct = u64::from(self.compact_trigger_ratio_pct.clamp(1, 95));
+        (self.max_context_tokens.saturating_mul(pct)) / 100
+    }
+}
+
+/// 估算 `InternalContext` 的 token 数（`chars / 4` 向上取整，兼容中英文混合文本的保守估算）。
+pub fn estimate_context_tokens(context: &InternalContext) -> u64 {
+    let sys_chars = context
+        .system
+        .as_deref()
+        .map_or(0usize, |s| s.chars().count());
+    let msg_chars: usize = context
+        .messages
+        .iter()
+        .map(|m| m.content.chars().count() + 16)
+        .sum();
+    ((sys_chars + msg_chars) as u64).div_ceil(4)
+}
+
+fn is_pm_anchor_message(msg: &InternalMessage) -> bool {
+    if matches!(msg.role, InternalRole::System | InternalRole::Steering) {
+        return true;
+    }
+    let lower = msg.content.to_ascii_lowercase();
+    lower.contains("wbs")
+        || lower.contains("task contract")
+        || lower.contains("acceptance criteria")
+        || lower.contains("milestone")
+        || lower.contains("authorization scope")
+        || msg.content.contains("任务契约")
+        || msg.content.contains("验收标准")
+        || msg.content.contains("里程碑")
+        || msg.content.contains("删除权限")
+}
+
+/// 执行项目管理型上下文智能压缩，返回压缩后的 [`TransformOutcome`]。
+pub fn compact_internal_context(
+    mut context: InternalContext,
+    policy: &ContextCompactionPolicy,
+) -> TransformOutcome {
+    let before_tokens = estimate_context_tokens(&context).max(context.token_estimate);
+    let trigger = policy.trigger_tokens();
+    if before_tokens < trigger || context.messages.len() <= policy.keep_recent_messages {
+        context.token_estimate = before_tokens;
+        return TransformOutcome {
+            context,
+            audit: format!("noop (tokens={before_tokens} < trigger={trigger})"),
+        };
+    }
+
+    let before_count = context.messages.len();
+    let split_idx = before_count.saturating_sub(policy.keep_recent_messages);
+    let (older, recent) = context.messages.split_at(split_idx);
+
+    let mut kept_anchors: Vec<InternalMessage> = Vec::new();
+    let mut folded_highlights: Vec<String> = Vec::new();
+    let mut folded_count = 0usize;
+    let mut truncated_tools = 0usize;
+
+    for msg in older {
+        if policy.preserve_pm_anchors && is_pm_anchor_message(msg) {
+            kept_anchors.push(msg.clone());
+            continue;
+        }
+        folded_count += 1;
+        if msg.role == InternalRole::Tool {
+            truncated_tools += 1;
+        }
+        let snippet: String = msg.content.trim().chars().take(80).collect();
+        if !snippet.is_empty() && folded_highlights.len() < 12 {
+            let role_tag = match msg.role {
+                InternalRole::User => "User",
+                InternalRole::Assistant => "Assistant",
+                InternalRole::Tool => "Tool",
+                InternalRole::System => "System",
+                InternalRole::Steering => "Steering",
+            };
+            folded_highlights.push(format!("- [{role_tag}] {snippet}"));
+        }
+    }
+
+    let mut next_messages = Vec::with_capacity(kept_anchors.len() + recent.len() + 1);
+    next_messages.extend(kept_anchors.iter().cloned());
+
+    if folded_count > 0 {
+        let summary = format!(
+            "[Compacted PM Context Summary] 折叠历史消息 {folded_count} 条（含 {truncated_tools} 条工具输出），保留关键锚点 {} 条与最近 {} 条原文：\n{}",
+            kept_anchors.len(),
+            recent.len(),
+            folded_highlights.join("\n")
+        );
+        next_messages.push(InternalMessage {
+            id: Uuid::new_v4(),
+            role: InternalRole::System,
+            content: summary,
+            tool: None,
+            seq: older.last().map_or(0, |m| m.seq),
+        });
+    }
+
+    for msg in recent {
+        let mut cloned = msg.clone();
+        if cloned.role == InternalRole::Tool
+            && cloned.content.chars().count() > policy.max_tool_output_chars
+        {
+            let head: String = cloned
+                .content
+                .chars()
+                .take(policy.max_tool_output_chars)
+                .collect();
+            cloned.content = format!("{head}… [tool output truncated]");
+            truncated_tools += 1;
+        }
+        next_messages.push(cloned);
+    }
+
+    let after_count = next_messages.len();
+    let anchors_kept = kept_anchors.len();
+    context.messages = next_messages;
+    let after_tokens = estimate_context_tokens(&context);
+    context.token_estimate = after_tokens;
+    let saved_tokens = before_tokens.saturating_sub(after_tokens);
+
+    TransformOutcome {
+        context,
+        audit: format!(
+            "compacted {before_count}->{after_count} msgs, saved {saved_tokens} tokens (anchors={anchors_kept}, folded={folded_count}, tools_trimmed={truncated_tools})",
+        ),
+    }
+}
+
+/// 项目管理型 Agent 循环边界实现：集成自动上下文压缩 + PI-5 PolicyHooks。
+#[derive(Debug, Clone)]
+pub struct ProjectManagementLoopBoundary {
+    /// 上下文压缩策略
+    pub compaction: ContextCompactionPolicy,
+}
+
+impl ProjectManagementLoopBoundary {
+    /// 以指定压缩策略构造边界实例。
+    pub fn new(compaction: ContextCompactionPolicy) -> Self {
+        Self { compaction }
+    }
+
+    /// L0 项目管理总控预设边界。
+    pub fn project_manager() -> Self {
+        Self::new(ContextCompactionPolicy::project_manager())
+    }
+
+    /// L1 蜂群执行子代理预设边界。
+    pub fn swarm_worker() -> Self {
+        Self::new(ContextCompactionPolicy::swarm_worker())
+    }
+}
+
+#[async_trait]
+impl AgentLoopBoundary for ProjectManagementLoopBoundary {
+    async fn transform_context(
+        &self,
+        _ctx: &LoopBoundaryContext,
+        context: InternalContext,
+    ) -> TransformOutcome {
+        compact_internal_context(context, &self.compaction)
+    }
+}
+
+// =====================================================================
 // default_stream_fn — no-throw wrapper around LlmProvider::stream_completion_v2
 // =====================================================================
 
@@ -954,5 +1175,60 @@ mod tests {
         let s = e.to_string();
         assert!(s.contains("stream not wired"), "got {s}");
         assert!(s.contains("no provider wired"), "got {s}");
+    }
+
+    #[test]
+    fn pm_context_compaction_preserves_anchors_and_reduces_tokens() {
+        let mut ctx = InternalContext {
+            system: Some("You are a Star Project Management coordinator.".to_string()),
+            messages: Vec::new(),
+            tools: vec!["update_wbs".to_string()],
+            token_estimate: 0,
+        };
+        // 1. Anchor message (WBS / 任务契约) at the very beginning
+        ctx.messages.push(InternalMessage {
+            id: Uuid::new_v4(),
+            role: InternalRole::User,
+            content: "任务契约 & WBS: 完成 Phase N4 鉴权加固与上线".to_string(),
+            tool: None,
+            seq: 1,
+        });
+        // 2. Verbose old turns & tool logs
+        for seq in 2..=15 {
+            ctx.messages.push(InternalMessage {
+                id: Uuid::new_v4(),
+                role: if seq % 2 == 0 {
+                    InternalRole::Tool
+                } else {
+                    InternalRole::Assistant
+                },
+                content: format!("step {seq} verbose output {}", "x".repeat(400)),
+                tool: if seq % 2 == 0 {
+                    Some("grep".to_string())
+                } else {
+                    None
+                },
+                seq,
+            });
+        }
+
+        let policy = ContextCompactionPolicy {
+            max_context_tokens: 1_000,
+            compact_trigger_ratio_pct: 50,
+            keep_recent_messages: 4,
+            max_tool_output_chars: 60,
+            preserve_pm_anchors: true,
+        };
+        let before_tokens = estimate_context_tokens(&ctx);
+        let outcome = compact_internal_context(ctx, &policy);
+
+        assert!(outcome.audit.starts_with("compacted"), "got {}", outcome.audit);
+        assert!(outcome.context.token_estimate < before_tokens);
+        // Anchor + 1 summary + 4 recent = 6 messages
+        assert_eq!(outcome.context.messages.len(), 6);
+        assert!(outcome.context.messages[0].content.contains("任务契约"));
+        assert!(outcome.context.messages[1]
+            .content
+            .contains("[Compacted PM Context Summary]"));
     }
 }

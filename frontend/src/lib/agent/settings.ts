@@ -24,6 +24,9 @@ MERGE (self)-[:DEFINES]->(modelOptionsFor)
 
 import type { AgentSession } from "@/types/ids";
 
+export type HarnessRolePreset = "pm_coordinator" | "swarm_worker" | "conservative";
+export type DeletePolicyMode = "deny" | "require_approval" | "scoped_allow";
+
 /** Agent 设置 (每个 agent 1 份, 跟 store 同步) */
 export interface AgentSettings {
   agentId: string;
@@ -41,9 +44,67 @@ export interface AgentSettings {
   baseUrl: string;
   /** 是否启用 */
   enabled: boolean;
+  /** Harness 角色预设 (PM 总控 / 蜂群执行子代理 / 只读保守) */
+  harnessPreset?: HarnessRolePreset;
+  /** Subagent 最大嵌套深度 (1..4) */
+  maxSubagentDepth?: number;
+  /** 蜂群最大并行扇出子代理数 (1..32) */
+  maxSwarmFanout?: number;
+  /** 自动上下文压缩水位线百分比 (30..95) */
+  autoCompactThresholdPct?: number;
+  /** 压缩后保留的近期消息条数 (2..50) */
+  keepRecentMessages?: number;
+  /** 删除权限策略 (deny / require_approval / scoped_allow) */
+  deletePolicy?: DeletePolicyMode;
   /** last update ISO 8601 */
   updatedAt: string;
 }
+
+/** 项目管理型 Agent / 蜂群 Harness 预设参数 */
+export const HARNESS_PRESETS: Record<
+  HarnessRolePreset,
+  {
+    label: string;
+    description: string;
+    maxTokens: number;
+    maxSubagentDepth: number;
+    maxSwarmFanout: number;
+    autoCompactThresholdPct: number;
+    keepRecentMessages: number;
+    deletePolicy: DeletePolicyMode;
+  }
+> = {
+  pm_coordinator: {
+    label: "PM 总控 (L0)",
+    description: "大上下文 + 蜂群派发 + 75% 自动压缩 + 删除需人工审批审计",
+    maxTokens: 160000,
+    maxSubagentDepth: 2,
+    maxSwarmFanout: 8,
+    autoCompactThresholdPct: 75,
+    keepRecentMessages: 10,
+    deletePolicy: "require_approval",
+  },
+  swarm_worker: {
+    label: "蜂群子代理 (L1)",
+    description: "紧凑上下文 + 70% 高频压缩 + 默认禁止所有删除操作",
+    maxTokens: 64000,
+    maxSubagentDepth: 1,
+    maxSwarmFanout: 4,
+    autoCompactThresholdPct: 70,
+    keepRecentMessages: 6,
+    deletePolicy: "deny",
+  },
+  conservative: {
+    label: "只读审计 (Conservative)",
+    description: "最小权限 + 禁止删除与子代理扇出",
+    maxTokens: 32000,
+    maxSubagentDepth: 1,
+    maxSwarmFanout: 1,
+    autoCompactThresholdPct: 75,
+    keepRecentMessages: 8,
+    deletePolicy: "deny",
+  },
+};
 
 /** 默认 settings (per agent_kind 推荐 model + base URL) */
 export const DEFAULT_SETTINGS: Record<string, Partial<AgentSettings>> = {
@@ -90,6 +151,12 @@ export function createInitialAgentSettings(agent: AgentSession): AgentSettings {
     temperature: defaults.temperature ?? 0.7,
     systemPrompt: defaults.systemPrompt ?? "You are a helpful AI agent.",
     enabled: true,
+    harnessPreset: "pm_coordinator",
+    maxSubagentDepth: 2,
+    maxSwarmFanout: 8,
+    autoCompactThresholdPct: 75,
+    keepRecentMessages: 10,
+    deletePolicy: "require_approval",
     updatedAt: now,
   };
 }
@@ -101,6 +168,18 @@ export function validateSettings(s: AgentSettings): { ok: boolean; errors: strin
   if (s.temperature < 0 || s.temperature > 2) errors.push(`temperature out of range (0..2), got ${s.temperature}`);
   if (s.baseUrl.length < 1) errors.push("baseUrl empty");
   if (!s.baseUrl.startsWith("http://") && !s.baseUrl.startsWith("https://")) errors.push("baseUrl must start with http(s)://");
+  if (s.maxSubagentDepth !== undefined && (s.maxSubagentDepth < 1 || s.maxSubagentDepth > 4)) {
+    errors.push(`maxSubagentDepth out of range (1..4), got ${s.maxSubagentDepth}`);
+  }
+  if (s.maxSwarmFanout !== undefined && (s.maxSwarmFanout < 1 || s.maxSwarmFanout > 32)) {
+    errors.push(`maxSwarmFanout out of range (1..32), got ${s.maxSwarmFanout}`);
+  }
+  if (
+    s.autoCompactThresholdPct !== undefined &&
+    (s.autoCompactThresholdPct < 30 || s.autoCompactThresholdPct > 95)
+  ) {
+    errors.push(`autoCompactThresholdPct out of range (30..95), got ${s.autoCompactThresholdPct}`);
+  }
   return { ok: errors.length === 0, errors };
 }
 

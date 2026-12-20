@@ -33,22 +33,27 @@ export function RightChatRail() {
   const chatScope = useChatStore((s) => s.chatScope);
   const setChatScope = useChatStore((s) => s.setChatScope);
   const activeTopicId = useChatStore((s) => s.activeTopicId);
+  const compressContext = useChatStore((s) => s.compressContext);
   const [ctxOpen, setCtxOpen] = useState(false);
   const [dmOpen, setDmOpen] = useState(false);
-  const [ctxCompactState, setCtxCompactState] = useState<"idle" | "compacting" | "done" | "failed">("idle");
+  const [lastCompactSummary, setLastCompactSummary] = useState<string | null>(null);
 
   const activeTopic = topics.find((tp) => tp.id === activeTopicId) ?? null;
   const activeTopicMessages = (activeTopic?.messages ?? []).map((msg) => ({
     id: msg.id,
     role: msg.authorKind,
     content: msg.text,
-    timestamp: msg.sequence.toString(),
+    timestamp: msg.at,
   }));
   const ctxTokenEstimate = activeTopicMessages.reduce((sum, m) => sum + estimateTokens(m.content), 0);
   const compactContext = async () => {
-    setCtxCompactState("compacting");
-    await new Promise((r) => setTimeout(r, 600));
-    setCtxCompactState("done");
+    if (!activeTopic) return;
+    const report = compressContext(activeTopic.id, 10);
+    setLastCompactSummary(
+      report.foldedCount > 0
+        ? `已折叠 ${report.foldedCount} 条，节省 ≈${report.savedTokens} tokens`
+        : "上下文仍在保留窗口内，无需折叠",
+    );
   };
 
 const [open, setOpen] = useState(false);
@@ -218,6 +223,31 @@ const [open, setOpen] = useState(false);
             >
               自动模式 {agentSettings.autoMode ? "ON" : "OFF"}
             </button>
+          </div>
+          <div className="relative flex items-center gap-1.5 pt-0.5">
+            <button
+              type="button"
+              data-testid="chat-rail-context-toggle"
+              onClick={() => setCtxOpen((v) => !v)}
+              className="ui-3d-chip flex flex-1 items-center justify-between rounded border border-line bg-bg-soft px-1.5 py-0.5 text-[9px] text-ink-dim hover:border-accent hover:text-accent"
+            >
+              <span className="flex items-center gap-1">
+                <Braces size={10} /> 上下文 ≈{ctxTokenEstimate}t
+              </span>
+              <span className="font-mono text-[8px] text-ink-mute">
+                删除:{agentSettings.deletePolicy === "deny" ? "禁" : agentSettings.deletePolicy === "scoped_allow" ? "限" : "审"}
+              </span>
+            </button>
+            {ctxOpen && (
+              <ContextPanel
+                messages={activeTopicMessages}
+                maxContextTokens={agentSettings.maxContextTokens ?? 160_000}
+                autoCompactThresholdPct={agentSettings.autoCompactThresholdPct ?? 75}
+                lastCompactionSummary={lastCompactSummary}
+                onCompact={activeTopic ? compactContext : undefined}
+                onClose={() => setCtxOpen(false)}
+              />
+            )}
           </div>
         </div>
       )}

@@ -524,6 +524,196 @@ impl AuditSink for NoopAuditSink {
 }
 
 // =====================================================================
+// DeleteGuardHook — 删除权限强管控钩子 (项目管理型 Agent / 蜂群安全边界)
+// =====================================================================
+
+/// 内置删除权限强管控钩子 (`PolicyHook`)。
+///
+/// 在每次 `before_tool_call` 拦截：
+/// 1. 显式删除工具 (`delete_*` / `remove_*` / `rm` / `rmdir` / `unlink` / `purge_*` / `drop_*`)；
+/// 2. Shell/命令行工具中包含的破坏性删除指令 (`rm -rf`、`Remove-Item -Recurse`、`git reset --hard`、`git clean -fd`、`DROP TABLE` 等)；
+/// 3. 永不放行的核心保护路径 (`.git`、`.env`、`secrets`、`Cargo.toml`、`package.json`、根目录)。
+pub struct DeleteGuardHook {
+    policy: crate::DeletePermissionPolicy,
+    delete_counter: std::sync::atomic::AtomicU32,
+}
+
+impl DeleteGuardHook {
+    /// 按指定 [`crate::DeletePermissionPolicy`] 构造删除守卫钩子。
+    pub fn new(policy: crate::DeletePermissionPolicy) -> Self {
+        Self {
+            policy,
+            delete_counter: std::sync::atomic::AtomicU32::new(0),
+        }
+    }
+
+    /// 返回当前会话已放行的删除次数。
+    pub fn approved_delete_count(&self) -> u32 {
+        self.delete_counter
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn is_destructive_shell_command(args: &serde_json::Value) -> Option<&'static str> {
+        let raw = args
+            .get("command")
+            .or_else(|| args.get("cmd"))
+            .or_else(|| args.get("CommandLine"))
+            .and_then(|v| v.as_str())
+            .or_else(|| args.as_str())?;
+        let lower = raw.to_ascii_lowercase();
+        for pattern in [
+            "rm -rf",
+            "rm -fr",
+            "rm -r ",
+            "remove-item",
+            "rmdir /s",
+            "del /f",
+            "git reset --hard",
+            "git clean -fd",
+            "git branch -d",
+            "drop table",
+            "truncate table",
+        ] {
+            if lower.contains(pattern) {
+                return Some(pattern);
+            }
+        }
+        None
+    }
+
+    fn is_protected_path(path: &str) -> bool {
+        let trimmed = path.trim().replace('\\', "/");
+        if trimmed.is_empty() || trimmed == "/" || trimmed == "." || trimmed == ".." {
+            return true;
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        lower.contains("/.git")
+            || lower == ".git"
+            || lower.contains("/.env")
+            || lower.starts_with(".env")
+            || lower.contains("/secrets/")
+            || lower.starts_with("secrets/")
+            || lower.ends_with("/cargo.toml")
+            || lower == "cargo.toml"
+            || lower.ends_with("/package.json")
+            || lower == "package.json"
+    }
+}
+
+impl PolicyHook for DeleteGuardHook {
+    fn name(&self) -> &str {
+        "delete_guard_hook"
+    }
+
+    fn before_tool_call(&self, ctx: &ToolCallHookContext) -> PolicyDecision {
+        let tool_is_delete = crate::is_delete_tool_name(&ctx.tool);
+        let shell_pattern = Self::is_destructive_shell_command(&ctx.args);
+        if !tool_is_delete && shell_pattern.is_none() {
+            return PolicyDecision::Allow;
+        }
+
+        if !ctx.path.is_empty() && Self::is_protected_path(&ctx.path) {
+            return PolicyDecision::Deny {
+                reason: format!("protected path cannot be deleted: {}", ctx.path),
+            };
+        }
+
+        match &self.policy {
+            crate::DeletePermissionPolicy::Deny => PolicyDecision::Deny {
+                reason: format!(
+                    "delete operation blocked by policy (tool={}, pattern={:?})",
+                    ctx.tool, shell_pattern
+                ),
+            },
+            crate::DeletePermissionPolicy::RequireApproval => {
+                let has_approval = ctx
+                    .args
+                    .get("approval_token")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|tok| !tok.trim().is_empty());
+                if !has_approval {
+                    return PolicyDecision::Deny {
+                        reason: format!(
+                            "delete operation requires explicit approval_token (tool={}, path={})",
+                            ctx.tool, ctx.path
+                        ),
+                    };
+                }
+                self.delete_counter
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                PolicyDecision::Audit {
+                    event: AuditEventSpec::new(
+                        ctx.agent_id,
+                        ctx.actor.user_id,
+                        "delete_approved_audited",
+                    )
+                    .with_tool(ctx.tool.clone())
+                    .with_session(ctx.session_id)
+                    .with_context(serde_json::json!({
+                        "path": ctx.path,
+                        "shell_pattern": shell_pattern,
+                    })),
+                }
+            }
+            crate::DeletePermissionPolicy::ScopedAllow {
+                allowed_delete_paths,
+                max_deletes_per_session,
+                allow_recursive,
+            } => {
+                let is_recursive = ctx
+                    .args
+                    .get("recursive")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+                    || shell_pattern.is_some_and(|p| p.contains("-r") || p.contains("/s"));
+                if is_recursive && !*allow_recursive {
+                    return PolicyDecision::Deny {
+                        reason: "recursive delete is disabled by delete_policy".to_string(),
+                    };
+                }
+                let norm_path = ctx.path.replace('\\', "/");
+                if allowed_delete_paths.is_empty()
+                    || !allowed_delete_paths
+                        .iter()
+                        .any(|prefix| norm_path.starts_with(&prefix.replace('\\', "/")))
+                {
+                    return PolicyDecision::Deny {
+                        reason: format!("delete path outside scoped allowlist: {}", ctx.path),
+                    };
+                }
+                let prev = self
+                    .delete_counter
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if prev >= *max_deletes_per_session {
+                    self.delete_counter
+                        .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+                    return PolicyDecision::Deny {
+                        reason: format!(
+                            "session delete quota exceeded (max={})",
+                            max_deletes_per_session
+                        ),
+                    };
+                }
+                PolicyDecision::Audit {
+                    event: AuditEventSpec::new(
+                        ctx.agent_id,
+                        ctx.actor.user_id,
+                        "delete_scoped_audited",
+                    )
+                    .with_tool(ctx.tool.clone())
+                    .with_session(ctx.session_id)
+                    .with_context(serde_json::json!({
+                        "path": ctx.path,
+                        "count": prev + 1,
+                        "max": max_deletes_per_session,
+                    })),
+                }
+            }
+        }
+    }
+}
+
+// =====================================================================
 // tests (per 守门 #14 v4 + ULYS-181 PI-5 AC-6 验证)
 // =====================================================================
 
@@ -863,5 +1053,44 @@ mod tests {
             apply_after_tool_call_hooks(&hooks, &ctx, &outcome),
             hooks.apply_after(&ctx, &outcome)
         );
+    }
+
+    #[test]
+    fn delete_guard_blocks_destructive_tools_shell_and_protected_paths() {
+        let pm = crate::AgentPolicy::project_manager();
+        assert_eq!(pm.max_context_tokens, 160_000);
+        assert!(pm.policy_hooks.before_len() >= 1);
+
+        // PM policy requires approval_token for delete_file
+        let mut del_ctx = ToolCallHookContext::minimal(make_actor(), "delete_file");
+        del_ctx.path = "tmp/old.log".to_string();
+        assert!(pm.policy_hooks.apply_before(&del_ctx).is_terminal());
+
+        // With explicit approval_token, emits Audit
+        del_ctx.args = serde_json::json!({ "approval_token": "appr-2026-001" });
+        assert!(pm.policy_hooks.apply_before(&del_ctx).requires_audit());
+
+        // Protected paths (.env / .git / Cargo.toml) are ALWAYS denied even with approval_token
+        del_ctx.path = "frontend/.env.local".to_string();
+        assert!(pm.policy_hooks.apply_before(&del_ctx).is_terminal());
+
+        // Swarm worker denies all deletes & destructive shell commands
+        let worker = crate::AgentPolicy::swarm_worker(vec![], vec!["src/".to_string()]);
+        let mut sh_ctx = ToolCallHookContext::minimal(make_actor(), "shell_exec");
+        sh_ctx.args = serde_json::json!({ "command": "rm -rf build/" });
+        assert!(worker.policy_hooks.apply_before(&sh_ctx).is_terminal());
+
+        // ScopedAllow enforces path whitelist, non-recursive, and quota
+        let scoped = DeleteGuardHook::new(crate::DeletePermissionPolicy::ScopedAllow {
+            allowed_delete_paths: vec!["scratch/".to_string()],
+            max_deletes_per_session: 1,
+            allow_recursive: false,
+        });
+        let mut ok_ctx = ToolCallHookContext::minimal(make_actor(), "delete_file");
+        ok_ctx.path = "scratch/temp.txt".to_string();
+        assert!(scoped.before_tool_call(&ok_ctx).requires_audit());
+        assert_eq!(scoped.approved_delete_count(), 1);
+        // Second delete exceeds quota
+        assert!(scoped.before_tool_call(&ok_ctx).is_terminal());
     }
 }

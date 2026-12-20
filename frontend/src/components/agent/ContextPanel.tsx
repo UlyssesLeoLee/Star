@@ -33,6 +33,12 @@ export interface ContextPanelMessage {
 
 export interface ContextPanelProps {
   messages: ContextPanelMessage[];
+  /** 上下文最大 token 预算 (默认 160_000) */
+  maxContextTokens?: number;
+  /** 自动触发压缩的水位线百分比 (默认 75) */
+  autoCompactThresholdPct?: number;
+  /** 最近一次压缩结果摘要 */
+  lastCompactionSummary?: string | null;
   /** 手动压缩回调 (宿主 agent 网关接入后提供); 未传 → 压缩按钮禁用 */
   onCompact?: () => void | Promise<void>;
   /** 关闭按钮回调; 未传 → 关闭按钮禁用 */
@@ -58,7 +64,14 @@ function formatTime(iso: string): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function ContextPanel({ messages, onCompact, onClose }: ContextPanelProps) {
+export function ContextPanel({
+  messages,
+  maxContextTokens = 160_000,
+  autoCompactThresholdPct = 75,
+  lastCompactionSummary = null,
+  onCompact,
+  onClose,
+}: ContextPanelProps) {
   const [compactState, setCompactState] = useState<CompactState>("idle");
 
   // 按时间倒序 (最新在上)
@@ -71,6 +84,8 @@ export function ContextPanel({ messages, onCompact, onClose }: ContextPanelProps
     () => sorted.reduce((sum, m) => sum + estimateTokens(m.content), 0),
     [sorted],
   );
+  const usagePct = maxContextTokens > 0 ? Math.min(100, Math.round((totalTokens / maxContextTokens) * 100)) : 0;
+  const overThreshold = usagePct >= autoCompactThresholdPct;
 
   const handleCompact = async () => {
     if (!onCompact || compactState === "compacting") return;
@@ -97,6 +112,23 @@ export function ContextPanel({ messages, onCompact, onClose }: ContextPanelProps
           <div className="text-micro text-ink-mute">
             ≈ <span data-testid="ctx-token-count">{totalTokens}</span> tokens ·{" "}
             <span data-testid="ctx-msg-count">{messages.length}</span> 条消息
+          </div>
+          <div className="mt-1 flex items-center gap-1.5" data-testid="ctx-budget-bar">
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-bg-soft">
+              <div
+                className={
+                  usagePct >= 90
+                    ? "h-full bg-err transition-all"
+                    : overThreshold
+                      ? "h-full bg-warn transition-all"
+                      : "h-full bg-accent transition-all"
+                }
+                style={{ width: `${Math.max(usagePct, totalTokens > 0 ? 2 : 0)}%` }}
+              />
+            </div>
+            <span className="shrink-0 font-mono text-[9px] text-ink-mute">
+              {usagePct}% / 阈值 {autoCompactThresholdPct}%
+            </span>
           </div>
         </div>
         <button
@@ -168,7 +200,7 @@ export function ContextPanel({ messages, onCompact, onClose }: ContextPanelProps
             }
           >
             {compactState === "compacting" && "压缩中 — 请稍候"}
-            {compactState === "done" && "压缩完成"}
+            {compactState === "done" && (lastCompactionSummary || "压缩完成")}
             {compactState === "failed" && "压缩失败 — 请重试"}
           </p>
         )}
