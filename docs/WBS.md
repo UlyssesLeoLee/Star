@@ -433,3 +433,30 @@
   4. **Phase N4（P1/P2 · 业务域真实后端/宿主机接入与 UI 收尾）**：对应 `6.7`、`7.8`、`8.7.7`–`8.7.15`。
      - 逐步接通 `/prototype`、`/nema`、`/inbox`（`@我`/`审计`）、`/sandbox`（Rust Host Infrastructure Manager / Multipass）、`/analytics`、`/ops` 的真实后端与宿主机能力，替换当前禁用/占位边界。
      - 完成 `Team` 页面排版重设计（`8.7.14`）与 `Memory`/`Context` Owner 鉴权读取及 Task Card Runtime 真实能力接入（`6.7`、`8.7.7`–`8.7.13`）。
+
+### 2026-12-20 下一阶段 WBS 规划（Phase N4–N7）
+
+- **当前基线：** `dev@f528dc06`（已汇集 `main`、两处 worktree 独有内容及 `d806cebf` GitHub Actions 升级）。Phase N1 核心代码（`HttpOnly` Cookie、团队改名/状态切换、成员角色变更、原子所有权转移、账号资料与停用及 Tenant UI 会话隔离）与 Phase N3 核心代码（`LangGraph` `subgraph` + CAS/SSE、`CanvasView` 与 `WorkflowBuilder` 共享无限视口及授权守门）已落地并通过定向单测。
+- **排期原则：** 先打通可本地闭环的高价值业务域与安全核心（Phase N4 → N5 → N6），再结合外部目标环境（Neon / K3s / Linux CI）统一收口供应链与总发布门（Phase N7）。
+
+| WBS 编号 | 阶段 / 任务 | 对应主表 | 优先级 | 前置依赖 | 交付物与验收标准（AC） | 预估工数(人日) | 当前状态 |
+|---|---|---|---|---|---|---|---|
+| **N4** | **业务域真实能力接入与新汇入模块收口** | `5.3.2`、`8.7.15` | **P0/P1** | `dev@f528dc06` | 替换核心页面占位/禁用边界，跑通本地前后端闭环 | 8 | 待开始 |
+| N4.1 | `/inbox`（`@我`/`审计`）、`/analytics`、`/ops` 真实后端接口接入与鉴权收口 | `5.3.2`、`8.7.15` | P0 | N1 代码基线 | 后端提供分页/筛选/审计流与只读/写角色校验；前端移除 mock fallback；单测 + API 集成测试全绿 | 2.5 | 待开始 |
+| N4.2 | LLM Providers（豆包 / WorkBuddy / 自定义模型）服务端安全代理与 `Local Backend Admin` 控制闭环 | `8.7.15`、`8.7.16` | P1 | `42f07a8f`、`be07a10c` | 模型探测/对话经服务端代理不泄露凭据；本地管理后台支持健康检查、日志与启停受控操作；Vitest 全绿 | 2 | 待开始 |
+| N4.3 | `/prototype` 与 `/nema` 真实后端/协同能力接入 | `7.14.2`、`8.7.15` | P1 | N1 代码基线 | `/prototype` 接入授权生成/导出；`/nema` 接入协同 presence 与验收证书后端接口；消除静默占位 | 2 | 待开始 |
+| N4.4 | `/sandbox` 接通 Rust Host Infrastructure Manager（`sandboxd` / Multipass / Docker） | `6.5.2`、`7.12` | P1 | 本地后端运行态 | 真实环境探测、受控启停与 fail-closed 错误回传；禁止前端拼接任意 shell 命令 | 1.5 | 待开始 |
+| **N5** | **Memory Owner 与 Transient Context 鉴权闭环** | `6.7`、`6.8`、`9.12`、`9.13.4` | **P0** | N1 代码基线 | 关闭 `/api/v1/context` 与 `routes::memory` 的隔离缺口，建立 canonical Owner 授权链路 | 9 | 待开始 |
+| N5.1 | Memory Owner 请求级 currentness 校验与生产路由接入 | `6.7.1`、`6.7.2`、`9.12` | P0 | `25fd807f` | 替换进程内 `routes::memory`；接入 `PgMemoryRepository` + `actor/home-tenant` 锚点校验与授权回执；`AC-MM-01..08` 本地单测覆盖 | 3 | 待开始 |
+| N5.2 | `/api/v1/context` 迁移至受保护路由并接入 Context Owner 有界组装 | `6.8.1`、`6.8.2`、`9.13.4` | P0 | `a8565abb` | 脱离无 JWT legacy mirror；强制 actor/tenant scope 隔离与 `ContextBoundsV1` 五层预算预留；跨租户负向用例通过 | 3 | 待开始 |
+| N5.3 | 全局 Memory / Context Manager UI 与 Task Card 实接 | `6.7.7`、`6.8.8`、`8.7.9`、`8.7.12`、`8.7.13` | P1 | N5.1、N5.2 | App Navigation 独立入口（位于 Lane tabs 外）+ Task Card Shared Memory / Context tab 消费真实 Owner 回执；未授权 fail closed | 3 | 待开始 |
+| **N6** | **Agent Harness & Host/Runtime Broker 真实接入** | `7.8`、`8.7.7`–`8.7.11`、`9.14`–`9.15` | **P1/P2** | N5.1、N5.2 | 建立受控 Host Broker pairing 与首批 Provider 真实执行闭环 | 8 | 待开始 |
+| N6.1 | 可信 Star Host Broker pairing、签名能力注册表与一次性 `RuntimeOperationGrantV1` | `7.8.1`、`7.8.8`、`8.7.10` | P1 | N5.2 | 显式配对、generation/nonce 防重放与每次 owner currentness 复验；拒绝无认证 localhost 旁路 | 3 | 待开始 |
+| N6.2 | 首批 Provider 原生 CLI session 接入（Google / Codex / Claude / Hermes / MiniMax） | `7.8.2`、`7.8.7`、`8.7.7` | P1 | N6.1 | Task Card CLI tab 绑定真实 Provider session、预算与 cancel/drain；每个 Provider 独立登记验收 | 3 | 待开始 |
+| N6.3 | Windows Sandbox 本机 capability probe 与独立 Agent GUI / Runtime tab 实接 | `7.8.3`、`7.8.9`、`8.7.8`、`8.7.11` | P2 | N6.1 | WSB 版本/临时态实测与安全默认值；GUI 独立授权且不复用浏览器 Cookie | 2 | 待开始 |
+| **N7** | **供应链安全、目标库 RLS 与生产发布总门收口** | `9.13`、`10.2.2`、`10.3.2`、`10.4`、`11` | **P0** | N4–N5 + 外部目标环境 | 清零 RustSec 漏洞、完成非 superuser RLS 实证与真实 tag 制品发布 | 6 | 待开始（部分受外部环境约束） |
+| N7.1 | 升级 `Cargo.lock` 3 项 RustSec advisory（`cookie`、`curve25519-dalek`、`url`）及 Dependabot 依赖 | `10.2.2`、`10.4.3` | P0 | 无外部依赖 | `cargo audit` 与 `cargo deny check advisories` 全绿；全 workspace `--lib` 测试无回归 | 1 | 待开始 |
+| N7.2 | 隔离目标 PostgreSQL / Neon 非 superuser RLS/grants 与全 credential currentness 实测 | `3.2.3`、`9.13.1`–`9.13.5` | P0 | 目标 DB / Vercel Preview | 111+ 迁移实跑、FORCE RLS 跨 actor/tenant 拒绝证据、全路由 dispatch 核对（`AC-GTA-01..18`、`T-057..075`） | 3 | 受目标环境约束 |
+| N7.3 | Playwright 真实视口回归、Linux `tarpaulin` 覆盖率与 `release.yml` 真实 tag 发布 | `8.5.5`、`9.3`、`9.6`、`10.3.2`、`10.4` | P1 | N7.1、N7.2 | 补齐共享 Canvas/Workflow 视口与多租户 E2E；产出 Linux 覆盖率基线；完成真实 tag 制品与 SBOM 验签（`W0–W9`） | 2 | 受 CI/发布环境约束 |
+
+- **建议立即启动顺序（无外部环境阻塞）：** `N7.1`（1 人日，快速清零 RustSec 漏洞门禁） → `N4.1`（`/inbox`/`/analytics`/`/ops` 真实后端接线） → `N5.1` + `N5.2`（Memory/Context Owner 生产路由与隔离闭环）。
