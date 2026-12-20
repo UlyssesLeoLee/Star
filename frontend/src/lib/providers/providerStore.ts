@@ -7,6 +7,16 @@ import {
   type AccountProviderModel,
   type AccountPublicSession,
 } from "@/app/api/providers/_shared/accountSession";
+import { getSession } from "@/lib/auth";
+
+function buildProviderAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) };
+  const starSession = typeof window !== "undefined" ? getSession() : null;
+  if (starSession?.token) {
+    headers.Authorization = `Bearer ${starSession.token}`;
+  }
+  return headers;
+}
 
 type DoubaoWorkModel = AccountProviderModel;
 type DoubaoWorkPublicSession = AccountPublicSession;
@@ -248,6 +258,8 @@ export interface ProviderStoreState {
   toggleDoubaoModel: (modelId: string) => void;
   importDoubaoModels: (models: Array<{ id: string; name?: string; contextWindow?: number }>) => number;
   setDoubaoAutoRefresh: (enabled: boolean) => void;
+  saveDoubaoApiKey: (opts: { apiKey: string; baseUrl?: string }) => Promise<boolean>;
+  clearDoubaoApiKey: () => Promise<void>;
 
   syncWorkbuddySession: () => Promise<void>;
   refreshWorkbuddyModels: (opts?: { silent?: boolean }) => Promise<void>;
@@ -262,6 +274,8 @@ export interface ProviderStoreState {
   toggleWorkbuddyModel: (modelId: string) => void;
   importWorkbuddyModels: (models: Array<{ id: string; name?: string; contextWindow?: number }>) => number;
   setWorkbuddyAutoRefresh: (enabled: boolean) => void;
+  saveWorkbuddyApiKey: (opts: { apiKey: string; baseUrl?: string }) => Promise<boolean>;
+  clearWorkbuddyApiKey: () => Promise<void>;
 
   addProvider: (input: AddProviderInput) => LlmProviderConfig;
   removeProvider: (providerId: string) => void;
@@ -376,7 +390,10 @@ async function refreshAccountModelsImpl(
     set({ [desc.loadingKey]: true, [desc.errorKey]: null } as Partial<ProviderStoreState>);
   }
   try {
-    const res = await fetch(`${desc.apiBase}/models`, { cache: "no-store" });
+    const res = await fetch(`${desc.apiBase}/models`, {
+      cache: "no-store",
+      headers: buildProviderAuthHeaders(),
+    });
     if (res.status === 401) {
       set({
         [desc.sessionKey]: EMPTY_ACCOUNT_SESSION,
@@ -426,7 +443,10 @@ async function syncAccountSessionImpl(
 ) {
   set({ [desc.loadingKey]: true, [desc.errorKey]: null } as Partial<ProviderStoreState>);
   try {
-    const res = await fetch(`${desc.apiBase}/session`, { cache: "no-store" });
+    const res = await fetch(`${desc.apiBase}/session`, {
+      cache: "no-store",
+      headers: buildProviderAuthHeaders(),
+    });
     if (!res.ok) {
       throw new Error(`获取${desc.label}登录状态失败 (${res.status})`);
     }
@@ -459,7 +479,7 @@ async function loginAccountOAuthImpl(
   try {
     const res = await fetch(`${desc.apiBase}/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: buildProviderAuthHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         mode: "oauth",
         accountName: opts?.accountName,
@@ -509,7 +529,7 @@ async function loginAccountTokenImpl(
   try {
     const res = await fetch(`${desc.apiBase}/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: buildProviderAuthHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         mode: "token",
         accountName: opts.accountName,
@@ -591,6 +611,52 @@ function importAccountModelsImpl(
     [desc.lastSyncedKey]: Date.now(),
   } as Partial<ProviderStoreState>);
   return added > 0 ? added : normalized.length;
+}
+
+async function saveAccountApiKeyImpl(
+  desc: AccountDescriptor,
+  set: SetFn,
+  get: GetFn,
+  opts: { apiKey?: string; clearApiKey?: boolean; baseUrl?: string },
+): Promise<boolean> {
+  set({ [desc.loadingKey]: true, [desc.errorKey]: null } as Partial<ProviderStoreState>);
+  try {
+    const res = await fetch(`${desc.apiBase}/session`, {
+      method: "PATCH",
+      headers: buildProviderAuthHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(opts),
+    });
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({}))) as { message?: string };
+      throw new Error(errBody.message || `更新${desc.label}个人 API Key 失败 (${res.status})`);
+    }
+    const data = (await res.json()) as {
+      session: AccountPublicSession;
+      models: AccountProviderModel[];
+      source?: string;
+      syncedAt?: number;
+    };
+    const state = get();
+    const merged = mergeWithImportedModels(
+      mapAccountModels(data.models),
+      state[desc.importedModelsKey],
+      state[desc.modelsKey],
+    );
+    set({
+      [desc.sessionKey]: data.session,
+      [desc.modelsKey]: merged,
+      [desc.lastSyncedKey]: data.syncedAt ?? Date.now(),
+      [desc.syncSourceKey]: data.source ?? "account_catalog",
+      [desc.loadingKey]: false,
+    } as Partial<ProviderStoreState>);
+    return true;
+  } catch (err) {
+    set({
+      [desc.loadingKey]: false,
+      [desc.errorKey]: err instanceof Error ? err.message : `更新${desc.label}个人 API Key 失败`,
+    } as Partial<ProviderStoreState>);
+    return false;
+  }
 }
 
 async function logoutAccountImpl(desc: AccountDescriptor, set: SetFn) {
@@ -679,6 +745,10 @@ export const useProviderStore = create<ProviderStoreState>()(
       },
       importDoubaoModels: (models) => importAccountModelsImpl(DOUBAO_DESC, set, get, models),
       setDoubaoAutoRefresh: (enabled) => set({ doubaoAutoRefresh: enabled }),
+      saveDoubaoApiKey: (opts) => saveAccountApiKeyImpl(DOUBAO_DESC, set, get, opts),
+      clearDoubaoApiKey: async () => {
+        await saveAccountApiKeyImpl(DOUBAO_DESC, set, get, { clearApiKey: true });
+      },
 
       syncWorkbuddySession: () => syncAccountSessionImpl(WORKBUDDY_DESC, set, get),
       refreshWorkbuddyModels: (opts) => refreshAccountModelsImpl(WORKBUDDY_DESC, set, get, opts),
@@ -694,6 +764,10 @@ export const useProviderStore = create<ProviderStoreState>()(
       },
       importWorkbuddyModels: (models) => importAccountModelsImpl(WORKBUDDY_DESC, set, get, models),
       setWorkbuddyAutoRefresh: (enabled) => set({ workbuddyAutoRefresh: enabled }),
+      saveWorkbuddyApiKey: (opts) => saveAccountApiKeyImpl(WORKBUDDY_DESC, set, get, opts),
+      clearWorkbuddyApiKey: async () => {
+        await saveAccountApiKeyImpl(WORKBUDDY_DESC, set, get, { clearApiKey: true });
+      },
 
       addProvider: (input) => {
         const id = `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;

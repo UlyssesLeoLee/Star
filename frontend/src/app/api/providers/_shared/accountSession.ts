@@ -18,7 +18,11 @@ export interface AccountSessionRecord {
   accountName: string;
   workspaceName: string;
   authMode: AccountAuthMode;
+  /** Bound Star user_id when a Star session is active; enforces strict per-user isolation. */
+  ownerUserId?: string;
   accessToken?: string;
+  /** Per-user encrypted API key (e.g. Volcengine Ark / WorkBuddy personal key), never exposed to client. */
+  apiKey?: string;
   baseUrl: string;
   issuedAt: number;
   expiresAt: number;
@@ -35,6 +39,10 @@ export interface AccountPublicSession {
   issuedAt: number | null;
   expiresAt: number | null;
   hasToken: boolean;
+  hasApiKey?: boolean;
+  apiKeyPreview?: string | null;
+  ownerBound?: boolean;
+  encryptedStorage?: "aes-256-gcm";
 }
 
 export interface AccountProviderSpec {
@@ -210,39 +218,75 @@ function sessionCookieOptions(maxAge: number) {
   };
 }
 
-function signPayload(encoded: string, envPrefix: string): string {
+function deriveEncryptionKey(envPrefix: string): Buffer {
   return crypto
-    .createHmac("sha256", getSigningSecret(envPrefix))
-    .update(encoded)
-    .digest("base64url");
+    .createHash("sha256")
+    .update(`${getSigningSecret(envPrefix)}:aes256gcm:v2`)
+    .digest();
+}
+
+function maskApiKey(raw?: string): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  if (trimmed.length <= 6) return "***";
+  return `${trimmed.slice(0, 3)}***${trimmed.slice(-3)}`;
+}
+
+function extractRequestActorId(req: NextRequest): string | null {
+  const bearer = req.headers
+    .get("authorization")
+    ?.replace(/^Bearer\s+/i, "")
+    .trim();
+  const cookieToken = req.cookies.get("star_session")?.value?.trim();
+  const rawJwt = bearer || cookieToken;
+  if (!rawJwt) return null;
+  const parts = rawJwt.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as {
+      user_id?: string;
+      sub?: string;
+    };
+    const id = (payload.user_id || payload.sub || "").trim();
+    return id.length > 0 ? id : null;
+  } catch {
+    return null;
+  }
 }
 
 export function encodeAccountSessionCookie(
   record: AccountSessionRecord,
   envPrefix = "STAR",
 ): string {
-  const encoded = Buffer.from(JSON.stringify(record), "utf8").toString("base64url");
-  const sig = signPayload(encoded, envPrefix);
-  return `${encoded}.${sig}`;
+  const key = deriveEncryptionKey(envPrefix);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  cipher.setAAD(Buffer.from(envPrefix, "utf8"));
+  const plaintext = Buffer.from(JSON.stringify(record), "utf8");
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `v2.${iv.toString("base64url")}.${tag.toString("base64url")}.${encrypted.toString("base64url")}`;
 }
 
 export function decodeAccountSessionCookie(
   raw: string | undefined | null,
   envPrefix = "STAR",
 ): AccountSessionRecord | null {
-  if (!raw || !raw.includes(".")) return null;
-  const [encoded, sig] = raw.split(".", 2);
-  if (!encoded || !sig) return null;
-  const expected = signPayload(encoded, envPrefix);
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expected);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
-  }
+  if (!raw || !raw.startsWith("v2.")) return null;
+  const parts = raw.split(".");
+  if (parts.length !== 4) return null;
+  const [, ivB64, tagB64, cipherB64] = parts;
+  if (!ivB64 || !tagB64 || !cipherB64) return null;
   try {
-    const parsed = JSON.parse(
-      Buffer.from(encoded, "base64url").toString("utf8"),
-    ) as AccountSessionRecord;
+    const key = deriveEncryptionKey(envPrefix);
+    const iv = Buffer.from(ivB64, "base64url");
+    const tag = Buffer.from(tagB64, "base64url");
+    const ciphertext = Buffer.from(cipherB64, "base64url");
+    const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAAD(Buffer.from(envPrefix, "utf8"));
+    decipher.setAuthTag(tag);
+    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+    const parsed = JSON.parse(plaintext) as AccountSessionRecord;
     if (!parsed || typeof parsed.accountId !== "string" || typeof parsed.expiresAt !== "number") {
       return null;
     }
@@ -260,7 +304,16 @@ export function readAccountSessionFromRequest(
   spec: AccountProviderSpec,
 ): AccountSessionRecord | null {
   const raw = req.cookies.get(spec.sessionCookieName)?.value;
-  return decodeAccountSessionCookie(raw, spec.envPrefix);
+  const record = decodeAccountSessionCookie(raw, spec.envPrefix);
+  if (!record) return null;
+  // Strict per-user isolation: if session is bound to a Star user_id, reject any other user or unauthenticated mismatch
+  if (record.ownerUserId) {
+    const actorId = extractRequestActorId(req);
+    if (!actorId || !safeEqualString(record.ownerUserId, actorId)) {
+      return null;
+    }
+  }
+  return record;
 }
 
 export function toPublicAccountSession(
@@ -277,6 +330,10 @@ export function toPublicAccountSession(
       issuedAt: null,
       expiresAt: null,
       hasToken: false,
+      hasApiKey: false,
+      apiKeyPreview: null,
+      ownerBound: false,
+      encryptedStorage: "aes-256-gcm",
     };
   }
   return {
@@ -289,6 +346,10 @@ export function toPublicAccountSession(
     issuedAt: record.issuedAt,
     expiresAt: record.expiresAt,
     hasToken: Boolean(record.accessToken && record.accessToken.trim().length > 0),
+    hasApiKey: Boolean(record.apiKey && record.apiKey.trim().length > 0),
+    apiKeyPreview: maskApiKey(record.apiKey),
+    ownerBound: Boolean(record.ownerUserId),
+    encryptedStorage: "aes-256-gcm",
   };
 }
 
@@ -337,12 +398,15 @@ export async function handleAccountLoginPost(
     }
 
     const now = Date.now();
+    const ownerUserId = extractRequestActorId(req) ?? undefined;
     const record: AccountSessionRecord = {
       accountId: `${spec.idPrefix}${crypto.createHash("sha256").update(accountName).digest("hex").slice(0, 12)}`,
       accountName,
       workspaceName,
       authMode: "token",
+      ownerUserId,
       accessToken,
+      apiKey: accessToken,
       baseUrl: urlCheck.url.toString().replace(/\/+$/, ""),
       issuedAt: now,
       expiresAt: now + SESSION_TTL_MS,
@@ -522,13 +586,17 @@ export async function handleAccountCallbackGet(
         }
       }
       const ttlMs = (tokenData.expires_in ?? 7 * 24 * 3600) * 1000;
+      const ownerUserId = extractRequestActorId(req) ?? undefined;
+      const existing = readAccountSessionFromRequest(req, spec);
       record = {
         accountId: resolvedAccountId || `${spec.idPrefix}${crypto.randomBytes(6).toString("hex")}`,
         accountName: resolvedAccountName || `${spec.displayName}账号`,
         workspaceName: tokenData.workspace_name || spec.defaultWorkspace,
         authMode: "oauth",
+        ownerUserId,
         accessToken: tokenData.access_token,
-        baseUrl: process.env[`${spec.envPrefix}_BASE_URL`]?.trim() || spec.defaultBaseUrl,
+        apiKey: existing?.apiKey,
+        baseUrl: existing?.baseUrl || process.env[`${spec.envPrefix}_BASE_URL`]?.trim() || spec.defaultBaseUrl,
         issuedAt: now,
         expiresAt: now + ttlMs,
       };
@@ -550,11 +618,13 @@ export async function handleAccountCallbackGet(
     }
     const accountName = searchParams.get("account")?.trim() || `${spec.displayName}账号`;
     const workspaceName = searchParams.get("workspace")?.trim() || spec.defaultWorkspace;
+    const ownerUserId = extractRequestActorId(req) ?? undefined;
     record = {
       accountId: `${spec.idPrefix}${crypto.createHash("sha256").update(accountName).digest("hex").slice(0, 12)}`,
       accountName,
       workspaceName,
       authMode: "local_oauth",
+      ownerUserId,
       baseUrl: spec.defaultBaseUrl,
       issuedAt: now,
       expiresAt: now + SESSION_TTL_MS,
@@ -592,6 +662,90 @@ export function handleAccountSessionDelete(spec: AccountProviderSpec): NextRespo
   return res;
 }
 
+interface ApiKeyPatchBody {
+  apiKey?: string;
+  clearApiKey?: boolean;
+  baseUrl?: string;
+}
+
+/**
+ * Per-user encrypted API Key update (stored exclusively inside the user's AES-256-GCM HttpOnly cookie).
+ * Strictly isolated to the signed-in owner; never shared across users or persisted in global env/localStorage.
+ */
+export async function handleAccountApiKeyPatch(
+  req: NextRequest,
+  spec: AccountProviderSpec,
+): Promise<NextResponse> {
+  const record = readAccountSessionFromRequest(req, spec);
+  if (!record) {
+    return NextResponse.json(
+      { error: "UNAUTHORIZED", message: `请先登录${spec.displayName}账号后再配置个人 API Key` },
+      { status: 401 },
+    );
+  }
+
+  let body: ApiKeyPatchBody = {};
+  try {
+    body = (await req.json()) as ApiKeyPatchBody;
+  } catch {
+    return NextResponse.json(
+      { error: "INVALID_BODY", message: "请求体必须为合法 JSON" },
+      { status: 400 },
+    );
+  }
+
+  let nextBaseUrl = record.baseUrl;
+  if (typeof body.baseUrl === "string" && body.baseUrl.trim().length > 0) {
+    const urlCheck = validateOutboundHttpsUrl(body.baseUrl.trim());
+    if (!urlCheck.ok) {
+      return NextResponse.json(
+        { error: urlCheck.error, message: urlCheck.message },
+        { status: 400 },
+      );
+    }
+    nextBaseUrl = urlCheck.url.toString().replace(/\/+$/, "");
+  }
+
+  let nextApiKey = record.apiKey;
+  if (body.clearApiKey === true) {
+    nextApiKey = undefined;
+  } else if (typeof body.apiKey === "string") {
+    const trimmed = body.apiKey.trim();
+    if (!trimmed) {
+      return NextResponse.json(
+        { error: "MISSING_API_KEY", message: "请输入有效的个人 API Key" },
+        { status: 400 },
+      );
+    }
+    nextApiKey = trimmed;
+  }
+
+  const actorId = extractRequestActorId(req);
+  const now = Date.now();
+  const updated: AccountSessionRecord = {
+    ...record,
+    ownerUserId: record.ownerUserId ?? actorId ?? undefined,
+    apiKey: nextApiKey,
+    baseUrl: nextBaseUrl,
+  };
+
+  const { models, source } = await discoverUpstreamModels(updated, spec);
+  const res = NextResponse.json({
+    session: { ...toPublicAccountSession(updated), region: spec.region },
+    models,
+    source,
+    syncedAt: now,
+    catalogHash: computeCatalogHash(models),
+  });
+  const remainingSec = Math.max(60, Math.floor((updated.expiresAt - now) / 1000));
+  res.cookies.set(
+    spec.sessionCookieName,
+    encodeAccountSessionCookie(updated, spec.envPrefix),
+    sessionCookieOptions(remainingSec),
+  );
+  return res;
+}
+
 function computeCatalogHash(models: AccountProviderModel[]): string {
   const ids = models.map((m) => m.id).sort().join("|");
   return crypto.createHash("sha256").update(ids).digest("hex").slice(0, 12);
@@ -614,8 +768,8 @@ async function discoverUpstreamModels(
   spec: AccountProviderSpec,
 ): Promise<{ models: AccountProviderModel[]; source: "remote" | "account_catalog" }> {
   const envModelsUrl = process.env[`${spec.envPrefix}_MODELS_URL`]?.trim();
-  const envApiKey = process.env[`${spec.envPrefix}_API_KEY`]?.trim();
-  const authToken = envApiKey || record.accessToken;
+  // Strict per-user isolation: ONLY use the signed-in user's own encrypted apiKey or OAuth accessToken
+  const authToken = record.apiKey?.trim() || record.accessToken?.trim();
   const candidateUrl =
     envModelsUrl ||
     (authToken && record.baseUrl ? `${record.baseUrl.replace(/\/+$/, "")}/models` : "");

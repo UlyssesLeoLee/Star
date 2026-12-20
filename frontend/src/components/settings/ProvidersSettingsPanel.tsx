@@ -67,6 +67,8 @@ interface AccountProviderCardProps {
   onLogout: () => Promise<void>;
   onToggleModel: (modelId: string) => void;
   onSelectChatModel: (modelId: string) => void;
+  onSaveApiKey?: (opts: { apiKey: string; baseUrl?: string }) => Promise<boolean>;
+  onClearApiKey?: () => Promise<void>;
 }
 
 function AccountProviderCard({
@@ -90,14 +92,37 @@ function AccountProviderCard({
   onLogout,
   onToggleModel,
   onSelectChatModel,
+  onSaveApiKey,
+  onClearApiKey,
 }: AccountProviderCardProps) {
   const [showTokenLogin, setShowTokenLogin] = useState(false);
+  const [personalApiKey, setPersonalApiKey] = useState("");
+  const [personalBaseUrl, setPersonalBaseUrl] = useState(session.baseUrl || defaultBaseUrl);
+  const [apiKeySavedMsg, setApiKeySavedMsg] = useState<string | null>(null);
   const [form, setForm] = useState({
     accountName: "",
     workspaceName: "",
     accessToken: "",
     baseUrl: defaultBaseUrl,
   });
+
+  useEffect(() => {
+    setPersonalBaseUrl(session.baseUrl || defaultBaseUrl);
+  }, [session.baseUrl, defaultBaseUrl]);
+
+  const handleSavePersonalApiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveApiKey || !personalApiKey.trim()) return;
+    setApiKeySavedMsg(null);
+    const ok = await onSaveApiKey({
+      apiKey: personalApiKey.trim(),
+      baseUrl: personalBaseUrl.trim() || defaultBaseUrl,
+    });
+    if (ok) {
+      setPersonalApiKey("");
+      setApiKeySavedMsg("已使用 AES-256-GCM 加密保存（仅当前用户可见可用），并已刷新模型列表。");
+    }
+  };
 
   const handleTokenLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -279,7 +304,78 @@ function AccountProviderCard({
       )}
 
       {session.connected && (
-        <div data-testid={`${testIdPrefix}-models-list`} className="pt-1 space-y-2">
+        <div data-testid={`${testIdPrefix}-models-list`} className="pt-1 space-y-3">
+          {onSaveApiKey && (
+            <form
+              onSubmit={(e) => void handleSavePersonalApiKey(e)}
+              data-testid={`${testIdPrefix}-personal-apikey-form`}
+              className="rounded-lg border border-line bg-bg-soft/50 p-3 space-y-2"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                  <KeyRound size={12} className="text-accent" />
+                  <span>个人 API Key（AES-256-GCM 加密隔离存储）</span>
+                </div>
+                <span
+                  data-testid={`${testIdPrefix}-apikey-status`}
+                  className="text-[10px] font-mono text-ink-mute"
+                >
+                  {session.hasApiKey
+                    ? `已加密保存 (${session.apiKeyPreview ?? "***"}) · 仅当前账号可用`
+                    : "未配置个人 API Key"}
+                </span>
+              </div>
+              <p className="text-[10px] text-ink-dim">
+                此密钥使用服务端 AES-256-GCM 加密存入当前用户的 HttpOnly 会话并绑定账号 ID，绝不写入 localStorage，其他用户无法查看或使用。
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                <input
+                  type="password"
+                  value={personalApiKey}
+                  onChange={(e) => setPersonalApiKey(e.target.value)}
+                  placeholder={tokenPlaceholder}
+                  aria-label={`${title} 个人 API Key`}
+                  data-testid={`${testIdPrefix}-personal-apikey-input`}
+                  className="w-full rounded-lg border border-line bg-bg px-2.5 py-1.5 text-xs font-mono text-ink focus:border-accent focus:outline-none"
+                />
+                <input
+                  type="url"
+                  value={personalBaseUrl}
+                  onChange={(e) => setPersonalBaseUrl(e.target.value)}
+                  placeholder={defaultBaseUrl}
+                  aria-label={`${title} 接口地址`}
+                  className="w-full rounded-lg border border-line bg-bg px-2.5 py-1.5 text-xs font-mono text-ink-dim focus:border-accent focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[10px] text-ok">{apiKeySavedMsg ?? ""}</span>
+                <div className="flex items-center gap-2">
+                  {session.hasApiKey && onClearApiKey && (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      data-testid={`${testIdPrefix}-clear-apikey-btn`}
+                      onClick={() => {
+                        setApiKeySavedMsg(null);
+                        void onClearApiKey();
+                      }}
+                      className="rounded-lg border border-err/40 bg-err/10 px-2.5 py-1 text-[11px] text-err hover:bg-err/15 disabled:opacity-50"
+                    >
+                      清除个人 Key
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={loading || !personalApiKey.trim()}
+                    data-testid={`${testIdPrefix}-save-apikey-btn`}
+                    className="rounded-lg bg-accent px-3 py-1 text-[11px] font-semibold text-white hover:bg-accent-soft disabled:opacity-50"
+                  >
+                    加密保存并刷新模型
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
           <div className="text-[11px] font-semibold text-ink-dim">{modelsListTitle}</div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             {models.map((m) => (
@@ -344,6 +440,8 @@ export function ProvidersSettingsPanel() {
   const loginDoubaoToken = useProviderStore((s) => s.loginDoubaoToken);
   const logoutDoubaoWork = useProviderStore((s) => s.logoutDoubaoWork);
   const toggleDoubaoModel = useProviderStore((s) => s.toggleDoubaoModel);
+  const saveDoubaoApiKey = useProviderStore((s) => s.saveDoubaoApiKey);
+  const clearDoubaoApiKey = useProviderStore((s) => s.clearDoubaoApiKey);
 
   const syncWorkbuddySession = useProviderStore((s) => s.syncWorkbuddySession);
   const refreshWorkbuddyModels = useProviderStore((s) => s.refreshWorkbuddyModels);
@@ -351,6 +449,8 @@ export function ProvidersSettingsPanel() {
   const loginWorkbuddyToken = useProviderStore((s) => s.loginWorkbuddyToken);
   const logoutWorkbuddy = useProviderStore((s) => s.logoutWorkbuddy);
   const toggleWorkbuddyModel = useProviderStore((s) => s.toggleWorkbuddyModel);
+  const saveWorkbuddyApiKey = useProviderStore((s) => s.saveWorkbuddyApiKey);
+  const clearWorkbuddyApiKey = useProviderStore((s) => s.clearWorkbuddyApiKey);
 
   const addProvider = useProviderStore((s) => s.addProvider);
   const removeProvider = useProviderStore((s) => s.removeProvider);
@@ -536,19 +636,21 @@ export function ProvidersSettingsPanel() {
         onLogout={logoutDoubaoWork}
         onToggleModel={toggleDoubaoModel}
         onSelectChatModel={(model) => setChatAgentSettings({ model })}
+        onSaveApiKey={saveDoubaoApiKey}
+        onClearApiKey={clearDoubaoApiKey}
       />
 
       {/* 2. WorkBuddy 登录卡片 */}
       <AccountProviderCard
         testIdPrefix="workbuddy"
-        title="WorkBuddy"
-        disconnectedDesc="登录 WorkBuddy 账号后，自动同步并启用账号内的 WorkBuddy Pro / Coder / Fast 等模型。"
+        title="WorkBuddy（中国版）"
+        disconnectedDesc="登录 WorkBuddy（中国版）账号后，自动同步并启用账号内的 WorkBuddy Pro / Coder / Fast 等模型。"
         accountPlaceholder="例如：研发团队 WorkBuddy 账号"
         workspacePlaceholder="WorkBuddy 工作空间"
-        tokenPlaceholder="输入 WorkBuddy Access Token"
+        tokenPlaceholder="输入 WorkBuddy 个人 API Key / Token"
         defaultBaseUrl={WORKBUDDY_DEFAULT_BASE_URL}
         modelsListTitle="已同步的 WorkBuddy 账号模型（登录后自动可用）"
-        loginLabel="登录 WorkBuddy"
+        loginLabel="登录 WorkBuddy（中国版）"
         session={workbuddySession}
         models={workbuddyModels}
         loading={workbuddyLoading}
@@ -560,6 +662,8 @@ export function ProvidersSettingsPanel() {
         onLogout={logoutWorkbuddy}
         onToggleModel={toggleWorkbuddyModel}
         onSelectChatModel={(model) => setChatAgentSettings({ model })}
+        onSaveApiKey={saveWorkbuddyApiKey}
+        onClearApiKey={clearWorkbuddyApiKey}
       />
 
       {/* 3. 其他大模型供应商与自定义模型 */}
