@@ -41,6 +41,7 @@ import { Chart15PriorityDist } from "@/components/charts/Chart15PriorityDist";
 // import { GanttView } from "@/components/gantt/GanttView"; // per 2026-11-22: 迁往 /kanban
 import { Suspense } from "react";
 import { CelCard3D } from "@/components/effects/CelCard3D";
+import { HarnessMetricsPanel } from "@/components/agent/HarnessMetricsPanel";
 
 // per 2026-11-22 用户发令: 甘特图/燃尽图等任务管理内容全部迁往 /kanban 标签页,
 //   分析页只保留 BI/统计类图表 (任务相关内容集中在任务看板)。
@@ -502,6 +503,8 @@ function AnalyticsPageInner() {
         {activeTab === "概览" && (
           <div className="space-y-4">
             <ServerBiSection scope={biScope} />
+
+            <HarnessMetricsPanel />
 
             <div
               data-testid="analytics-local-estimate-strip"
