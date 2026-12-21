@@ -22,7 +22,7 @@ MERGE (page)-[:CALLS]->(useEffect)
 // =====================================================================
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import {
   Plus,
@@ -39,10 +39,16 @@ import {
   ShieldAlert,
   LogIn,
   RefreshCw,
+  Cloud,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { useStore } from "@/lib/store";
 import { useWorktreeGroupApi } from "@/lib/group/groupProjection";
+import {
+  getHostBrokerState,
+  HostBrokerClientError,
+  type PairedHostIdentity,
+} from "@/lib/agent/hostBrokerClient";
 
 const SANDBOX_TABS = ["概览", "Worktree", "终端", "Docker", "观测"] as const;
 type SandboxTab = (typeof SANDBOX_TABS)[number];
@@ -284,6 +290,47 @@ export default function SandboxPage() {
     argoCli?: string[];
     observationLevels?: string[];
   } | null>(null);
+  const [localRuntimeStatus, setLocalRuntimeStatus] = useState<
+    "checking" | "connected" | "cloud-preview"
+  >("checking");
+  const [hostBroker, setHostBroker] = useState<{
+    loading: boolean;
+    hosts: PairedHostIdentity[];
+    authRequired: boolean;
+    error: boolean;
+  }>({ loading: true, hosts: [], authRequired: false, error: false });
+
+  const refreshHostBroker = useCallback(async (signal?: AbortSignal) => {
+    setHostBroker((prev) => ({ ...prev, loading: true, error: false }));
+    try {
+      const state = await getHostBrokerState({ signal });
+      if (signal?.aborted) return;
+      setHostBroker({
+        loading: false,
+        hosts: state.hosts,
+        authRequired: false,
+        error: false,
+      });
+    } catch (err) {
+      if (signal?.aborted) return;
+      if (err instanceof HostBrokerClientError && err.status === 401) {
+        setHostBroker({
+          loading: false,
+          hosts: [],
+          authRequired: true,
+          error: false,
+        });
+        return;
+      }
+      setHostBroker({
+        loading: false,
+        hosts: [],
+        authRequired: false,
+        error: true,
+      });
+    }
+  }, []);
+
   useEffect(() => {
     let alive = true;
     Promise.allSettled([
@@ -294,18 +341,29 @@ export default function SandboxPage() {
         if (!alive) return;
         const argoData = argo.status === "fulfilled" ? argo.value : null;
         const stData = st.status === "fulfilled" ? st.value : null;
+        const hasLocal = Boolean(argoData || stData);
+        setLocalRuntimeStatus(hasLocal ? "connected" : "cloud-preview");
         setBackendInfo({
           argoCli: argoData?.data?.supported_cli,
           observationLevels: stData?.data?.observation_levels,
         });
       })
       .catch(() => {
-        /* 后端不可达: 保留预览与未接入标注 */
+        if (!alive) return;
+        setLocalRuntimeStatus("cloud-preview");
       });
     return () => {
       alive = false;
     };
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void refreshHostBroker(controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [refreshHostBroker]);
 
   const [selectedName, setSelectedName] = useState<string>("star-k3s-1");
   const cur = ALL_RESOURCES.find((r) => r.name === selectedName) ?? ALL_RESOURCES[3];
@@ -567,6 +625,94 @@ export default function SandboxPage() {
 
       {/* ============ 主区 ============ */}
       <main className="flex-1 min-w-0 overflow-y-auto p-4 space-y-4">
+        <section
+          data-testid="sandbox-host-broker-status"
+          className="rounded-xl border border-line bg-bg-card px-4 py-3 shadow-soft flex flex-wrap items-center gap-3 text-xs"
+        >
+          <div className="size-8 rounded-lg bg-warn/10 text-warn grid place-items-center shrink-0">
+            <Cloud size={15} />
+          </div>
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-ink">
+                {localRuntimeStatus === "connected"
+                  ? "本地沙盒宿主已连接"
+                  : localRuntimeStatus === "checking"
+                    ? "正在检测沙盒运行环境"
+                    : "云端预览模式"}
+              </span>
+              <span
+                className={clsx(
+                  "rounded border px-1.5 py-0.5 text-[10px] font-medium",
+                  localRuntimeStatus === "connected"
+                    ? "border-ok/40 bg-ok/10 text-ok"
+                    : "border-warn/40 bg-warn/10 text-warn",
+                )}
+              >
+                {localRuntimeStatus === "connected" ? "实时宿主" : "只读预览"}
+              </span>
+              {(() => {
+                const activeHosts = hostBroker.hosts.filter((h) => !h.revoked);
+                if (hostBroker.loading) {
+                  return (
+                    <span className="text-[11px] text-ink-mute">
+                      Host Broker：正在读取配对状态…
+                    </span>
+                  );
+                }
+                if (hostBroker.authRequired) {
+                  return (
+                    <span className="text-[11px] text-ink-dim">
+                      Host Broker：登录后可查看或管理已配对宿主机
+                    </span>
+                  );
+                }
+                if (hostBroker.error) {
+                  return (
+                    <span className="text-[11px] text-ink-dim">
+                      Host Broker：暂无法获取配对状态
+                    </span>
+                  );
+                }
+                if (activeHosts.length > 0) {
+                  return (
+                    <span className="rounded border border-ok/40 bg-ok/10 px-1.5 py-0.5 text-[10px] font-medium text-ok">
+                      Host Broker · 已配对 {activeHosts.length} 台宿主机
+                    </span>
+                  );
+                }
+                return (
+                  <span className="rounded border border-line bg-bg-soft px-1.5 py-0.5 text-[10px] text-ink-dim">
+                    Host Broker · 尚未配对宿主机
+                  </span>
+                );
+              })()}
+            </div>
+            <p className="text-[11px] text-ink-dim leading-relaxed">
+              {(() => {
+                const activeHosts = hostBroker.hosts.filter((h) => !h.revoked);
+                if (hostBroker.authRequired) {
+                  return "当前处于云端预览环境，下方资源列表与终端/容器面板仅用于界面预览；登录账户后可查看已配对宿主机并下发受控操作授权。";
+                }
+                if (activeHosts.length > 0) {
+                  return `已配对宿主机：${activeHosts.map((h) => h.label).join("、")}。可通过受控授权与本地工作站安全协同。`;
+                }
+                return "当前处于云端预览环境，暂未连接本地沙盒服务，下方资源列表与终端/容器视图为只读示例；在本地工作站运行 Host Broker 并完成配对后，即可在此安全下发受控沙盒操作。";
+              })()}
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="sandbox-host-broker-refresh"
+            onClick={() => void refreshHostBroker()}
+            disabled={hostBroker.loading}
+            className="inline-flex items-center gap-1 rounded-lg border border-line bg-bg px-2.5 py-1.5 text-xs text-ink-dim hover:border-accent/60 hover:text-ink disabled:opacity-50"
+          >
+            <RefreshCw size={12} className={hostBroker.loading ? "animate-spin" : ""} />
+            刷新状态
+          </button>
+        </section>
+
         <section data-testid="sandbox-detail" className="bg-bg-card rounded-xl border border-line shadow-soft overflow-hidden">
           <header className="px-4 py-3 border-b border-line flex flex-wrap items-center gap-3">
             <div className="size-9 rounded-lg bg-accent/15 grid place-items-center text-accent">
