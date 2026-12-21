@@ -85,6 +85,8 @@ domain-cli = { path = "../domain-cli" }
 # domain-project 已在 Phase B.2.5 中定义 (line 57)
 # Local Runtime 端点 (2026-11-16, routes/runtime.rs, 内存态 facade; 消除 domain-local-runtime 孤儿状态)
 domain-local-runtime = { path = "../domain-local-runtime" }
+# Agent Runtime ECS 接线 (routes/runtime.rs, RuntimeModeManager / World / RuntimeMetrics; 消除 star-agent-runtime 孤儿状态)
+star-agent-runtime = { path = "../star-agent-runtime" }
 # Phase I Batch 2 (per `STAR-API-REST-BACKEND-TAKEOVER-WBS-001.md` §1.1 表 #9-18)
 # 10 路由接线: code 4 + context 1 + merge_requests 1 + reviews 1 + validations 1 + submissions 1 + pipelines 1
 domain-search = { path = "../domain-search" }
