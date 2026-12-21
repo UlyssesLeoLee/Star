@@ -497,7 +497,7 @@
 
 | WBS 编号 | 阶段 / 任务 | 对应 Lane | 优先级 | 交付物与验收标准（AC） | 预估工数(人日) | 当前状态 |
 |---|---|---|---|---|---|---|
-| **N12** | **UAT 异常闭环、UI/UX 精修与 E2E 稳定性收口** | 3 条并行 Worktree | **P0/P1/P2** | 清零 UAT 实测留存的界面遮挡、对比度、401/403/404 降级与 E2E 超时问题 | 2.0 | 进行中 |
-| N12.1 | P0 核心接线与运行时降级收口（`RightChatRail` 双层压缩 & 移动端首尾避让、`admin/status` 按需探测、`/agents` 云端降级与徽标换行） | `lane/n12-p0-wiring` | P0 | `RightChatRail` 接入 `compactContextTwoTier` 且移动端浮层避让底栏；非管理员不再轮询 `admin/status` 403；`/agents` 展示优雅降级且徽标不裁切 | 0.75 | 进行中 |
-| N12.2 | P1 UI 遮挡、按钮对比度与用户向文案精修（`AppMatrixDrawer` 快捷入口避让、`ProvidersSettingsPanel` 亮黄按钮深色高对比度、`/inbox` & `/analytics` 去除开发者术语） | `lane/n12-p1-ui-polish` | P1 | 悬浮「应用快捷导航」不再遮挡左上角标题；`/settings?tab=providers` 按钮对比度达标且不折行；空态文案无 `localStorage`/env 等开发术语 | 0.75 | 进行中 |
-| N12.3 | P2 Playwright E2E 外链去阻塞加固（`domcontentloaded` 替代 `load` + `/settings?tab=providers` 对比度/不折行断言） | `lane/n12-p2-e2e-stability` | P2 | `geometric-invariants-e2e.spec.ts`、`harness-security-e2e.spec.ts`、`uat-business-acceptance.spec.ts` 不再受外部 Google GSI CDN 波动超时，全量稳定通过 | 0.5 | 进行中 |
+| **N12** | **UAT 异常闭环、UI/UX 精修与 E2E 稳定性收口** | 3 条并行 Worktree | **P0/P1/P2** | 清零 UAT 实测留存的界面遮挡、对比度、401/403/404 降级与 E2E 超时问题 | 2.0 | 已完成（`dev@779bafb8`） |
+| N12.1 | P0 核心接线与运行时降级收口（`RightChatRail` 双层压缩 & 移动端首尾避让、`admin/status` 按需探测、`/agents` 云端降级与徽标换行） | `lane/n12-p0-wiring` | P0 | `RightChatRail` 接入 `compactContextTwoTier` 且移动端浮层避让底栏；非管理员不再轮询 `admin/status` 403；`/agents` 展示优雅降级且徽标不裁切 | 0.75 | 已完成（`8a7797d9`） |
+| N12.2 | P1 UI 遮挡、按钮对比度与用户向文案精修（`AppMatrixDrawer` 快捷入口避让、`ProvidersSettingsPanel` 亮黄按钮深色高对比度、`/inbox` & `/analytics` 去除开发者术语） | `lane/n12-p1-ui-polish` | P1 | 悬浮「应用快捷导航」不再遮挡左上角标题；`/settings?tab=providers` 按钮对比度达标且不折行；空态文案无 `localStorage`/env 等开发术语 | 0.75 | 已完成（`9a3831f4`） |
+| N12.3 | P2 Playwright E2E 外链去阻塞加固（`domcontentloaded` 替代 `load` + `/settings?tab=providers` 对比度/不折行断言） | `lane/n12-p2-e2e-stability` | P2 | `geometric-invariants-e2e.spec.ts`、`harness-security-e2e.spec.ts`、`uat-business-acceptance.spec.ts` 不再受外部 Google GSI CDN 波动超时，全量稳定通过 | 0.5 | 已完成（`779bafb8`） |
