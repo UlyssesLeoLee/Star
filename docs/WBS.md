@@ -525,3 +525,15 @@
 | N14.1 | 修复 `star-agent-runtime` `scheduler::tests` 5 项既有配置冲突，实现 crate 100% 全绿 | `lane/n14-runtime-scheduler-fix` | P0 | `cargo test -p star-agent-runtime --lib` 16/16 全部通过（0 失败） | 0.5 | 已完成（`861c8ad0`） |
 | N14.2 | `liveChatClient.ts` + `SideChatPanel.tsx` 真 SSE 流式增量推理与单测 | `lane/n14-live-sse-streaming` | P0 | 新增 `streamLiveAgentChat`（解析 `text/event-stream` + JSON 回退），聊天栏实时增量更新回复内容；单测全绿 | 1.0 | 已完成（`28443491`） |
 | N14.3 | `coreEdgeClients.ts` 鉴权客户端及 `/ops`、`/memory` 真实边缘 API 状态接线 | `lane/n14-core-pages-wiring` | P1 | 覆盖 `/api/inbox`、`/api/analytics`、`/api/ops`、`/api/memory`、`/api/context` 的类型化客户端与单测，并接入 `/ops` 与 `/memory` 页面 | 1.0 | 已完成（`b8177d4e`） |
+
+### 2026-12-20 Phase N15 WBS 规划（跨端审批路由闭环、边缘持久化适配器与云端 404 清零）
+
+- **触发来源：** 解决剩余可代码收口缺口：本地会话访问云端审批 `401`（`UAT-ANO-01`）、边缘 Serverless 路由内存易失、以及 `/agents` 纯云端模式初始 `404` 探针噪音（`UAT-ANO-02`）。
+- **并行拆解（3 条零文件冲突独立 Worktree Lane，完成后逐一 Rebase & Merge 回 `dev`）：**
+
+| WBS 编号 | 阶段 / 任务 | 对应 Lane | 优先级 | 交付物与验收标准（AC） | 预估工数(人日) | 当前状态 |
+|---|---|---|---|---|---|---|
+| **N15** | **跨端审批路由闭环、边缘持久化适配器与云端 404 清零** | 3 条并行 Worktree | **P0/P1** | 打通本地 Rust 审批代理、边缘路由可插拔持久层，并清零 `/agents` 云端 `404` 探针 | 2.5 | 进行中 |
+| N15.1 | Rust `star-api-rest` 补齐 `/api/v1/runtime/approvals` + `RightChatRail` 本地/云端自动路由 | `lane/n15-local-approvals-proxy` | P0 | 本地后端接入 `ApprovalCheckpointStore` 与租户校验；`RightChatRail` 按 `BackendTarget` 自动切流，消除本地模式 `401` | 1.0 | 进行中 |
+| N15.2 | `edgeStateStore.ts` 持久层适配器（Upstash REST / 本地 JSON / 内存）接入审批与记忆边缘 API | `lane/n15-edge-durable-store` | P0 | 支持环境变量自动切流至 Vercel KV/Upstash REST 或本地持久化文件；单测覆盖跨重启读写与 mock REST 往返 | 1.0 | 进行中 |
+| N15.3 | `/agents` 纯云端模式清零初始 `404` 探针噪音 + 清理 `domain-kms` 编译警告 | `lane/n15-agents-cloud-probe-fix` | P1 | `/agents` 在云端未挂载本地后端时不发起注定 `404` 的初始请求（支持显式刷新/本地模式探测）；`domain-kms` 0 unused import warning | 0.5 | 进行中 |
