@@ -17,13 +17,15 @@ MERGE (self)-[:IMPORTS]->(panel)
 //   状态持久化 localStorage
 // =====================================================================
 
-import { useEffect, useState } from "react";
-import { MessageSquare, PanelRightClose, PanelRightOpen, Braces, MessagesSquare, RefreshCw, ListTodo, Share2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { MessageSquare, PanelRightClose, PanelRightOpen, Braces, MessagesSquare, RefreshCw, ListTodo, Share2, ShieldCheck } from "lucide-react";
 import { clsx } from "clsx";
 import { SideChatPanel } from "./SideChatPanel";
 import { useChatStore, CHAT_MODELS, type ChatEffort } from "@/lib/chat/chatStore";
 import { MODEL_SOURCE_LABELS, useAvailableModels } from "@/lib/providers/useAvailableModels";
 import { ContextPanel, estimateTokens } from "@/components/agent/ContextPanel";
+import { ApprovalCard } from "@/components/agent/ApprovalCard";
+import type { ApprovalTicket, ShadowCheckpoint } from "@/lib/agent/approvalCheckpoint";
 import { DmCenterPanel } from "@/components/chat/DmCenterPanel";
 import { useTranslation } from "@/lib/i18n";
 
@@ -48,6 +50,133 @@ export function RightChatRail() {
   const [newFactText, setNewFactText] = useState("");
   const [lastCompactSummary, setLastCompactSummary] = useState<string | null>(null);
   const [reconnectNotice, setReconnectNotice] = useState<string | null>(null);
+  const [approvalTickets, setApprovalTickets] = useState<ApprovalTicket[]>([]);
+  const [shadowCheckpoints, setShadowCheckpoints] = useState<ShadowCheckpoint[]>([]);
+  const [approvalLoading, setApprovalLoading] = useState(false);
+  const [approvalNotice, setApprovalNotice] = useState<string | null>(null);
+
+  const fetchApprovals = useCallback(async () => {
+    setApprovalLoading(true);
+    setApprovalNotice(null);
+    try {
+      const res = await fetch("/api/agent/approvals", { credentials: "include" });
+      if (res.status === 401) {
+        setApprovalTickets([]);
+        setShadowCheckpoints([]);
+        setApprovalNotice("请先登录后查看待审批项与 Shadow 快照");
+        return;
+      }
+      if (!res.ok) {
+        setApprovalNotice(`加载审批列表失败 (${res.status})`);
+        return;
+      }
+      const data = (await res.json()) as {
+        tickets?: ApprovalTicket[];
+        checkpoints?: ShadowCheckpoint[];
+      };
+      setApprovalTickets(Array.isArray(data.tickets) ? data.tickets : []);
+      setShadowCheckpoints(Array.isArray(data.checkpoints) ? data.checkpoints : []);
+    } catch {
+      setApprovalNotice("无法连接审批服务");
+    } finally {
+      setApprovalLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (todoHubOpen) {
+      void fetchApprovals();
+    }
+  }, [todoHubOpen, fetchApprovals]);
+
+  const handleApproveTicket = useCallback(async (approvedTicket: ApprovalTicket) => {
+    setApprovalNotice(null);
+    try {
+      const res = await fetch("/api/agent/approvals", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "approve", ticketId: approvedTicket.ticketId }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ticket?: ApprovalTicket;
+        oneTimeToken?: string;
+        message?: string;
+      };
+      if (!res.ok || !data.ticket) {
+        setApprovalNotice(data.message ?? `审批失败 (${res.status})`);
+        return;
+      }
+      const nextTicket: ApprovalTicket = {
+        ...data.ticket,
+        oneTimeToken: data.oneTimeToken ?? null,
+      };
+      setApprovalTickets((prev) =>
+        prev.map((item) => (item.ticketId === nextTicket.ticketId ? nextTicket : item)),
+      );
+      setApprovalNotice("已批准并签发一次性令牌");
+    } catch {
+      setApprovalNotice("批准请求失败");
+    }
+  }, []);
+
+  const handleRejectTicket = useCallback(async (rejectedTicket: ApprovalTicket) => {
+    setApprovalNotice(null);
+    try {
+      const res = await fetch("/api/agent/approvals", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reject", ticketId: rejectedTicket.ticketId }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ticket?: ApprovalTicket;
+        message?: string;
+      };
+      if (!res.ok || !data.ticket) {
+        setApprovalNotice(data.message ?? `拒绝失败 (${res.status})`);
+        return;
+      }
+      const updatedTicket = data.ticket;
+      setApprovalTickets((prev) =>
+        prev.map((item) => (item.ticketId === updatedTicket.ticketId ? updatedTicket : item)),
+      );
+      setApprovalNotice("已拒绝审批请求");
+    } catch {
+      setApprovalNotice("拒绝请求失败");
+    }
+  }, []);
+
+  const handleRollbackCheckpoint = useCallback(async (checkpoint: ShadowCheckpoint) => {
+    setApprovalNotice(null);
+    try {
+      const res = await fetch("/api/agent/approvals", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "rollback", checkpointId: checkpoint.checkpointId }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        checkpoint?: ShadowCheckpoint;
+        message?: string;
+      };
+      if (!res.ok || !data.checkpoint) {
+        setApprovalNotice(data.message ?? `回滚失败 (${res.status})`);
+        return;
+      }
+      const updatedCheckpoint = data.checkpoint;
+      setShadowCheckpoints((prev) =>
+        prev.map((item) =>
+          item.checkpointId === updatedCheckpoint.checkpointId ? updatedCheckpoint : item,
+        ),
+      );
+      setApprovalNotice(`已回滚 Shadow 快照 ${updatedCheckpoint.gitRef}`);
+    } catch {
+      setApprovalNotice("回滚快照请求失败");
+    }
+  }, []);
+
+  const pendingApprovalCount = approvalTickets.filter((tkt) => tkt.status === "pending").length;
 
   const activeTopic = topics.find((tp) => tp.id === activeTopicId) ?? null;
   const activeTodos = activeTopic ? (todosByTopic[activeTopic.id] ?? []) : [];
@@ -283,7 +412,7 @@ const [open, setOpen] = useState(false);
           {todoHubOpen && (
             <div
               data-testid="chat-rail-todo-hub"
-              className="border-b border-line bg-bg-soft/40 p-2 space-y-2 text-[10px]"
+              className="max-h-[60vh] overflow-y-auto border-b border-line bg-bg-soft/40 p-2 space-y-2 text-[10px]"
             >
               <div className="flex items-center justify-between gap-1">
                 <span className="font-mono text-[9px] text-ink-mute">
@@ -391,6 +520,54 @@ const [open, setOpen] = useState(false);
                     )}
                   </div>
                 ))}
+              </div>
+              <div
+                data-testid="chat-rail-approval-section"
+                className="border-t border-line/60 pt-1.5 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-1 font-mono text-[9px] text-ink-mute">
+                  <span className="flex items-center gap-1">
+                    <ShieldCheck size={9} /> 待审批 / Shadow 快照 ({pendingApprovalCount})
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="chat-rail-approval-refresh"
+                    disabled={approvalLoading}
+                    onClick={() => void fetchApprovals()}
+                    className="inline-flex items-center gap-0.5 rounded border border-line bg-bg-card px-1.5 py-0.5 text-[8px] text-ink-dim hover:border-accent hover:text-accent disabled:opacity-40"
+                  >
+                    <RefreshCw size={8} className={approvalLoading ? "animate-spin" : undefined} />
+                    刷新
+                  </button>
+                </div>
+                {approvalNotice && (
+                  <p className="text-[9px] text-ink-dim" data-testid="chat-rail-approval-notice">
+                    {approvalNotice}
+                  </p>
+                )}
+                {approvalTickets.length === 0 ? (
+                  <p className="text-[9px] text-ink-mute">
+                    {approvalLoading ? "正在加载待审批项..." : "暂无待审批操作"}
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {approvalTickets.map((ticket) => {
+                      const matchedCheckpoint = shadowCheckpoints.find(
+                        (cp) => cp.sessionId === ticket.sessionId,
+                      );
+                      return (
+                        <ApprovalCard
+                          key={ticket.ticketId}
+                          ticket={ticket}
+                          checkpoint={matchedCheckpoint}
+                          onApprove={(approved) => void handleApproveTicket(approved)}
+                          onReject={(rejected) => void handleRejectTicket(rejected)}
+                          onRollback={(cp) => void handleRollbackCheckpoint(cp)}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           )}

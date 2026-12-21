@@ -336,7 +336,7 @@ function maskApiKey(raw?: string): string | null {
   return `${trimmed.slice(0, 3)}***${trimmed.slice(-3)}`;
 }
 
-function verifyJwtAndExtractActorId(rawJwt: string): string | null {
+export function verifyJwtAndExtractActorId(rawJwt: string): string | null {
   const parts = rawJwt.split(".");
   if (parts.length !== 3) return null;
   const [headerB64, payloadB64, sigB64] = parts;
@@ -390,7 +390,7 @@ function verifyJwtAndExtractActorId(rawJwt: string): string | null {
   }
 }
 
-function extractRequestActorId(req: NextRequest): string | null {
+export function extractRequestActorId(req: NextRequest): string | null {
   // Prefer HttpOnly star_session cookie over JS-accessible Authorization header
   const cookieToken = req.cookies.get("star_session")?.value?.trim();
   if (cookieToken) {
