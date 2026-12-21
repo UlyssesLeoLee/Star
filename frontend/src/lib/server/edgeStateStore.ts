@@ -19,6 +19,7 @@ export interface EdgeStateStoreOptions {
   fetchImpl?: typeof fetch;
 }
 
+const MAX_EDGE_STATE_BYTES = 2 * 1024 * 1024;
 const memoryCollections = new Map<string, string>();
 
 function sanitizeNamespace(namespace: string): string {
@@ -186,6 +187,10 @@ export class EdgeStateStore<T> {
   }
 
   async save(items: readonly T[]): Promise<void> {
+    const serialized = JSON.stringify(items);
+    if (Buffer.byteLength(serialized, "utf8") > MAX_EDGE_STATE_BYTES) {
+      throw new Error(`EDGE_STATE_TOO_LARGE: exceeds ${MAX_EDGE_STATE_BYTES} bytes`);
+    }
     writeToMemory(this.safeKey, items);
     const mode = this.getMode();
 
@@ -201,7 +206,7 @@ export class EdgeStateStore<T> {
               Authorization: `Bearer ${kv.token}`,
               "Content-Type": "application/json",
             },
-            body: JSON.stringify(items),
+            body: serialized,
           });
         } catch {
           // Graceful fallback: in-memory copy is already updated.
@@ -214,7 +219,10 @@ export class EdgeStateStore<T> {
       try {
         const dir = resolveStateDir(this.baseDir);
         await fs.mkdir(dir, { recursive: true });
-        await fs.writeFile(this.getFilePath(), JSON.stringify(items, null, 2), "utf8");
+        const targetPath = this.getFilePath();
+        const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+        await fs.writeFile(tmpPath, JSON.stringify(items, null, 2), "utf8");
+        await fs.rename(tmpPath, targetPath);
       } catch {
         // Never fail on read-only filesystems (e.g. Vercel /var/task EROFS);
         // in-memory fallback already holds the latest snapshot.

@@ -683,20 +683,43 @@ pub async fn ecs_status(
     let agent_ids = ecs.world.agent_ids();
     let mut archetype_counts: HashMap<String, usize> = HashMap::new();
     let mut scoped_entity_count = 0usize;
+    let mut scoped_hot = 0usize;
+    let mut scoped_warm = 0usize;
+    let mut scoped_cold = 0usize;
     for id in &agent_ids {
-        if let Some(identity) = ecs.world.get_identity(*id) {
-            if let Some(st) = scoped_tenant {
-                if identity.tenant_id.0 != st.as_u128() {
-                    continue;
-                }
+        if let Some(st) = scoped_tenant {
+            let matches_tenant = ecs
+                .world
+                .get_identity(*id)
+                .map(|identity| identity.tenant_id.0 == st.as_u128())
+                .unwrap_or(false);
+            if !matches_tenant {
+                continue;
             }
         }
         scoped_entity_count += 1;
+        if let Some(lc) = ecs.world.get_lifecycle(*id) {
+            match lc.current {
+                star_agent_runtime::LifecycleStateEnum::Hot => scoped_hot += 1,
+                star_agent_runtime::LifecycleStateEnum::Warm => scoped_warm += 1,
+                star_agent_runtime::LifecycleStateEnum::Cold => scoped_cold += 1,
+            }
+        }
         if let Some(arch) = ecs.world.archetype(*id) {
             let key = format!("0x{:x}", arch.0);
             *archetype_counts.entry(key).or_insert(0) += 1;
         }
     }
+    let reported_agent_count = if scoped_tenant.is_some() {
+        scoped_entity_count
+    } else {
+        agent_count
+    };
+    let (reported_hot, reported_warm, reported_cold) = if scoped_tenant.is_some() {
+        (scoped_hot, scoped_warm, scoped_cold)
+    } else {
+        (hot, warm, cold)
+    };
     ecs.metrics.logical_agent_count = agent_count;
     ecs.metrics.resident_agent_count = agent_count;
     ecs.metrics.hot_agent_count = hot;
@@ -710,7 +733,7 @@ pub async fn ecs_status(
 
     Ok(Json(RestResponse::ok(json!({
         "mode": mode_str,
-        "agent_count": agent_count,
+        "agent_count": reported_agent_count,
         "scoped_entity_count": scoped_entity_count,
         "hysteresis_band": {
             "min": 10,
@@ -719,12 +742,12 @@ pub async fn ecs_status(
             "in_band": in_hysteresis,
         },
         "world": {
-            "entity_count": agent_count,
+            "entity_count": reported_agent_count,
             "archetypes": archetype_counts,
             "lifecycle": {
-                "hot": hot,
-                "warm": warm,
-                "cold": cold,
+                "hot": reported_hot,
+                "warm": reported_warm,
+                "cold": reported_cold,
             },
         },
         "metrics": {

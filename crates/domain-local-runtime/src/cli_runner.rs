@@ -24,6 +24,49 @@ pub const MIN_TIMEOUT_MS: u64 = 100;
 /// Maximum allowed execution timeout in milliseconds.
 pub const MAX_TIMEOUT_MS: u64 = 30_000;
 
+/// Maximum captured stdout/stderr bytes per stream (256 KiB).
+pub const MAX_OUTPUT_BYTES: usize = 256 * 1024;
+
+fn is_disallowed_arg(binary: AllowedCliBinary, arg: &str) -> bool {
+    let lower = arg.trim().to_ascii_lowercase();
+    if lower.starts_with("--dangerously-bypass") || lower == "--yolo" {
+        return true;
+    }
+    match binary {
+        AllowedCliBinary::Git => {
+            lower == "-c"
+                || lower.starts_with("-c")
+                || lower == "--config"
+                || lower.starts_with("--config=")
+                || lower == "--exec"
+                || lower.starts_with("--exec=")
+                || lower == "--upload-pack"
+                || lower.starts_with("--upload-pack=")
+                || lower == "--receive-pack"
+                || lower.starts_with("--receive-pack=")
+                || lower.contains("core.sshcommand")
+                || lower.contains("core.fsmonitor")
+                || lower.contains("core.hookspath")
+        }
+        AllowedCliBinary::Cargo => {
+            lower == "--config"
+                || lower.starts_with("--config=")
+                || lower.contains("rustc-wrapper")
+                || lower.contains("rustc_wrapper")
+        }
+        AllowedCliBinary::Codex | AllowedCliBinary::Claude | AllowedCliBinary::Gemini => false,
+    }
+}
+
+fn decode_bounded_output(bytes: &[u8]) -> String {
+    if bytes.len() <= MAX_OUTPUT_BYTES {
+        return String::from_utf8_lossy(bytes).into_owned();
+    }
+    let mut text = String::from_utf8_lossy(&bytes[..MAX_OUTPUT_BYTES]).into_owned();
+    text.push_str("\n... [output truncated]");
+    text
+}
+
 /// Strictly allowlisted CLI binaries that [`NativeCliRunner`] may execute.
 ///
 /// Arbitrary shells (`sh`, `cmd`, `powershell`, `bash`) and path-qualified
@@ -136,6 +179,9 @@ impl CliExecRequest {
             if arg.contains('\0') {
                 return Err(CliRunnerError::NulByteInInput { field: "args" });
             }
+            if is_disallowed_arg(self.binary, arg) {
+                return Err(CliRunnerError::DisallowedArgument(arg.clone()));
+            }
         }
 
         if self.cwd.is_empty() {
@@ -210,6 +256,9 @@ pub enum CliRunnerError {
         /// Maximum allowed argument count.
         max: usize,
     },
+    /// Argument contains a disallowed flag or execution override.
+    #[error("disallowed CLI argument: {0}")]
+    DisallowedArgument(String),
     /// NUL byte found in request input.
     #[error("NUL byte is not allowed in {field}")]
     NulByteInInput {
@@ -287,6 +336,13 @@ impl NativeCliRunner {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
+            .env_remove("GIT_SSH_COMMAND")
+            .env_remove("GIT_EXEC_PATH")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("RUSTC_WRAPPER")
+            .env_remove("LD_PRELOAD")
+            .env_remove("DYLD_INSERT_LIBRARIES")
             .kill_on_drop(true);
 
         let started = Instant::now();
@@ -316,8 +372,8 @@ impl NativeCliRunner {
         Ok(CliExecOutput {
             exit_code: output.status.code().unwrap_or(-1),
             success: output.status.success(),
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            stdout: decode_bounded_output(&output.stdout),
+            stderr: decode_bounded_output(&output.stderr),
             duration_ms,
         })
     }
@@ -520,6 +576,33 @@ mod tests {
         assert!(matches!(
             runner.execute(nul_arg).await,
             Err(CliRunnerError::NulByteInInput { field: "args" })
+        ));
+    }
+
+    #[test]
+    fn cli_runner_rejects_dangerous_flag_and_config_override_args() {
+        let git_override = CliExecRequest {
+            tenant_id: TenantId::new(),
+            binary: AllowedCliBinary::Git,
+            args: vec!["-c".to_string(), "core.sshCommand=calc.exe".to_string()],
+            cwd: ".".to_string(),
+            timeout_ms: 1_000,
+        };
+        assert!(matches!(
+            git_override.validate(),
+            Err(CliRunnerError::DisallowedArgument(_))
+        ));
+
+        let codex_bypass = CliExecRequest {
+            tenant_id: TenantId::new(),
+            binary: AllowedCliBinary::Codex,
+            args: vec!["--dangerously-bypass-approvals-and-sandbox".to_string()],
+            cwd: ".".to_string(),
+            timeout_ms: 1_000,
+        };
+        assert!(matches!(
+            codex_bypass.validate(),
+            Err(CliRunnerError::DisallowedArgument(_))
         ));
     }
 

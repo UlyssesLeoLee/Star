@@ -61,6 +61,10 @@ impl GitShadowExecutor {
         }
 
         let head_output = Command::new("git")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_SSH_COMMAND")
+            .env_remove("GIT_CONFIG_PARAMETERS")
             .arg("-C")
             .arg(worktree_path)
             .args(["rev-parse", "--verify", "HEAD"])
@@ -86,6 +90,10 @@ impl GitShadowExecutor {
         }
 
         let stash_output = Command::new("git")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_SSH_COMMAND")
+            .env_remove("GIT_CONFIG_PARAMETERS")
             .arg("-C")
             .arg(worktree_path)
             .args(["stash", "create"])
@@ -122,6 +130,10 @@ impl GitShadowExecutor {
         validate_git_ref(git_ref)?;
 
         let output = Command::new("git")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_SSH_COMMAND")
+            .env_remove("GIT_CONFIG_PARAMETERS")
             .arg("-C")
             .arg(worktree_path)
             .args(["rev-parse", "--verify", "--quiet", git_ref])
