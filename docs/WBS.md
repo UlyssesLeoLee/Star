@@ -509,7 +509,7 @@
 
 | WBS 编号 | 阶段 / 任务 | 对应 Lane | 优先级 | 交付物与验收标准（AC） | 预估工数(人日) | 当前状态 |
 |---|---|---|---|---|---|---|
-| **N13** | **原生 Rust Runtime 落地与宿主机/本地闭环收口** | 3 条并行 Worktree | **P0/P1** | 打通 `star-agent-runtime` 协调与恢复能力、接入 `star-api-rest` 并收口前端 Host Broker / Sandbox | 3.0 | 进行中 |
-| N13.1 | `star-agent-runtime` 线程安全协调器（`RuntimeCoordinator`）与 Crash Recovery `CheckpointStore` | `lane/n13-ecs-runtime-bridge` | P0 | `async_bridge.rs` + `checkpoint.rs` 落地，覆盖 Hybrid 模式切换、租户限流/反压、Checkpoint 保存/恢复与跨租户隔离单测全绿（0 `unsafe`） | 1.0 | 进行中 |
-| N13.2 | `star-api-rest` 正式接入 `star-agent-runtime` 并收口 `routes/runtime.rs` 租户隔离门禁 | `lane/n13-api-runtime-wiring` | P0 | `star-api-rest` 暴露 `/api/v1/runtime/ecs/status` 与 `/api/v1/runtime/ecs/agents`；`register/heartbeat/mount` 强制 `ActorContext` 租户校验 | 1.0 | 进行中 |
-| N13.3 | 前端 `hostBrokerClient.ts` 类型化客户端与 `/sandbox` 云端/配对降级体验收口 | `lane/n13-host-sandbox-closure` | P1 | 落地 `hostBrokerClient.ts` + 单测；`/sandbox` 消除裸露 404/开发术语并接入清晰配对状态；`tsc` + Vitest 全绿 | 1.0 | 进行中 |
+| **N13** | **原生 Rust Runtime 落地与宿主机/本地闭环收口** | 3 条并行 Worktree | **P0/P1** | 打通 `star-agent-runtime` 协调与恢复能力、接入 `star-api-rest` 并收口前端 Host Broker / Sandbox | 3.0 | 已完成（`dev@715a6e8c`） |
+| N13.1 | `star-agent-runtime` 线程安全协调器（`RuntimeCoordinator`）与 Crash Recovery `CheckpointStore` | `lane/n13-ecs-runtime-bridge` | P0 | `async_bridge.rs` + `checkpoint.rs` 落地，覆盖 Hybrid 模式切换、租户限流/反压、Checkpoint 保存/恢复与跨租户隔离单测全绿（0 `unsafe`） | 1.0 | 已完成（`314d4ac0`） |
+| N13.2 | `star-api-rest` 正式接入 `star-agent-runtime` 并收口 `routes/runtime.rs` 租户隔离门禁 | `lane/n13-api-runtime-wiring` | P0 | `star-api-rest` 暴露 `/api/v1/runtime/ecs/status` 与 `/api/v1/runtime/ecs/agents`；`register/heartbeat/mount` 强制 `ActorContext` 租户校验 | 1.0 | 已完成（`d4569c2d`） |
+| N13.3 | 前端 `hostBrokerClient.ts` 类型化客户端与 `/sandbox` 云端/配对降级体验收口 | `lane/n13-host-sandbox-closure` | P1 | 落地 `hostBrokerClient.ts` + 单测；`/sandbox` 消除裸露 404/开发术语并接入清晰配对状态；`tsc` + Vitest 全绿 | 1.0 | 已完成（`715a6e8c`） |
