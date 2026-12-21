@@ -48,4 +48,32 @@ describe("local-backend-admin API route", () => {
     const badDbRes = await POST(badDbReq);
     expect(badDbRes.status).toBe(400);
   });
+
+  it("defers hot-update-apply with 409 when runtime reports active tasks", async () => {
+    delete process.env.VERCEL_ENV;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/runtime/ecs/status")) {
+        return new Response(JSON.stringify({ data: { agent_count: 2 } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ data: { state: { kind: "staged_waiting_idle" } } }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const req = new NextRequest("http://localhost:3000/api/local-backend-admin", {
+        method: "POST",
+        body: JSON.stringify({ action: "hot-update-apply", force: false }),
+        headers: { "Content-Type": "application/json" },
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body.deferred).toBe(true);
+      expect(body.error).toBe("UPDATE_DEFERRED_ACTIVE_TASKS");
+      expect(body.activeTasks).toBe(2);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });

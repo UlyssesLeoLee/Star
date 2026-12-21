@@ -233,4 +233,52 @@ mod tests {
     fn canvas_phase_count_is_five() {
         assert_eq!(CanvasAdapter::phase_count(), 5);
     }
+
+    #[test]
+    fn hot_update_gate_defers_while_tasks_active() {
+        let deferred = HotUpdateAdapter::evaluate_update_gate(2, false);
+        assert!(!deferred.can_apply_now);
+        assert_eq!(deferred.active_tasks, 2);
+
+        let ready = HotUpdateAdapter::evaluate_update_gate(0, false);
+        assert!(ready.can_apply_now);
+        assert_eq!(ready.active_tasks, 0);
+    }
+}
+
+/// Task-safe hot-update gate exposed to the Tauri desktop shell.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HotUpdateGateDecision {
+    /// Whether immediate hot-swap/restart is safe without interrupting tasks.
+    pub can_apply_now: bool,
+    /// Number of active runtime tasks currently running.
+    pub active_tasks: usize,
+    /// Human-readable status summary.
+    pub reason: String,
+}
+
+/// IPC adapter #4: HotUpdate (Multica / Orca style task-safe updater gate)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HotUpdateAdapter;
+
+impl HotUpdateAdapter {
+    /// Evaluates whether the desktop shell can apply a staged update immediately
+    /// or must defer until running runtime tasks drain to zero.
+    pub fn evaluate_update_gate(active_tasks: usize, force: bool) -> HotUpdateGateDecision {
+        if active_tasks > 0 && !force {
+            HotUpdateGateDecision {
+                can_apply_now: false,
+                active_tasks,
+                reason: format!(
+                    "Deferred: {active_tasks} runtime task(s) still active; will auto-apply when idle"
+                ),
+            }
+        } else {
+            HotUpdateGateDecision {
+                can_apply_now: true,
+                active_tasks,
+                reason: "Ready to apply hot update safely".to_string(),
+            }
+        }
+    }
 }

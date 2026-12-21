@@ -64,6 +64,7 @@ use star_agent_runtime::{
 use uuid::Uuid;
 
 use domain_local_runtime::{
+    hot_update::{HotUpdateCoordinator, HotUpdateError},
     ActorContext, DeviceId, GetHeartbeatsQuery, HeartbeatCommand, InMemoryRuntimeService,
     LocalRuntime, LocalRuntimeId, MountWorktreeCommand, RegisterRuntimeCommand, RuntimeCommandPort,
     RuntimeError, RuntimeQueryPort, TenantId, UserId, WorktreeId,
@@ -135,6 +136,8 @@ pub struct RuntimeApiState {
     pub approvals: Arc<ApprovalCheckpointStore>,
     /// 有界审批/快照索引 (capacity = 256)
     pub approval_index: Arc<Mutex<ApprovalRuntimeIndex>>,
+    /// 任务安全热更新协调器 (Multica/Orca 风格防打断排期)
+    pub hot_update: Arc<Mutex<HotUpdateCoordinator>>,
 }
 
 /// 测试/多实例隔离用: 每次调用返回全新状态
@@ -151,6 +154,7 @@ pub fn default_state() -> Arc<RuntimeApiState> {
         })),
         approvals: Arc::new(ApprovalCheckpointStore::new()),
         approval_index: Arc::new(Mutex::new(ApprovalRuntimeIndex::default())),
+        hot_update: Arc::new(Mutex::new(HotUpdateCoordinator::new(env!("CARGO_PKG_VERSION")))),
     })
 }
 
@@ -172,6 +176,10 @@ pub fn router_with_state(state: Arc<RuntimeApiState>) -> Router {
         .route("/register", post(register_runtime))
         .route("/ecs/status", get(ecs_status))
         .route("/ecs/spawn", post(ecs_spawn))
+        .route("/hot-update", get(get_hot_update_status))
+        .route("/hot-update/stage", post(stage_hot_update))
+        .route("/hot-update/apply", post(apply_hot_update))
+        .route("/hot-update/rollback", post(rollback_hot_update))
         .route("/approvals", get(list_approvals).post(post_approval_action))
         .route("/{runtime_id}/heartbeat", post(heartbeat))
         .route("/{runtime_id}/mount", post(mount_worktree))
@@ -1160,6 +1168,106 @@ fn resolve_shadow_git_ref(
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct StageHotUpdateBody {
+    version: String,
+    sha256: String,
+    staged_path: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct ApplyHotUpdateBody {
+    #[serde(default)]
+    force: bool,
+    backup_path: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RollbackHotUpdateBody {
+    reason: String,
+}
+
+fn live_active_runtime_tasks(state: &RuntimeApiState) -> Result<usize, RestError> {
+    let ecs = state
+        .ecs
+        .lock()
+        .map_err(|_| RestError::internal("ecs lock poisoned", "retry request"))?;
+    Ok(ecs.world.agent_ids().len())
+}
+
+fn map_hot_update_error(err: HotUpdateError) -> RestError {
+    match err {
+        HotUpdateError::DeferredActiveTasks { active_tasks } => RuntimeError::Conflict(format!(
+            "UPDATE_DEFERRED_ACTIVE_TASKS: 热更新已暂存，当前仍有 {active_tasks} 个 Runtime 任务运行中，将在任务完成后自动热更新"
+        ))
+        .into(),
+        HotUpdateError::InvalidTransition(msg) => {
+            RuntimeError::Conflict(format!("INVALID_HOT_UPDATE_STATE: {msg}")).into()
+        }
+        HotUpdateError::InvalidVersion(msg)
+        | HotUpdateError::InvalidSha256(msg)
+        | HotUpdateError::InvalidStagingPath(msg) => {
+            RestError::validation("INVALID_HOT_UPDATE_INPUT", msg)
+        }
+    }
+}
+
+async fn get_hot_update_status(
+    State(state): State<Arc<RuntimeApiState>>,
+) -> Result<Json<RestResponse<Value>>, RestError> {
+    let active_tasks = live_active_runtime_tasks(&state)?;
+    let mut coord = state
+        .hot_update
+        .lock()
+        .map_err(|_| RestError::internal("hot_update lock poisoned", "retry request"))?;
+    let snapshot = coord.on_active_tasks_changed(active_tasks);
+    Ok(Json(RestResponse::ok(json!(snapshot))))
+}
+
+async fn stage_hot_update(
+    State(state): State<Arc<RuntimeApiState>>,
+    Json(body): Json<StageHotUpdateBody>,
+) -> Result<Json<RestResponse<Value>>, RestError> {
+    let active_tasks = live_active_runtime_tasks(&state)?;
+    let mut coord = state
+        .hot_update
+        .lock()
+        .map_err(|_| RestError::internal("hot_update lock poisoned", "retry request"))?;
+    let snapshot = coord
+        .stage_update(&body.version, &body.sha256, &body.staged_path, active_tasks)
+        .map_err(map_hot_update_error)?;
+    Ok(Json(RestResponse::ok(json!(snapshot))))
+}
+
+async fn apply_hot_update(
+    State(state): State<Arc<RuntimeApiState>>,
+    Json(body): Json<ApplyHotUpdateBody>,
+) -> Result<Json<RestResponse<Value>>, RestError> {
+    let active_tasks = live_active_runtime_tasks(&state)?;
+    let mut coord = state
+        .hot_update
+        .lock()
+        .map_err(|_| RestError::internal("hot_update lock poisoned", "retry request"))?;
+    let snapshot = coord
+        .begin_apply(active_tasks, body.force, body.backup_path)
+        .map_err(map_hot_update_error)?;
+    Ok(Json(RestResponse::ok(json!(snapshot))))
+}
+
+async fn rollback_hot_update(
+    State(state): State<Arc<RuntimeApiState>>,
+    Json(body): Json<RollbackHotUpdateBody>,
+) -> Result<Json<RestResponse<Value>>, RestError> {
+    let mut coord = state
+        .hot_update
+        .lock()
+        .map_err(|_| RestError::internal("hot_update lock poisoned", "retry request"))?;
+    let snapshot = coord
+        .rollback(&body.reason)
+        .map_err(map_hot_update_error)?;
+    Ok(Json(RestResponse::ok(json!(snapshot))))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1678,5 +1786,78 @@ mod tests {
         assert_eq!(rollback_body["data"]["gitRefVerified"], true);
 
         let _ = std::fs::remove_dir_all(&repo_dir);
+    }
+
+    #[tokio::test]
+    async fn hot_update_defers_while_ecs_agents_active() {
+        let app = test_app();
+        let tenant_id = Uuid::new_v4();
+        let sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+        // Spawn 1 active agent in ECS runtime
+        let spawn_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/ecs/spawn")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_id.to_string())
+            .body(Body::from(
+                json!({
+                    "tenant_id": tenant_id,
+                    "agent_type": "SA-01",
+                    "activate": true
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (spawn_status, _) = read_json(app.clone().oneshot(spawn_req).await.unwrap()).await;
+        assert_eq!(spawn_status, StatusCode::OK);
+
+        // Stage hot update while agent is active -> StagedWaitingIdle
+        let stage_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/hot-update/stage")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                json!({
+                    "version": "0.2.0",
+                    "sha256": sha,
+                    "staged_path": ".star-update-staging/star-0.2.0.exe"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (stage_status, stage_body) =
+            read_json(app.clone().oneshot(stage_req).await.unwrap()).await;
+        assert_eq!(stage_status, StatusCode::OK);
+        assert_eq!(stage_body["data"]["state"]["kind"], "staged_waiting_idle");
+        assert_eq!(stage_body["data"]["active_tasks"], 1);
+
+        // Apply without force -> 409 UPDATE_DEFERRED_ACTIVE_TASKS
+        let apply_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/hot-update/apply")
+            .header("content-type", "application/json")
+            .body(Body::from(json!({ "force": false }).to_string()))
+            .unwrap();
+        let (apply_status, apply_body) =
+            read_json(app.clone().oneshot(apply_req).await.unwrap()).await;
+        assert_eq!(apply_status, StatusCode::CONFLICT);
+        assert!(
+            apply_body["error"]["message"]
+                .as_str()
+                .unwrap_or("")
+                .contains("UPDATE_DEFERRED_ACTIVE_TASKS"),
+            "unexpected conflict body: {apply_body}"
+        );
+
+        // GET status still reports staged_waiting_idle
+        let get_req = Request::builder()
+            .method("GET")
+            .uri("/api/v1/runtime/hot-update")
+            .body(Body::empty())
+            .unwrap();
+        let (get_status, get_body) = read_json(app.oneshot(get_req).await.unwrap()).await;
+        assert_eq!(get_status, StatusCode::OK);
+        assert_eq!(get_body["data"]["state"]["kind"], "staged_waiting_idle");
     }
 }

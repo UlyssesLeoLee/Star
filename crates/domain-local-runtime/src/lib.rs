@@ -1660,4 +1660,5 @@ pub mod spawn_linux;
 pub mod spawn_macos;
 pub mod spawn_windows;
 pub mod cli_runner;
+pub mod hot_update;
 pub mod task_execution;

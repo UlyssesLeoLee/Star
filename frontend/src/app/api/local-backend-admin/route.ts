@@ -318,6 +318,53 @@ async function buildSnapshot() {
   };
 }
 
+async function probeRuntimeHotUpdate(origin: string): Promise<{
+  activeTasks: number;
+  hotUpdate: Record<string, unknown> | null;
+}> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1500);
+    const [ecsRes, huRes] = await Promise.all([
+      fetch(`${origin}/api/v1/runtime/ecs/status`, {
+        signal: controller.signal,
+        cache: "no-store",
+      }).catch(() => null),
+      fetch(`${origin}/api/v1/runtime/hot-update`, {
+        signal: controller.signal,
+        cache: "no-store",
+      }).catch(() => null),
+    ]);
+    clearTimeout(timer);
+
+    let activeTasks = 0;
+    if (ecsRes && ecsRes.ok) {
+      const ecsJson = (await ecsRes.json().catch(() => null)) as {
+        data?: { agent_count?: number };
+        agent_count?: number;
+      } | null;
+      activeTasks = ecsJson?.data?.agent_count ?? ecsJson?.agent_count ?? 0;
+    }
+
+    let hotUpdate: Record<string, unknown> | null = null;
+    if (huRes && huRes.ok) {
+      const huJson = (await huRes.json().catch(() => null)) as {
+        data?: Record<string, unknown>;
+      } | null;
+      hotUpdate = huJson?.data ?? (huJson as Record<string, unknown> | null);
+    }
+    return { activeTasks, hotUpdate };
+  } catch {
+    return { activeTasks: 0, hotUpdate: null };
+  }
+}
+
+function resolveBindOrigin(installRoot: string): string {
+  const dotEnv = parseDotEnvFile(path.join(installRoot, ".env.local"));
+  const bindAddr = dotEnv.STAR_API_REST_BIND_ADDR || process.env.STAR_API_REST_BIND_ADDR || "127.0.0.1:8081";
+  return bindAddr.startsWith("http") ? bindAddr : `http://${bindAddr}`;
+}
+
 function isLocalAllowed(): boolean {
   return !process.env.VERCEL_ENV;
 }
@@ -451,6 +498,10 @@ export async function POST(req: NextRequest) {
     databaseUrl?: string;
     googleClientId?: string;
     bindAddr?: string;
+    force?: boolean;
+    version?: string;
+    sha256?: string;
+    stagedPath?: string;
   } | null;
 
   const action = body?.action?.trim();
@@ -475,11 +526,107 @@ export async function POST(req: NextRequest) {
   }
 
   if (action === "restart") {
+    const origin = resolveBindOrigin(installRoot);
+    const { activeTasks } = await probeRuntimeHotUpdate(origin);
+    if (activeTasks > 0 && !body?.force) {
+      appendAudit("restart", "error", `延迟重启：仍有 ${activeTasks} 个 Runtime 任务运行中`);
+      const snapshot = await buildSnapshot();
+      return NextResponse.json(
+        {
+          ok: false,
+          deferred: true,
+          error: "UPDATE_DEFERRED_ACTIVE_TASKS",
+          activeTasks,
+          message: `当前仍有 ${activeTasks} 个 Runtime 任务运行中，已延迟重启以免打断任务（可传入 force=true 强制优雅排空）`,
+          snapshot,
+        },
+        { status: 409 },
+      );
+    }
     await stopManagedBackend();
     const res = await startManagedBackend(installRoot);
     appendAudit("restart", res.ok ? "ok" : "error", res.detail);
     const snapshot = await buildSnapshot();
     return NextResponse.json({ ok: res.ok, message: res.detail, snapshot }, { status: res.ok ? 200 : 500 });
+  }
+
+  if (action === "hot-update-check") {
+    const origin = resolveBindOrigin(installRoot);
+    const { activeTasks, hotUpdate } = await probeRuntimeHotUpdate(origin);
+    const snapshot = await buildSnapshot();
+    return NextResponse.json({ ok: true, activeTasks, hotUpdate, snapshot }, { status: 200 });
+  }
+
+  if (action === "hot-update-stage") {
+    const version = body?.version?.trim() || "";
+    const sha256 = body?.sha256?.trim() || "";
+    const stagedPath = body?.stagedPath?.trim() || `.star-update-staging/star-${version}.exe`;
+    if (!version || !/^[a-fA-F0-9]{64}$/.test(sha256)) {
+      return NextResponse.json(
+        { error: "INVALID_HOT_UPDATE_INPUT", message: "version 与 64 位 hex sha256 为必填项" },
+        { status: 400 },
+      );
+    }
+    const origin = resolveBindOrigin(installRoot);
+    const res = await fetch(`${origin}/api/v1/runtime/hot-update/stage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version, sha256, staged_path: stagedPath }),
+    }).catch(() => null);
+    const payload = res ? await res.json().catch(() => null) : null;
+    appendAudit("hot-update-stage", res?.ok ? "ok" : "error", `staged ${version}`);
+    return NextResponse.json(
+      { ok: Boolean(res?.ok), data: payload, message: `已暂存版本 ${version}` },
+      { status: res?.status ?? 502 },
+    );
+  }
+
+  if (action === "hot-update-apply") {
+    const origin = resolveBindOrigin(installRoot);
+    const { activeTasks } = await probeRuntimeHotUpdate(origin);
+    if (activeTasks > 0 && !body?.force) {
+      appendAudit("hot-update-apply", "error", `延迟热更新：仍有 ${activeTasks} 个 Runtime 任务运行中`);
+      return NextResponse.json(
+        {
+          ok: false,
+          deferred: true,
+          error: "UPDATE_DEFERRED_ACTIVE_TASKS",
+          activeTasks,
+          message: `热更新已暂存，当前仍有 ${activeTasks} 个 Runtime 任务运行中，将在任务完成后自动热更新`,
+        },
+        { status: 409 },
+      );
+    }
+
+    // Atomic binary swap with .bak backup & health-verified rollback
+    const exeName = process.platform === "win32" ? "star-api-rest.exe" : "star-api-rest";
+    const liveBin = path.join(installRoot, "target", "release", exeName);
+    const stagedBin = body?.stagedPath?.trim()
+      ? path.resolve(installRoot, body.stagedPath.trim())
+      : path.join(installRoot, ".star-update-staging", exeName);
+    const backupBin = `${liveBin}.bak`;
+
+    if (fs.existsSync(stagedBin) && fs.existsSync(liveBin)) {
+      fs.copyFileSync(liveBin, backupBin);
+      await stopManagedBackend();
+      fs.renameSync(stagedBin, liveBin);
+    } else {
+      await stopManagedBackend();
+    }
+
+    const started = await startManagedBackend(installRoot);
+    if (!started.ok && fs.existsSync(backupBin)) {
+      fs.renameSync(backupBin, liveBin);
+      await startManagedBackend(installRoot);
+      appendAudit("hot-update-rollback", "error", `热更新失败已自动回滚: ${started.detail}`);
+      return NextResponse.json(
+        { ok: false, rolledBack: true, message: `热更新启动失败，已回滚上一版本: ${started.detail}` },
+        { status: 500 },
+      );
+    }
+    appendAudit("hot-update-apply", started.ok ? "ok" : "error", started.detail);
+    const snapshot = await buildSnapshot();
+    return NextResponse.json({ ok: started.ok, message: started.detail, snapshot }, { status: started.ok ? 200 : 500 });
   }
 
   if (action === "update-config") {
