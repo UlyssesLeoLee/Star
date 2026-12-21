@@ -521,7 +521,7 @@
 
 | WBS 编号 | 阶段 / 任务 | 对应 Lane | 优先级 | 交付物与验收标准（AC） | 预估工数(人日) | 当前状态 |
 |---|---|---|---|---|---|---|
-| **N14** | **剩余全链路功能收口（Scheduler / SSE 流式 / 边缘 API 接线）** | 3 条并行 Worktree | **P0/P1** | 清零 Rust `star-agent-runtime` 失败用例、打通聊天 SSE 增量流式渲染并补齐 `/ops`/`/memory` 鉴权客户端 | 2.5 | 进行中 |
-| N14.1 | 修复 `star-agent-runtime` `scheduler::tests` 5 项既有配置冲突，实现 crate 100% 全绿 | `lane/n14-runtime-scheduler-fix` | P0 | `cargo test -p star-agent-runtime --lib` 16/16 全部通过（0 失败） | 0.5 | 进行中 |
-| N14.2 | `liveChatClient.ts` + `SideChatPanel.tsx` 真 SSE 流式增量推理与单测 | `lane/n14-live-sse-streaming` | P0 | 新增 `streamLiveAgentChat`（解析 `text/event-stream` + JSON 回退），聊天栏实时增量更新回复内容；单测全绿 | 1.0 | 进行中 |
-| N14.3 | `coreEdgeClients.ts` 鉴权客户端及 `/ops`、`/memory` 真实边缘 API 状态接线 | `lane/n14-core-pages-wiring` | P1 | 覆盖 `/api/inbox`、`/api/analytics`、`/api/ops`、`/api/memory`、`/api/context` 的类型化客户端与单测，并接入 `/ops` 与 `/memory` 页面 | 1.0 | 进行中 |
+| **N14** | **剩余全链路功能收口（Scheduler / SSE 流式 / 边缘 API 接线）** | 3 条并行 Worktree | **P0/P1** | 清零 Rust `star-agent-runtime` 失败用例、打通聊天 SSE 增量流式渲染并补齐 `/ops`/`/memory` 鉴权客户端 | 2.5 | 已完成（`dev@b8177d4e`） |
+| N14.1 | 修复 `star-agent-runtime` `scheduler::tests` 5 项既有配置冲突，实现 crate 100% 全绿 | `lane/n14-runtime-scheduler-fix` | P0 | `cargo test -p star-agent-runtime --lib` 16/16 全部通过（0 失败） | 0.5 | 已完成（`861c8ad0`） |
+| N14.2 | `liveChatClient.ts` + `SideChatPanel.tsx` 真 SSE 流式增量推理与单测 | `lane/n14-live-sse-streaming` | P0 | 新增 `streamLiveAgentChat`（解析 `text/event-stream` + JSON 回退），聊天栏实时增量更新回复内容；单测全绿 | 1.0 | 已完成（`28443491`） |
+| N14.3 | `coreEdgeClients.ts` 鉴权客户端及 `/ops`、`/memory` 真实边缘 API 状态接线 | `lane/n14-core-pages-wiring` | P1 | 覆盖 `/api/inbox`、`/api/analytics`、`/api/ops`、`/api/memory`、`/api/context` 的类型化客户端与单测，并接入 `/ops` 与 `/memory` 页面 | 1.0 | 已完成（`b8177d4e`） |
