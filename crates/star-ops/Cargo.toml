@@ -61,7 +61,7 @@ star-telemetry = { path = "../star-telemetry" }
 # 跟 F-01 (kube 切生产才引) + F-03 (复用 star-telemetry 不引 Prometheus) 同 pattern:
 # 仅引必要 crate, 不动生产路径 (守門 #1 R-05).
 # 不引 ripgrep / ignore (F-04 仅扫 docs/ 子目录, 全仓库扫描 owner 拍板后扩).
-walkdir = "2"
+walkdir = "3"
 
 [dev-dependencies]
 # axum::Router::oneshot 测试 helper (per star-mcp 模式)
