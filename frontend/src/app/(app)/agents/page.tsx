@@ -53,6 +53,7 @@ import {
   type NoticeState,
 } from "@/components/status/StatusNotice";
 import dynamic from "next/dynamic";
+import { getBackendTarget } from "@/lib/backendTarget";
 import { useTranslation } from "@/lib/i18n";
 import type { CelPalette } from "@/components/effects/AnimeCelShaderCanvas";
 import {
@@ -85,6 +86,29 @@ function isCloudPreviewNotFound(err: unknown): boolean {
   return err instanceof AgentsApiError && err.code === "http_error" && err.status === 404;
 }
 
+/** 纯云端预览域名 + cloud 模式: 跳过初始探测, 避免浏览器控制台出现必然的 404 */
+function shouldSkipInitialCloudProbe(): boolean {
+  if (typeof window === "undefined") return false;
+  if (typeof process !== "undefined" && process.env?.NODE_ENV === "test") {
+    return false;
+  }
+  if (getBackendTarget().mode !== "cloud") {
+    return false;
+  }
+  const hostname = window.location?.hostname?.trim().toLowerCase() ?? "";
+  if (
+    !hostname ||
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "::1" ||
+    hostname === "[::1]" ||
+    hostname.endsWith(".localhost")
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function noticeStateForError(err: unknown): NoticeState {
   if (err instanceof AgentsApiError) {
     if (err.code === "network_error") return "disconnected";
@@ -105,6 +129,7 @@ export default function AgentsPage() {
   const [phase, setPhase] = useState<AgentsPhase>("loading");
   const [loadError, setLoadError] = useState<unknown>(null);
   const [dataNote, setDataNote] = useState<string | null>(null);
+  const [cloudPreviewSkipped, setCloudPreviewSkipped] = useState(false);
 
   // ── Argo CLI (后端门面 GET /api/v1/argo/nodes) ────────────────────
   const [argoCli, setArgoCli] = useState<string[] | null>(null);
@@ -123,6 +148,7 @@ export default function AgentsPage() {
 
   /** 从真实运行时拉取 agent 列表; 返回 rows (失败返回 null, 已置 error 态) */
   const loadAgents = useCallback(async (): Promise<AgentCenterRow[] | null> => {
+    setCloudPreviewSkipped(false);
     setPhase("loading");
     setLoadError(null);
     try {
@@ -139,28 +165,31 @@ export default function AgentsPage() {
     }
   }, []);
 
-  useEffect(() => {
-    void loadAgents();
-  }, [loadAgents]);
+  const loadArgoCli = useCallback(async () => {
+    try {
+      const cli = await listArgoCli();
+      setArgoCli(cli);
+      setArgoError(null);
+    } catch (err) {
+      // 诚实: 不可达时不假装本地 mock 兜底, 明确显示未接入
+      setArgoCli(null);
+      setArgoError(err);
+    }
+  }, []);
 
   useEffect(() => {
-    let alive = true;
-    listArgoCli()
-      .then((cli) => {
-        if (!alive) return;
-        setArgoCli(cli);
-        setArgoError(null);
-      })
-      .catch((err) => {
-        if (!alive) return;
-        // 诚实: 不可达时不假装本地 mock 兜底, 明确显示未接入
-        setArgoCli(null);
-        setArgoError(err);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
+    if (shouldSkipInitialCloudProbe()) {
+      setCloudPreviewSkipped(true);
+      setRows([]);
+      setLoadError(null);
+      setArgoCli(null);
+      setArgoError(null);
+      setPhase("error");
+      return;
+    }
+    void loadAgents();
+    void loadArgoCli();
+  }, [loadAgents, loadArgoCli]);
 
   // ── 真实动作: SYNC = 重新拉取花名册; VERIFY = ping /api/v1/health ──
   const runSync = useCallback(async () => {
@@ -200,14 +229,15 @@ export default function AgentsPage() {
   const failed = rows.filter((a) => a.status === "failed").length;
 
   // ── 诚实三态映射 (加载中 / 云端预览降级 / 未接入 / 未授权 / 失败 / 空) ──
+  const isCloudPreview = cloudPreviewSkipped || isCloudPreviewNotFound(loadError);
   const isCloudPreviewDegraded =
-    (phase === "error" && isCloudPreviewNotFound(loadError)) ||
+    (phase === "error" && isCloudPreview) ||
     isCloudPreviewNotFound(argoError);
   let notice: { state: NoticeState; title: string; hint: string } | null = null;
   if (phase === "loading") {
     notice = { state: "loading", title: t.agentCenter.loadingTitle, hint: t.agentCenter.loadingHint };
   } else if (phase === "error") {
-    if (!isCloudPreviewNotFound(loadError)) {
+    if (!isCloudPreview) {
       const inferred = noticeStateForError(loadError);
       if (inferred === "unauthorized") {
         notice = { state: "unauthorized", title: t.agentCenter.unauthorizedTitle, hint: t.agentCenter.unauthorizedHint };
@@ -311,7 +341,7 @@ export default function AgentsPage() {
                   </button>
                 )}
               </div>
-            ) : phase === "error" && isCloudPreviewNotFound(loadError) ? (
+            ) : phase === "error" && isCloudPreview ? (
               <div data-testid="agents-cloud-preview-empty" className="py-6 flex items-center justify-between gap-3">
                 <span className="text-xs text-ink-mute">
                   当前为云端预览模式，连接本地后端或 Argo 运行时后自动加载实时节点与会话
@@ -319,7 +349,11 @@ export default function AgentsPage() {
                 <button
                   type="button"
                   data-testid="agents-retry"
-                  onClick={() => void loadAgents()}
+                  onClick={() => {
+                    const retryArgo = cloudPreviewSkipped;
+                    void loadAgents();
+                    if (retryArgo) void loadArgoCli();
+                  }}
                   className="inline-flex shrink-0 items-center gap-1.5 text-xs px-3.5 py-2 rounded-lg border border-line text-ink-dim hover:bg-bg-soft"
                 >
                   <RefreshCw size={12} /> {t.agentCenter.retry}

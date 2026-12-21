@@ -48,7 +48,7 @@ MERGE (tests)-[:TESTS]->(protector)
 use crate::profile::{KmsCapability, KmsProfileIdentity};
 use crate::provider_contract::{
     KmsCallContext, KmsProvider, KmsProviderClient, KmsProviderError, KmsProviderErrorKind,
-    SecretDataKey, WrappedDataKey,
+    WrappedDataKey,
 };
 use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
@@ -503,6 +503,7 @@ fn is_valid_resource_kind(value: &str) -> bool {
 mod tests {
     use super::*;
     use crate::profile::{KmsCapabilities, KmsProviderDescriptor, ProfileDigest};
+    use crate::provider_contract::SecretDataKey;
     use async_trait::async_trait;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
