@@ -362,14 +362,37 @@ async function probeRuntimeHotUpdate(origin: string): Promise<{
 function resolveBindOrigin(installRoot: string): string {
   const dotEnv = parseDotEnvFile(path.join(installRoot, ".env.local"));
   const bindAddr = dotEnv.STAR_API_REST_BIND_ADDR || process.env.STAR_API_REST_BIND_ADDR || "127.0.0.1:8081";
-  return bindAddr.startsWith("http") ? bindAddr : `http://${bindAddr}`;
+  const normalized = bindAddr.replace(/^0\.0\.0\.0(?=:)/, "127.0.0.1");
+  return normalized.startsWith("http") ? normalized : `http://${normalized}`;
 }
 
-function isLocalAllowed(): boolean {
-  return !process.env.VERCEL_ENV;
+function isLocalAllowed(req?: NextRequest): boolean {
+  if (process.env.VERCEL_ENV) return false;
+  if (!req) return true;
+  const host = req.headers.get("host")?.trim().toLowerCase() ?? "";
+  if (host && !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) {
+    return false;
+  }
+  const origin = req.headers.get("origin")?.trim().toLowerCase();
+  if (origin) {
+    try {
+      const parsed = new URL(origin);
+      if (!["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 function updateDotEnvKey(filePath: string, updates: Record<string, string>): void {
+  for (const [k, v] of Object.entries(updates)) {
+    if (/[\r\n\0]/.test(k) || /[\r\n\0]/.test(v)) {
+      throw new Error("INVALID_ENV_CONTROL_CHAR");
+    }
+  }
   const dir = path.dirname(filePath);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
@@ -378,20 +401,28 @@ function updateDotEnvKey(filePath: string, updates: Record<string, string>): voi
     ? fs.readFileSync(filePath, "utf8").split(/\r?\n/)
     : [];
   const remaining = new Map(Object.entries(updates));
-  const nextLines = existingLines.map((line) => {
+  const seenKeys = new Set<string>();
+  const nextLines: string[] = [];
+  for (const line of existingLines) {
     const m = line.match(/^\s*([^#\s=]+)\s*=/);
-    if (m && remaining.has(m[1])) {
+    if (m && Object.prototype.hasOwnProperty.call(updates, m[1])) {
       const key = m[1];
-      const val = remaining.get(key)!;
+      if (seenKeys.has(key)) {
+        continue; // Drop duplicate keys so later lines cannot override the update
+      }
+      seenKeys.add(key);
+      nextLines.push(`${key}=${updates[key]}`);
       remaining.delete(key);
-      return `${key}=${val}`;
+    } else {
+      nextLines.push(line);
     }
-    return line;
-  });
+  }
   for (const [k, v] of remaining.entries()) {
     nextLines.push(`${k}=${v}`);
   }
-  fs.writeFileSync(filePath, `${nextLines.filter((l, i, arr) => i < arr.length - 1 || l !== "").join("\n")}\n`, "utf8");
+  const tmpPath = `${filePath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmpPath, `${nextLines.filter((l, i, arr) => i < arr.length - 1 || l !== "").join("\n")}\n`, "utf8");
+  fs.renameSync(tmpPath, filePath);
 }
 
 async function stopManagedBackend(): Promise<string> {
@@ -474,8 +505,8 @@ async function startManagedBackend(installRoot: string): Promise<{ ok: boolean; 
   return { ok: true, detail: `已发起本地后端启动 (PID ${child.pid ?? "unknown"})` };
 }
 
-export async function GET() {
-  if (!isLocalAllowed()) {
+export async function GET(req?: NextRequest) {
+  if (!isLocalAllowed(req)) {
     return NextResponse.json(
       { error: "LOCAL_ONLY", message: "本地后端管理后台仅限本地开发环境使用" },
       { status: 403 },
@@ -486,10 +517,17 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isLocalAllowed()) {
+  if (!isLocalAllowed(req)) {
     return NextResponse.json(
       { error: "LOCAL_ONLY", message: "本地后端管理后台仅限本地开发环境使用" },
       { status: 403 },
+    );
+  }
+  const ct = req.headers.get("content-type")?.toLowerCase() ?? "";
+  if (!ct.includes("application/json")) {
+    return NextResponse.json(
+      { error: "INVALID_CONTENT_TYPE", message: "Content-Type 必须为 application/json" },
+      { status: 415 },
     );
   }
 
@@ -601,12 +639,25 @@ export async function POST(req: NextRequest) {
     // Atomic binary swap with .bak backup & health-verified rollback
     const exeName = process.platform === "win32" ? "star-api-rest.exe" : "star-api-rest";
     const liveBin = path.join(installRoot, "target", "release", exeName);
-    const stagedBin = body?.stagedPath?.trim()
+    const stagingDir = path.resolve(installRoot, ".star-update-staging");
+    const candidateStaged = body?.stagedPath?.trim()
       ? path.resolve(installRoot, body.stagedPath.trim())
-      : path.join(installRoot, ".star-update-staging", exeName);
+      : path.join(stagingDir, exeName);
+    const relStaged = path.relative(stagingDir, candidateStaged);
+    if (
+      relStaged.startsWith("..") ||
+      path.isAbsolute(relStaged) ||
+      candidateStaged.includes("\0")
+    ) {
+      return NextResponse.json(
+        { error: "INVALID_STAGING_PATH", message: "stagedPath 必须位于 .star-update-staging 目录内" },
+        { status: 400 },
+      );
+    }
+    const stagedBin = candidateStaged;
     const backupBin = `${liveBin}.bak`;
 
-    if (fs.existsSync(stagedBin) && fs.existsSync(liveBin)) {
+    if (fs.existsSync(stagedBin) && !fs.lstatSync(stagedBin).isSymbolicLink() && fs.existsSync(liveBin)) {
       fs.copyFileSync(liveBin, backupBin);
       await stopManagedBackend();
       fs.renameSync(stagedBin, liveBin);
@@ -633,21 +684,30 @@ export async function POST(req: NextRequest) {
     const updates: Record<string, string> = {};
     if (typeof body?.databaseUrl === "string" && body.databaseUrl.trim()) {
       const candidate = body.databaseUrl.trim();
-      if (!/^postgres(ql)?:\/\//i.test(candidate)) {
+      if (/[\r\n\0]/.test(candidate) || !/^postgres(ql)?:\/\//i.test(candidate)) {
         appendAudit("update-config", "error", "DATABASE_URL 格式非法");
         return NextResponse.json(
-          { error: "INVALID_DATABASE_URL", message: "DATABASE_URL 必须以 postgres:// 或 postgresql:// 开头" },
+          { error: "INVALID_DATABASE_URL", message: "DATABASE_URL 必须为合法的 postgres:// 或 postgresql:// URL" },
           { status: 400 },
         );
       }
       updates.DATABASE_URL = candidate;
     }
     if (typeof body?.googleClientId === "string" && body.googleClientId.trim()) {
-      updates.GOOGLE_CLIENT_ID = body.googleClientId.trim();
+      const gid = body.googleClientId.trim();
+      if (/[\r\n\0]/.test(gid)) {
+        return NextResponse.json(
+          { error: "INVALID_GOOGLE_CLIENT_ID", message: "GOOGLE_CLIENT_ID 不得包含控制字符" },
+          { status: 400 },
+        );
+      }
+      updates.GOOGLE_CLIENT_ID = gid;
     }
     if (typeof body?.bindAddr === "string" && body.bindAddr.trim()) {
       const candidate = body.bindAddr.trim();
-      if (!/^(127\.0\.0\.1|localhost):\d{2,5}$/.test(candidate)) {
+      const portMatch = candidate.match(/^(?:127\.0\.0\.1|localhost):(\d{1,5})$/);
+      const portNum = portMatch ? Number(portMatch[1]) : 0;
+      if (!portMatch || !Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
         appendAudit("update-config", "error", "bindAddr 非法");
         return NextResponse.json(
           { error: "INVALID_BIND_ADDR", message: "绑定地址必须为 127.0.0.1:<port> 或 localhost:<port>" },

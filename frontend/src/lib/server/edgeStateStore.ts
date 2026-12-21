@@ -7,8 +7,11 @@
 //   2) Local Node JSON file persistence (`.star-local/edge-state/<namespace>.json`)
 //   3) In-memory fallback (Vitest or read-only filesystem without KV env vars)
 
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+
+const saveQueues = new Map<string, Promise<void>>();
 
 export type EdgeStoreMode = "kv_rest" | "local_file" | "memory";
 
@@ -191,43 +194,58 @@ export class EdgeStateStore<T> {
     if (Buffer.byteLength(serialized, "utf8") > MAX_EDGE_STATE_BYTES) {
       throw new Error(`EDGE_STATE_TOO_LARGE: exceeds ${MAX_EDGE_STATE_BYTES} bytes`);
     }
-    writeToMemory(this.safeKey, items);
-    const mode = this.getMode();
+    const prev = saveQueues.get(this.safeKey) ?? Promise.resolve();
+    const next = prev
+      .catch(() => undefined)
+      .then(async () => {
+        writeToMemory(this.safeKey, items);
+        const mode = this.getMode();
 
-    if (mode === "kv_rest") {
-      const kv = getKvConfig();
-      const fetchFn = this.fetchImpl ?? globalThis.fetch;
-      if (kv && typeof fetchFn === "function") {
-        try {
-          const endpoint = `${kv.url}/set/${encodeURIComponent(this.getKvKey())}`;
-          await fetchFn(endpoint, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${kv.token}`,
-              "Content-Type": "application/json",
-            },
-            body: serialized,
-          });
-        } catch {
-          // Graceful fallback: in-memory copy is already updated.
+        if (mode === "kv_rest") {
+          const kv = getKvConfig();
+          const fetchFn = this.fetchImpl ?? globalThis.fetch;
+          if (kv && typeof fetchFn === "function") {
+            try {
+              const endpoint = `${kv.url}/set/${encodeURIComponent(this.getKvKey())}`;
+              const signal =
+                typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+                  ? AbortSignal.timeout(4_000)
+                  : undefined;
+              await fetchFn(endpoint, {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${kv.token}`,
+                  "Content-Type": "application/json",
+                },
+                body: serialized,
+                signal,
+              });
+            } catch {
+              // Graceful fallback: in-memory copy is already updated.
+            }
+          }
+          return;
         }
-      }
-      return;
-    }
 
-    if (mode === "local_file") {
-      try {
-        const dir = resolveStateDir(this.baseDir);
-        await fs.mkdir(dir, { recursive: true });
-        const targetPath = this.getFilePath();
-        const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
-        await fs.writeFile(tmpPath, JSON.stringify(items, null, 2), "utf8");
-        await fs.rename(tmpPath, targetPath);
-      } catch {
-        // Never fail on read-only filesystems (e.g. Vercel /var/task EROFS);
-        // in-memory fallback already holds the latest snapshot.
-      }
-    }
+        if (mode === "local_file") {
+          let tmpPath: string | null = null;
+          try {
+            const dir = resolveStateDir(this.baseDir);
+            await fs.mkdir(dir, { recursive: true });
+            const targetPath = this.getFilePath();
+            tmpPath = `${targetPath}.${process.pid}.${Date.now()}.${crypto.randomUUID()}.tmp`;
+            await fs.writeFile(tmpPath, serialized, "utf8");
+            await fs.rename(tmpPath, targetPath);
+            tmpPath = null;
+          } catch {
+            if (tmpPath) {
+              await fs.unlink(tmpPath).catch(() => undefined);
+            }
+          }
+        }
+      });
+    saveQueues.set(this.safeKey, next);
+    await next;
   }
 }
 

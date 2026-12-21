@@ -1215,11 +1215,11 @@ fn map_hot_update_error(err: HotUpdateError) -> RestError {
 async fn get_hot_update_status(
     State(state): State<Arc<RuntimeApiState>>,
 ) -> Result<Json<RestResponse<Value>>, RestError> {
-    let active_tasks = live_active_runtime_tasks(&state)?;
     let mut coord = state
         .hot_update
         .lock()
         .map_err(|_| RestError::internal("hot_update lock poisoned", "retry request"))?;
+    let active_tasks = live_active_runtime_tasks(&state)?;
     let snapshot = coord.on_active_tasks_changed(active_tasks);
     Ok(Json(RestResponse::ok(json!(snapshot))))
 }
@@ -1228,11 +1228,11 @@ async fn stage_hot_update(
     State(state): State<Arc<RuntimeApiState>>,
     Json(body): Json<StageHotUpdateBody>,
 ) -> Result<Json<RestResponse<Value>>, RestError> {
-    let active_tasks = live_active_runtime_tasks(&state)?;
     let mut coord = state
         .hot_update
         .lock()
         .map_err(|_| RestError::internal("hot_update lock poisoned", "retry request"))?;
+    let active_tasks = live_active_runtime_tasks(&state)?;
     let snapshot = coord
         .stage_update(&body.version, &body.sha256, &body.staged_path, active_tasks)
         .map_err(map_hot_update_error)?;
@@ -1243,11 +1243,11 @@ async fn apply_hot_update(
     State(state): State<Arc<RuntimeApiState>>,
     Json(body): Json<ApplyHotUpdateBody>,
 ) -> Result<Json<RestResponse<Value>>, RestError> {
-    let active_tasks = live_active_runtime_tasks(&state)?;
     let mut coord = state
         .hot_update
         .lock()
         .map_err(|_| RestError::internal("hot_update lock poisoned", "retry request"))?;
+    let active_tasks = live_active_runtime_tasks(&state)?;
     let snapshot = coord
         .begin_apply(active_tasks, body.force, body.backup_path)
         .map_err(map_hot_update_error)?;

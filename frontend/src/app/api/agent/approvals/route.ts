@@ -99,7 +99,10 @@ function persistCheckpointsNonBlocking(): void {
 }
 
 function hasPathTraversal(rawPath: string): boolean {
-  if (rawPath.includes("\0")) return true;
+  if (rawPath.includes("\0") || /%2e%2e/i.test(rawPath)) return true;
+  if (/^[a-zA-Z]:/.test(rawPath) || rawPath.startsWith("/") || rawPath.startsWith("\\")) {
+    return true;
+  }
   const segments = rawPath.replace(/\\/g, "/").split("/");
   return segments.includes("..");
 }

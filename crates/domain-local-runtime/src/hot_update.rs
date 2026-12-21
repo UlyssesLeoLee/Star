@@ -194,6 +194,15 @@ impl HotUpdateCoordinator {
         validate_sha256(sha256)?;
         validate_staging_path(staged_path)?;
 
+        if matches!(
+            self.state,
+            HotUpdateState::Applying { .. } | HotUpdateState::Restarting { .. }
+        ) {
+            return Err(HotUpdateError::InvalidTransition(
+                "cannot stage_update while an update is applying or restarting".to_string(),
+            ));
+        }
+
         self.active_tasks = active_tasks;
         if active_tasks > 0 {
             self.state = HotUpdateState::StagedWaitingIdle {
@@ -385,15 +394,21 @@ fn validate_sha256(sha256: &str) -> Result<(), HotUpdateError> {
 }
 
 fn validate_staging_path(path_str: &str) -> Result<(), HotUpdateError> {
-    if path_str.trim().is_empty() || path_str.contains('\0') {
+    if path_str.trim().is_empty()
+        || path_str.contains('\0')
+        || path_str.chars().any(|c| c.is_control())
+        || path_str.contains(':')
+    {
         return Err(HotUpdateError::InvalidStagingPath(path_str.to_string()));
     }
     let p = Path::new(path_str);
-    if p.components().any(|c| matches!(c, Component::ParentDir))
+    if p.is_absolute()
+        || p.components()
+            .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
         || path_str.split(['/', '\\']).any(|seg| seg == "..")
     {
         return Err(HotUpdateError::InvalidStagingPath(format!(
-            "path traversal not allowed: {path_str}"
+            "path traversal or absolute/UNC path not allowed: {path_str}"
         )));
     }
     Ok(())
@@ -457,6 +472,14 @@ mod tests {
         ));
         assert!(matches!(
             coord.stage_update("0.2.0", SAMPLE_SHA, "../../etc/passwd", 0),
+            Err(HotUpdateError::InvalidStagingPath(_))
+        ));
+        assert!(matches!(
+            coord.stage_update("0.2.0", SAMPLE_SHA, r"\\evil-host\share\star.exe", 0),
+            Err(HotUpdateError::InvalidStagingPath(_))
+        ));
+        assert!(matches!(
+            coord.stage_update("0.2.0", SAMPLE_SHA, r"C:\Windows\System32\cmd.exe", 0),
             Err(HotUpdateError::InvalidStagingPath(_))
         ));
     }

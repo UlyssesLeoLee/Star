@@ -388,7 +388,11 @@ export function verifyJwtAndExtractClaims(rawJwt: string): VerifiedActorClaims |
       roles?: unknown;
       platform_operator?: unknown;
     };
-    if (typeof payload.exp === "number" && payload.exp * 1000 <= Date.now()) {
+    if (
+      typeof payload.exp !== "number" ||
+      !Number.isFinite(payload.exp) ||
+      payload.exp * 1000 <= Date.now()
+    ) {
       return null;
     }
     const actorId = (payload.user_id || payload.sub || "").trim();
@@ -454,8 +458,11 @@ export function decodeAccountSessionCookie(
     const key = deriveEncryptionKey(envPrefix);
     const iv = Buffer.from(ivB64, "base64url");
     const tag = Buffer.from(tagB64, "base64url");
+    if (iv.length !== 12 || tag.length !== 16) return null;
     const ciphertext = Buffer.from(cipherB64, "base64url");
-    const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+    const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv, {
+      authTagLength: 16,
+    });
     decipher.setAAD(Buffer.from(envPrefix, "utf8"));
     decipher.setAuthTag(tag);
     const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
@@ -887,7 +894,7 @@ export function handleAccountSessionGet(
 ): NextResponse {
   const record = readAccountSessionFromRequest(req, spec);
   const exchangeStar = req.nextUrl.searchParams.get("exchange") === "star";
-  if (exchangeStar && record) {
+  if (exchangeStar && record && (record.authMode === "oauth" || Boolean(record.ownerUserId))) {
     return NextResponse.json({
       session: { ...toPublicAccountSession(record), region: spec.region },
       star_access_token: signStarWebSessionJwt(record, spec),
@@ -901,6 +908,8 @@ export function handleAccountSessionDelete(spec: AccountProviderSpec): NextRespo
     session: toPublicAccountSession(null),
   });
   res.cookies.delete(spec.sessionCookieName);
+  res.cookies.delete("star_session");
+  res.cookies.delete("star_auth_exp");
   return res;
 }
 

@@ -247,13 +247,20 @@ export function consumeApprovalToken(
     };
   }
 
-  if (ticket.oneTimeToken !== input.token) {
+  const expected = ticket.oneTimeToken ?? "";
+  const presented = input.token ?? "";
+  let diff = expected.length ^ presented.length;
+  const maxLen = Math.max(expected.length, presented.length);
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (expected.charCodeAt(i) || 0) ^ (presented.charCodeAt(i) || 0);
+  }
+  if (expected.length === 0 || diff !== 0) {
     return { ok: false, error: "approval token mismatch" };
   }
 
   return {
     ok: true,
-    ticket: { ...ticket, status: "consumed" },
+    ticket: { ...ticket, status: "consumed", oneTimeToken: null },
   };
 }
 

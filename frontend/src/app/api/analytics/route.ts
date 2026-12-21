@@ -11,9 +11,16 @@ import {
   unauthorizedResponse,
 } from "@/app/api/inbox/_store";
 
+const MAX_TELEMETRY_VALUE = 1e12;
+
 function parseNonNegativeNumber(value: unknown, fallback = 0): number | null {
-  if (value === undefined || value === null) return fallback;
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+  if (value === undefined) return fallback;
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    value < 0 ||
+    value > MAX_TELEMETRY_VALUE
+  ) {
     return null;
   }
   return value;
@@ -56,7 +63,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  if (!body || typeof body !== "object") {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json(
       { error: "INVALID_BODY", message: "Telemetry payload must be a JSON object." },
       { status: 400 },

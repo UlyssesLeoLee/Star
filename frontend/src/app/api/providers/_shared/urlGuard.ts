@@ -53,12 +53,11 @@ function isBlockedIpv6(rawHost: string): boolean {
   if (lower === "::" || lower === "::1" || lower === "0:0:0:0:0:0:0:1" || lower === "0:0:0:0:0:0:0:0") {
     return true;
   }
-  // IPv4-mapped IPv6 e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1
-  const mappedPrefix = "::ffff:";
-  if (lower.startsWith(mappedPrefix)) {
-    const tail = lower.slice(mappedPrefix.length);
-    const octets = parseIpv4Octets(tail);
-    if (octets) return isPrivateOrReservedIpv4(octets[0], octets[1]);
+  // IPv4-mapped / IPv4-compatible / NAT64 / multicast IPv6
+  if (lower.startsWith("::ffff:") || lower.startsWith("::") && lower !== "::") {
+    return true;
+  }
+  if (lower.startsWith("64:ff9b:") || /^ff[0-9a-f]{2}:/i.test(lower)) {
     return true;
   }
   // Link-local fe80::/10 or Unique Local fc00::/7

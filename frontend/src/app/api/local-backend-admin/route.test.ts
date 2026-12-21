@@ -76,4 +76,29 @@ describe("local-backend-admin API route", () => {
       globalThis.fetch = origFetch;
     }
   });
+
+  it("rejects CRLF injection in update-config and path traversal in stagedPath", async () => {
+    delete process.env.VERCEL_ENV;
+    const crlfReq = new NextRequest("http://localhost:3000/api/local-backend-admin", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "update-config",
+        databaseUrl: "postgres://u:p@127.0.0.1:5432/db\nSTAR_ADMIN=1",
+      }),
+      headers: { "Content-Type": "application/json" },
+    });
+    const crlfRes = await POST(crlfReq);
+    expect(crlfRes.status).toBe(400);
+
+    const travReq = new NextRequest("http://localhost:3000/api/local-backend-admin", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "hot-update-apply",
+        stagedPath: "../../evil.exe",
+      }),
+      headers: { "Content-Type": "application/json" },
+    });
+    const travRes = await POST(travReq);
+    expect(travRes.status).toBe(400);
+  });
 });

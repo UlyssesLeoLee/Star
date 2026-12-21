@@ -57,11 +57,12 @@ function isLiveChatProvider(value: unknown): value is LiveChatProvider {
 
 function hasAnyValidSession(req: NextRequest): boolean {
   if (extractRequestActorId(req)) return true;
-  return Boolean(
-    readAccountSessionFromRequest(req, DOUBAO_WORK_SPEC) ||
-      readAccountSessionFromRequest(req, WORKBUDDY_SPEC) ||
-      readAccountSessionFromRequest(req, GOOGLE_AI_SPEC),
-  );
+  const sessions = [
+    readAccountSessionFromRequest(req, DOUBAO_WORK_SPEC),
+    readAccountSessionFromRequest(req, WORKBUDDY_SPEC),
+    readAccountSessionFromRequest(req, GOOGLE_AI_SPEC),
+  ];
+  return sessions.some((s) => Boolean(s && s.ownerUserId));
 }
 
 function buildFinalResponse(
@@ -272,10 +273,27 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  if (!/^[a-zA-Z0-9._:/-]+$/.test(model) || model.includes("..")) {
+    return NextResponse.json(
+      { error: "INVALID_MODEL", message: "模型标识包含非法字符" },
+      { status: 400 },
+    );
+  }
+
   // Apply Harness framing: static persona prefix + stage-gated deferred tools + XML-escaped todos
   const toolGating = selectToolsForStage(stage);
   const harnessBlocks: string[] = [];
-  if (body.exclusivePrompt) {
+  if (body.exclusivePrompt !== undefined) {
+    if (
+      !body.exclusivePrompt ||
+      typeof body.exclusivePrompt !== "object" ||
+      Array.isArray(body.exclusivePrompt)
+    ) {
+      return NextResponse.json(
+        { error: "INVALID_EXCLUSIVE_PROMPT", message: "exclusivePrompt 必须为对象" },
+        { status: 400 },
+      );
+    }
     harnessBlocks.push(compileExclusivePrompt(body.exclusivePrompt));
   }
   harnessBlocks.push(renderDeferredToolsBlock(toolGating));
@@ -328,6 +346,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const upstreamRes = await fetch(endpoint, {
         method: "POST",
         redirect: "manual",
+        signal: AbortSignal.timeout(30_000),
         headers: {
           "Content-Type": "application/json",
           "x-goog-api-key": secret,
@@ -380,6 +399,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const upstreamRes = await fetch(endpoint, {
       method: "POST",
       redirect: "manual",
+      signal: AbortSignal.timeout(30_000),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${secret}`,

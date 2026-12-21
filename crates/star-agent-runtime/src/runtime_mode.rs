@@ -78,7 +78,11 @@ impl RuntimeModeConfig {
         if self.ecs_enable_threshold == 0 {
             return Err(RuntimeModeError::ZeroEnableThreshold);
         }
-        if self.ecs_enable_threshold - 3 <= self.ecs_disable_threshold {
+        if self
+            .ecs_enable_threshold
+            .checked_sub(3)
+            .is_none_or(|upper| upper <= self.ecs_disable_threshold)
+        {
             return Err(RuntimeModeError::EmptyHysteresisZone);
         }
         Ok(())
@@ -131,7 +135,7 @@ impl RuntimeModeManager {
         let upper = self
             .config
             .ecs_disable_threshold
-            .max(self.config.ecs_enable_threshold - 3);
+            .max(self.config.ecs_enable_threshold.saturating_sub(3));
         count <= upper
     }
 
@@ -182,8 +186,8 @@ impl RuntimeModeManager {
 
     /// count 是否在迟滞区 (enable-2 .. enable-1; 默认 10-11, 9 不算 per §7.1)。
     pub fn hysteresis_zone(&self, count: usize) -> bool {
-        let lo = self.config.ecs_enable_threshold - 2;
-        let hi = self.config.ecs_enable_threshold - 1;
+        let lo = self.config.ecs_enable_threshold.saturating_sub(2);
+        let hi = self.config.ecs_enable_threshold.saturating_sub(1);
         (lo..=hi).contains(&count)
     }
 }

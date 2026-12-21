@@ -63,8 +63,13 @@ impl RetryPolicy {
 
     /// 指数退避: base * factor^(attempt-1) → 1s, 2s, 4s (per 03-DD §7.1)。
     pub fn delay(&self, attempt: u32) -> Duration {
-        let factor = self.backoff_factor.powi(attempt.saturating_sub(1) as i32);
-        self.base_delay.mul_f64(factor)
+        if !self.backoff_factor.is_finite() || self.backoff_factor < 0.0 {
+            return self.base_delay;
+        }
+        let exp = attempt.saturating_sub(1).min(30) as i32;
+        let factor = self.backoff_factor.powi(exp);
+        let secs = self.base_delay.as_secs_f64() * factor;
+        Duration::try_from_secs_f64(secs.min(86_400.0)).unwrap_or(Duration::from_secs(86_400))
     }
 
     /// 执行 op, 按 retryable 分类重试 (per 03-DD §7.2)。
