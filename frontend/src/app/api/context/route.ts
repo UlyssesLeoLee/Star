@@ -12,6 +12,7 @@ import {
 } from "@/app/api/providers/_shared/apiHelpers";
 import {
   CONTEXT_BOUNDS_V1_LIMITS,
+  ensureMemoriesHydrated,
   getActorMemoriesByIds,
   listActorMemories,
   type ContextBoundsV1,
@@ -61,6 +62,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!actorId) {
     return unauthorizedResponse();
   }
+
+  await ensureMemoriesHydrated();
 
   let body: ContextPostBody;
   try {

@@ -677,16 +677,20 @@ export async function handleAccountCallbackGet(
   const expectedState = req.cookies.get(spec.stateCookieName)?.value;
 
   if (!code) {
-    return NextResponse.json(
+    const res = NextResponse.json(
       { error: "MISSING_CODE", message: "缺少授权码 code" },
       { status: 400 },
     );
+    res.cookies.delete(spec.stateCookieName);
+    return res;
   }
   if (!state || !expectedState || !safeEqualString(state, expectedState)) {
-    return NextResponse.json(
+    const res = NextResponse.json(
       { error: "INVALID_STATE", message: "OAuth state 校验失败，请重新登录" },
       { status: 400 },
     );
+    res.cookies.delete(spec.stateCookieName);
+    return res;
   }
 
   const tokenUrl = process.env[`${spec.envPrefix}_TOKEN_URL`]?.trim();

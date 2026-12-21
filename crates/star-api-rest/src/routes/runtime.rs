@@ -784,7 +784,17 @@ pub async fn ecs_spawn(
     };
 
     let now = Instant::now();
-    let mut ecs = state.ecs.lock().expect("ecs runtime state poisoned");
+    const MAX_ECS_ENTITIES: usize = 2048;
+    let mut ecs = state
+        .ecs
+        .lock()
+        .map_err(|_| RestError::internal("ecs runtime state poisoned", "retry request"))?;
+    if ecs.world.agent_ids().len() >= MAX_ECS_ENTITIES {
+        return Err(RestError::validation(
+            "ECS_CAPACITY_EXCEEDED",
+            "ECS runtime entity capacity reached; despawn idle agents before spawning more",
+        ));
+    }
     let identity = AgentIdentity::new(
         star_agent_runtime::TenantId(actor.tenant_id.as_u128()),
         agent_type,

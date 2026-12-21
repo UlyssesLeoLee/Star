@@ -9,6 +9,8 @@ import { extractRequestActorId } from "@/app/api/providers/_shared/accountSessio
 import { unauthorizedResponse } from "@/app/api/providers/_shared/apiHelpers";
 import {
   MAX_MEMORY_CONTENT_BYTES,
+  MEMORIES_NAMESPACE,
+  ensureMemoriesHydrated,
   generateMemoryId,
   isMemoryScope,
   listActorMemories,
@@ -18,42 +20,7 @@ import {
   type MemoryRecord,
   type MemoryScope,
 } from "./_store";
-import {
-  detectEdgeStoreMode,
-  loadCollection,
-  saveCollection,
-} from "@/lib/server/edgeStateStore";
-
-const MEMORIES_NAMESPACE = "memory_records";
-
-let memoriesHydrated = false;
-let memoriesHydrationPromise: Promise<void> | null = null;
-
-async function ensureMemoriesHydrated(): Promise<void> {
-  if (memoriesHydrated || detectEdgeStoreMode() === "memory") {
-    memoriesHydrated = true;
-    return;
-  }
-  if (memoriesHydrationPromise) {
-    return memoriesHydrationPromise;
-  }
-  memoriesHydrationPromise = (async () => {
-    try {
-      if (memoriesById.size === 0) {
-        const savedMemories = await loadCollection<MemoryRecord>(MEMORIES_NAMESPACE);
-        for (const record of savedMemories) {
-          if (record && typeof record.id === "string" && !memoriesById.has(record.id)) {
-            memoriesById.set(record.id, record);
-          }
-        }
-      }
-    } finally {
-      memoriesHydrated = true;
-      memoriesHydrationPromise = null;
-    }
-  })();
-  return memoriesHydrationPromise;
-}
+import { saveCollection } from "@/lib/server/edgeStateStore";
 
 function persistMemoriesNonBlocking(): void {
   void saveCollection(
@@ -227,7 +194,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
   }
 
-  pruneMemoriesIfNeeded();
+  pruneMemoriesIfNeeded(actorId);
   const id = requestedId || generateMemoryId();
   const record: MemoryRecord = {
     id,

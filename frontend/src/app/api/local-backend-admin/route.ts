@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { spawn, type ChildProcess } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -319,6 +320,7 @@ async function buildSnapshot() {
 }
 
 async function probeRuntimeHotUpdate(origin: string): Promise<{
+  probeOk: boolean;
   activeTasks: number;
   hotUpdate: Record<string, unknown> | null;
 }> {
@@ -338,7 +340,9 @@ async function probeRuntimeHotUpdate(origin: string): Promise<{
     clearTimeout(timer);
 
     let activeTasks = 0;
+    let probeOk = false;
     if (ecsRes && ecsRes.ok) {
+      probeOk = true;
       const ecsJson = (await ecsRes.json().catch(() => null)) as {
         data?: { agent_count?: number };
         agent_count?: number;
@@ -353,9 +357,9 @@ async function probeRuntimeHotUpdate(origin: string): Promise<{
       } | null;
       hotUpdate = huJson?.data ?? (huJson as Record<string, unknown> | null);
     }
-    return { activeTasks, hotUpdate };
+    return { probeOk, activeTasks, hotUpdate };
   } catch {
-    return { activeTasks: 0, hotUpdate: null };
+    return { probeOk: false, activeTasks: 0, hotUpdate: null };
   }
 }
 
@@ -425,13 +429,35 @@ function updateDotEnvKey(filePath: string, updates: Record<string, string>): voi
   fs.renameSync(tmpPath, filePath);
 }
 
+let adminMutationQueue: Promise<void> = Promise.resolve();
+
+function withAdminLock<T>(fn: () => Promise<T>): Promise<T> {
+  const next = adminMutationQueue.catch(() => undefined).then(fn);
+  adminMutationQueue = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
 async function stopManagedBackend(): Promise<string> {
   const managed = getManagedState();
-  if (managed.child && managed.child.exitCode === null) {
+  const child = managed.child;
+  if (child && child.exitCode === null) {
     const pid = managed.pid;
-    managed.child.kill();
-    managed.child = null;
-    managed.pid = null;
+    const exited = new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 2_000);
+      child.once("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    child.kill();
+    await exited;
+    if (managed.child === child) {
+      managed.child = null;
+      managed.pid = null;
+    }
     appendLog(`已发送停止信号 (PID ${pid ?? "unknown"})`);
     return `已停止托管进程 (PID ${pid ?? "unknown"})`;
   }
@@ -491,9 +517,11 @@ async function startManagedBackend(installRoot: string): Promise<{ ok: boolean; 
     }
   });
   child.on("exit", (code) => {
-    managed.lastExitCode = code;
-    managed.child = null;
-    managed.pid = null;
+    if (managed.child === child) {
+      managed.lastExitCode = code;
+      managed.child = null;
+      managed.pid = null;
+    }
     appendLog(`本地后端进程退出 (exitCode=${code ?? "null"})`);
   });
 
@@ -549,7 +577,8 @@ export async function POST(req: NextRequest) {
 
   const installRoot = resolveInstallRoot();
 
-  if (action === "start") {
+  return withAdminLock(async () => {
+    if (action === "start") {
     const res = await startManagedBackend(installRoot);
     appendAudit("start", res.ok ? "ok" : "error", res.detail);
     const snapshot = await buildSnapshot();
@@ -621,7 +650,20 @@ export async function POST(req: NextRequest) {
 
   if (action === "hot-update-apply") {
     const origin = resolveBindOrigin(installRoot);
-    const { activeTasks } = await probeRuntimeHotUpdate(origin);
+    const { probeOk, activeTasks, hotUpdate } = await probeRuntimeHotUpdate(origin);
+    const managed = getManagedState();
+    const managedRunning = Boolean(managed.child && managed.child.exitCode === null);
+    if (managedRunning && !probeOk && !body?.force) {
+      return NextResponse.json(
+        {
+          ok: false,
+          deferred: true,
+          error: "RUNTIME_PROBE_UNAVAILABLE",
+          message: "运行中后端任务状态探测失败，已拒绝无强制热更新以免打断任务",
+        },
+        { status: 503 },
+      );
+    }
     if (activeTasks > 0 && !body?.force) {
       appendAudit("hot-update-apply", "error", `延迟热更新：仍有 ${activeTasks} 个 Runtime 任务运行中`);
       return NextResponse.json(
@@ -638,19 +680,22 @@ export async function POST(req: NextRequest) {
 
     // Atomic binary swap with .bak backup & health-verified rollback
     const exeName = process.platform === "win32" ? "star-api-rest.exe" : "star-api-rest";
-    const liveBin = path.join(installRoot, "target", "release", exeName);
+    const rootBin = path.join(installRoot, exeName);
+    const releaseBin = path.join(installRoot, "target", "release", exeName);
+    const liveBin = fs.existsSync(rootBin) ? rootBin : releaseBin;
     const stagingDir = path.resolve(installRoot, ".star-update-staging");
     const candidateStaged = body?.stagedPath?.trim()
       ? path.resolve(installRoot, body.stagedPath.trim())
       : path.join(stagingDir, exeName);
     const relStaged = path.relative(stagingDir, candidateStaged);
     if (
+      !relStaged ||
       relStaged.startsWith("..") ||
       path.isAbsolute(relStaged) ||
       candidateStaged.includes("\0")
     ) {
       return NextResponse.json(
-        { error: "INVALID_STAGING_PATH", message: "stagedPath 必须位于 .star-update-staging 目录内" },
+        { error: "INVALID_STAGING_PATH", message: "stagedPath 必须为 .star-update-staging 目录内的文件" },
         { status: 400 },
       );
     }
@@ -658,6 +703,16 @@ export async function POST(req: NextRequest) {
     const backupBin = `${liveBin}.bak`;
 
     if (fs.existsSync(stagedBin) && !fs.lstatSync(stagedBin).isSymbolicLink() && fs.existsSync(liveBin)) {
+      const stagedState = (hotUpdate as { state?: { sha256?: string } } | null)?.state;
+      if (stagedState?.sha256 && /^[a-f0-9]{64}$/i.test(stagedState.sha256)) {
+        const actualSha = crypto.createHash("sha256").update(fs.readFileSync(stagedBin)).digest("hex");
+        if (actualSha.toLowerCase() !== stagedState.sha256.toLowerCase()) {
+          return NextResponse.json(
+            { error: "SHA256_MISMATCH", message: "暂存二进制文件 SHA-256 校验不匹配，已中止热更新" },
+            { status: 400 },
+          );
+        }
+      }
       fs.copyFileSync(liveBin, backupBin);
       await stopManagedBackend();
       fs.renameSync(stagedBin, liveBin);
@@ -732,4 +787,5 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({ error: "UNKNOWN_ACTION", message: `不支持的操作: ${action}` }, { status: 400 });
+  });
 }

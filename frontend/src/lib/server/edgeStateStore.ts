@@ -140,11 +140,16 @@ export class EdgeStateStore<T> {
       if (kv && typeof fetchFn === "function") {
         try {
           const endpoint = `${kv.url}/get/${encodeURIComponent(this.getKvKey())}`;
+          const signal =
+            typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+              ? AbortSignal.timeout(4_000)
+              : undefined;
           const res = await fetchFn(endpoint, {
             method: "GET",
             headers: {
               Authorization: `Bearer ${kv.token}`,
             },
+            signal,
           });
           if (res.ok) {
             const payload = (await res.json()) as { result?: unknown };

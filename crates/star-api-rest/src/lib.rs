@@ -268,7 +268,7 @@ fn is_allowed_loopback_origin(origin: &str) -> bool {
 
 fn is_allowed_cors_origin(origin: &str) -> bool {
     origin == "https://star-ca.vercel.app"
-        || (origin.starts_with("https://") && origin.ends_with(".vercel.app"))
+        || (origin.starts_with("https://star-") && origin.ends_with(".vercel.app"))
         || is_allowed_loopback_origin(origin)
 }
 

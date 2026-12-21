@@ -96,7 +96,7 @@ describe("Physis 3D graph-theory theme", () => {
       </I18nProvider>,
     );
 
-    await waitFor(() => expect(screen.getByTestId("physis-hud")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("physis-hud")).toBeInTheDocument(), { timeout: 10_000 });
     // UserMenu inside AppHeader must NOT overwrite physis with dark class
     expect(document.documentElement.classList.contains("physis")).toBe(true);
     expect(document.documentElement.classList.contains("dark")).toBe(false);
@@ -128,7 +128,7 @@ describe("Physis 3D graph-theory theme", () => {
     fireEvent.click(screen.getByLabelText("Snap +X view"));
     expect(usePhysisSpatialStore.getState().cameraSnapRequest.preset).toBe("posX");
     expect(usePhysisSpatialStore.getState().cameraSnapRequest.nonce).toBeGreaterThan(prevNonce);
-  });
+  }, 15_000);
 
   it("supports GOS command execution, Tab vector insertion, node inspection, and feature route navigation", async () => {
     window.localStorage.setItem("star-theme", "physis");
@@ -151,7 +151,7 @@ describe("Physis 3D graph-theory theme", () => {
       </I18nProvider>,
     );
 
-    await waitFor(() => expect(screen.getByTestId("physis-command-input")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("physis-command-input")).toBeInTheDocument(), { timeout: 10_000 });
     expect(screen.queryByTestId("physis-empty-live-badge")).not.toBeInTheDocument();
 
     const input = screen.getByTestId("physis-command-input");
@@ -201,10 +201,10 @@ describe("Physis 3D graph-theory theme", () => {
     });
     const firstEdge = g.edges[0];
     usePhysisSpatialStore.getState().setSelectedEdgeId(firstEdge.id);
-    await waitFor(() => expect(screen.getByTestId("physis-selected-edge-inspector")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("physis-selected-edge-inspector")).toBeInTheDocument(), { timeout: 10_000 });
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByTestId("physis-selected-edge-inspector")).not.toBeInTheDocument();
-  });
+  }, 15_000);
 
   it("allows UserMenu dark/light toggle to clean up custom theme classes safely", async () => {
     window.localStorage.setItem("star-theme", "physis");

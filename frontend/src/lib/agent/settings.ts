@@ -79,29 +79,42 @@ export const DEFAULT_TOKEN_ECONOMY: AgentTokenEconomy = {
   enableCrossSessionRetrieval: true,
 };
 
+function escapePromptXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
 /** 将 Multica 风格专属提示词编译为结构化 `<agent_persona>` 块（提升大模型上下文识别度 & Prompt Cache 命中率） */
 export function compileExclusivePrompt(prompt: AgentExclusivePrompt): string {
   const lines: string[] = ["<agent_persona>"];
-  if (prompt.roleTitle.trim()) lines.push(`Role: ${prompt.roleTitle.trim()}`);
-  if (prompt.standingInstructions.trim()) {
-    lines.push(`Standing Instructions:\n${prompt.standingInstructions.trim()}`);
+  if (typeof prompt.roleTitle === "string" && prompt.roleTitle.trim()) {
+    lines.push(`Role: ${escapePromptXml(prompt.roleTitle.trim())}`);
   }
-  const rules = prompt.workingRules
+  if (typeof prompt.standingInstructions === "string" && prompt.standingInstructions.trim()) {
+    lines.push(`Standing Instructions:\n${escapePromptXml(prompt.standingInstructions.trim())}`);
+  }
+  const rules = (typeof prompt.workingRules === "string" ? prompt.workingRules : "")
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
   if (rules.length > 0) {
     lines.push("Rules:");
-    for (const r of rules) lines.push(`- ${r}`);
+    for (const r of rules) lines.push(`- ${escapePromptXml(r)}`);
   }
-  if (prompt.outputStyle.trim()) lines.push(`Output Style: ${prompt.outputStyle.trim()}`);
-  const forbidden = prompt.forbiddenActions
+  if (typeof prompt.outputStyle === "string" && prompt.outputStyle.trim()) {
+    lines.push(`Output Style: ${escapePromptXml(prompt.outputStyle.trim())}`);
+  }
+  const forbidden = (typeof prompt.forbiddenActions === "string" ? prompt.forbiddenActions : "")
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
   if (forbidden.length > 0) {
     lines.push("Forbidden Actions:");
-    for (const f of forbidden) lines.push(`- ${f}`);
+    for (const f of forbidden) lines.push(`- ${escapePromptXml(f)}`);
   }
   lines.push("</agent_persona>");
   return lines.join("\n");
