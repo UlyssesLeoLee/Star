@@ -535,6 +535,7 @@ impl AuditSink for NoopAuditSink {
 /// 3. 永不放行的核心保护路径 (`.git`、`.env`、`secrets`、`Cargo.toml`、`package.json`、根目录)。
 pub struct DeleteGuardHook {
     policy: crate::DeletePermissionPolicy,
+    approval_store: Option<Arc<crate::approval_checkpoint::ApprovalCheckpointStore>>,
     delete_counter: std::sync::atomic::AtomicU32,
 }
 
@@ -543,8 +544,18 @@ impl DeleteGuardHook {
     pub fn new(policy: crate::DeletePermissionPolicy) -> Self {
         Self {
             policy,
+            approval_store: None,
             delete_counter: std::sync::atomic::AtomicU32::new(0),
         }
+    }
+
+    /// 绑定服务端 [`crate::approval_checkpoint::ApprovalCheckpointStore`]，强制对 `RequireApproval` 校验一次性审批令牌。
+    pub fn with_approval_store(
+        mut self,
+        store: Arc<crate::approval_checkpoint::ApprovalCheckpointStore>,
+    ) -> Self {
+        self.approval_store = Some(store);
+        self
     }
 
     /// 返回当前会话已放行的删除次数。
@@ -553,37 +564,81 @@ impl DeleteGuardHook {
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    fn is_destructive_shell_command(args: &serde_json::Value) -> Option<&'static str> {
-        let raw = args
-            .get("command")
+    fn extract_shell_command(args: &serde_json::Value) -> Option<&str> {
+        args.get("command")
             .or_else(|| args.get("cmd"))
             .or_else(|| args.get("CommandLine"))
             .and_then(|v| v.as_str())
-            .or_else(|| args.as_str())?;
-        let lower = raw.to_ascii_lowercase();
+            .or_else(|| args.as_str())
+    }
+
+    fn is_destructive_shell_command(args: &serde_json::Value) -> Option<&'static str> {
+        let raw = Self::extract_shell_command(args)?;
+        // 折叠连续空白，防止 "rm  -rf" 等多空格绕过
+        let collapsed = raw
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase();
         for pattern in [
             "rm -rf",
             "rm -fr",
             "rm -r ",
+            "rm -f ",
+            "/bin/rm ",
             "remove-item",
-            "rmdir /s",
-            "del /f",
+            "rmdir ",
+            "rd /s",
+            "del /",
+            "erase ",
+            "unlink ",
             "git reset --hard",
-            "git clean -fd",
+            "git clean -f",
+            "git checkout --",
             "git branch -d",
             "drop table",
             "truncate table",
+            "os.remove(",
+            "shutil.rmtree(",
+            "fs.rmsync(",
         ] {
-            if lower.contains(pattern) {
+            if collapsed.contains(pattern) {
                 return Some(pattern);
             }
+        }
+        // 独立命令词匹配: "rm <path>" 或 PowerShell 别名 "ri <path>"
+        let tokens: Vec<&str> = collapsed.split_whitespace().collect();
+        if tokens
+            .iter()
+            .any(|t| matches!(*t, "rm" | "/bin/rm" | "ri" | "del" | "rmdir"))
+        {
+            return Some("shell_delete_cmd");
         }
         None
     }
 
+    fn shell_mentions_protected_path(args: &serde_json::Value) -> bool {
+        let Some(raw) = Self::extract_shell_command(args) else {
+            return false;
+        };
+        raw.split_whitespace().any(|tok| {
+            let cleaned = tok.trim_matches(|c| c == '"' || c == '\'' || c == ';');
+            !cleaned.is_empty() && Self::is_protected_path(cleaned)
+        })
+    }
+
+    fn has_path_traversal(path: &str) -> bool {
+        path.replace('\\', "/").split('/').any(|seg| seg == "..")
+    }
+
     fn is_protected_path(path: &str) -> bool {
         let trimmed = path.trim().replace('\\', "/");
-        if trimmed.is_empty() || trimmed == "/" || trimmed == "." || trimmed == ".." {
+        if trimmed.is_empty()
+            || trimmed == "/"
+            || trimmed == "."
+            || trimmed == ".."
+            || Self::has_path_traversal(&trimmed)
+        {
             return true;
         }
         let lower = trimmed.to_ascii_lowercase();
@@ -612,9 +667,11 @@ impl PolicyHook for DeleteGuardHook {
             return PolicyDecision::Allow;
         }
 
-        if !ctx.path.is_empty() && Self::is_protected_path(&ctx.path) {
+        if (!ctx.path.is_empty() && Self::is_protected_path(&ctx.path))
+            || Self::shell_mentions_protected_path(&ctx.args)
+        {
             return PolicyDecision::Deny {
-                reason: format!("protected path cannot be deleted: {}", ctx.path),
+                reason: format!("protected or traversal path cannot be deleted: {}", ctx.path),
             };
         }
 
@@ -626,17 +683,35 @@ impl PolicyHook for DeleteGuardHook {
                 ),
             },
             crate::DeletePermissionPolicy::RequireApproval => {
-                let has_approval = ctx
+                let Some(token) = ctx
                     .args
                     .get("approval_token")
                     .and_then(|v| v.as_str())
-                    .is_some_and(|tok| !tok.trim().is_empty());
-                if !has_approval {
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                else {
                     return PolicyDecision::Deny {
                         reason: format!(
                             "delete operation requires explicit approval_token (tool={}, path={})",
                             ctx.tool, ctx.path
                         ),
+                    };
+                };
+                let Some(store) = &self.approval_store else {
+                    return PolicyDecision::Deny {
+                        reason: "approval_store is not wired; refusing unverified approval_token (fail-closed)"
+                            .to_string(),
+                    };
+                };
+                if let Err(err) = store.consume_token(
+                    ctx.actor.tenant_id,
+                    ctx.session_id,
+                    &ctx.tool,
+                    &ctx.path,
+                    token,
+                ) {
+                    return PolicyDecision::Deny {
+                        reason: format!("approval_token verification failed: {err}"),
                     };
                 }
                 self.delete_counter
@@ -669,6 +744,11 @@ impl PolicyHook for DeleteGuardHook {
                 if is_recursive && !*allow_recursive {
                     return PolicyDecision::Deny {
                         reason: "recursive delete is disabled by delete_policy".to_string(),
+                    };
+                }
+                if Self::has_path_traversal(&ctx.path) {
+                    return PolicyDecision::Deny {
+                        reason: format!("path traversal rejected in delete: {}", ctx.path),
                     };
                 }
                 let norm_path = ctx.path.replace('\\', "/");
@@ -1061,36 +1141,69 @@ mod tests {
         assert_eq!(pm.max_context_tokens, 160_000);
         assert!(pm.policy_hooks.before_len() >= 1);
 
-        // PM policy requires approval_token for delete_file
-        let mut del_ctx = ToolCallHookContext::minimal(make_actor(), "delete_file");
+        // Fake approval_token MUST fail closed when approval_store is not wired or token is forged
+        let mut fake_ctx = ToolCallHookContext::minimal(make_actor(), "delete_file");
+        fake_ctx.path = "tmp/old.log".to_string();
+        fake_ctx.args = serde_json::json!({ "approval_token": "fake-bypass-token" });
+        assert!(pm.policy_hooks.apply_before(&fake_ctx).is_terminal());
+
+        // Real ApprovalCheckpointStore verifies one-time token and blocks replay
+        let store = Arc::new(crate::approval_checkpoint::ApprovalCheckpointStore::new());
+        let actor = make_actor();
+        let session_id = Uuid::new_v4();
+        let ticket = store.request_approval(
+            actor.tenant_id,
+            session_id,
+            "delete_file",
+            "tmp/old.log",
+            "Clean log",
+            60_000,
+        );
+        let real_token = store
+            .approve_ticket(actor.tenant_id, ticket.ticket_id)
+            .expect("approve");
+        let hook = DeleteGuardHook::new(crate::DeletePermissionPolicy::RequireApproval)
+            .with_approval_store(store);
+
+        let mut del_ctx = ToolCallHookContext::minimal(actor, "delete_file");
+        del_ctx.session_id = session_id;
         del_ctx.path = "tmp/old.log".to_string();
-        assert!(pm.policy_hooks.apply_before(&del_ctx).is_terminal());
+        del_ctx.args = serde_json::json!({ "approval_token": real_token });
+        assert!(hook.before_tool_call(&del_ctx).requires_audit());
+        // Replay of the exact same real token MUST fail closed
+        assert!(hook.before_tool_call(&del_ctx).is_terminal());
 
-        // With explicit approval_token, emits Audit
-        del_ctx.args = serde_json::json!({ "approval_token": "appr-2026-001" });
-        assert!(pm.policy_hooks.apply_before(&del_ctx).requires_audit());
-
-        // Protected paths (.env / .git / Cargo.toml) are ALWAYS denied even with approval_token
-        del_ctx.path = "frontend/.env.local".to_string();
-        assert!(pm.policy_hooks.apply_before(&del_ctx).is_terminal());
-
-        // Swarm worker denies all deletes & destructive shell commands
+        // Shell bypass payloads ("rm  -rf", "rm -f", "ri", protected path in shell) MUST be blocked
         let worker = crate::AgentPolicy::swarm_worker(vec![], vec!["src/".to_string()]);
-        let mut sh_ctx = ToolCallHookContext::minimal(make_actor(), "shell_exec");
-        sh_ctx.args = serde_json::json!({ "command": "rm -rf build/" });
-        assert!(worker.policy_hooks.apply_before(&sh_ctx).is_terminal());
+        for payload in [
+            "rm  -rf build/",
+            "rm -f Cargo.toml",
+            "ri tmp/a.txt",
+            "python -c \"import os; os.remove('a.py')\"",
+            "git checkout -- .",
+        ] {
+            let mut sh_ctx = ToolCallHookContext::minimal(make_actor(), "shell_exec");
+            sh_ctx.args = serde_json::json!({ "command": payload });
+            assert!(
+                worker.policy_hooks.apply_before(&sh_ctx).is_terminal(),
+                "shell bypass payload was not blocked: {payload}"
+            );
+        }
 
-        // ScopedAllow enforces path whitelist, non-recursive, and quota
+        // ScopedAllow rejects path traversal ("scratch/../src/main.rs") & enforces quota
         let scoped = DeleteGuardHook::new(crate::DeletePermissionPolicy::ScopedAllow {
             allowed_delete_paths: vec!["scratch/".to_string()],
             max_deletes_per_session: 1,
             allow_recursive: false,
         });
+        let mut trav_ctx = ToolCallHookContext::minimal(make_actor(), "delete_file");
+        trav_ctx.path = "scratch/../src/main.rs".to_string();
+        assert!(scoped.before_tool_call(&trav_ctx).is_terminal());
+
         let mut ok_ctx = ToolCallHookContext::minimal(make_actor(), "delete_file");
         ok_ctx.path = "scratch/temp.txt".to_string();
         assert!(scoped.before_tool_call(&ok_ctx).requires_audit());
         assert_eq!(scoped.approved_delete_count(), 1);
-        // Second delete exceeds quota
         assert!(scoped.before_tool_call(&ok_ctx).is_terminal());
     }
 }

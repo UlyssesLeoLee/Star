@@ -786,9 +786,12 @@ pub fn is_delete_tool_name(tool: &str) -> bool {
         || t.starts_with("drop_")
 }
 
-/// 路径是否命中 `forbidden_paths` 规则 (兼容 `**/.env`、`**/secrets/**` 与直接前缀)
+/// 路径是否命中 `forbidden_paths` 规则 (兼容 `**/.env`、`**/secrets/**` 与直接前缀，且对 `..` 路径穿越 fail-closed)
 pub fn path_matches_forbidden(path: &str, pattern: &str) -> bool {
     let norm_path = path.replace('\\', "/");
+    if norm_path.split('/').any(|seg| seg == "..") {
+        return true;
+    }
     let norm_pat = pattern.replace('\\', "/");
     if norm_path.starts_with(&norm_pat) {
         return true;

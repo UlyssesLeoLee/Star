@@ -150,7 +150,8 @@ function ApprovalCardInner({
           data-testid="approval-token-preview"
           className="mb-3 rounded border border-emerald-200 bg-emerald-50/70 px-2 py-1 font-mono text-[11px] text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
         >
-          One-time token: {ticket.oneTimeToken}
+          One-time token issued: {ticket.oneTimeToken.slice(0, 5)}***
+          {ticket.oneTimeToken.slice(-4)} (single-use, redacted)
         </div>
       ) : null}
 

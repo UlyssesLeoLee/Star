@@ -41,6 +41,9 @@ pub enum FileLeaseError {
     /// Worker attempted to write to a path it does not currently own a lease for.
     #[error("worker does not hold an active lease covering the target path")]
     NotOwner,
+    /// Path contains `..` traversal segments or attempts to claim a root wildcard lease.
+    #[error("invalid lease path (traversal or root wildcard rejected)")]
+    InvalidPath,
 }
 
 /// Thread-safe registry managing tenant-isolated file-ownership leases for swarm workers.
@@ -81,7 +84,7 @@ impl SwarmFileLeaseRegistry {
             if trimmed.is_empty() {
                 return Err(FileLeaseError::EmptyPaths);
             }
-            normalized_prefixes.push(normalize_path(trimmed));
+            normalized_prefixes.push(canonicalize_lease_path(trimmed)?);
         }
 
         let now_ms = current_epoch_ms();
@@ -136,7 +139,7 @@ impl SwarmFileLeaseRegistry {
         if trimmed.is_empty() {
             return Err(FileLeaseError::EmptyPaths);
         }
-        let normalized_target = normalize_path(trimmed);
+        let normalized_target = canonicalize_lease_path(trimmed)?;
         let now_ms = current_epoch_ms();
 
         let guard = self
@@ -170,6 +173,55 @@ impl SwarmFileLeaseRegistry {
         let before = guard.len();
         guard.retain(|lease| !(lease.tenant_id == tenant_id && lease.worker_id == worker_id));
         before.saturating_sub(guard.len())
+    }
+}
+
+/// `PolicyHook` adapter enforcing [`SwarmFileLeaseRegistry`] write ownership on mutating tools.
+pub struct SwarmFileLeaseHook {
+    registry: std::sync::Arc<SwarmFileLeaseRegistry>,
+    worker_id: String,
+}
+
+impl SwarmFileLeaseHook {
+    /// Creates a new [`SwarmFileLeaseHook`] bound to a shared lease registry and worker ID.
+    pub fn new(registry: std::sync::Arc<SwarmFileLeaseRegistry>, worker_id: impl Into<String>) -> Self {
+        Self {
+            registry,
+            worker_id: worker_id.into(),
+        }
+    }
+
+    fn is_mutating_tool(tool: &str) -> bool {
+        let lower = tool.trim().to_ascii_lowercase();
+        crate::is_delete_tool_name(&lower)
+            || matches!(
+                lower.as_str(),
+                "edit_file" | "write_file" | "patch" | "apply_patch" | "create_file" | "rename_file"
+            )
+    }
+}
+
+impl crate::policy_hooks::PolicyHook for SwarmFileLeaseHook {
+    fn name(&self) -> &str {
+        "swarm_file_lease_hook"
+    }
+
+    fn before_tool_call(
+        &self,
+        ctx: &crate::policy_hooks::ToolCallHookContext,
+    ) -> crate::policy_hooks::PolicyDecision {
+        if !Self::is_mutating_tool(&ctx.tool) {
+            return crate::policy_hooks::PolicyDecision::Allow;
+        }
+        match self
+            .registry
+            .check_write_access(ctx.actor.tenant_id, &self.worker_id, &ctx.path)
+        {
+            Ok(()) => crate::policy_hooks::PolicyDecision::Allow,
+            Err(err) => crate::policy_hooks::PolicyDecision::Deny {
+                reason: format!("swarm file lease violation for worker '{}': {err}", self.worker_id),
+            },
+        }
     }
 }
 
@@ -263,12 +315,17 @@ impl OscillationCircuitBreaker {
             self.consecutive_failures = self.consecutive_failures.saturating_add(1);
         }
 
-        let count_entry = self
-            .fingerprint_counts
-            .entry(fingerprint.to_string())
-            .or_insert(0);
-        *count_entry = count_entry.saturating_add(1);
-        let repeated_count = *count_entry;
+        // Legitimate read-only probes (prefixed `readonly:`) do not indicate state oscillation.
+        let repeated_count = if fingerprint.starts_with("readonly:") {
+            0
+        } else {
+            let count_entry = self
+                .fingerprint_counts
+                .entry(fingerprint.to_string())
+                .or_insert(0);
+            *count_entry = count_entry.saturating_add(1);
+            *count_entry
+        };
 
         if self.max_consecutive_failures > 0
             && self.consecutive_failures >= self.max_consecutive_failures
@@ -307,26 +364,27 @@ fn current_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn normalize_path(path: &str) -> String {
-    let mut normalized = path.replace('\\', "/");
-    while let Some(stripped) = normalized.strip_prefix("./") {
-        normalized = stripped.to_string();
+fn canonicalize_lease_path(path: &str) -> Result<String, FileLeaseError> {
+    let replaced = path.replace('\\', "/");
+    let mut segments: Vec<&str> = Vec::new();
+    for seg in replaced.split('/') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            return Err(FileLeaseError::InvalidPath);
+        }
+        segments.push(seg);
     }
-    while let Some(stripped) = normalized.strip_prefix('/') {
-        normalized = stripped.to_string();
+    if segments.is_empty() {
+        return Err(FileLeaseError::InvalidPath);
     }
-    while normalized.ends_with('/') && normalized.len() > 1 {
-        normalized.pop();
-    }
-    if normalized == "/" || normalized == "." {
-        normalized.clear();
-    }
-    normalized
+    Ok(segments.join("/"))
 }
 
 fn prefix_covers(prefix: &str, target: &str) -> bool {
-    if prefix.is_empty() {
-        return true;
+    if prefix.is_empty() || target.is_empty() {
+        return false;
     }
     if target == prefix {
         return true;
@@ -367,8 +425,16 @@ mod tests {
         );
 
         // Reverse direction: parent prefix requested when child is leased.
+        registry
+            .acquire_lease(
+                tenant,
+                "worker-a",
+                vec!["crates/domain-agent/src/".to_string()],
+                60_000,
+            )
+            .expect("worker-a should acquire child prefix");
         let err_parent = registry
-            .acquire_lease(tenant, "worker-b", vec![".".to_string()], 60_000)
+            .acquire_lease(tenant, "worker-b", vec!["crates/".to_string()], 60_000)
             .expect_err("overlapping parent path must be rejected");
         assert!(matches!(
             err_parent,
@@ -570,5 +636,62 @@ mod tests {
             CircuitBreakerAction::EscalateToCoordinator { reason }
                 if reason.contains("oscillation detected") && reason.contains("diff-hash-abc")
         ));
+
+        // Read-only probes must never trip oscillation circuit breaker
+        let mut ro_breaker = OscillationCircuitBreaker::new(5, 2);
+        for _ in 0..10 {
+            assert_eq!(
+                ro_breaker.record_step("readonly:read_file:src/lib.rs", true),
+                CircuitBreakerAction::Continue
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_path_traversal_root_wildcards_and_enforces_lease_hook() {
+        use crate::policy_hooks::{PolicyHook, ToolCallHookContext};
+        let registry = std::sync::Arc::new(SwarmFileLeaseRegistry::new());
+        let tenant = Uuid::new_v4();
+
+        // Root wildcards "." and "/" must be rejected so one worker cannot lock the whole repo
+        assert_eq!(
+            registry.acquire_lease(tenant, "worker-a", vec![".".to_string()], 60_000),
+            Err(FileLeaseError::InvalidPath)
+        );
+        assert_eq!(
+            registry.acquire_lease(tenant, "worker-a", vec!["/".to_string()], 60_000),
+            Err(FileLeaseError::InvalidPath)
+        );
+
+        registry
+            .acquire_lease(tenant, "worker-a", vec!["src/a/".to_string()], 60_000)
+            .expect("worker-a acquires src/a");
+
+        // Traversal attempt "src/a/../b/secret.rs" must fail closed
+        assert_eq!(
+            registry.check_write_access(tenant, "worker-a", "src/a/../b/secret.rs"),
+            Err(FileLeaseError::InvalidPath)
+        );
+
+        // SwarmFileLeaseHook blocks cross-worker edits and allows read_file
+        let hook = SwarmFileLeaseHook::new(registry, "worker-a");
+        let actor = star_context::ActorContext::new(Uuid::new_v4(), tenant);
+        let mut edit_other = ToolCallHookContext::minimal(actor.clone(), "edit_file");
+        edit_other.path = "src/b/other.rs".to_string();
+        assert!(hook.before_tool_call(&edit_other).is_terminal());
+
+        let mut edit_owned = ToolCallHookContext::minimal(actor.clone(), "edit_file");
+        edit_owned.path = "src/a/mod.rs".to_string();
+        assert_eq!(
+            hook.before_tool_call(&edit_owned),
+            crate::policy_hooks::PolicyDecision::Allow
+        );
+
+        let mut read_other = ToolCallHookContext::minimal(actor, "read_file");
+        read_other.path = "src/b/other.rs".to_string();
+        assert_eq!(
+            hook.before_tool_call(&read_other),
+            crate::policy_hooks::PolicyDecision::Allow
+        );
     }
 }

@@ -75,9 +75,16 @@ describe("isToolPermitted", () => {
   it("checks stage allowance, explicit expansion, and unknown tools", () => {
     expect(isToolPermitted("planning", "update_wbs")).toBe(true);
     expect(isToolPermitted("planning", "delete_file")).toBe(false);
+    // Destructive tools MUST NOT be expandable in read-only stages
     expect(
       isToolPermitted("planning", "delete_file", DEFAULT_PM_TOOL_CATALOG, [
         "delete_file",
+      ]),
+    ).toBe(false);
+    // Non-destructive tools can still be explicitly expanded
+    expect(
+      isToolPermitted("planning", "run_tests", DEFAULT_PM_TOOL_CATALOG, [
+        "run_tests",
       ]),
     ).toBe(true);
     expect(
@@ -106,7 +113,7 @@ describe("renderDeferredToolsBlock", () => {
   it("renders empty XML block when no tools are deferred", () => {
     const allNames = DEFAULT_PM_TOOL_CATALOG.map((t) => t.name);
     const result = selectToolsForStage(
-      "discovery",
+      "implementation",
       DEFAULT_PM_TOOL_CATALOG,
       allNames,
     );

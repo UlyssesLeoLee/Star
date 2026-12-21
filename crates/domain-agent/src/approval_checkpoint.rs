@@ -75,11 +75,55 @@ pub struct ShadowCheckpoint {
     pub rolled_back: bool,
 }
 
+const MAX_STORE_ENTRIES: usize = 4_096;
+
 #[derive(Debug, Default)]
 struct StoreState {
     tickets: HashMap<Uuid, ApprovalTicket>,
     token_index: HashMap<String, Uuid>,
     checkpoints: HashMap<Uuid, ShadowCheckpoint>,
+}
+
+impl StoreState {
+    fn prune_if_needed(&mut self, now_ms: u64) {
+        if self.tickets.len() > MAX_STORE_ENTRIES {
+            let mut expired_ids: Vec<Uuid> = self
+                .tickets
+                .iter()
+                .filter(|(_, t)| {
+                    t.expires_at_ms <= now_ms
+                        || matches!(
+                            t.status,
+                            ApprovalStatus::Consumed
+                                | ApprovalStatus::Rejected
+                                | ApprovalStatus::Expired
+                        )
+                })
+                .map(|(id, _)| *id)
+                .collect();
+            if expired_ids.is_empty() {
+                if let Some((&oldest_id, _)) =
+                    self.tickets.iter().min_by_key(|(_, t)| t.created_at_ms)
+                {
+                    expired_ids.push(oldest_id);
+                }
+            }
+            for id in expired_ids {
+                if let Some(removed) = self.tickets.remove(&id) {
+                    if let Some(tok) = removed.one_time_token {
+                        self.token_index.remove(&tok);
+                    }
+                }
+            }
+        }
+        if self.checkpoints.len() > MAX_STORE_ENTRIES {
+            if let Some((&oldest_id, _)) =
+                self.checkpoints.iter().min_by_key(|(_, c)| c.created_at_ms)
+            {
+                self.checkpoints.remove(&oldest_id);
+            }
+        }
+    }
 }
 
 /// Thread-safe in-memory store managing one-time approval tokens and shadow checkpoints.
@@ -119,6 +163,7 @@ impl ApprovalCheckpointStore {
         };
 
         let mut guard = self.state.write().unwrap_or_else(|e| e.into_inner());
+        guard.prune_if_needed(now_ms);
         guard.tickets.insert(ticket.ticket_id, ticket.clone());
         ticket
     }
@@ -209,13 +254,14 @@ impl ApprovalCheckpointStore {
 
     /// Verifies and consumes a one-time approval token.
     ///
-    /// Enforces tenant, session, target path, expiry, and single-use guarantees.
+    /// Enforces tenant, session, tool name, target path, expiry, and single-use guarantees.
     /// Once consumed, the ticket transitions to [`ApprovalStatus::Consumed`] and
     /// any subsequent replay attempt is rejected.
     pub fn consume_token(
         &self,
         tenant_id: Uuid,
         session_id: Uuid,
+        tool: &str,
         target_path: &str,
         token: &str,
     ) -> Result<(), String> {
@@ -242,6 +288,13 @@ impl ApprovalCheckpointStore {
 
         if ticket.session_id != session_id {
             return Err("session mismatch for approval token".to_string());
+        }
+
+        if ticket.tool != tool {
+            return Err(format!(
+                "tool mismatch for approval token: expected '{}', got '{}'",
+                ticket.tool, tool
+            ));
         }
 
         if ticket.target_path != target_path {
@@ -301,6 +354,7 @@ impl ApprovalCheckpointStore {
         };
 
         let mut guard = self.state.write().unwrap_or_else(|e| e.into_inner());
+        guard.prune_if_needed(checkpoint.created_at_ms);
         guard
             .checkpoints
             .insert(checkpoint.checkpoint_id, checkpoint.clone());
@@ -373,19 +427,21 @@ fn generate_one_time_token(
     target_path: &str,
     created_at_ms: u64,
 ) -> String {
-    let nonce = Uuid::new_v4();
+    let nonce_a = Uuid::new_v4();
+    let nonce_b = Uuid::new_v4();
     let mut hasher = Sha256::new();
     hasher.update(ticket_id.as_bytes());
     hasher.update(tenant_id.as_bytes());
     hasher.update(session_id.as_bytes());
     hasher.update(target_path.as_bytes());
     hasher.update(created_at_ms.to_be_bytes());
-    hasher.update(nonce.as_bytes());
+    hasher.update(nonce_a.as_bytes());
+    hasher.update(nonce_b.as_bytes());
     let digest = hasher.finalize();
 
-    let mut token = String::with_capacity(5 + 32);
+    let mut token = String::with_capacity(5 + 64);
     token.push_str("appr_");
-    for byte in &digest[..16] {
+    for byte in &digest {
         let _ = write!(&mut token, "{byte:02x}");
     }
     token
@@ -416,7 +472,7 @@ mod tests {
             .approve_ticket(tenant, ticket.ticket_id)
             .expect("approval should succeed");
         assert!(token.starts_with("appr_"));
-        assert_eq!(token.len(), 5 + 32);
+        assert_eq!(token.len(), 5 + 64);
 
         let approved = store
             .get_ticket(tenant, ticket.ticket_id)
@@ -426,7 +482,13 @@ mod tests {
 
         // First consumption succeeds.
         store
-            .consume_token(tenant, session, "crates/domain-agent/src/legacy.rs", &token)
+            .consume_token(
+                tenant,
+                session,
+                "delete_file",
+                "crates/domain-agent/src/legacy.rs",
+                &token,
+            )
             .expect("first consume should succeed");
 
         let consumed = store
@@ -436,7 +498,13 @@ mod tests {
 
         // Replay must fail closed.
         let replay_err = store
-            .consume_token(tenant, session, "crates/domain-agent/src/legacy.rs", &token)
+            .consume_token(
+                tenant,
+                session,
+                "delete_file",
+                "crates/domain-agent/src/legacy.rs",
+                &token,
+            )
             .expect_err("replay must be rejected");
         assert!(replay_err.contains("replay"));
     }
@@ -470,25 +538,37 @@ mod tests {
 
         // Cross-tenant consumption is rejected.
         let tenant_err = store
-            .consume_token(tenant_b, session_a, "src/allowed.rs", &token)
+            .consume_token(tenant_b, session_a, "rm", "src/allowed.rs", &token)
             .expect_err("wrong tenant cannot consume");
         assert!(tenant_err.contains("tenant mismatch"));
 
         // Cross-session consumption is rejected.
         let session_err = store
-            .consume_token(tenant_a, session_b, "src/allowed.rs", &token)
+            .consume_token(tenant_a, session_b, "rm", "src/allowed.rs", &token)
             .expect_err("wrong session cannot consume");
         assert!(session_err.contains("session mismatch"));
 
+        // Cross-tool consumption is rejected.
+        let tool_err = store
+            .consume_token(
+                tenant_a,
+                session_a,
+                "git_reset_hard",
+                "src/allowed.rs",
+                &token,
+            )
+            .expect_err("wrong tool cannot consume");
+        assert!(tool_err.contains("tool mismatch"));
+
         // Cross-path consumption is rejected.
         let path_err = store
-            .consume_token(tenant_a, session_a, "src/other.rs", &token)
+            .consume_token(tenant_a, session_a, "rm", "src/other.rs", &token)
             .expect_err("wrong path cannot consume");
         assert!(path_err.contains("target path mismatch"));
 
         // Original valid parameters still work because rejected attempts did not consume the token.
         store
-            .consume_token(tenant_a, session_a, "src/allowed.rs", &token)
+            .consume_token(tenant_a, session_a, "rm", "src/allowed.rs", &token)
             .expect("valid consume should succeed");
     }
 

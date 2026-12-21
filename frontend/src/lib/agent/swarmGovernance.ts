@@ -60,26 +60,19 @@ export type OscillationDecision =
       maxFingerprintCount: number;
     };
 
-function normalizePath(path: string): string {
-  let normalized = path.trim().replace(/\\/g, "/");
-  while (normalized.startsWith("./")) {
-    normalized = normalized.slice(2);
+function normalizePath(path: string): string | null {
+  const segments: string[] = [];
+  for (const seg of path.trim().replace(/\\/g, "/").split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") return null;
+    segments.push(seg);
   }
-  while (normalized.startsWith("/")) {
-    normalized = normalized.slice(1);
-  }
-  while (normalized.endsWith("/") && normalized.length > 1) {
-    normalized = normalized.slice(0, -1);
-  }
-  if (normalized === "/" || normalized === ".") {
-    return "";
-  }
-  return normalized;
+  return segments.length > 0 ? segments.join("/") : null;
 }
 
 function prefixCovers(prefix: string, target: string): boolean {
-  if (prefix.length === 0) {
-    return true;
+  if (prefix.length === 0 || target.length === 0) {
+    return false;
   }
   if (target === prefix) {
     return true;
@@ -93,7 +86,7 @@ function prefixesOverlap(a: string, b: string): boolean {
 
 /**
  * Checks whether any requested path prefix overlaps an active lease held by a
- * different worker within the same tenant.
+ * different worker within the same tenant. Rejects `..` traversal and root wildcards.
  */
 export function checkLeaseOverlap(
   existingLeases: readonly FileLease[],
@@ -102,16 +95,28 @@ export function checkLeaseOverlap(
   requestedPrefixes: readonly string[],
   nowMs: number = Date.now(),
 ): LeaseOverlapResult {
-  const normalizedRequests = requestedPrefixes
-    .map((raw) => ({ raw, norm: normalizePath(raw) }))
-    .filter(({ raw }) => raw.trim().length > 0);
+  const normalizedRequests: { raw: string; norm: string }[] = [];
+  for (const raw of requestedPrefixes) {
+    if (raw.trim().length === 0) continue;
+    const norm = normalizePath(raw);
+    if (norm === null) {
+      return {
+        hasOverlap: true,
+        conflictingWorker: "invalid_path",
+        conflictingPath: raw,
+      };
+    }
+    normalizedRequests.push({ raw, norm });
+  }
 
   for (const lease of existingLeases) {
     if (lease.tenantId !== tenantId) continue;
     if (lease.workerId === workerId) continue;
     if (lease.expiresAtMs <= nowMs) continue;
 
-    const ownedPrefixes = lease.pathPrefixes.map(normalizePath);
+    const ownedPrefixes = lease.pathPrefixes
+      .map(normalizePath)
+      .filter((p): p is string => p !== null);
     for (const req of normalizedRequests) {
       if (ownedPrefixes.some((owned) => prefixesOverlap(owned, req.norm))) {
         return {
@@ -187,8 +192,12 @@ export function detectOscillationStall(
       consecutiveFailures += 1;
     }
 
-    const nextCount = (fingerprintCounts.get(step.fingerprint) ?? 0) + 1;
-    fingerprintCounts.set(step.fingerprint, nextCount);
+    const nextCount = step.fingerprint.startsWith("readonly:")
+      ? 0
+      : (fingerprintCounts.get(step.fingerprint) ?? 0) + 1;
+    if (!step.fingerprint.startsWith("readonly:")) {
+      fingerprintCounts.set(step.fingerprint, nextCount);
+    }
     if (nextCount > maxFingerprintCount) {
       maxFingerprintCount = nextCount;
     }

@@ -139,6 +139,10 @@ export const DEFAULT_PM_TOOL_CATALOG: readonly ToolDescriptor[] = [
   },
 ];
 
+function isReadOnlyStage(stage: WorkflowStage): boolean {
+  return stage === "planning" || stage === "discovery" || stage === "verification";
+}
+
 export function selectToolsForStage(
   stage: WorkflowStage,
   catalog: readonly ToolDescriptor[] = DEFAULT_PM_TOOL_CATALOG,
@@ -150,8 +154,10 @@ export function selectToolsForStage(
   let savedSchemaTokens = 0;
 
   for (const tool of catalog) {
+    const canExpand = !(isReadOnlyStage(stage) && tool.destructive);
     const isActive =
-      tool.allowedStages.includes(stage) || expandedSet.has(tool.name);
+      tool.allowedStages.includes(stage) ||
+      (canExpand && expandedSet.has(tool.name));
     if (isActive) {
       activeTools.push(tool);
     } else {
@@ -177,7 +183,11 @@ export function isToolPermitted(
   if (!tool) {
     return false;
   }
-  return tool.allowedStages.includes(stage) || expanded.includes(toolName);
+  const canExpand = !(isReadOnlyStage(stage) && tool.destructive);
+  return (
+    tool.allowedStages.includes(stage) ||
+    (canExpand && expanded.includes(toolName))
+  );
 }
 
 export function renderDeferredToolsBlock(result: ToolGatingResult): string {

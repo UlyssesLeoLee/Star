@@ -33,6 +33,11 @@ impl WorkflowStage {
             Self::Release => "release",
         }
     }
+
+    /// Returns `true` for read-only stages where destructive tools must never be expanded.
+    pub fn is_read_only(&self) -> bool {
+        matches!(self, Self::Planning | Self::Discovery | Self::Verification)
+    }
 }
 
 /// Metadata describing an agent tool and its stage-gating constraints.
@@ -235,8 +240,9 @@ impl StageToolGate {
         let mut saved_schema_tokens: u32 = 0;
 
         for tool in &self.catalog {
+            let can_expand = !(stage.is_read_only() && tool.destructive);
             let is_active = tool.allowed_stages.contains(&stage)
-                || explicitly_expanded.iter().any(|name| name == &tool.name);
+                || (can_expand && explicitly_expanded.iter().any(|name| name == &tool.name));
             if is_active {
                 active_tools.push(tool.clone());
             } else {
@@ -263,8 +269,9 @@ impl StageToolGate {
     ) -> bool {
         self.catalog.iter().find(|t| t.name == tool_name).is_some_and(
             |tool| {
+                let can_expand = !(stage.is_read_only() && tool.destructive);
                 tool.allowed_stages.contains(&stage)
-                    || explicitly_expanded.iter().any(|name| name == tool_name)
+                    || (can_expand && explicitly_expanded.iter().any(|name| name == tool_name))
             },
         )
     }
@@ -304,6 +311,17 @@ mod tests {
         assert!(discovery.active_tools.iter().all(|t| !t.destructive));
         assert!(!gate.is_tool_permitted(WorkflowStage::Discovery, "edit_file", &[]));
         assert!(!gate.is_tool_permitted(WorkflowStage::Discovery, "promote_deployment", &[]));
+
+        // Adversarial check: destructive tools MUST NOT be expandable in read-only stages
+        let malicious_expand = vec!["delete_file".to_string(), "promote_deployment".to_string()];
+        assert!(!gate.is_tool_permitted(WorkflowStage::Discovery, "delete_file", &malicious_expand));
+        assert!(!gate.is_tool_permitted(
+            WorkflowStage::Planning,
+            "promote_deployment",
+            &malicious_expand
+        ));
+        let guarded = gate.select_for_stage(WorkflowStage::Discovery, &malicious_expand);
+        assert!(guarded.active_tools.iter().all(|t| !t.destructive));
 
         let release = gate.select_for_stage(WorkflowStage::Release, &[]);
         let release_names: Vec<&str> = release
@@ -397,7 +415,7 @@ mod tests {
         assert!(xml.contains("- promote_deployment: Promote a verified artifact to production"));
 
         let all_names: Vec<String> = gate.catalog().iter().map(|t| t.name.clone()).collect();
-        let none_deferred = gate.select_for_stage(WorkflowStage::Discovery, &all_names);
+        let none_deferred = gate.select_for_stage(WorkflowStage::Implementation, &all_names);
         assert!(none_deferred.deferred_index.is_empty());
         assert_eq!(none_deferred.saved_schema_tokens, 0);
         assert_eq!(

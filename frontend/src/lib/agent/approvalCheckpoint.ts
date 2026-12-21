@@ -59,6 +59,8 @@ export interface CreateShadowCheckpointInput {
 export interface ConsumeApprovalTokenInput {
   tenantId: string;
   sessionId: string;
+  /** Optional tool name binding; when provided, cross-tool reuse is rejected. */
+  tool?: string;
   targetPath: string;
   token: string;
   nowMs?: number;
@@ -200,7 +202,17 @@ export function consumeApprovalToken(
     return { ok: false, error: "session mismatch for approval token" };
   }
 
-  if (ticket.targetPath !== input.targetPath) {
+  if (input.tool !== undefined && ticket.tool !== input.tool) {
+    return {
+      ok: false,
+      error: `tool mismatch for approval token: expected '${ticket.tool}', got '${input.tool}'`,
+    };
+  }
+
+  if (
+    input.targetPath.replace(/\\/g, "/").split("/").includes("..") ||
+    ticket.targetPath !== input.targetPath
+  ) {
     return {
       ok: false,
       error: `target path mismatch: expected '${ticket.targetPath}', got '${input.targetPath}'`,
