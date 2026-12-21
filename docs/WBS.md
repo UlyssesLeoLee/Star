@@ -460,3 +460,32 @@
 | N7.3 | Playwright 真实视口回归、Linux `tarpaulin` 覆盖率与 `release.yml` 真实 tag 发布 | `8.5.5`、`9.3`、`9.6`、`10.3.2`、`10.4` | P1 | N7.1、N7.2 | 补齐共享 Canvas/Workflow 视口与多租户 E2E；产出 Linux 覆盖率基线；完成真实 tag 制品与 SBOM 验签（`W0–W9`） | 2 | 受 CI/发布环境约束 |
 
 - **建议立即启动顺序（无外部环境阻塞）：** `N7.1`（1 人日，快速清零 RustSec 漏洞门禁） → `N4.1`（`/inbox`/`/analytics`/`/ops` 真实后端接线） → `N5.1` + `N5.2`（Memory/Context Owner 生产路由与隔离闭环）。
+
+### 2026-12-21 后续开发 WBS（基线 `dev@387ab0e9` · Phase N8–N11）
+
+- **已完成基线同步（`dev@f528dc06` → `dev@387ab0e9`，Vercel 生产 `dpl_GaGCdWVtLPwqMP3QZwr2jF2LARrY` `READY`）：**
+  - **多提供商身份与加密隔离**：完成 Google Gemini、豆包（中国版 / 飞书 OIDC v2）、WorkBuddy（中国版）统一登录与个人 API Key 的 AES-256-GCM 加密存储 + `ownerUserId` 严格隔离；补齐 Next.js `HS256`/`RS256` 强制验签 + `HttpOnly star_session` 优先，以及 Rust `POST /api/v1/auth/feishu` 统一 RS256 签发。
+  - **项目管理型 Agent & 蜂群 Harness（含 P0 并行落地与对抗式加固）**：完成 `RuntimeConfig::project_management_swarm`、`AgentPolicy::project_manager` / `swarm_worker`、`DeleteGuardHook`（含 Shell 绕过与路径穿越拦截）、智能上下文压缩、Todo 重连重开、Token 预算与分级路由、Multica 专属提示词、跨会话事实中枢、XML 标签防逃逸，以及 P0 三大组件（`StageToolGate`、`ApprovalCheckpointStore` + `ApprovalCard`、`SwarmFileLeaseRegistry`/`SwarmFileLeaseHook`/`VerificationReport`/`OscillationCircuitBreaker`）。对抗式审核 7 项漏洞全部清零，Rust `domain-agent` 178/178、`star-agent-runtime` 4/4、前端 74/74 Vitest 及线上红绿探针全部通过。
+
+| WBS 编号 | 阶段 / 任务 | 对应主表 | 优先级 | 可并行 Worktree Lane | 交付物与验收标准（AC） | 预估工数(人日) | 当前状态 |
+|---|---|---|---|---|---|---|---|
+| **N8** | **Harness 生产端到端接线与观测评测闭环** | `6.2`、`7.6`、`7.8` | **P0** | 可拆 3 条独立 Lane 并行 | 将已验证的领域 Harness 原语接通 REST/SSE/UI 与评测回归 | 4.5 | 待开始 |
+| N8.1 | 审批闭环与写前 Shadow Git Snapshot 真实接线 | `7.6`、`8.7.6` | P0 | `lane/n8-approval-live` | `star-api-rest` 暴露 `/api/v1/approvals/{request,approve,reject}` 与 `/api/v1/checkpoints/{snapshot,rollback}`；`ApprovalCard` 挂载至 `RightChatRail`；审批通过后下发一次性 `appr_*` 令牌自动续跑；含重放与跨租户红灯测试 | 1.5 | 待开始 |
+| N8.2 | 双层智能上下文压缩（Fast-Tier 增量语义摘要 + Transcript 归档回查） | `6.8.2`、`8.7.12` | P0 | `lane/n8-smart-compact` | 在 `ProjectManagementLoopBoundary` 规则折叠之上接入 Fast-Tier LLM 增量摘要与 `transcript_archive` 按需检索；保留精确报错行号与决策链路；长会话压缩比 ≥ 60% 且锚点零丢失 | 1.5 | 待开始 |
+| N8.3 | Harness 观测面板与 PM 离线回归评测集（Eval Suite） | `9.14`、`10.1` | P1 | `lane/n8-harness-evals` | 录制 Prompt Cache 命中率、压缩节省 Token、单任务 USD 成本、熔断/拦截轨迹；建立 15 个项目管理与红队场景自动评测集并接入 CI | 1.5 | 待开始 |
+| **N9** | **业务域真实后端接线与 Memory/Context Owner 闭环** | `5.3.2`、`6.7`、`6.8` | **P0/P1** | 可拆 3 条独立 Lane 并行 | 清除核心页面 mock/占位边界，关闭 `/api/v1/context` 与 `routes::memory` 隔离缺口 | 7.0 | 待开始 |
+| N9.1 | `/inbox`（`@我`/`审计`）、`/analytics`、`/ops` 真实后端接口与 RBAC 校验 | `5.3.2`、`8.7.15` | P0 | `lane/n9-core-apis` | 后端提供分页/筛选/审计事件流与只读/写角色门禁；前端移除 mock fallback；前后端集成测试全绿 | 2.0 | 待开始 |
+| N9.2 | `routes::memory` 与 `/api/v1/context` 生产路由鉴权替换 | `6.7.1`、`6.8.1`、`9.13.4` | P0 | `lane/n9-memory-context` | 接入 `PgMemoryRepository`、`actor/home-tenant` 锚点校验与 `ContextBoundsV1` 五层预算；脱离无 JWT legacy mirror；跨租户负向测试全绿 | 3.0 | 待开始 |
+| N9.3 | `/prototype`、`/nema`、`/sandbox`（`sandboxd`/Multipass/Docker）宿主机闭环 | `6.5.2`、`7.12`、`7.14.2` | P1 | `lane/n9-host-apps` | 接通原型授权生成、Nema 协同 presence 与宿主机真实探测/受控启停；禁止前端拼接任意 shell | 2.0 | 待开始 |
+| **N10** | **Host Broker Pairing 与真实模型/CLI 流式执行闭环** | `7.8.1`–`7.8.9` | **P1** | 可拆 2 条独立 Lane 并行 | 打通聊天栏真实大模型流式对话与本地/配对 Runtime 执行 | 5.0 | 待开始 |
+| N10.1 | Star Host Broker 显式配对、`RuntimeOperationGrantV1` 与 Windows Sandbox 探针 | `7.8.1`、`7.8.8`、`7.8.9` | P1 | `lane/n10-host-broker` | 显式配对、generation/nonce 防重放与每次 owner currentness 复验；WSB 本机能力实测与安全默认值 | 2.5 | 待开始 |
+| N10.2 | 多 Provider 真实流式对话代理与原生 CLI Session 接入 | `7.8.2`、`7.8.7` | P1 | `lane/n10-live-chat` | 聊天栏通过服务端加密代理直连 Google Gemini / 豆包 Ark / WorkBuddy / Codex / Claude 流式推理（SSE），串联 `ProjectManagementLoopBoundary`、Todo 检查点与工具裁剪 | 2.5 | 待开始 |
+| **N11** | **供应链安全、目标库 RLS 与生产发布总门收口** | `9.13`、`10.2.2`、`11` | **P0** | 顺序执行（依赖目标环境） | 清零 RustSec 漏洞、完成非 superuser RLS 实证与真实 Tag 制品发布 | 4.0 | 待开始 |
+| N11.1 | 升级 `Cargo.lock` 3 项 RustSec advisory（`cookie`、`curve25519-dalek`、`url`） | `10.2.2`、`10.4.3` | P0 | `lane/n11-rustsec` | `cargo audit` 与 `cargo deny check advisories` 全绿；全 workspace `--lib` 测试无回归 | 0.5 | 待开始 |
+| N11.2 | Vercel Production 补齐 `JWT_PUBLIC_KEY_PEM` + 目标 PostgreSQL/Neon 非 superuser RLS 实测 | `3.2.3`、`9.13.1`–`9.13.5` | P0 | 目标环境验证 | 111+ 迁移实跑、`FORCE RLS` 跨 actor/tenant 拒绝证据、全路由 dispatch 与 `AC-GTA-01..18` 实测通过 | 2.0 | 受目标环境约束 |
+| N11.3 | Playwright 多视口 E2E 回归 + `release.yml` 真实 Tag 与 SBOM 验签 | `8.5.5`、`9.3`、`10.4` | P1 | CI/发布环境 | 覆盖登录、Canvas/Workflow 共享视口、ApprovalCard 审批、多租户隔离 E2E；产出签名制品与 SBOM | 1.5 | 受 CI 环境约束 |
+
+- **推荐并行推进节奏（下一波立即可开 3 条 Worktree 并行）：**
+  1. **Wave 1（立即启动 · 无外部环境依赖，约 3.5 人日）**：`N11.1`（清零 RustSec 漏洞） + `N8.1`（审批弹窗 & Shadow Snapshot 端到端接线） + `N10.2`（聊天栏直连豆包/Gemini/WorkBuddy 真流式对话与 Harness 串联）。
+  2. **Wave 2（核心数据面收口，约 5 人日）**：`N9.1`（`/inbox`/`/analytics`/`/ops` 真接口） + `N9.2`（Memory/Context Owner 生产路由） + `N8.2`（双层智能压缩与归档回查）。
+  3. **Wave 3（观测评测与发布总门，约 5 人日）**：`N8.3`（Harness 观测与 Eval Suite） + `N11.2`（Neon RLS + `JWT_PUBLIC_KEY_PEM`） + `N11.3`（Playwright E2E + Tag/SBOM 发布）。
