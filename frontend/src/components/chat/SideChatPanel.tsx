@@ -39,7 +39,7 @@ import { clsx } from "clsx";
 import { useChatStore } from "@/lib/chat/chatStore";
 import { useWorktreeGroupSessionState } from "@/lib/group/groupProjection";
 import { useProviderStore } from "@/lib/providers/providerStore";
-import { sendLiveAgentChat, type LiveChatProvider } from "@/lib/agent/liveChatClient";
+import { streamLiveAgentChat, type LiveChatProvider } from "@/lib/agent/liveChatClient";
 import { DEFAULT_EXCLUSIVE_PROMPT } from "@/lib/agent/settings";
 import { useStore } from "@/lib/store";
 import { useTranslation } from "@/lib/i18n";
@@ -83,6 +83,11 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [scopeError, setScopeError] = useState<string | null>(null);
   const [sendingLive, setSendingLive] = useState(false);
+  const [streamingReply, setStreamingReply] = useState<{
+    topicId: string;
+    label: string;
+    text: string;
+  } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const agentSettings = useChatStore((s) => s.agentSettings);
@@ -200,7 +205,7 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, [activeTopic?.messages.length, activeTopicId]);
+  }, [activeTopic?.messages.length, activeTopicId, streamingReply?.text]);
 
   // 聊天后端接入状态: 宿主 Group API 会话 OR 已连接云端/个人 AI 提供商 (豆包 / WorkBuddy / Google Gemini)
   const groupSession = useWorktreeGroupSessionState();
@@ -272,18 +277,36 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
         .map((td) => td.title);
 
       setSendingLive(true);
-      void sendLiveAgentChat({
-        provider,
-        model: agentSettings.model,
-        messages: history.length > 0 ? history : [{ role: "user", content: text }],
-        stage: "implementation",
-        exclusivePrompt: DEFAULT_EXCLUSIVE_PROMPT,
-        activeTodos,
-      })
+      setStreamingReply({
+        topicId: targetTopicId,
+        label: `${provider} · ${agentSettings.model}`,
+        text: "",
+      });
+      void streamLiveAgentChat(
+        {
+          provider,
+          model: agentSettings.model,
+          messages: history.length > 0 ? history : [{ role: "user", content: text }],
+          stage: "implementation",
+          exclusivePrompt: DEFAULT_EXCLUSIVE_PROMPT,
+          activeTodos,
+        },
+        {
+          onDelta: (_delta, fullText) => {
+            setStreamingReply({
+              topicId: targetTopicId,
+              label: `${provider} · ${agentSettings.model}`,
+              text: fullText,
+            });
+          },
+        },
+      )
         .then((res) => {
+          setStreamingReply(null);
           reply(targetTopicId, `${res.provider} · ${res.model}`, "agent", res.reply);
         })
         .catch((err: unknown) => {
+          setStreamingReply(null);
           const msg = err instanceof Error ? err.message : "AI 对话请求失败";
           setScopeError(msg);
         })
@@ -464,12 +487,14 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
               <div className="h-full flex items-center justify-center text-ink-mute text-[11px]">
                 从任务卡「聊天」进入，或切「全局」选会话
               </div>
-            ) : activeTopic.messages.length === 0 ? (
+            ) : activeTopic.messages.length === 0 &&
+              !(streamingReply && streamingReply.topicId === activeTopic.id) ? (
               <div className="h-full flex items-center justify-center text-ink-mute text-[11px]">
                 暂无消息 — 在底部输入第一条
               </div>
             ) : (
-                          activeTopic.messages.map((m) => (
+              <>
+                {activeTopic.messages.map((m) => (
                             <div
                               key={m.id}
                               data-testid={`chat-msg-${m.id}`}
@@ -533,7 +558,23 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
                     )}
                   </div>
                 </div>
-              ))
+                ))}
+                {streamingReply && streamingReply.topicId === activeTopic.id && (
+                  <div data-testid="chat-streaming-msg" className="flex gap-2">
+                    <span className="size-6 rounded-full grid place-items-center text-[9px] font-bold shrink-0 mt-0.5 bg-accent/15 text-accent">
+                      <Bot size={11} />
+                    </span>
+                    <div className="max-w-[80%]">
+                      <div className="text-[9px] font-mono mb-0.5 text-accent">
+                        {streamingReply.label} · 生成中…
+                      </div>
+                      <div className="inline-block text-xs rounded-xl px-2.5 py-1.5 border bg-bg-card border-line rounded-bl-sm text-ink whitespace-pre-wrap">
+                        {streamingReply.text || "思考中…"}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </div>
 
