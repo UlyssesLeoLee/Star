@@ -513,3 +513,15 @@
 | N13.1 | `star-agent-runtime` 线程安全协调器（`RuntimeCoordinator`）与 Crash Recovery `CheckpointStore` | `lane/n13-ecs-runtime-bridge` | P0 | `async_bridge.rs` + `checkpoint.rs` 落地，覆盖 Hybrid 模式切换、租户限流/反压、Checkpoint 保存/恢复与跨租户隔离单测全绿（0 `unsafe`） | 1.0 | 已完成（`314d4ac0`） |
 | N13.2 | `star-api-rest` 正式接入 `star-agent-runtime` 并收口 `routes/runtime.rs` 租户隔离门禁 | `lane/n13-api-runtime-wiring` | P0 | `star-api-rest` 暴露 `/api/v1/runtime/ecs/status` 与 `/api/v1/runtime/ecs/agents`；`register/heartbeat/mount` 强制 `ActorContext` 租户校验 | 1.0 | 已完成（`d4569c2d`） |
 | N13.3 | 前端 `hostBrokerClient.ts` 类型化客户端与 `/sandbox` 云端/配对降级体验收口 | `lane/n13-host-sandbox-closure` | P1 | 落地 `hostBrokerClient.ts` + 单测；`/sandbox` 消除裸露 404/开发术语并接入清晰配对状态；`tsc` + Vitest 全绿 | 1.0 | 已完成（`715a6e8c`） |
+
+### 2026-12-20 Phase N14 WBS 规划（剩余全链路功能收口：Scheduler 修复、SSE 流式推理与边缘 API 接线）
+
+- **触发来源：** 全面收口 `star-agent-runtime` 既有单测失败、`N10.2` SSE 流式客户端增量渲染、`N9.1`/`N9.2` 前端页面与真实边缘 API 客户端接线。
+- **并行拆解（3 条零文件冲突独立 Worktree Lane，完成后逐一 Rebase & Merge 回 `dev`）：**
+
+| WBS 编号 | 阶段 / 任务 | 对应 Lane | 优先级 | 交付物与验收标准（AC） | 预估工数(人日) | 当前状态 |
+|---|---|---|---|---|---|---|
+| **N14** | **剩余全链路功能收口（Scheduler / SSE 流式 / 边缘 API 接线）** | 3 条并行 Worktree | **P0/P1** | 清零 Rust `star-agent-runtime` 失败用例、打通聊天 SSE 增量流式渲染并补齐 `/ops`/`/memory` 鉴权客户端 | 2.5 | 进行中 |
+| N14.1 | 修复 `star-agent-runtime` `scheduler::tests` 5 项既有配置冲突，实现 crate 100% 全绿 | `lane/n14-runtime-scheduler-fix` | P0 | `cargo test -p star-agent-runtime --lib` 16/16 全部通过（0 失败） | 0.5 | 进行中 |
+| N14.2 | `liveChatClient.ts` + `SideChatPanel.tsx` 真 SSE 流式增量推理与单测 | `lane/n14-live-sse-streaming` | P0 | 新增 `streamLiveAgentChat`（解析 `text/event-stream` + JSON 回退），聊天栏实时增量更新回复内容；单测全绿 | 1.0 | 进行中 |
+| N14.3 | `coreEdgeClients.ts` 鉴权客户端及 `/ops`、`/memory` 真实边缘 API 状态接线 | `lane/n14-core-pages-wiring` | P1 | 覆盖 `/api/inbox`、`/api/analytics`、`/api/ops`、`/api/memory`、`/api/context` 的类型化客户端与单测，并接入 `/ops` 与 `/memory` 页面 | 1.0 | 进行中 |
