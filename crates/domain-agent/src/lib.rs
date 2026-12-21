@@ -2576,3 +2576,5 @@ pub mod swarm_governance;
 pub mod transcript_archive;
 /// Trusted Star Host Broker pairing and single-use RuntimeOperationGrantV1 anti-replay registry.
 pub mod host_broker;
+/// Real Git shadow snapshot capture and verification executor.
+pub mod git_snapshot;

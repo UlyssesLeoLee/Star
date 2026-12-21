@@ -54,6 +54,7 @@ use axum::{
 use domain_agent::approval_checkpoint::{
     ApprovalCheckpointStore, ApprovalStatus, ApprovalTicket, ShadowCheckpoint,
 };
+use domain_agent::git_snapshot::GitShadowExecutor;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use star_agent_runtime::{
@@ -939,11 +940,13 @@ pub async fn post_approval_action(
                     .filter(|s| !s.is_empty())
                     .map(ToString::to_string)
                     .unwrap_or_else(|| format!("{tool}: {target_path}"));
+                let resolved_ref =
+                    resolve_shadow_git_ref(worktree_path, git_ref, session_id, &label);
                 let cp = state.approvals.record_shadow_checkpoint(
                     actor.tenant_id,
                     session_id,
                     worktree_path,
-                    if git_ref.is_empty() { "HEAD" } else { git_ref },
+                    resolved_ref,
                     label,
                 );
                 Some(cp)
@@ -971,6 +974,19 @@ pub async fn post_approval_action(
             let ticket_id = req.ticket_id.ok_or_else(|| {
                 RestError::validation("ticketId is required", "provide a valid ticketId UUID")
             })?;
+            let raw_worktree = req
+                .worktree_path
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            if let Some(wt) = raw_worktree {
+                if has_path_traversal(wt) {
+                    return Err(RestError::validation(
+                        "worktreePath must not contain '..' or null bytes",
+                        "provide a safe worktreePath without '..'",
+                    ));
+                }
+            }
             let token = state
                 .approvals
                 .approve_ticket(actor.tenant_id, ticket_id)
@@ -982,9 +998,42 @@ pub async fn post_approval_action(
                     RuntimeError::NotFound(format!("approval ticket not found: {ticket_id}"))
                 })?;
 
+            let git_ref = req.git_ref.as_deref().unwrap_or("").trim();
+            let checkpoint = if raw_worktree.is_some()
+                || !git_ref.is_empty()
+                || req.create_checkpoint == Some(true)
+            {
+                let worktree_path = raw_worktree.unwrap_or(".");
+                let label = req
+                    .label
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+                    .unwrap_or_else(|| format!("{}: {}", ticket.tool, ticket.target_path));
+                let resolved_ref =
+                    resolve_shadow_git_ref(worktree_path, git_ref, ticket.session_id, &label);
+                let cp = state.approvals.record_shadow_checkpoint(
+                    actor.tenant_id,
+                    ticket.session_id,
+                    worktree_path,
+                    resolved_ref,
+                    label,
+                );
+                state
+                    .approval_index
+                    .lock()
+                    .expect("approval index poisoned")
+                    .record_checkpoint(cp.checkpoint_id);
+                Some(cp)
+            } else {
+                None
+            };
+
             Ok(Json(RestResponse::ok(json!({
                 "ticket": ApprovalTicketDto::from_redacted(ticket),
                 "oneTimeToken": token,
+                "checkpoint": checkpoint.map(ShadowCheckpointDto::from),
             }))))
         }
         "reject" => {
@@ -1052,15 +1101,39 @@ pub async fn post_approval_action(
                 .approvals
                 .mark_rolled_back(actor.tenant_id, checkpoint_id)
                 .map_err(|e| map_approval_store_error(actor.tenant_id, e))?;
+            let git_ref_verified = GitShadowExecutor::verify_shadow_ref(
+                std::path::Path::new(&checkpoint.worktree_path),
+                &checkpoint.git_ref,
+            )
+            .ok();
 
             Ok(Json(RestResponse::ok(json!({
                 "checkpoint": ShadowCheckpointDto::from(checkpoint),
+                "gitRefVerified": git_ref_verified,
             }))))
         }
         other => Err(RestError::validation(
             format!("unsupported approval action: {other}"),
             "action must be one of create, approve, reject, consume, rollback",
         )),
+    }
+}
+
+fn resolve_shadow_git_ref(
+    worktree_path: &str,
+    requested_git_ref: &str,
+    session_id: Uuid,
+    label: &str,
+) -> String {
+    if let Ok(oid) =
+        GitShadowExecutor::capture_shadow_ref(std::path::Path::new(worktree_path), label)
+    {
+        return oid;
+    }
+    if requested_git_ref.is_empty() {
+        format!("refs/star/shadow/{session_id}")
+    } else {
+        requested_git_ref.to_string()
     }
 }
 
@@ -1463,5 +1536,124 @@ mod tests {
         let (status, body) = read_json(app.oneshot(mismatch_req).await.unwrap()).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(body["error"]["code"], "RUNTIME_CROSS_TENANT_DENIED");
+    }
+
+    #[tokio::test]
+    async fn approvals_real_git_shadow_capture_and_virtual_fallback() {
+        let app = test_app();
+        let tenant_id = Uuid::new_v4();
+        let session_id = Uuid::new_v4();
+
+        // 1. Virtual / non-existent worktreePath falls back to logical refs/star/shadow/<session_id>
+        let virtual_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/approvals")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_id.to_string())
+            .body(Body::from(
+                json!({
+                    "action": "create",
+                    "sessionId": session_id,
+                    "tool": "edit_file",
+                    "targetPath": "src/lib.rs",
+                    "reason": "Virtual fallback check",
+                    "worktreePath": "Z:/non-existent-virtual-worktree",
+                    "createCheckpoint": true
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, virtual_body) =
+            read_json(app.clone().oneshot(virtual_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            virtual_body["data"]["checkpoint"]["gitRef"],
+            format!("refs/star/shadow/{session_id}")
+        );
+
+        // 2. Real git repo on disk captures a real 40/64-hex SHA and verifies on rollback
+        let repo_dir = std::env::temp_dir().join(format!("star-rest-git-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&repo_dir).expect("create temp git repo dir");
+        for args in [
+            vec!["init"],
+            vec!["config", "user.name", "Star Test"],
+            vec!["config", "user.email", "star-test@example.com"],
+        ] {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo_dir)
+                .args(&args)
+                .output()
+                .expect("run git setup");
+            assert!(out.status.success());
+        }
+        std::fs::write(repo_dir.join("file.txt"), "hello\n").expect("write file");
+        let add_out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo_dir)
+            .args(["add", "file.txt"])
+            .output()
+            .expect("git add");
+        assert!(add_out.status.success());
+        let commit_out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo_dir)
+            .args(["commit", "-m", "init"])
+            .output()
+            .expect("git commit");
+        assert!(commit_out.status.success());
+
+        let repo_str = repo_dir.to_string_lossy().to_string();
+        let real_create = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/approvals")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_id.to_string())
+            .body(Body::from(
+                json!({
+                    "action": "create",
+                    "sessionId": session_id,
+                    "tool": "edit_file",
+                    "targetPath": "file.txt",
+                    "reason": "Real git capture check",
+                    "worktreePath": repo_str,
+                    "createCheckpoint": true
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, real_body) = read_json(app.clone().oneshot(real_create).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        let captured_ref = real_body["data"]["checkpoint"]["gitRef"]
+            .as_str()
+            .expect("captured gitRef");
+        assert!(
+            (captured_ref.len() == 40 || captured_ref.len() == 64)
+                && captured_ref.bytes().all(|b| b.is_ascii_hexdigit()),
+            "expected real git OID, got {captured_ref}"
+        );
+
+        let cp_id = real_body["data"]["checkpoint"]["checkpointId"]
+            .as_str()
+            .expect("checkpointId");
+        let rollback_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/approvals")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_id.to_string())
+            .body(Body::from(
+                json!({
+                    "action": "rollback",
+                    "checkpointId": cp_id
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, rollback_body) = read_json(app.oneshot(rollback_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(rollback_body["data"]["checkpoint"]["rolledBack"], true);
+        assert_eq!(rollback_body["data"]["gitRefVerified"], true);
+
+        let _ = std::fs::remove_dir_all(&repo_dir);
     }
 }
