@@ -85,7 +85,7 @@ test.describe("UAT-01: Login & Multi-Provider Auth Surface", () => {
     page.on("pageerror", (e) => pageErrors.push(e.message));
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/login", { waitUntil: "load" });
+    await page.goto("/login", { waitUntil: "domcontentloaded" });
 
     await expect(page.getByTestId("login-page")).toBeVisible();
     await expect(page.getByTestId("backend-target-card")).toBeVisible();
@@ -135,6 +135,44 @@ test.describe("UAT-02 & UAT-03 & UAT-05: Authenticated Workspace, Right Chat Rai
       await page.goto(route, { waitUntil: "domcontentloaded" });
       await expect(page).not.toHaveURL(/\/login/);
       await expect(page.getByTestId("right-chat-rail")).toBeVisible({ timeout: 10_000 });
+
+      if (route === "/settings?tab=providers") {
+        await expect(page.getByTestId("add-provider-btn")).toBeVisible({ timeout: 10_000 });
+
+        const overflow = await page.evaluate(() => ({
+          docScrollWidth: document.documentElement.scrollWidth,
+          bodyScrollWidth: document.body.scrollWidth,
+          innerWidth: window.innerWidth,
+        }));
+        expect(overflow.docScrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
+        expect(overflow.bodyScrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
+
+        const tallButtons = await page.evaluate(() => {
+          const main = document.querySelector("main");
+          if (!main) return [];
+          return Array.from(main.querySelectorAll("button"))
+            .filter((btn) => {
+              const rect = btn.getBoundingClientRect();
+              const style = window.getComputedStyle(btn);
+              return (
+                style.display !== "none" &&
+                style.visibility !== "hidden" &&
+                rect.width > 0 &&
+                rect.height > 0 &&
+                btn.innerText.trim().length > 0
+              );
+            })
+            .map((btn) => ({
+              text: btn.innerText.trim().slice(0, 40),
+              height: btn.getBoundingClientRect().height,
+            }))
+            .filter((b) => b.height > 44);
+        });
+        expect(
+          tallButtons,
+          `Settings provider buttons wrapped onto multiple lines: ${JSON.stringify(tallButtons)}`,
+        ).toEqual([]);
+      }
     }
 
     expect(pageErrors).toEqual([]);
@@ -182,6 +220,28 @@ test.describe("UAT-02 & UAT-03 & UAT-05: Authenticated Workspace, Right Chat Rai
       getComputedStyle(document.documentElement).getPropertyValue("--chat-rail-w").trim(),
     );
     expect(railCssVar).toBe("0px");
+
+    const mainEl = page.locator("main").first();
+    await expect(mainEl).toBeVisible();
+    const mainBox = await mainEl.boundingBox();
+    expect(mainBox && mainBox.width >= 300, `Mobile main crushed: ${JSON.stringify(mainBox)}`).toBe(true);
+
+    // Expand RightChatRail on mobile and verify it overlays without crushing main
+    const rail = page.getByTestId("right-chat-rail");
+    const expandBtn = rail.locator("button").first();
+    if (await expandBtn.isVisible().catch(() => false)) {
+      await expandBtn.click();
+    }
+    const mainBoxAfterOpen = await mainEl.boundingBox();
+    expect(
+      mainBoxAfterOpen && mainBoxAfterOpen.width >= 300,
+      `Mobile main crushed after opening RightChatRail: ${JSON.stringify(mainBoxAfterOpen)}`,
+    ).toBe(true);
+    const mobileOverflow = await page.evaluate(() => ({
+      docScrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(mobileOverflow.docScrollWidth).toBeLessThanOrEqual(mobileOverflow.innerWidth);
   });
 });
 

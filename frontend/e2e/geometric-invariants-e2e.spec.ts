@@ -28,7 +28,7 @@ test.describe("Geometric Layout Invariants across 7 Viewports (360px -> 1440px)"
   for (const vp of VIEWPORT_GRID) {
     test(`G1-G5 hold at ${vp.width}x${vp.height}`, async ({ page }) => {
       await page.setViewportSize(vp);
-      await page.goto("/login", { waitUntil: "load" });
+      await page.goto("/login", { waitUntil: "domcontentloaded" });
       await expect(page.getByTestId("login-doubao-oauth-btn")).toBeEnabled();
 
       // G1: No horizontal overflow
@@ -100,7 +100,7 @@ test.describe("Geometric Layout Invariants across 7 Viewports (360px -> 1440px)"
       page,
     }) => {
       await page.setViewportSize(vp);
-      await page.goto("/login", { waitUntil: "load" });
+      await page.goto("/login", { waitUntil: "domcontentloaded" });
       await expect(page.getByTestId("login-doubao-oauth-btn")).toBeEnabled();
 
       await page.getByTestId("backend-mode-local").click();

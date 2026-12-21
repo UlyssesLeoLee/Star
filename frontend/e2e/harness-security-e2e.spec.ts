@@ -52,7 +52,8 @@ test.describe("N11.3 Multi-viewport /login smoke check", () => {
       });
 
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto("/login", { waitUntil: "load" });
+      await page.goto("/login", { waitUntil: "domcontentloaded" });
+      await expect(page.getByTestId("login-doubao-oauth-btn")).toBeEnabled();
 
       await expect(page.getByTestId("login-page")).toBeVisible();
 
@@ -104,7 +105,7 @@ test.describe("N11.3 Multi-viewport /login smoke check", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/login", { waitUntil: "load" });
+    await page.goto("/login", { waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("backend-target-card")).toBeVisible();
     // Wait until client hydration finishes (session fetch completes and buttons are enabled)
     await expect(page.getByTestId("login-doubao-oauth-btn")).toBeEnabled();
