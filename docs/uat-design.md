@@ -453,3 +453,19 @@ UAT 是 ST 的子集, 25 业务场景 + 50+ AC, 5 域 Lead 真人到位后启动
 |---|---|---|---|
 | v0.1 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手 (per 守门 #10 + 19:39 JST 授权) | 初始版本: 25 业务场景 + 50+ AC + 守门 0 违反 + 5 域 Lead CONTENT 4 维 | 2026-09-07 14:30 JST user 发令 "补充更新 playwright 测试脚本, 专门增设 UAT 测试的 mock 项目内容以及配套文档" |
 | v0.2 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手 (per 守门 #10 + 19:39 JST 授权) | 增 §8 100% 覆盖断言: 9 404 路径 + 5 交互类 + 5 协作类 + 跨 session 协调 + 已知缺口 (per 9/7 16:15 JST 用户发令) | 2026-09-07 16:15 JST user 发令 "测试结果中是否存在404或者交互不符合预期，协作不符合预期，这些都要100%覆盖" (新事件触发 docs 同步 per 守门 #12 v15) |
+| v0.3 | Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核 | 增 §9 2026-12-20 线上生产 UAT 验收闭环：重构 `uat-business-acceptance.spec.ts`（UAT-01..05）、归档异常截图证据与 [PHASE-N12-N14-DELIVERY-REPORT-20261220.md](reports/PHASE-N12-N14-DELIVERY-REPORT-20261220.md) | 2026-12-20 线上 UAT 实测与 Phase N12–N14 闭环 |
+
+---
+
+## 9. 2026-12-20 线上生产 UAT 验收闭环（`https://star-ca.vercel.app`）
+
+1. **现代化 UAT 套件（`frontend/e2e/uat-business-acceptance.spec.ts`）**：
+   - **UAT-01**：多提供商登录表面（Google + 豆包中国版 + WorkBuddy 中国版 + 本地/云端后端 + Portal 弹窗）。
+   - **UAT-02**：核心工作台路由（`/inbox`、`/agents`、`/settings?tab=providers`、`/memory`、`/analytics`）零未捕获异常与零横向溢出。
+   - **UAT-03**：`RightChatRail` 模型选择、上下文面板、Todo/审批抽屉与 `compact` 纵排即时通信。
+   - **UAT-04**：已鉴权业务闭环（`/api/agent/approvals` 创建 → 批准 → 消费 → 重放 `409`）。
+   - **UAT-05**：移动端 `390×844` 主内容区防挤压（`--chat-rail-w: 0px`）。
+2. **证据与交付报告归档**：
+   - 异常与修复对比截图及原始日志：[docs/evidence/uat-2026-12-20/](evidence/uat-2026-12-20/)
+   - UAT 实测执行报告：[UAT-EXECUTION-REPORT-20261220.md](reports/UAT-EXECUTION-REPORT-20261220.md)
+   - Phase N12–N14 总交付验收报告：[PHASE-N12-N14-DELIVERY-REPORT-20261220.md](reports/PHASE-N12-N14-DELIVERY-REPORT-20261220.md)

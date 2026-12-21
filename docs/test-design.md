@@ -2669,4 +2669,15 @@ D:\Star\tools\star-flash-mock\
 
 ---
 
-**END of Test Design v0.8**
+## 28. 2026-12-20 增补：Phase N8–N14 数学不变量、Playwright 几何/安全 E2E 与全门禁实证
+
+| 测试层 | 测试文件 / 命令 | 验证不变量与覆盖范围 | 最新实证结果 |
+|---|---|---|---|
+| **数学与代数不变量（Vitest）** | `frontend/src/lib/agent/mathematicalInvariants.test.ts` | 7 组公理（重定向幂等闭包、按钮夹紧单调性、审批单次消费与回滚互斥、5 阶段工具划分守恒、双层压缩 XML 中和与租户隔离、租约对称性与振荡单调性、100 组 HS256 JWT 篡改 0 误放行） | **8 / 8 通过** |
+| **前端全核心单测（Vitest）** | 22 个核心测试文件（Harness / SSE 流式 / Host Broker / Core Edge / 登录 / 聊天 / 内存 / 导航 / 收件箱 / Agent） | `tsc --noEmit` 0 错误 + `npm run build` 65 路由编译通过 | **169 / 169 通过** |
+| **Rust 原生 Runtime 与 Harness** | `star-agent-runtime`、`domain-agent`、`star-api-rest`（`routes::runtime` + `runtime_endpoints`） | Hybrid ECS、有界 Checkpoint、Scheduler、审批快照、蜂群治理、跨租户 `403` 防护 | **68/68 + 189/189 + 9/9 通过** |
+| **Playwright 线上几何与安全 E2E** | `geometric-invariants-e2e.spec.ts` + `harness-security-e2e.spec.ts` + `uat-business-acceptance.spec.ts` | `https://star-ca.vercel.app` 7 档视口（`360..1440px`）几何不等式 G1–G6、10 组对抗 JWT `401/403`、`domcontentloaded` + 水合探针 | **25 passed, 0 failed**（5 项需 `UAT_JWT` 按设计跳过） |
+
+---
+
+**END of Test Design v0.9**

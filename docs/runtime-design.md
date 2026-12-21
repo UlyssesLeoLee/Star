@@ -1883,4 +1883,17 @@ sequenceDiagram
 
 ---
 
-**END of Runtime Design v0.1**
+## 19. 2026-12-20 增补：Phase N13–N14 原生 Rust ECS Runtime 协调与恢复闭环
+
+1. **线程安全协调器（`crates/star-agent-runtime/src/async_bridge.rs`）**：
+   - `RuntimeCoordinator` 封装 `World`、`LifecycleManager`、`Scheduler`、`RuntimeModeManager`、`TenantRateLimiter`、`InMemoryEventBus` 与 `CheckpointStore`，提供 `spawn_and_admit`、`step_tick`、`drain_and_checkpoint`、`restore_from_checkpoint`、`snapshot_metrics` 与 `list_agent_summaries` 线程安全接口（`0 unsafe`，`std-only`）。
+2. **有界 Crash Recovery 快照（`crates/star-agent-runtime/src/checkpoint.rs`）**：
+   - `CheckpointStore` 强制有界容量（LRU/FIFO 淘汰）与严格 `tenant_id` 隔离，跨租户访问返回 `CheckpointError::TenantMismatch`。
+3. **Scheduler 配置不变量修复（`crates/star-agent-runtime/src/scheduler.rs`）**：
+   - 校准测试预设 `max_swarm_fanout <= max_hot_agents`，`star-agent-runtime` 全量 16 项单元测试与 52 项集成测试（68/68）全部通过。
+4. **`star-api-rest` 正式接线（`crates/star-api-rest/src/routes/runtime.rs`）**：
+   - `RuntimeApiState` 正式内嵌 `star_agent_runtime` 状态并暴露 `GET /api/v1/runtime/ecs/status` 与 `POST /api/v1/runtime/ecs/spawn`；新增 `resolve_actor_context` 请求头/体租户与用户一致性守门，不匹配时返回 `403 Forbidden`。
+
+---
+
+**END of Runtime Design v0.2**

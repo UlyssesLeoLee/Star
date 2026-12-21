@@ -3864,3 +3864,19 @@ W/T/M：无新表。`profile_log_binding`、`log_master`、`service_certificate_
 5. 当前来源 lane 的验收证据包括 Rust 1.99.1 定向 native/app 测试各 1 项、star-api-rest all-targets 检查、变更文件 rustfmt、Cypher 关系检查及独立源码审查。该证据不证明本地 dev 重放后的构建，也不替代 Clippy、目标 PostgreSQL/RLS/grants、真实 mTLS/RPC、ACK 网络联测、部署身份或恢复验收；未完成这些门前 BI ingress 与 execution 必须 fail closed。
 
 修订 v7.09 · 2026-11-08 · Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核。触发：9F4J 原生 BI 事件授权分类源码切片已选择性集成；新增 AC-RUN-OUTBOX-13，明确 Unauthorized 的停止/不 ACK 规则、有限传输重试与错误脱敏边界，并同步基本设计、专属详细设计和 Group WBS。目标 PostgreSQL/RLS、真实 mTLS/RPC、网络 ACK 与生产身份验收仍未运行。
+
+## 51. 2026-12-20 多提供商中国版登录、PM/Swarm Harness 与原生 Rust Runtime 增补（Phase N8–N14）
+
+### 51.1 多提供商账号隔离与加密凭据存储（FR-AUTH-CN-01..04）
+1. **FR-AUTH-CN-01（多提供商统一登录入口）**：登录页须提供样式一致的 Google、豆包（中国版 / 飞书 OAuth + 火山方舟 Token）与 WorkBuddy（中国版 OAuth + Token）登录入口，支持云端同源与本地后端模式切换（含 `LocalBackendModal` 安装/启动引导及移动端 `360px..1440px` 无截断响应式适配）。
+2. **FR-AUTH-CN-02（严格每用户凭据隔离）**：`DOUBAO_WORK_API_KEY`、`WORKBUDDY_API_KEY` 与 `GOOGLE_AI_API_KEY` 须绑定活跃 Star `ownerUserId`，以 AES-256-GCM 加密写入 `HttpOnly` Cookie；禁止明文回传、跨用户读取或无鉴权调用。
+3. **FR-AUTH-CN-03（模型自动刷新与导入）**：已连接提供商须支持手动与焦点/定时自动刷新模型列表，并支持用户在前端导入/启停自定义模型。
+
+### 51.2 PM / Swarm Agent Harness 与原生 Rust Runtime（FR-HARNESS-01..05）
+1. **FR-HARNESS-01（阶段门控与写前审批）**：工具目录按 `planning`/`discovery`/`implementation`/`verification`/`release` 阶段裁剪，只读阶段禁止扩展破坏性工具；删除等高危操作须经 `ApprovalCheckpointStore` 签发一次性令牌（`appr_*`）并在执行前生成 `ShadowCheckpoint`。
+2. **FR-HARNESS-02（双层智能压缩与归档）**：上下文超过触发水位时保留 PM 锚点并归档早期轮次至租户隔离的 `TranscriptArchive`，摘要注入前强制转义 `<`/`>` 防止标签注入。
+3. **FR-HARNESS-03（蜂群租约与振荡熔断）**：并发 worker 文件租约强制执行同租户重叠互斥与 `..` 路径穿越拒绝；连续失败或重复指纹触发 `OscillationCircuitBreaker` 升级至协调者。
+4. **FR-HARNESS-04（原生 Rust ECS Runtime 与恢复）**：`star-agent-runtime` 须提供线程安全协调器（`RuntimeCoordinator`）与有界租户隔离快照（`CheckpointStore`），并与 `star-api-rest` 正式联动。
+5. **FR-HARNESS-05（诚实降级边界）**：纯云端预览模式下未挂载本地运行时或目标数据库时，`/agents`、`/sandbox`、`/inbox`、`/analytics`、`/ops`、`/memory` 须显示诚实降级状态并执行 Fail-Closed 鉴权，禁止以伪造成功数据冒充实时后端。
+
+修订 v7.10 · 2026-12-20 · Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核。触发：Phase N8–N14 代码落地与线上 UAT 闭环完成，增补第 51 章以对齐 IPA 要件定義书基线。

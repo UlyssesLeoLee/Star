@@ -13,7 +13,7 @@
 | 测试 / UAT | [test-design.md](test-design.md), [test-design/](test-design/README.md), [uat-design.md](uat-design.md), [uat-runbook.md](uat-runbook.md) | active | 专题验收矩阵独立链接；Phase 10 Memory 与 Phase 11 Google 多租户均须保留 NOT_RUN 状态。 |
 | 统一语言 | [ubiquitous-language.md](ubiquitous-language.md) | active | |
 | Feature 审计 | [features/](features/) | active | F01–F17 逐 feature 现状审计（14 份，未跟踪待提交）；见 reports/PHASE-DELIVERY-SYNC-20261118.md §3 |
-| 计划 | [implementation-plans/](implementation-plans/) | active | 现行 WBS/实施计划 |
+| 计划 | [implementation-plans/](implementation-plans/), [WBS.md](WBS.md) | active | 现行 WBS/实施计划（含 Phase N8–N14 交付基线） |
 | 计划(旧) | [plan/](plan/), [plans/](plans/) | archive | 2026-08/09 草案，见 refactor/dedupe-20261113-lane-b.md |
 | 评审反馈 | [basic-design-feedback.md](basic-design-feedback.md), [detailed-design-feedback.md](detailed-design-feedback.md), [frontend-design-feedback.md](frontend-design-feedback.md) | archive | 审计证据 |
 
@@ -31,7 +31,8 @@
 | [rfcs/](rfcs/), [rfc/](rfc/) | RFC | active |
 | [migrations/](migrations/) | 迁移说明 | active |
 | [qa/](qa/), [pt/](pt/), [testing/](testing/), [uat/](uat/), [test-design/](test-design/) | 质量/测试 | active |
-| [reports/](reports/) | 阶段/审计报告（证据，只增不改） | archive |
+| [reports/](reports/) | 阶段/审计报告（证据，只增不改；含 [2026-12-20 UAT 报告](reports/UAT-EXECUTION-REPORT-20261220.md) 与 [Phase N12–N14 交付报告](reports/PHASE-N12-N14-DELIVERY-REPORT-20261220.md)） | archive |
+| [evidence/](evidence/) | 测试与验收原始证据（含 [uat-2026-12-20/](evidence/uat-2026-12-20/)） | archive |
 | [briefs/](briefs/) | 子代理 brief（证据） | archive |
 | [reviews/](reviews/) | 评审记录 | archive |
 | [recruitment/](recruitment/) | 5 域 Lead 寻访（已作废流程） | archive |

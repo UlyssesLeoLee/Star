@@ -892,3 +892,15 @@ workspace       -        ✓          -        -           -
 > 2. 切真后端时: 重写 `lib/store.ts` 由 in-memory set 改为 fetch,UI 层 0 改动
 > 3. 状态机可视化为后续 §4.2 算法,5×4 grid 统一布局,6 SM 完全复用
 > 4. 任何状态色码变更: 改 `components/StatusPill.tsx` COLOR map 即可
+
+## 附录 D: 2026-12-20 增补（Phase N12–N14 多提供商登录、聊天 SSE 流式代理与响应式收口）
+
+1. **登录与后端目标引导（`/login`）**：
+   - `ChinaProviderLoginSection.tsx` 提供与 Google 样式对齐的豆包（中国版）与 WorkBuddy（中国版）登录入口（`360px..1440px` 全视口零截断），Google GSI 宽度按容器实测夹紧在 `240..320px`。
+   - `BackendTargetCard.tsx` + `LocalBackendModal.tsx` 使用 `createPortal(..., document.body)` + `z-[100]` 彻底隔离跨域 iframe 穿透，并在服务已可达时切换为绿色「管理本地后端」态。
+2. **全局右侧聊天栏与即时通信（`RightChatRail.tsx` / `SideChatPanel.tsx` / `DmCenterPanel.tsx`）**：
+   - `RightChatRail` 集成 `compactContextTwoTier` 双层智能压缩、审批抽屉 Bearer 鉴权、`compact` 纵排 `DmCenterPanel` 以及移动端（`<768px`）`--chat-rail-w: 0px` 浮层首尾避让（`top-12 bottom-14`）。
+   - `SideChatPanel` 通过 `streamLiveAgentChat`（`liveChatClient.ts`）接入 `/api/agent/chat` SSE 增量流式回复与 JSON 回退。
+3. **导航、对比度与边缘客户端**：
+   - `SidebarShortcuts.tsx` 悬浮快捷触发器收进侧栏内侧；`ProvidersSettingsPanel.tsx` 亮黄操作按钮采用深色高对比度文字 `text-[#111827]` + `whitespace-nowrap`。
+   - 新增 `hostBrokerClient.ts` 与 `coreEdgeClients.ts`，分别接入 `/sandbox`、`/ops` 与 `/memory` 实时边缘状态卡片；`UserMenu.tsx` 通过 `hasAdminSessionRole` 按需探测 `admin/status`。

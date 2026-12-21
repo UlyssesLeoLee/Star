@@ -6034,3 +6034,19 @@ Unauthorized 在 pull 前出现时，消费者停止且不创建 delivery 事实
 修订 v7.15 · 2026-11-24 · Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核。触发：增加任务 Agent 核心专题入口及 FR/AC 追踪，复用既有跨域 Hook、Sandbox、Schedule 和协作设计；实现与性能未验收。
 
 修订 v7.16 · 2026-11-24 · Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核。触发：增加聊天撤回和上下文影响控制的要件/基本设计入口，明确跨 owner 与外部副作用边界；未做线上验收。
+
+## 17. 2026-12-20 Phase N8–N14 系统基本设计增补（IPA 基本設計書）
+
+### 17.1 身份认证与多提供商会话架构
+- **双端令牌优先序**：Next.js BFF 边缘路由统一通过 `extractRequestActorClaims` 验证 `HttpOnly star_session` Cookie（优先于 `Authorization: Bearer`），支持 HS256（`STAR_SESSION_SECRET`）与 RS256（`JWT_PUBLIC_KEY_PEM`），任何伪造、过期或签名缺失请求一律 Fail-Closed 返回 `401`。
+- **云端 / 本地后端双模切换**：`BackendTargetCard` 持久化目标模式（`cloud` 同源 vs `local` `127.0.0.1:8081`），本地安装/启动向导弹窗通过 `createPortal(..., document.body)` 脱离卡片层叠上下文并绑定 `z-[100]`。
+
+### 17.2 Agent Harness 与流式推理网关设计
+- **服务端安全代理（`/api/agent/chat`）**：前端 `SideChatPanel` 通过 `streamLiveAgentChat`（SSE `text/event-stream` + JSON 回退）连接 5 大模型提供商（`doubao-work`、`workbuddy`、`google-ai`、`codex`、`claude`），由服务端解密用户自有凭据并注入系统前缀缓存与 `WorkflowStage` 工具门控。
+- **审批与快照闭环（`/api/agent/approvals`）**：高危工具执行前创建审批单与 `ShadowCheckpoint`，批准后签发一次性令牌，消费后立即转为 `consumed` 终态，重放返回 `409 Conflict`。
+
+### 17.3 原生 Rust Runtime 与 Host Broker 边界
+- **Hybrid ECS Runtime（`star-agent-runtime`）**：维持 `Lightweight (< 10)` 与 `Ecs (>= 12)` 及 `10..=11` 迟滞区切换，`RuntimeCoordinator` 协调 `World`、`Scheduler`、`LifecycleManager`、`TenantRateLimiter` 与 `CheckpointStore`，并通过 `star-api-rest` 暴露 `/api/v1/runtime/ecs/status` 与 `/api/v1/runtime/ecs/spawn`（强制 `ActorContext` 租户校验 `403` 防护）。
+- **Host Broker（`/api/host-broker` + `hostBrokerClient.ts`）**：显式配对生成 `generation/nonce`，一次性授权仅限白名单 `HostOperation`，撤权立即递增值守门并作废历史令牌。
+
+修订 v7.17 · 2026-12-20 · Ulysses（一人公司 12 角色 per DEC-008）— Mavis 接手审核。触发：Phase N8–N14 交付落地与线上验证通过（`dev@e3dd8606`），同步 IPA 基本設計書。

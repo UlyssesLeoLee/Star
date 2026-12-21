@@ -3133,5 +3133,19 @@ components:
 
 ---
 
-*文档结束。本文档为详细设计阶段第一件产物,后续 Data Design / Security Design / Runtime Design / Integration Design / AI・Agent Design / Test Design / Operation Design 均依赖本设计输入。*
+---
+
+## 15. 2026-12-20 增补：Phase N8–N14 Next.js BFF 边缘代理与 Runtime ECS 端点契约
+
+| 路由 / 端点 | 方法 | 鉴权与隔离要求 | 职责与响应契约 |
+|---|---|---|---|
+| `/api/providers/{doubao,workbuddy,google}/{login,callback,session,models}` | `GET`/`POST`/`DELETE` | `HttpOnly` AES-256-GCM 会话 Cookie + `ownerUserId` 绑定 | 中国版豆包（飞书）/ WorkBuddy 与 Google 账号 OAuth、个人加密密钥保存与模型列表刷新 |
+| `/api/agent/chat` | `POST` | 鉴权前置（未登录/伪造 JWT 立即 `401`） | 5 提供商加密推理代理，支持 `stream: true` (`text/event-stream` SSE) 与 JSON 模式，注入 XML 转义及阶段工具门控 |
+| `/api/agent/approvals` | `GET`/`POST` | `extractRequestActorClaims` 租户隔离 | 创建/批准/拒绝审批单与 `ShadowCheckpoint`；一次性令牌消费后重复请求返回 `409` |
+| `/api/host-broker` | `GET`/`POST` | `extractRequestActorClaims` 租户隔离 | Host Broker 配对、一次性 `RuntimeOperationGrantV1` 签发/消费与撤权失效 |
+| `/api/inbox`, `/api/analytics`, `/api/ops` | `GET`/`POST` | `extractRequestActorClaims` + RBAC 角色校验 | 边缘收件箱、指标摘要、运维审计流（非管理员写/管理操作返回 `403`） |
+| `/api/memory`, `/api/context` | `GET`/`POST` | 租户/actor 隔离 + 五层预算上限 | 记忆读写及有界上下文组装（超限返回 `413`） |
+| `/api/v1/runtime/ecs/status`, `/api/v1/runtime/ecs/spawn` | `GET`/`POST` | `resolve_actor_context` 头/体租户匹配（`403`） | Rust `star-api-rest` 原生暴露 `star-agent-runtime` Hybrid ECS 模式与实体准入接口 |
+
+*文档结束（v0.2 增补）。本文档为详细设计阶段第一件产物,后续 Data Design / Security Design / Runtime Design / Integration Design / AI・Agent Design / Test Design / Operation Design 均依赖本设计输入。*
 
