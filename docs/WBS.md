@@ -501,3 +501,15 @@
 | N12.1 | P0 核心接线与运行时降级收口（`RightChatRail` 双层压缩 & 移动端首尾避让、`admin/status` 按需探测、`/agents` 云端降级与徽标换行） | `lane/n12-p0-wiring` | P0 | `RightChatRail` 接入 `compactContextTwoTier` 且移动端浮层避让底栏；非管理员不再轮询 `admin/status` 403；`/agents` 展示优雅降级且徽标不裁切 | 0.75 | 已完成（`8a7797d9`） |
 | N12.2 | P1 UI 遮挡、按钮对比度与用户向文案精修（`AppMatrixDrawer` 快捷入口避让、`ProvidersSettingsPanel` 亮黄按钮深色高对比度、`/inbox` & `/analytics` 去除开发者术语） | `lane/n12-p1-ui-polish` | P1 | 悬浮「应用快捷导航」不再遮挡左上角标题；`/settings?tab=providers` 按钮对比度达标且不折行；空态文案无 `localStorage`/env 等开发术语 | 0.75 | 已完成（`9a3831f4`） |
 | N12.3 | P2 Playwright E2E 外链去阻塞加固（`domcontentloaded` 替代 `load` + `/settings?tab=providers` 对比度/不折行断言） | `lane/n12-p2-e2e-stability` | P2 | `geometric-invariants-e2e.spec.ts`、`harness-security-e2e.spec.ts`、`uat-business-acceptance.spec.ts` 不再受外部 Google GSI CDN 波动超时，全量稳定通过 | 0.5 | 已完成（`779bafb8`） |
+
+### 2026-12-20 Phase N13 WBS 规划（原生 Rust Runtime 落地与宿主机/本地闭环收口）
+
+- **触发来源：** 对原生 Rust Runtime 与剩余未完善功能盘点（`star-agent-runtime` 未接入 `star-api-rest`、缺少线程安全协调与 Crash Checkpoint、`/api/v1/runtime` 缺严格租户门禁、`/sandbox` 与 Host Broker 前端客户端未收口）。
+- **并行拆解（3 条零文件冲突独立 Worktree Lane，完成后逐一 Rebase & Merge 回 `dev`）：**
+
+| WBS 编号 | 阶段 / 任务 | 对应 Lane | 优先级 | 交付物与验收标准（AC） | 预估工数(人日) | 当前状态 |
+|---|---|---|---|---|---|---|
+| **N13** | **原生 Rust Runtime 落地与宿主机/本地闭环收口** | 3 条并行 Worktree | **P0/P1** | 打通 `star-agent-runtime` 协调与恢复能力、接入 `star-api-rest` 并收口前端 Host Broker / Sandbox | 3.0 | 进行中 |
+| N13.1 | `star-agent-runtime` 线程安全协调器（`RuntimeCoordinator`）与 Crash Recovery `CheckpointStore` | `lane/n13-ecs-runtime-bridge` | P0 | `async_bridge.rs` + `checkpoint.rs` 落地，覆盖 Hybrid 模式切换、租户限流/反压、Checkpoint 保存/恢复与跨租户隔离单测全绿（0 `unsafe`） | 1.0 | 进行中 |
+| N13.2 | `star-api-rest` 正式接入 `star-agent-runtime` 并收口 `routes/runtime.rs` 租户隔离门禁 | `lane/n13-api-runtime-wiring` | P0 | `star-api-rest` 暴露 `/api/v1/runtime/ecs/status` 与 `/api/v1/runtime/ecs/agents`；`register/heartbeat/mount` 强制 `ActorContext` 租户校验 | 1.0 | 进行中 |
+| N13.3 | 前端 `hostBrokerClient.ts` 类型化客户端与 `/sandbox` 云端/配对降级体验收口 | `lane/n13-host-sandbox-closure` | P1 | 落地 `hostBrokerClient.ts` + 单测；`/sandbox` 消除裸露 404/开发术语并接入清晰配对状态；`tsc` + Vitest 全绿 | 1.0 | 进行中 |
