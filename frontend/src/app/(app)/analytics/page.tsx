@@ -73,11 +73,11 @@ function scopeStatusLabel(scope: BiAnalyticsScope): { text: string; tone: "ok" |
     case "ready":
       return { text: `服务端 BI 已接通 · Lane ${scope.runId.slice(0, 8)}…`, tone: "ok" };
     case "no-session":
-      return { text: "服务端 BI 未接通 — 无宿主认证会话 (数字不可与授权数据核对)", tone: "warn" };
+      return { text: "服务端统计暂未连接 — 请先登录后查看实时数据", tone: "warn" };
     case "invalid-run":
-      return { text: "服务端 BI 未接通 — URL 中 Lane 上下文参数格式无效", tone: "err" };
+      return { text: "服务端统计暂未连接 — 当前工作区参数无效", tone: "err" };
     case "no-run":
-      return { text: "服务端 BI 未接通 — 尚未选中 Lane 上下文", tone: "warn" };
+      return { text: "服务端统计暂未连接 — 请先选择工作区", tone: "warn" };
   }
 }
 
@@ -163,9 +163,7 @@ function ServerBiSection({ scope }: { scope: BiAnalyticsScope }) {
             <h2 className="text-sm font-bold text-ink">服务端指标</h2>
             <p className="mt-1 text-xs text-warn" data-testid="analytics-server-bi-empty">{status.text}</p>
             <p className="mt-2 text-[11px] text-ink-dim">
-              服务端 BI 走授权任务事件聚合查询
-              (状态分布 / 完成量均从同一源记录聚合, 可对回核对)。当前页面无 Lane 上下文, 不展示任何伪装的 BI 数字。
-              下方图表全部为本地估算, 已在每张图上标注。
+              服务端统计数据需在选定工作区并登录后加载；当前未连接工作区，以下图表仅基于当前会话本地数据估算展示。
             </p>
           </div>
         </div>
@@ -390,13 +388,13 @@ function AnalyticsPageInner() {
         icon: FileText,
       },
       {
-        label: "待接入指标 1",
+        label: "平均交付周期",
         value: "—",
         badge: "未接入",
         icon: BarChart3,
       },
       {
-        label: "待接入指标 2",
+        label: "团队吞吐趋势",
         value: "—",
         badge: "未接入",
         icon: BarChart3,
@@ -407,7 +405,7 @@ function AnalyticsPageInner() {
   const preview = (
     <p className="mb-2 flex items-center gap-1.5 rounded-lg border border-warn/40 bg-warn/10 px-3 py-1.5 text-[10px] text-warn">
       <AlertTriangle size={11} />
-      本地估算 — 基于当前会话数据 (store 聚合), 未接服务端 BI, 不可与授权数据核对；服务端指标见「概览」顶部。
+      本地估算 — 基于当前会话数据展示，仅供参考；连接工作区后可在「概览」顶部查看服务端实时统计。
     </p>
   );
 
@@ -510,7 +508,7 @@ function AnalyticsPageInner() {
               className="flex items-center gap-1.5 rounded-lg border border-warn/40 bg-warn/10 px-3 py-1.5 text-[10px] text-warn"
             >
               <AlertTriangle size={11} />
-              以下 KPI / 图表为本地估算 — 基于当前会话数据 (store 聚合), 非服务端 BI, 不可与授权数据核对。
+              以下指标与图表基于当前会话本地数据估算展示，仅供参考。
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 [perspective:900px]">
@@ -569,7 +567,7 @@ function AnalyticsPageInner() {
 
             {/* 新版 Analytics.dc.html: 双待接入图表槽 */}
             <div data-testid="analytics-pending-charts" className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {["待接入图表 1", "待接入图表 2"].map((title, idx) => (
+              {["交付趋势分析", "资源负载分布"].map((title, idx) => (
                 <section
                   key={title}
                   data-testid={`analytics-pending-chart-${idx + 1}`}

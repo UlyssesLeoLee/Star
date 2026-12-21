@@ -341,7 +341,12 @@ export default function InboxPage() {
     notice = { state: "disconnected", title: t.inbox.disconnectedTitle, hint };
   } else if (loadState === "error") {
     if (loadError instanceof NotificationsApiError && loadError.code === "real_mode_disabled") {
-      notice = { state: "disconnected", title: t.inbox.disconnectedTitle, hint: t.inbox.notConfiguredHint };
+      const hint = language === "ja"
+        ? "このワークスペースでは通知サービスがまだ接続されていません。接続設定を確認のうえ再試行してください。"
+        : language === "en"
+          ? "The notification service is not connected for this workspace yet. Please contact your administrator or retry once connected."
+          : "当前工作区尚未连接通知服务，暂时无法同步消息通知。请联系管理员配置服务连接后重试。";
+      notice = { state: "disconnected", title: t.inbox.disconnectedTitle, hint };
     } else {
       const inferred = loadError instanceof NotificationsApiError && loadError.code === "unauthorized"
         ? "unauthorized"

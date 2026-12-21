@@ -87,7 +87,7 @@ export function SidebarShortcuts({ inDrawer = false, onCustomize }: {
   return (
     <div
       ref={container}
-      className={clsx("z-10", inDrawer ? "relative shrink-0" : "absolute left-full top-20")}
+      className={clsx("z-10", inDrawer ? "relative shrink-0" : "absolute right-0 top-[78px]")}
       data-testid="sidebar-shortcuts"
       onPointerEnter={(event) => {
         if (!inDrawer && event.pointerType !== "touch") setOpenMode((mode) => mode ?? "hover");
@@ -119,7 +119,7 @@ export function SidebarShortcuts({ inDrawer = false, onCustomize }: {
         onClick={() => setOpenMode((mode) => mode === "click" ? null : "click")}
         className={clsx(
           "cel-btn-3d grid h-9 place-items-center border-2 border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-sub,var(--color-surface))] text-ink-mute hover:text-accent focus-visible:outline focus-visible:outline-accent",
-          inDrawer ? "w-9" : "w-7 border-l-0",
+          inDrawer ? "w-9" : "w-7 border-r-0",
           open && "text-accent",
         )}
       >

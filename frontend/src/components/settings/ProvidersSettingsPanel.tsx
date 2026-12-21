@@ -17,6 +17,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { clsx } from "clsx";
+import { getSession, subscribeToAuthSessionChanges } from "@/lib/auth";
 import {
   useProviderStore,
   selectAvailableModels,
@@ -52,6 +53,7 @@ interface AccountProviderCardProps {
   defaultBaseUrl: string;
   modelsListTitle: string;
   loginLabel: string;
+  disconnectedStatusLabel?: string;
   session: AccountPublicSession;
   models: ProviderModelEntry[];
   loading: boolean;
@@ -82,6 +84,7 @@ function AccountProviderCard({
   defaultBaseUrl,
   modelsListTitle,
   loginLabel,
+  disconnectedStatusLabel,
   session,
   models,
   loading,
@@ -164,7 +167,7 @@ function AccountProviderCard({
                   data-testid={`${testIdPrefix}-status-badge`}
                   className="inline-flex items-center gap-1 rounded-full border border-line bg-bg-soft px-2 py-0.5 text-[10px] text-ink-mute"
                 >
-                  未登录
+                  {disconnectedStatusLabel ?? "未登录"}
                 </span>
               )}
             </div>
@@ -184,7 +187,7 @@ function AccountProviderCard({
                 onClick={() => void onRefreshModels()}
                 disabled={loading}
                 data-testid={`${testIdPrefix}-refresh-models-btn`}
-                className="inline-flex items-center gap-1 rounded-lg border border-line bg-bg-soft px-2.5 py-1.5 text-xs text-ink hover:border-accent disabled:opacity-50"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-bg-soft px-2.5 py-1.5 text-xs text-ink hover:border-accent disabled:opacity-50"
               >
                 <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
                 刷新模型
@@ -194,7 +197,7 @@ function AccountProviderCard({
                 onClick={() => void onLogout()}
                 disabled={loading}
                 data-testid={`${testIdPrefix}-logout-btn`}
-                className="inline-flex items-center gap-1 rounded-lg border border-err/40 bg-err/10 px-2.5 py-1.5 text-xs text-err hover:bg-err/15 disabled:opacity-50"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-err/40 bg-err/10 px-2.5 py-1.5 text-xs text-err hover:bg-err/15 disabled:opacity-50"
               >
                 <LogOut size={12} />
                 退出登录
@@ -207,7 +210,7 @@ function AccountProviderCard({
                 onClick={() => void onLoginOAuth()}
                 disabled={loading}
                 data-testid={`${testIdPrefix}-oauth-login-btn`}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-soft disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-[#111827] hover:bg-accent-soft disabled:opacity-50"
               >
                 <LogIn size={12} />
                 {loading ? "登录中…" : loginLabel}
@@ -216,7 +219,7 @@ function AccountProviderCard({
                 type="button"
                 onClick={() => setShowTokenLogin((v) => !v)}
                 data-testid={`${testIdPrefix}-token-toggle-btn`}
-                className="inline-flex items-center gap-1 rounded-lg border border-line bg-bg-soft px-2.5 py-1.5 text-xs text-ink-dim hover:text-ink"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-bg-soft px-2.5 py-1.5 text-xs text-ink-dim hover:text-ink"
               >
                 <KeyRound size={12} />
                 Token / 凭据登录
@@ -296,7 +299,7 @@ function AccountProviderCard({
               type="submit"
               disabled={!form.accessToken.trim() || loading}
               data-testid={`${testIdPrefix}-token-submit-btn`}
-              className="rounded-lg bg-accent px-3 py-1 text-xs font-semibold text-white hover:bg-accent-soft disabled:opacity-50"
+              className="whitespace-nowrap rounded-lg bg-accent px-3 py-1 text-xs font-semibold text-[#111827] hover:bg-accent-soft disabled:opacity-50"
             >
               连接并同步模型
             </button>
@@ -369,7 +372,7 @@ function AccountProviderCard({
                     type="submit"
                     disabled={loading || !personalApiKey.trim()}
                     data-testid={`${testIdPrefix}-save-apikey-btn`}
-                    className="rounded-lg bg-accent px-3 py-1 text-[11px] font-semibold text-white hover:bg-accent-soft disabled:opacity-50"
+                    className="whitespace-nowrap rounded-lg bg-accent px-3 py-1 text-[11px] font-semibold text-[#111827] hover:bg-accent-soft disabled:opacity-50"
                   >
                     加密保存并刷新模型
                   </button>
@@ -505,6 +508,16 @@ export function ProvidersSettingsPanel() {
   // 测试已有供应商连接状态
   const [providerTestResults, setProviderTestResults] = useState<Record<string, TestResultState>>({});
   const [testingProviderId, setTestingProviderId] = useState<string | null>(null);
+
+  const [starGoogleSignedIn, setStarGoogleSignedIn] = useState(false);
+
+  useEffect(() => {
+    const syncAuth = () => {
+      setStarGoogleSignedIn(Boolean(getSession()?.payload));
+    };
+    syncAuth();
+    return subscribeToAuthSessionChanges(syncAuth);
+  }, []);
 
   useEffect(() => {
     void syncDoubaoSession();
@@ -686,7 +699,16 @@ export function ProvidersSettingsPanel() {
       <AccountProviderCard
         testIdPrefix="google"
         title="Google Gemini（个人加密密钥）"
-        disconnectedDesc="已使用 Google 身份登录后，在此保存你个人的 Gemini API Key（AES-256-GCM 加密并绑定当前用户 ID，与其他用户严格隔离）。"
+        disconnectedStatusLabel={
+          starGoogleSignedIn
+            ? "Google 账号已登录 · 个人 Gemini Key 未配置（可选）"
+            : undefined
+        }
+        disconnectedDesc={
+          starGoogleSignedIn
+            ? "你已通过 Google 账号登录 Star；如需使用个人配额，可在此保存个人 Gemini API Key（AES-256-GCM 加密并绑定当前用户 ID，与其他用户严格隔离）。"
+            : "已使用 Google 身份登录后，在此保存你个人的 Gemini API Key（AES-256-GCM 加密并绑定当前用户 ID，与其他用户严格隔离）。"
+        }
         accountPlaceholder="例如：我的 Google AI 个人密钥"
         workspacePlaceholder="Google 个人工作空间"
         tokenPlaceholder="输入你的个人 Gemini API Key (AIza...)"
@@ -725,7 +747,7 @@ export function ProvidersSettingsPanel() {
             type="button"
             onClick={() => setAddingProvider((v) => !v)}
             data-testid="add-provider-btn"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-soft"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-[#111827] hover:bg-accent-soft"
           >
             <Plus size={13} />
             添加大模型 / 供应商
@@ -877,7 +899,7 @@ export function ProvidersSettingsPanel() {
                   !newProvider.modelsText.trim()
                 }
                 data-testid="save-provider-btn"
-                className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-soft disabled:opacity-50"
+                className="whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-[#111827] hover:bg-accent-soft disabled:opacity-50"
               >
                 保存供应商
               </button>
