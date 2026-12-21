@@ -37,8 +37,15 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const rawLimit = req.nextUrl.searchParams.get("limit");
   let limit = 20;
   if (rawLimit !== null && rawLimit.trim().length > 0) {
-    const parsed = Number.parseInt(rawLimit, 10);
-    if (!Number.isFinite(parsed) || parsed < 1) {
+    const trimmedLimit = rawLimit.trim();
+    if (!/^\d+$/.test(trimmedLimit)) {
+      return NextResponse.json(
+        { error: "INVALID_LIMIT", message: "limit must be a positive integer." },
+        { status: 400 },
+      );
+    }
+    const parsed = Number.parseInt(trimmedLimit, 10);
+    if (!Number.isSafeInteger(parsed) || parsed < 1) {
       return NextResponse.json(
         { error: "INVALID_LIMIT", message: "limit must be a positive integer." },
         { status: 400 },
@@ -132,6 +139,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           { status: 400 },
         );
       }
+      if (targetId.length > 128) {
+        return NextResponse.json(
+          { error: "INVALID_ITEM_ID", message: "id must not exceed 128 characters." },
+          { status: 400 },
+        );
+      }
 
       const result = markInboxItemRead(actorId, targetId);
       if (!result.found) {
@@ -154,7 +167,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     default:
       return NextResponse.json(
-        { error: "INVALID_ACTION", message: `Unsupported action: ${String(body.action)}` },
+        {
+          error: "INVALID_ACTION",
+          message: "Unsupported action. Must be create, mark_read, or mark_all_read.",
+        },
         { status: 400 },
       );
   }

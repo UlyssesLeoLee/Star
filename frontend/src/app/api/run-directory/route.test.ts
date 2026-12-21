@@ -7,7 +7,12 @@ MERGE (test)-[:TESTS]->(r)
 @endcypher
 */
 // Next route handler 直测 (production 通道, MSW 不参与)
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import {
+  GOOGLE_AI_SPEC,
+  signStarWebSessionJwt,
+} from "@/app/api/providers/_shared/accountSession";
 import { GET } from "./route";
 import { lanes, projects, worktrees } from "@/lib/seed";
 
@@ -23,5 +28,36 @@ describe("GET /api/run-directory (Next route, production 降级通道)", () => {
     expect(data.projects.length).toBe(projects.length);
     expect(data.lanes.length).toBe(lanes.length);
     expect(data.worktrees.length).toBe(worktrees.length);
+  });
+
+  it("在 production 环境下要求已验签的会话，拒绝未认证请求", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("STAR_SESSION_SECRET", "test-prod-secret-minimum-32-bytes-key");
+    try {
+      const unauthRes = await GET(new NextRequest("http://localhost:3000/api/run-directory"));
+      expect(unauthRes.status).toBe(401);
+
+      const jwt = signStarWebSessionJwt(
+        {
+          accountId: "usr-run-dir",
+          accountName: "usr-run-dir",
+          workspaceName: "test-ws",
+          authMode: "token",
+          ownerUserId: "usr-run-dir",
+          baseUrl: GOOGLE_AI_SPEC.defaultBaseUrl,
+          issuedAt: Date.now(),
+          expiresAt: Date.now() + 60_000,
+        },
+        GOOGLE_AI_SPEC,
+      );
+      const authRes = await GET(
+        new NextRequest("http://localhost:3000/api/run-directory", {
+          headers: { Authorization: `Bearer ${jwt}` },
+        }),
+      );
+      expect(authRes.status).toBe(200);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

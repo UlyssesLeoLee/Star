@@ -65,7 +65,18 @@ impl GitShadowExecutor {
             .env_remove("GIT_WORK_TREE")
             .env_remove("GIT_SSH_COMMAND")
             .env_remove("GIT_CONFIG_PARAMETERS")
-            .arg("-C")
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_EXTERNAL_DIFF")
+            .env_remove("GIT_TEMPLATE_DIR")
+            .args([
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "gc.auto=0",
+                "-C",
+            ])
             .arg(worktree_path)
             .args(["rev-parse", "--verify", "HEAD"])
             .output()
@@ -94,7 +105,18 @@ impl GitShadowExecutor {
             .env_remove("GIT_WORK_TREE")
             .env_remove("GIT_SSH_COMMAND")
             .env_remove("GIT_CONFIG_PARAMETERS")
-            .arg("-C")
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_EXTERNAL_DIFF")
+            .env_remove("GIT_TEMPLATE_DIR")
+            .args([
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "gc.auto=0",
+                "-C",
+            ])
             .arg(worktree_path)
             .args(["stash", "create"])
             .output()
@@ -102,16 +124,22 @@ impl GitShadowExecutor {
                 GitSnapshotError::GitCommandFailed(format!("failed to spawn git stash create: {e}"))
             })?;
 
-        if stash_output.status.success() {
-            let stash_oid = String::from_utf8_lossy(&stash_output.stdout)
-                .trim()
-                .to_string();
-            if !stash_oid.is_empty() {
-                if !is_valid_sha(&stash_oid) {
-                    return Err(GitSnapshotError::InvalidOid(stash_oid));
-                }
-                return Ok(stash_oid);
+        if !stash_output.status.success() {
+            return Err(GitSnapshotError::GitCommandFailed(format!(
+                "git stash create exited with {}: {}",
+                stash_output.status,
+                String::from_utf8_lossy(&stash_output.stderr).trim()
+            )));
+        }
+
+        let stash_oid = String::from_utf8_lossy(&stash_output.stdout)
+            .trim()
+            .to_string();
+        if !stash_oid.is_empty() {
+            if !is_valid_sha(&stash_oid) {
+                return Err(GitSnapshotError::InvalidOid(stash_oid));
             }
+            return Ok(stash_oid);
         }
 
         Ok(head_oid)
@@ -134,7 +162,18 @@ impl GitShadowExecutor {
             .env_remove("GIT_WORK_TREE")
             .env_remove("GIT_SSH_COMMAND")
             .env_remove("GIT_CONFIG_PARAMETERS")
-            .arg("-C")
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_EXTERNAL_DIFF")
+            .env_remove("GIT_TEMPLATE_DIR")
+            .args([
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "gc.auto=0",
+                "-C",
+            ])
             .arg(worktree_path)
             .args(["rev-parse", "--verify", "--quiet", git_ref])
             .output()
@@ -147,6 +186,7 @@ impl GitShadowExecutor {
 }
 
 fn validate_worktree_path(worktree_path: &Path) -> Result<(), GitSnapshotError> {
+    use std::path::Prefix;
     let raw = worktree_path.to_string_lossy();
     if raw.trim().is_empty() {
         return Err(GitSnapshotError::InvalidPath(
@@ -158,15 +198,21 @@ fn validate_worktree_path(worktree_path: &Path) -> Result<(), GitSnapshotError> 
             "worktree path must not contain NUL bytes".to_string(),
         ));
     }
-    if worktree_path
-        .components()
-        .any(|c| matches!(c, Component::ParentDir))
-        || raw
-            .split(['/', '\\'])
-            .any(|segment| segment == "..")
+    if raw.starts_with("\\\\") || raw.starts_with("//") {
+        return Err(GitSnapshotError::InvalidPath(format!(
+            "worktree path must not be a UNC/network path: {raw}"
+        )));
+    }
+    if worktree_path.components().any(|c| match c {
+        Component::ParentDir => true,
+        Component::Prefix(prefix) => {
+            matches!(prefix.kind(), Prefix::UNC(..) | Prefix::DeviceNS(..))
+        }
+        _ => false,
+    }) || raw.split(['/', '\\']).any(|segment| segment == "..")
     {
         return Err(GitSnapshotError::InvalidPath(format!(
-            "worktree path must not contain '..' traversal: {raw}"
+            "worktree path must not contain '..' traversal or UNC prefix: {raw}"
         )));
     }
     if !worktree_path.exists() || !worktree_path.is_dir() {
@@ -311,6 +357,14 @@ mod tests {
         ));
         assert!(matches!(
             GitShadowExecutor::capture_shadow_ref(&non_git.path, "lbl"),
+            Err(GitSnapshotError::InvalidPath(_))
+        ));
+        assert!(matches!(
+            GitShadowExecutor::capture_shadow_ref(Path::new("\\\\attacker-share\\repo"), "lbl"),
+            Err(GitSnapshotError::InvalidPath(_))
+        ));
+        assert!(matches!(
+            GitShadowExecutor::capture_shadow_ref(Path::new("//attacker-share/repo"), "lbl"),
             Err(GitSnapshotError::InvalidPath(_))
         ));
     }

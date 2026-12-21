@@ -305,7 +305,7 @@ export interface ProviderStoreState {
     workspaceName?: string;
     accessToken: string;
     baseUrl?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   logoutDoubaoWork: () => Promise<void>;
   toggleDoubaoModel: (modelId: string) => void;
   importDoubaoModels: (models: Array<{ id: string; name?: string; contextWindow?: number }>) => number;
@@ -321,7 +321,7 @@ export interface ProviderStoreState {
     workspaceName?: string;
     accessToken: string;
     baseUrl?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   logoutWorkbuddy: () => Promise<void>;
   toggleWorkbuddyModel: (modelId: string) => void;
   importWorkbuddyModels: (models: Array<{ id: string; name?: string; contextWindow?: number }>) => number;
@@ -606,7 +606,7 @@ async function loginAccountTokenImpl(
     accessToken: string;
     baseUrl?: string;
   },
-) {
+): Promise<boolean> {
   set({ [desc.loadingKey]: true, [desc.errorKey]: null } as Partial<ProviderStoreState>);
   try {
     const res = await fetch(`${desc.apiBase}/login`, {
@@ -643,11 +643,13 @@ async function loginAccountTokenImpl(
     } as Partial<ProviderStoreState>);
     // Immediately probe live upstream /models in background so newly released models appear right away
     void refreshAccountModelsImpl(desc, set, get, { silent: true });
+    return true;
   } catch (err) {
     set({
       [desc.loadingKey]: false,
       [desc.errorKey]: err instanceof Error ? err.message : `${desc.label}登录失败`,
     } as Partial<ProviderStoreState>);
+    return false;
   }
 }
 

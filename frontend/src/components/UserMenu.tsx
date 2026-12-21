@@ -395,9 +395,9 @@ export function UserMenu() {
             <button
               type="button"
               role="menuitem"
-              onClick={() => {
+              onClick={async () => {
                 setOpen(false);
-                void authApi.logout();
+                await authApi.logout();
                 clearSession();
                 window.location.assign("/login");
               }}

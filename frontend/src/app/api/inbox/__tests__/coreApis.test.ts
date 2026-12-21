@@ -214,6 +214,14 @@ describe("N9.1 Core Authenticated APIs (/api/inbox, /api/analytics, /api/ops)", 
     const markAllData = await aliceMarkAll.json();
     expect(markAllData.updatedCount).toBe(1);
     expect(markAllData.unreadCount).toBe(0);
+
+    const badLimitRes = await inboxGet(makeGet("/api/inbox?limit=10abc", aliceAuth));
+    expect(badLimitRes.status).toBe(400);
+
+    const longIdRes = await inboxPost(
+      makePost("/api/inbox", { action: "mark_read", id: "x".repeat(129) }, aliceAuth),
+    );
+    expect(longIdRes.status).toBe(400);
   });
 
   it("isolates and aggregates Harness & Token telemetry per actor on /api/analytics", async () => {

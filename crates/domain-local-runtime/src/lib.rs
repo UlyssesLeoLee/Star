@@ -622,7 +622,6 @@ pub struct InMemoryRuntimeService {
     runtimes: Arc<RwLock<HashMap<LocalRuntimeId, LocalRuntime>>>,
     mounts: Arc<RwLock<HashMap<WorktreeMountId, WorktreeMount>>>,
     exec_contexts: Arc<RwLock<HashMap<AgentExecutionContextId, AgentExecutionContext>>>,
-    heartbeats: Arc<RwLock<Vec<RuntimeHeartbeat>>>,
     heartbeat_timeout: Duration,
 }
 
@@ -634,7 +633,6 @@ impl InMemoryRuntimeService {
             runtimes: Arc::new(RwLock::new(HashMap::new())),
             mounts: Arc::new(RwLock::new(HashMap::new())),
             exec_contexts: Arc::new(RwLock::new(HashMap::new())),
-            heartbeats: Arc::new(RwLock::new(Vec::new())),
             heartbeat_timeout: default_heartbeat_timeout(),
         }
     }
@@ -646,7 +644,6 @@ impl InMemoryRuntimeService {
             runtimes: Arc::new(RwLock::new(HashMap::new())),
             mounts: Arc::new(RwLock::new(HashMap::new())),
             exec_contexts: Arc::new(RwLock::new(HashMap::new())),
-            heartbeats: Arc::new(RwLock::new(Vec::new())),
             heartbeat_timeout: default_heartbeat_timeout(),
         }
     }
@@ -801,7 +798,12 @@ impl RuntimeRepository for InMemoryRuntimeRepository {
     }
 
     async fn append_heartbeat(&self, h: RuntimeHeartbeat) -> Result<(), RuntimeError> {
+        const MAX_INMEMORY_HEARTBEATS: usize = 10_000;
         let mut v = self.heartbeats.write().expect("lock");
+        if v.len() >= MAX_INMEMORY_HEARTBEATS {
+            let excess = v.len() - MAX_INMEMORY_HEARTBEATS + 1;
+            v.drain(..excess);
+        }
         v.push(h);
         Ok(())
     }
@@ -911,10 +913,9 @@ impl RuntimeCommandPort for InMemoryRuntimeService {
         self.repo.update_runtime(r.clone()).await?;
         self.runtimes.write().expect("lock").insert(r.id, r.clone());
 
-        // Append-only 心跳事件
+        // Append-only 心跳事件 (仓储内部保留最近历史)
         let hb = RuntimeHeartbeat::new(cmd.runtime_id, cmd.load_average, cmd.memory_used_bytes);
-        self.repo.append_heartbeat(hb.clone()).await?;
-        self.heartbeats.write().expect("lock").push(hb);
+        self.repo.append_heartbeat(hb).await?;
         Ok(r)
     }
 

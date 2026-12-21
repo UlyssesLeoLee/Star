@@ -16,9 +16,17 @@ MERGE (r)-[:READS]->(seed)
 // 数据源复用 seed.ts 既有 fixture, 不新造数据。
 // real-mode 开启时由 hook 侧短路, 本路由只服务演示降级通道。
 
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { extractRequestActorId } from "@/app/api/providers/_shared/accountSession";
+import { unauthorizedResponse } from "@/app/api/providers/_shared/apiHelpers";
 import { lanes, projects, worktrees } from "@/lib/seed";
 
-export async function GET() {
+export async function GET(req?: NextRequest) {
+  if (process.env.NODE_ENV === "production") {
+    const actorId = req ? extractRequestActorId(req) : null;
+    if (!actorId) {
+      return unauthorizedResponse();
+    }
+  }
   return NextResponse.json({ projects, lanes, worktrees });
 }

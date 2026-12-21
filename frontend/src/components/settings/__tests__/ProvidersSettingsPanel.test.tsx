@@ -40,6 +40,20 @@ describe("ProvidersSettingsPanel", () => {
       workbuddyModels: [],
       workbuddyLoading: false,
       workbuddyError: null,
+      googleSession: {
+        connected: false,
+        accountId: null,
+        accountName: null,
+        workspaceName: null,
+        authMode: null,
+        baseUrl: null,
+        issuedAt: null,
+        expiresAt: null,
+        hasToken: false,
+      },
+      googleModels: [],
+      googleLoading: false,
+      googleError: null,
       providers: BUILTIN_PROVIDERS,
     });
   });
@@ -103,5 +117,9 @@ describe("ProvidersSettingsPanel", () => {
       expect(screen.getByTestId("workbuddy-models-list")).toBeInTheDocument();
       expect(screen.getByTestId("workbuddy-model-workbuddy-pro")).toBeInTheDocument();
     });
+
+    // Clicking Google Gemini primary button opens key configuration form directly
+    fireEvent.click(screen.getByTestId("google-oauth-login-btn"));
+    expect(screen.getByTestId("google-token-login-form")).toBeInTheDocument();
   });
 });

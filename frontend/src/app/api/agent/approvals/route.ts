@@ -99,12 +99,22 @@ function persistCheckpointsNonBlocking(): void {
 }
 
 function hasPathTraversal(rawPath: string): boolean {
-  if (rawPath.includes("\0") || /%2e%2e/i.test(rawPath)) return true;
+  if (rawPath.includes("\0") || rawPath.includes("%")) return true;
   if (/^[a-zA-Z]:/.test(rawPath) || rawPath.startsWith("/") || rawPath.startsWith("\\")) {
     return true;
   }
   const segments = rawPath.replace(/\\/g, "/").split("/");
   return segments.includes("..");
+}
+
+function isValidGitRef(gitRef: string): boolean {
+  return (
+    gitRef.length > 0 &&
+    gitRef.length <= 256 &&
+    !gitRef.startsWith("-") &&
+    !gitRef.includes("..") &&
+    /^[A-Za-z0-9_./-]+$/.test(gitRef)
+  );
 }
 
 function redactTicket(ticket: ApprovalTicket): ApprovalTicket {
@@ -237,12 +247,23 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         );
       }
 
+      const gitRef = typeof body.gitRef === "string" ? body.gitRef.trim() : "";
+      if (gitRef.length > 0 && !isValidGitRef(gitRef)) {
+        return NextResponse.json(
+          {
+            error: "INVALID_GIT_REF",
+            message: "gitRef must not start with '-', contain '..', or contain invalid characters.",
+          },
+          { status: 400 },
+        );
+      }
+
       const ttlMs =
         typeof body.ttlMs === "number" && Number.isFinite(body.ttlMs) && body.ttlMs >= 0
           ? Math.min(body.ttlMs, 24 * 60 * 60 * 1000)
           : undefined;
 
-      pruneTicketsIfNeeded(nowMs);
+      pruneTicketsIfNeeded(nowMs, actorId);
       const ticket = createApprovalTicket({
         tenantId: actorId,
         sessionId,
@@ -256,9 +277,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       persistTicketsNonBlocking();
 
       let checkpoint: ShadowCheckpoint | null = null;
-      const gitRef = typeof body.gitRef === "string" ? body.gitRef.trim() : "";
       if (gitRef.length > 0 || body.createCheckpoint === true) {
-        pruneCheckpointsIfNeeded();
+        pruneCheckpointsIfNeeded(actorId);
         checkpoint = createShadowCheckpoint({
           tenantId: actorId,
           sessionId,
@@ -352,6 +372,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
 
       const current = refreshTicketExpiry(existing, nowMs);
+      if (current.status !== existing.status) {
+        persistTicketsNonBlocking();
+      }
       const result = rejectTicket(current, actorId);
       if (!result.ok) {
         return NextResponse.json(
@@ -499,7 +522,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     default:
       return NextResponse.json(
-        { error: "INVALID_ACTION", message: `Unsupported action: ${String(body.action)}` },
+        {
+          error: "INVALID_ACTION",
+          message: "Unsupported action. Must be request, approve, reject, consume, or rollback.",
+        },
         { status: 400 },
       );
   }

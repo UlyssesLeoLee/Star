@@ -145,13 +145,21 @@ pub struct JwtConfig {
     pub ttl_seconds: i64,
 }
 
+fn normalize_pem(raw: String) -> String {
+    raw.replace("\\n", "\n").trim().to_string()
+}
+
 impl JwtConfig {
     /// 从 env var 构造 (守门 #5 v2: 不打印 key 内容)
     pub fn from_env() -> Result<Self, JwtError> {
-        let private_key_pem = std::env::var("JWT_PRIVATE_KEY_PEM")
-            .map_err(|_| JwtError::Config("JWT_PRIVATE_KEY_PEM env var not set".to_string()))?;
-        let public_key_pem = std::env::var("JWT_PUBLIC_KEY_PEM")
-            .map_err(|_| JwtError::Config("JWT_PUBLIC_KEY_PEM env var not set".to_string()))?;
+        let private_key_pem = normalize_pem(
+            std::env::var("JWT_PRIVATE_KEY_PEM")
+                .map_err(|_| JwtError::Config("JWT_PRIVATE_KEY_PEM env var not set".to_string()))?,
+        );
+        let public_key_pem = normalize_pem(
+            std::env::var("JWT_PUBLIC_KEY_PEM")
+                .map_err(|_| JwtError::Config("JWT_PUBLIC_KEY_PEM env var not set".to_string()))?,
+        );
         let issuer =
             std::env::var("JWT_ISSUER").unwrap_or_else(|_| "https://api.star.local".to_string());
         let audience =
@@ -169,8 +177,10 @@ impl JwtConfig {
 impl JwtConfig {
     /// 从服务端 verifier 环境变量构造，不要求 REST API 持有 JWT 私钥。
     pub fn verifier_from_env() -> Result<Self, JwtError> {
-        let public_key_pem = std::env::var("JWT_PUBLIC_KEY_PEM")
-            .map_err(|_| JwtError::Config("JWT_PUBLIC_KEY_PEM env var not set".to_string()))?;
+        let public_key_pem = normalize_pem(
+            std::env::var("JWT_PUBLIC_KEY_PEM")
+                .map_err(|_| JwtError::Config("JWT_PUBLIC_KEY_PEM env var not set".to_string()))?,
+        );
         let issuer =
             std::env::var("JWT_ISSUER").unwrap_or_else(|_| "https://api.star.local".to_string());
         let audience =

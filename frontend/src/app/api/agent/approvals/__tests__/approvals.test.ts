@@ -5,7 +5,7 @@ import {
   signStarWebSessionJwt,
 } from "@/app/api/providers/_shared/accountSession";
 import { GET, POST } from "../route";
-import { _resetApprovalStoreForTests } from "../_store";
+import { _resetApprovalStoreForTests, MAX_STORE_ENTRIES } from "../_store";
 
 function jwtFor(userId: string): string {
   return signStarWebSessionJwt(
@@ -308,5 +308,71 @@ describe("/api/agent/approvals route", () => {
       makePost({ action: "rollback", checkpointId: checkpoint.checkpointId }, authHeader),
     );
     expect(secondRollback.status).toBe(409);
+  });
+
+  it("rejects partial percent-encoded traversal and unsafe gitRef flags, and isolates per-tenant eviction", async () => {
+    const aliceAuth = { Authorization: `Bearer ${jwtFor("user-alice-quota")}` };
+    const bobAuth = { Authorization: `Bearer ${jwtFor("user-bob-flood")}` };
+
+    const encodedTraversal = await POST(
+      makePost(
+        {
+          action: "request",
+          tool: "file_write",
+          targetPath: "src/%2e./secret.txt",
+          reason: "Test partial percent encoding",
+        },
+        aliceAuth,
+      ),
+    );
+    expect(encodedTraversal.status).toBe(400);
+
+    const badRef = await POST(
+      makePost(
+        {
+          action: "request",
+          tool: "file_write",
+          targetPath: "src/safe.ts",
+          reason: "Test gitRef flag injection",
+          gitRef: "--upload-pack=evil",
+        },
+        aliceAuth,
+      ),
+    );
+    expect(badRef.status).toBe(400);
+
+    const aliceReq = await POST(
+      makePost(
+        {
+          action: "request",
+          tool: "file_write",
+          targetPath: "src/alice-safe.ts",
+          reason: "Alice ticket must survive Bob flooding",
+          ttlMs: 600_000,
+        },
+        aliceAuth,
+      ),
+    );
+    expect(aliceReq.status).toBe(201);
+    const aliceId = (await aliceReq.json()).ticket.ticketId;
+
+    for (let i = 0; i < MAX_STORE_ENTRIES; i++) {
+      await POST(
+        makePost(
+          {
+            action: "request",
+            tool: "file_write",
+            targetPath: `src/bob-${i}.ts`,
+            reason: "Bob flood",
+            ttlMs: 600_000,
+          },
+          bobAuth,
+        ),
+      );
+    }
+
+    const aliceList = await GET(makeGet(aliceAuth));
+    const aliceJson = (await aliceList.json()) as { tickets: Array<{ ticketId: string }> };
+    expect(aliceJson.tickets.some((t) => t.ticketId === aliceId)).toBe(true);
   });
 });

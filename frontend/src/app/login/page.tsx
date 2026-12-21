@@ -25,7 +25,13 @@ const RETENTION_OPTIONS = [
 
 export function resolveSafeNextPath(rawNext: string | null): string {
   if (!rawNext) return "/inbox";
-  if (!rawNext.startsWith("/") || rawNext.startsWith("//") || rawNext.startsWith("/login")) {
+  if (
+    !rawNext.startsWith("/") ||
+    rawNext.startsWith("//") ||
+    rawNext.startsWith("/login") ||
+    rawNext.includes("\\") ||
+    /[\u0000-\u001f\u007f]/.test(rawNext)
+  ) {
     return "/inbox";
   }
   return rawNext;

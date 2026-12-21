@@ -12,9 +12,9 @@ MERGE (suite)-[:TESTS]->(proxy)
 @endcypher
 */
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { clearSession, getSession, SESSION_EXP_COOKIE, setSessionToken } from "./auth";
+import { clearSession, decodeJwtPayload, getSession, SESSION_EXP_COOKIE, setSessionToken } from "./auth";
 import { proxy } from "../proxy";
 
 function makeJwt(expSeconds: number): string {
@@ -90,5 +90,29 @@ describe("auth auto-login retention & proxy gate", () => {
     const validRes = proxy(validReq);
     expect(validRes.status).toBe(307);
     expect(validRes.headers.get("location")).toBe("https://star-ca.vercel.app/inbox");
+  });
+
+  it("rejects non-finite or non-numeric JWT exp and fails closed if sessionStorage throws", () => {
+    const header = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+    const badExpPayload = btoa(JSON.stringify({ sub: "usr-1", exp: "not-a-number" }));
+    const zeroExpPayload = btoa(JSON.stringify({ sub: "usr-1", exp: 0 }));
+    expect(decodeJwtPayload(`${header}.${badExpPayload}.sig`)).toBeNull();
+    expect(decodeJwtPayload(`${header}.${zeroExpPayload}.sig`)).toBeNull();
+
+    const t0 = 1_700_000_000_000;
+    const jwt = makeJwt(Math.floor((t0 + 86_400_000) / 1000));
+    setSessionToken(jwt, { autoLogin: false, nowMs: t0 });
+
+    const spy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key: string) {
+      if (this === window.sessionStorage && key === "star_tab_session_v1") {
+        throw new Error("storage blocked");
+      }
+      return key === "star_access_token_v1" ? jwt : null;
+    });
+    try {
+      expect(getSession(t0 + 1000)).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

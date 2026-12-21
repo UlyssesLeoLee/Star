@@ -53,6 +53,7 @@ interface AccountProviderCardProps {
   defaultBaseUrl: string;
   modelsListTitle: string;
   loginLabel: string;
+  primaryOpensTokenForm?: boolean;
   disconnectedStatusLabel?: string;
   session: AccountPublicSession;
   models: ProviderModelEntry[];
@@ -65,7 +66,7 @@ interface AccountProviderCardProps {
     workspaceName?: string;
     accessToken: string;
     baseUrl?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean | void>;
   onRefreshModels: () => Promise<void>;
   onLogout: () => Promise<void>;
   onToggleModel: (modelId: string) => void;
@@ -84,6 +85,7 @@ function AccountProviderCard({
   defaultBaseUrl,
   modelsListTitle,
   loginLabel,
+  primaryOpensTokenForm = false,
   disconnectedStatusLabel,
   session,
   models,
@@ -131,14 +133,16 @@ function AccountProviderCard({
   const handleTokenLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.accessToken.trim()) return;
-    await onLoginToken({
+    const ok = await onLoginToken({
       accountName: form.accountName.trim() || undefined,
       workspaceName: form.workspaceName.trim() || undefined,
       accessToken: form.accessToken.trim(),
       baseUrl: form.baseUrl.trim() || undefined,
     });
-    setShowTokenLogin(false);
-    setForm((prev) => ({ ...prev, accessToken: "" }));
+    if (ok !== false) {
+      setShowTokenLogin(false);
+      setForm((prev) => ({ ...prev, accessToken: "" }));
+    }
   };
 
   return (
@@ -207,13 +211,15 @@ function AccountProviderCard({
             <>
               <button
                 type="button"
-                onClick={() => void onLoginOAuth()}
-                disabled={loading}
+                onClick={() =>
+                  primaryOpensTokenForm ? setShowTokenLogin((v) => !v) : void onLoginOAuth()
+                }
+                disabled={loading && !primaryOpensTokenForm}
                 data-testid={`${testIdPrefix}-oauth-login-btn`}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-[#111827] hover:bg-accent-soft disabled:opacity-50"
               >
                 <LogIn size={12} />
-                {loading ? "登录中…" : loginLabel}
+                {!primaryOpensTokenForm && loading ? "登录中…" : loginLabel}
               </button>
               <button
                 type="button"
@@ -715,6 +721,7 @@ export function ProvidersSettingsPanel() {
         defaultBaseUrl={GOOGLE_AI_DEFAULT_BASE_URL}
         modelsListTitle="已同步的 Google Gemini 个人模型（仅当前用户可用）"
         loginLabel="配置个人 Gemini Key"
+        primaryOpensTokenForm
         session={googleSession}
         models={googleModels}
         loading={googleLoading}
@@ -723,9 +730,9 @@ export function ProvidersSettingsPanel() {
         onLoginOAuth={async () => {
           await syncGoogleSession();
         }}
-        onLoginToken={async ({ accessToken, baseUrl }) => {
-          await saveGoogleApiKey({ apiKey: accessToken, baseUrl });
-        }}
+        onLoginToken={({ accessToken, baseUrl }) =>
+          saveGoogleApiKey({ apiKey: accessToken, baseUrl })
+        }
         onRefreshModels={refreshGoogleModels}
         onLogout={logoutGoogleAi}
         onToggleModel={toggleGoogleModel}

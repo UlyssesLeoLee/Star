@@ -78,6 +78,7 @@ async fn main() -> Result<(), Error> {
             min_connections: 0,
             connect_timeout: Duration::from_secs(5),
             idle_timeout: Duration::from_secs(60),
+            max_lifetime: Duration::from_secs(1800),
         };
         let pool = connect_pool(&pg_config).await.map_err(|error| {
             io::Error::other(format!(

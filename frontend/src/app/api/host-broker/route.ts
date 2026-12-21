@@ -111,7 +111,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         );
       }
 
-      pruneHostsIfNeeded();
+      pruneHostsIfNeeded(actorId);
       const host: PairedHostIdentity = {
         hostId: generateHostId(),
         tenantId: actorId,
@@ -217,7 +217,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           ? Math.min(body.ttlMs, MAX_GRANT_TTL_MS)
           : DEFAULT_GRANT_TTL_MS;
 
-      pruneGrantsIfNeeded(nowMs);
+      pruneGrantsIfNeeded(nowMs, actorId);
       const grant: RuntimeOperationGrantV1 = {
         grantId: generateGrantId(),
         tenantId: actorId,
@@ -331,7 +331,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       return NextResponse.json(
         {
           error: "INVALID_ACTION",
-          message: `Unsupported action: ${String(body.action)}`,
+          message: "Unsupported action. Must be pair, revoke, issue_grant, or consume_grant.",
         },
         { status: 400 },
       );

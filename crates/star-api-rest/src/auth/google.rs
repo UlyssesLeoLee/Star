@@ -248,9 +248,12 @@ struct GoogleJwks {
 #[derive(Debug, Clone, Deserialize)]
 struct GoogleJwk {
     kty: String,
-    kid: String,
-    n: String,
-    e: String,
+    #[serde(default)]
+    kid: Option<String>,
+    #[serde(default)]
+    n: Option<String>,
+    #[serde(default)]
+    e: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -339,9 +342,14 @@ fn verify_google_id_token_with_jwks(
     let jwk = jwks
         .keys
         .iter()
-        .find(|key| key.kid == kid && key.kty == "RSA")
+        .find(|key| key.kid.as_deref() == Some(kid.as_str()) && key.kty == "RSA")
         .ok_or_else(|| GoogleAuthError::InvalidToken("unknown kid".to_string()))?;
-    let decoding_key = DecodingKey::from_rsa_components(&jwk.n, &jwk.e)
+    let (Some(n), Some(e)) = (jwk.n.as_deref(), jwk.e.as_deref()) else {
+        return Err(GoogleAuthError::InvalidToken(
+            "bad rsa components".to_string(),
+        ));
+    };
+    let decoding_key = DecodingKey::from_rsa_components(n, e)
         .map_err(|_| GoogleAuthError::InvalidToken("bad rsa components".to_string()))?;
 
     let mut validation = Validation::new(Algorithm::RS256);
@@ -1577,9 +1585,9 @@ mod tests {
         GoogleJwks {
             keys: vec![GoogleJwk {
                 kty: "RSA".to_string(),
-                kid: kid.to_string(),
-                n,
-                e,
+                kid: Some(kid.to_string()),
+                n: Some(n),
+                e: Some(e),
             }],
         }
     }
@@ -2170,5 +2178,19 @@ mod tests {
         )
         .await;
         assert!(matches!(err, Err(GoogleAuthError::InvalidRequest)));
+    }
+
+    #[test]
+    fn jwks_deserializes_mixed_non_rsa_keys_and_skips_them() {
+        let jwks: GoogleJwks = serde_json::from_value(json!({
+            "keys": [
+                { "kty": "EC", "kid": "ec-1", "crv": "P-256", "x": "abc", "y": "def" },
+                { "kty": "RSA", "kid": "rsa-1", "n": "AQAB", "e": "AQAB" }
+            ]
+        }))
+        .expect("mixed JWKS parses without failing on EC key");
+        assert_eq!(jwks.keys.len(), 2);
+        assert_eq!(jwks.keys[0].kty, "EC");
+        assert!(jwks.keys[0].n.is_none());
     }
 }

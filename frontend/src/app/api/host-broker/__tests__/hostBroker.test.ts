@@ -5,7 +5,7 @@ import {
   signStarWebSessionJwt,
 } from "@/app/api/providers/_shared/accountSession";
 import { GET, POST } from "../route";
-import { _resetHostBrokerStoreForTests } from "../_store";
+import { MAX_HOSTS, _resetHostBrokerStoreForTests } from "../_store";
 
 function jwtFor(userId: string): string {
   return signStarWebSessionJwt(
@@ -332,5 +332,26 @@ describe("/api/host-broker route", () => {
       makePost({ action: "revoke", hostId: host.hostId }, bobAuth),
     );
     expect(bobRevoke.status).toBe(403);
+  });
+
+  it("evicts flooding tenant hosts before evicting another tenant's host", async () => {
+    const aliceAuth = { Authorization: `Bearer ${jwtFor("user-alice-host")}` };
+    const bobAuth = { Authorization: `Bearer ${jwtFor("user-bob-host-flood")}` };
+
+    const alicePair = await POST(
+      makePost({ action: "pair", label: "alice-primary", runtimeKind: "local_paired" }, aliceAuth),
+    );
+    expect(alicePair.status).toBe(201);
+    const aliceHostId = (await alicePair.json()).host.hostId;
+
+    for (let i = 0; i < MAX_HOSTS; i++) {
+      await POST(
+        makePost({ action: "pair", label: `bob-${i}`, runtimeKind: "docker" }, bobAuth),
+      );
+    }
+
+    const aliceList = await GET(makeGet(aliceAuth));
+    const aliceJson = (await aliceList.json()) as { hosts: Array<{ hostId: string }> };
+    expect(aliceJson.hosts.some((h) => h.hostId === aliceHostId)).toBe(true);
   });
 });

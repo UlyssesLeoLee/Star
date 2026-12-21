@@ -34,7 +34,7 @@ export function refreshTicketExpiry(
   return ticket;
 }
 
-export function pruneTicketsIfNeeded(nowMs: number): void {
+export function pruneTicketsIfNeeded(nowMs: number, tenantId?: string): void {
   if (ticketsById.size < MAX_STORE_ENTRIES) return;
   for (const [id, ticket] of ticketsById) {
     if (
@@ -47,14 +47,44 @@ export function pruneTicketsIfNeeded(nowMs: number): void {
     }
     if (ticketsById.size < MAX_STORE_ENTRIES) return;
   }
+  if (tenantId) {
+    for (const [id, ticket] of ticketsById) {
+      if (ticket.tenantId !== tenantId) continue;
+      ticketsById.delete(id);
+      if (ticketsById.size < MAX_STORE_ENTRIES) return;
+    }
+  }
   while (ticketsById.size >= MAX_STORE_ENTRIES) {
-    const oldestKey = ticketsById.keys().next().value;
-    if (oldestKey === undefined) break;
-    ticketsById.delete(oldestKey);
+    let targetKey: string | undefined;
+    const counts = new Map<string, number>();
+    for (const ticket of ticketsById.values()) {
+      counts.set(ticket.tenantId, (counts.get(ticket.tenantId) ?? 0) + 1);
+    }
+    let heaviestTenant: string | null = null;
+    let heaviestCount = 0;
+    for (const [tid, count] of counts) {
+      if (count > heaviestCount) {
+        heaviestTenant = tid;
+        heaviestCount = count;
+      }
+    }
+    if (heaviestTenant !== null) {
+      for (const [id, ticket] of ticketsById) {
+        if (ticket.tenantId === heaviestTenant) {
+          targetKey = id;
+          break;
+        }
+      }
+    }
+    if (targetKey === undefined) {
+      targetKey = ticketsById.keys().next().value;
+    }
+    if (targetKey === undefined) break;
+    ticketsById.delete(targetKey);
   }
 }
 
-export function pruneCheckpointsIfNeeded(): void {
+export function pruneCheckpointsIfNeeded(tenantId?: string): void {
   if (checkpointsById.size < MAX_STORE_ENTRIES) return;
   for (const [id, checkpoint] of checkpointsById) {
     if (checkpoint.rolledBack) {
@@ -62,9 +92,39 @@ export function pruneCheckpointsIfNeeded(): void {
     }
     if (checkpointsById.size < MAX_STORE_ENTRIES) return;
   }
+  if (tenantId) {
+    for (const [id, checkpoint] of checkpointsById) {
+      if (checkpoint.tenantId !== tenantId) continue;
+      checkpointsById.delete(id);
+      if (checkpointsById.size < MAX_STORE_ENTRIES) return;
+    }
+  }
   while (checkpointsById.size >= MAX_STORE_ENTRIES) {
-    const oldestKey = checkpointsById.keys().next().value;
-    if (oldestKey === undefined) break;
-    checkpointsById.delete(oldestKey);
+    let targetKey: string | undefined;
+    const counts = new Map<string, number>();
+    for (const cp of checkpointsById.values()) {
+      counts.set(cp.tenantId, (counts.get(cp.tenantId) ?? 0) + 1);
+    }
+    let heaviestTenant: string | null = null;
+    let heaviestCount = 0;
+    for (const [tid, count] of counts) {
+      if (count > heaviestCount) {
+        heaviestTenant = tid;
+        heaviestCount = count;
+      }
+    }
+    if (heaviestTenant !== null) {
+      for (const [id, cp] of checkpointsById) {
+        if (cp.tenantId === heaviestTenant) {
+          targetKey = id;
+          break;
+        }
+      }
+    }
+    if (targetKey === undefined) {
+      targetKey = checkpointsById.keys().next().value;
+    }
+    if (targetKey === undefined) break;
+    checkpointsById.delete(targetKey);
   }
 }

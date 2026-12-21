@@ -100,7 +100,17 @@ export function decodeJwtPayload(token: string): StarJwtPayload | null {
         .map((c) => `%${c.charCodeAt(0).toString(16).padStart(2, "0")}`)
         .join(""),
     );
-    return JSON.parse(json) as StarJwtPayload;
+    const parsed = JSON.parse(json) as Partial<StarJwtPayload> | null;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      typeof parsed.exp !== "number" ||
+      !Number.isFinite(parsed.exp) ||
+      parsed.exp <= 0
+    ) {
+      return null;
+    }
+    return parsed as StarJwtPayload;
   } catch {
     return null;
   }
@@ -169,7 +179,8 @@ export function getSession(nowMs = Date.now()): StarSession | null {
         return null;
       }
     } catch {
-      // Ignore restricted sessionStorage
+      clearSession();
+      return null;
     }
   }
 
@@ -243,12 +254,18 @@ export function clearSession(): void {
 /** 后端同源调用 (next.config.js rewrites /api/v1/* → 本地 8081; Vercel 上后端不可达时 502, UI 优雅降级)。 */
 async function apiGet<T>(path: string): Promise<{ status: number; body: T | null; error?: string }> {
   const session = getSession();
+  const requestToken = session?.token ?? null;
   const headers: Record<string, string> = { Accept: "application/json" };
   if (session) headers.Authorization = `Bearer ${session.token}`;
   try {
-    const res = await fetch(resolveBackendUrl(path), { headers });
+    const res = await fetch(resolveBackendUrl(path), {
+      headers,
+      credentials: "include",
+    });
     if (!res.ok) {
-      if (res.status === 401) clearSession();
+      if (res.status === 401 && (!requestToken || getSession()?.token === requestToken)) {
+        clearSession();
+      }
       const text = await res.text();
       let code = `HTTP_${res.status}`;
       try {
@@ -366,6 +383,7 @@ export interface MeBody {
 
 async function apiPost<T>(path: string, body: unknown): Promise<{ status: number; body: T | null; error?: string }> {
   const session = getSession();
+  const requestToken = session?.token ?? null;
   const headers: Record<string, string> = {
     Accept: "application/json",
     "Content-Type": "application/json",
@@ -379,7 +397,9 @@ async function apiPost<T>(path: string, body: unknown): Promise<{ status: number
       body: JSON.stringify(body),
     });
     if (!response.ok) {
-      if (response.status === 401) clearSession();
+      if (response.status === 401 && (!requestToken || getSession()?.token === requestToken)) {
+        clearSession();
+      }
       let code = `HTTP_${response.status}`;
       try {
         code = (JSON.parse(await response.text()) as { error?: string }).error ?? code;
@@ -396,6 +416,7 @@ async function apiPost<T>(path: string, body: unknown): Promise<{ status: number
 
 async function apiPatch<T>(path: string, body: unknown): Promise<{ status: number; body: T | null; error?: string }> {
   const session = getSession();
+  const requestToken = session?.token ?? null;
   const headers: Record<string, string> = {
     Accept: "application/json",
     "Content-Type": "application/json",
@@ -409,7 +430,9 @@ async function apiPatch<T>(path: string, body: unknown): Promise<{ status: numbe
       body: JSON.stringify(body),
     });
     if (!response.ok) {
-      if (response.status === 401) clearSession();
+      if (response.status === 401 && (!requestToken || getSession()?.token === requestToken)) {
+        clearSession();
+      }
       let code = `HTTP_${response.status}`;
       try {
         code = (JSON.parse(await response.text()) as { error?: string }).error ?? code;
@@ -426,12 +449,19 @@ async function apiPatch<T>(path: string, body: unknown): Promise<{ status: numbe
 
 async function apiDelete(path: string): Promise<{ status: number; error?: string }> {
   const session = getSession();
+  const requestToken = session?.token ?? null;
   const headers: Record<string, string> = { Accept: "application/json" };
   if (session) headers.Authorization = `Bearer ${session.token}`;
   try {
-    const response = await fetch(resolveBackendUrl(path), { method: "DELETE", headers });
+    const response = await fetch(resolveBackendUrl(path), {
+      method: "DELETE",
+      headers,
+      credentials: "include",
+    });
     if (response.ok) return { status: response.status };
-    if (response.status === 401) clearSession();
+    if (response.status === 401 && (!requestToken || getSession()?.token === requestToken)) {
+      clearSession();
+    }
     let code = `HTTP_${response.status}`;
     try {
       code = (JSON.parse(await response.text()) as { error?: string }).error ?? code;

@@ -496,7 +496,7 @@ pub async fn register_runtime(
     state
         .runtimes
         .lock()
-        .expect("runtimes index poisoned")
+        .map_err(|_| RestError::internal("runtimes index poisoned", "retry request"))?
         .insert(runtime.id.as_uuid(), runtime.clone());
     Ok(Json(RestResponse::ok(json!({
         "runtime_id": runtime.id.as_uuid(),
@@ -519,7 +519,10 @@ pub async fn heartbeat(
         ));
     }
     let owner = {
-        let index = state.runtimes.lock().expect("runtimes index poisoned");
+        let index = state
+            .runtimes
+            .lock()
+            .map_err(|_| RestError::internal("runtimes index poisoned", "retry request"))?;
         index
             .get(&runtime_id)
             .cloned()
@@ -547,7 +550,7 @@ pub async fn heartbeat(
     state
         .runtimes
         .lock()
-        .expect("runtimes index poisoned")
+        .map_err(|_| RestError::internal("runtimes index poisoned", "retry request"))?
         .insert(runtime_id, updated.clone());
     Ok(Json(RestResponse::ok(json!({
         "accepted": true,
@@ -577,7 +580,10 @@ pub async fn mount_worktree(
         ));
     }
     let owner = {
-        let index = state.runtimes.lock().expect("runtimes index poisoned");
+        let index = state
+            .runtimes
+            .lock()
+            .map_err(|_| RestError::internal("runtimes index poisoned", "retry request"))?;
         index
             .get(&runtime_id)
             .cloned()
@@ -617,7 +623,10 @@ pub async fn list_runtimes(
     Query(params): Query<ListRuntimesParams>,
 ) -> Result<Json<RestResponse<Value>>, RestError> {
     let scoped_tenant = parse_uuid_header(&headers, HEADER_TENANT_ID)?;
-    let index = state.runtimes.lock().expect("runtimes index poisoned");
+    let index = state
+        .runtimes
+        .lock()
+        .map_err(|_| RestError::internal("runtimes index poisoned", "retry request"))?;
     let mut runtimes: Vec<LocalRuntime> = index
         .values()
         .filter(|r| match scoped_tenant {
@@ -647,20 +656,24 @@ pub async fn list_heartbeats(
     Query(params): Query<ListHeartbeatsParams>,
 ) -> Result<Json<RestResponse<Value>>, RestError> {
     let owner = {
-        let index = state.runtimes.lock().expect("runtimes index poisoned");
+        let index = state
+            .runtimes
+            .lock()
+            .map_err(|_| RestError::internal("runtimes index poisoned", "retry request"))?;
         index
             .get(&runtime_id)
             .cloned()
             .ok_or_else(|| runtime_not_found(runtime_id))?
     };
     let actor = resolve_actor_context(&headers, owner.tenant_id.0, Some(owner.user_id.0))?;
+    let bounded_limit = Some(params.limit.unwrap_or(200).clamp(1, 1000));
     let heartbeats = state
         .service
         .get_heartbeats(
             GetHeartbeatsQuery {
                 tenant_id: owner.tenant_id,
                 runtime_id: LocalRuntimeId(runtime_id),
-                limit: params.limit,
+                limit: bounded_limit,
             },
             &actor,
         )
@@ -679,7 +692,10 @@ pub async fn ecs_status(
     headers: HeaderMap,
 ) -> Result<Json<RestResponse<Value>>, RestError> {
     let scoped_tenant = parse_uuid_header(&headers, HEADER_TENANT_ID)?;
-    let mut ecs = state.ecs.lock().expect("ecs runtime state poisoned");
+    let mut ecs = state
+        .ecs
+        .lock()
+        .map_err(|_| RestError::internal("ecs runtime state poisoned", "retry request"))?;
     let agent_count = ecs.world.resident_count();
     let mode = ecs.mode_manager.get_mode();
     let mode_str = match mode {
@@ -892,7 +908,7 @@ pub async fn list_approvals(
         let idx = state
             .approval_index
             .lock()
-            .expect("approval index poisoned");
+            .map_err(|_| RestError::internal("approval index poisoned", "retry request"))?;
         (
             idx.ticket_ids.iter().copied().collect::<Vec<_>>(),
             idx.checkpoint_ids.iter().copied().collect::<Vec<_>>(),
@@ -999,7 +1015,7 @@ pub async fn post_approval_action(
                 let mut idx = state
                     .approval_index
                     .lock()
-                    .expect("approval index poisoned");
+                    .map_err(|_| RestError::internal("approval index poisoned", "retry request"))?;
                 idx.record_ticket(ticket.ticket_id);
                 if let Some(ref cp) = checkpoint {
                     idx.record_checkpoint(cp.checkpoint_id);
@@ -1064,7 +1080,7 @@ pub async fn post_approval_action(
                 state
                     .approval_index
                     .lock()
-                    .expect("approval index poisoned")
+                    .map_err(|_| RestError::internal("approval index poisoned", "retry request"))?
                     .record_checkpoint(cp.checkpoint_id);
                 Some(cp)
             } else {
@@ -1160,6 +1176,16 @@ pub async fn post_approval_action(
     }
 }
 
+fn is_safe_shadow_ref(git_ref: &str) -> bool {
+    !git_ref.is_empty()
+        && git_ref.len() <= 256
+        && !git_ref.starts_with('-')
+        && !git_ref.contains("..")
+        && git_ref
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'/' | b'-'))
+}
+
 fn resolve_shadow_git_ref(
     worktree_path: &str,
     requested_git_ref: &str,
@@ -1171,10 +1197,10 @@ fn resolve_shadow_git_ref(
     {
         return oid;
     }
-    if requested_git_ref.is_empty() {
-        format!("refs/star/shadow/{session_id}")
-    } else {
+    if is_safe_shadow_ref(requested_git_ref) {
         requested_git_ref.to_string()
+    } else {
+        format!("refs/star/shadow/{session_id}")
     }
 }
 

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import LoginPage from "../page";
+import LoginPage, { resolveSafeNextPath } from "../page";
 import { useProviderStore } from "@/lib/providers/providerStore";
 
 vi.mock("next/navigation", () => ({
@@ -65,5 +65,14 @@ describe("LoginPage", () => {
       useProviderStore.getState().doubaoModels.some((m) => m.id === "ep-2026-doubao-cn-custom"),
     ).toBe(true);
     expect(useProviderStore.getState().doubaoAutoRefresh).toBe(true);
+  });
+
+  it("blocks backslash and control-char open redirects in resolveSafeNextPath", () => {
+    expect(resolveSafeNextPath("/inbox")).toBe("/inbox");
+    expect(resolveSafeNextPath("/projects?tab=active")).toBe("/projects?tab=active");
+    expect(resolveSafeNextPath("/\\evil.com")).toBe("/inbox");
+    expect(resolveSafeNextPath("//evil.com")).toBe("/inbox");
+    expect(resolveSafeNextPath("/login?next=/inbox")).toBe("/inbox");
+    expect(resolveSafeNextPath("/inbox\r\nevil")).toBe("/inbox");
   });
 });

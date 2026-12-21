@@ -103,7 +103,7 @@ export function redactGrant(
   };
 }
 
-export function pruneHostsIfNeeded(): void {
+export function pruneHostsIfNeeded(tenantId?: string): void {
   if (hostsById.size < MAX_HOSTS) return;
   for (const [id, host] of hostsById) {
     if (host.revoked) {
@@ -111,14 +111,44 @@ export function pruneHostsIfNeeded(): void {
     }
     if (hostsById.size < MAX_HOSTS) return;
   }
+  if (tenantId) {
+    for (const [id, host] of hostsById) {
+      if (host.tenantId !== tenantId) continue;
+      hostsById.delete(id);
+      if (hostsById.size < MAX_HOSTS) return;
+    }
+  }
   while (hostsById.size >= MAX_HOSTS) {
-    const oldestKey = hostsById.keys().next().value;
-    if (oldestKey === undefined) break;
-    hostsById.delete(oldestKey);
+    let targetKey: string | undefined;
+    const counts = new Map<string, number>();
+    for (const host of hostsById.values()) {
+      counts.set(host.tenantId, (counts.get(host.tenantId) ?? 0) + 1);
+    }
+    let heaviestTenant: string | null = null;
+    let heaviestCount = 0;
+    for (const [tid, count] of counts) {
+      if (count > heaviestCount) {
+        heaviestTenant = tid;
+        heaviestCount = count;
+      }
+    }
+    if (heaviestTenant !== null) {
+      for (const [id, host] of hostsById) {
+        if (host.tenantId === heaviestTenant) {
+          targetKey = id;
+          break;
+        }
+      }
+    }
+    if (targetKey === undefined) {
+      targetKey = hostsById.keys().next().value;
+    }
+    if (targetKey === undefined) break;
+    hostsById.delete(targetKey);
   }
 }
 
-export function pruneGrantsIfNeeded(nowMs: number): void {
+export function pruneGrantsIfNeeded(nowMs: number, tenantId?: string): void {
   if (grantsById.size < MAX_GRANTS) return;
   for (const [id, grant] of grantsById) {
     if (grant.consumed || nowMs >= grant.expiresAtMs) {
@@ -126,9 +156,39 @@ export function pruneGrantsIfNeeded(nowMs: number): void {
     }
     if (grantsById.size < MAX_GRANTS) return;
   }
+  if (tenantId) {
+    for (const [id, grant] of grantsById) {
+      if (grant.tenantId !== tenantId) continue;
+      grantsById.delete(id);
+      if (grantsById.size < MAX_GRANTS) return;
+    }
+  }
   while (grantsById.size >= MAX_GRANTS) {
-    const oldestKey = grantsById.keys().next().value;
-    if (oldestKey === undefined) break;
-    grantsById.delete(oldestKey);
+    let targetKey: string | undefined;
+    const counts = new Map<string, number>();
+    for (const grant of grantsById.values()) {
+      counts.set(grant.tenantId, (counts.get(grant.tenantId) ?? 0) + 1);
+    }
+    let heaviestTenant: string | null = null;
+    let heaviestCount = 0;
+    for (const [tid, count] of counts) {
+      if (count > heaviestCount) {
+        heaviestTenant = tid;
+        heaviestCount = count;
+      }
+    }
+    if (heaviestTenant !== null) {
+      for (const [id, grant] of grantsById) {
+        if (grant.tenantId === heaviestTenant) {
+          targetKey = id;
+          break;
+        }
+      }
+    }
+    if (targetKey === undefined) {
+      targetKey = grantsById.keys().next().value;
+    }
+    if (targetKey === undefined) break;
+    grantsById.delete(targetKey);
   }
 }
