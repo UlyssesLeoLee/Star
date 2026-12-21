@@ -85,7 +85,9 @@ test.describe("UAT-01: Login & Multi-Provider Auth Surface", () => {
     page.on("pageerror", (e) => pageErrors.push(e.message));
 
     await page.setViewportSize({ width: 1440, height: 900 });
+    const hydrated = page.waitForResponse((r) => r.url().includes("/api/providers/doubao/session"));
     await page.goto("/login", { waitUntil: "domcontentloaded" });
+    await hydrated;
 
     await expect(page.getByTestId("login-page")).toBeVisible();
     await expect(page.getByTestId("backend-target-card")).toBeVisible();

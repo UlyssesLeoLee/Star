@@ -100,7 +100,9 @@ test.describe("Geometric Layout Invariants across 7 Viewports (360px -> 1440px)"
       page,
     }) => {
       await page.setViewportSize(vp);
+      const hydrated = page.waitForResponse((r) => r.url().includes("/api/providers/doubao/session"));
       await page.goto("/login", { waitUntil: "domcontentloaded" });
+      await hydrated;
       await expect(page.getByTestId("login-doubao-oauth-btn")).toBeEnabled();
 
       await page.getByTestId("backend-mode-local").click();
