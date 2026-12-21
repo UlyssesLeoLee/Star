@@ -533,7 +533,7 @@
 
 | WBS 编号 | 阶段 / 任务 | 对应 Lane | 优先级 | 交付物与验收标准（AC） | 预估工数(人日) | 当前状态 |
 |---|---|---|---|---|---|---|
-| **N15** | **跨端审批路由闭环、边缘持久化适配器与云端 404 清零** | 3 条并行 Worktree | **P0/P1** | 打通本地 Rust 审批代理、边缘路由可插拔持久层，并清零 `/agents` 云端 `404` 探针 | 2.5 | 进行中 |
-| N15.1 | Rust `star-api-rest` 补齐 `/api/v1/runtime/approvals` + `RightChatRail` 本地/云端自动路由 | `lane/n15-local-approvals-proxy` | P0 | 本地后端接入 `ApprovalCheckpointStore` 与租户校验；`RightChatRail` 按 `BackendTarget` 自动切流，消除本地模式 `401` | 1.0 | 进行中 |
-| N15.2 | `edgeStateStore.ts` 持久层适配器（Upstash REST / 本地 JSON / 内存）接入审批与记忆边缘 API | `lane/n15-edge-durable-store` | P0 | 支持环境变量自动切流至 Vercel KV/Upstash REST 或本地持久化文件；单测覆盖跨重启读写与 mock REST 往返 | 1.0 | 进行中 |
-| N15.3 | `/agents` 纯云端模式清零初始 `404` 探针噪音 + 清理 `domain-kms` 编译警告 | `lane/n15-agents-cloud-probe-fix` | P1 | `/agents` 在云端未挂载本地后端时不发起注定 `404` 的初始请求（支持显式刷新/本地模式探测）；`domain-kms` 0 unused import warning | 0.5 | 进行中 |
+| **N15** | **跨端审批路由闭环、边缘持久化适配器与云端 404 清零** | 3 条并行 Worktree | **P0/P1** | 打通本地 Rust 审批代理、边缘路由可插拔持久层，并清零 `/agents` 云端 `404` 探针 | 2.5 | 已完成（`dev@774b7040`） |
+| N15.1 | Rust `star-api-rest` 补齐 `/api/v1/runtime/approvals` + `RightChatRail` 本地/云端自动路由 | `lane/n15-local-approvals-proxy` | P0 | 本地后端接入 `ApprovalCheckpointStore` 与租户校验；`RightChatRail` 按 `BackendTarget` 自动切流，消除本地模式 `401` | 1.0 | 已完成（`b691d632`） |
+| N15.2 | `edgeStateStore.ts` 持久层适配器（Upstash REST / 本地 JSON / 内存）接入审批与记忆边缘 API | `lane/n15-edge-durable-store` | P0 | 支持环境变量自动切流至 Vercel KV/Upstash REST 或本地持久化文件；单测覆盖跨重启读写与 mock REST 往返 | 1.0 | 已完成（`e152c6f8`） |
+| N15.3 | `/agents` 纯云端模式清零初始 `404` 探针噪音 + 清理 `domain-kms` 编译警告 | `lane/n15-agents-cloud-probe-fix` | P1 | `/agents` 在云端未挂载本地后端时不发起注定 `404` 的初始请求（支持显式刷新/本地模式探测）；`domain-kms` 0 unused import warning | 0.5 | 已完成（`774b7040`） |
