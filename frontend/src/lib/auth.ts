@@ -444,6 +444,13 @@ async function apiDelete(path: string): Promise<{ status: number; error?: string
   }
 }
 
+export function hasAdminSessionRole(session: StarSession | null): boolean {
+  if (!session) return false;
+  if (session.payload.platform_operator === true) return true;
+  const roles = (session.payload.roles ?? []).map((r) => r.toLowerCase());
+  return roles.some((r) => r === "admin" || r === "tenant_admin" || r === "owner");
+}
+
 export const authApi = {
   async loginWithGoogleIdToken(idToken: string): Promise<{ status: number; body: GoogleLoginResult | null; error?: string }> {
     try {

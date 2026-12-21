@@ -17,7 +17,7 @@ MERGE (self)-[:IMPORTS]->(panel)
 //   状态持久化 localStorage
 // =====================================================================
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MessageSquare, PanelRightClose, PanelRightOpen, Braces, MessagesSquare, RefreshCw, ListTodo, Share2, ShieldCheck } from "lucide-react";
 import { clsx } from "clsx";
 import { SideChatPanel } from "./SideChatPanel";
@@ -26,8 +26,15 @@ import { MODEL_SOURCE_LABELS, useAvailableModels } from "@/lib/providers/useAvai
 import { ContextPanel, estimateTokens } from "@/components/agent/ContextPanel";
 import { ApprovalCard } from "@/components/agent/ApprovalCard";
 import type { ApprovalTicket, ShadowCheckpoint } from "@/lib/agent/approvalCheckpoint";
+import {
+  TranscriptArchive,
+  compactContextTwoTier,
+  type InternalContext,
+  type InternalMessage,
+} from "@/lib/agent/transcriptArchive";
 import { DmCenterPanel } from "@/components/chat/DmCenterPanel";
 import { getSession } from "@/lib/auth";
+import { getBackendTarget } from "@/lib/backendTarget";
 import { useTranslation } from "@/lib/i18n";
 
 function buildSessionAuthHeaders(extra?: Record<string, string>): Record<string, string> {
@@ -83,7 +90,13 @@ export function RightChatRail() {
       if (res.status === 401) {
         setApprovalTickets([]);
         setShadowCheckpoints([]);
-        setApprovalNotice("请先登录后查看待审批项与 Shadow 快照");
+        if (getBackendTarget().mode === "local") {
+          setApprovalNotice(
+            "当前为本地后端模式，无法直接查询云端 /api/agent/approvals；如需查看待审批项与 Shadow 快照，请先登录云端模式",
+          );
+        } else {
+          setApprovalNotice("请先登录后查看待审批项与 Shadow 快照");
+        }
         return;
       }
       if (!res.ok) {
@@ -202,14 +215,55 @@ export function RightChatRail() {
     timestamp: msg.at,
   }));
   const ctxTokenEstimate = activeTopicMessages.reduce((sum, m) => sum + estimateTokens(m.content), 0);
+  const transcriptArchiveRef = useRef<TranscriptArchive | null>(null);
+  if (!transcriptArchiveRef.current) {
+    transcriptArchiveRef.current = new TranscriptArchive();
+  }
   const compactContext = async () => {
     if (!activeTopic) return;
-    const report = compressContext(activeTopic.id, 10);
-    setLastCompactSummary(
-      report.foldedCount > 0
-        ? `已折叠 ${report.foldedCount} 条，节省 ≈${report.savedTokens} tokens`
-        : "上下文仍在保留窗口内，无需折叠",
+    const internalMessages: InternalMessage[] = activeTopic.messages.map((msg, idx) => ({
+      id: msg.id,
+      role:
+        msg.authorKind === "system"
+          ? "system"
+          : msg.authorKind === "agent"
+            ? "assistant"
+            : "user",
+      content: msg.text,
+      seq: msg.sequence ?? idx + 1,
+    }));
+    const internalContext: InternalContext = {
+      messages: internalMessages,
+      tools: [],
+      tokenEstimate: ctxTokenEstimate,
+    };
+    const twoTier = compactContextTwoTier(
+      getSession()?.payload.tenant_id ?? "default",
+      activeTopic.id,
+      internalContext,
+      {
+        maxContextTokens: Math.max(1, ctxTokenEstimate),
+        compactTriggerRatioPct: 1,
+        keepRecentMessages: 10,
+        maxToolOutputChars: 1200,
+        preservePmAnchors: true,
+      },
+      transcriptArchiveRef.current!,
     );
+    const report = compressContext(activeTopic.id, 10);
+    const archivedCount = twoTier.report.archivedCount || report.foldedCount;
+    const savedTokens = Math.max(twoTier.report.savedTokens, report.savedTokens);
+    if (archivedCount > 0) {
+      const refsHint =
+        twoTier.report.preservedRefs.length > 0
+          ? `，保留 ${twoTier.report.preservedRefs.length} 处引用`
+          : "";
+      setLastCompactSummary(
+        `已归档折叠 ${archivedCount} 条，节省 ≈${savedTokens} tokens${refsHint}`,
+      );
+    } else {
+      setLastCompactSummary("上下文仍在保留窗口内，无需折叠");
+    }
   };
 
 const [open, setOpen] = useState(false);
@@ -281,9 +335,11 @@ const [open, setOpen] = useState(false);
     <div
       data-testid="right-chat-rail"
       className={clsx(
-        // per 2026-11-15 用户发令: 右侧聊天栏顶格 (fixed top-0 顶到视口最顶, 不被 header 挤压)
-        "fixed top-0 right-0 z-40 h-screen border-l-2 border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-card,var(--color-surface-2))]/95 backdrop-blur-xl flex flex-col transition-all duration-200",
-        open ? "w-80" : "w-14",
+        // per 2026-11-15 用户发令: 右侧聊天栏顶格 (fixed top-0 顶到视口最顶, 不被 header 挤压); 移动端避让顶栏与底栏
+        "fixed right-0 z-40 border-l-2 border-[var(--cel-ink,var(--color-border))] bg-[var(--cel-surface-card,var(--color-surface-2))]/95 backdrop-blur-xl flex flex-col transition-all duration-200",
+        open
+          ? "w-80 top-12 bottom-14 md:top-0 md:bottom-0 md:h-screen"
+          : "w-14 top-0 h-screen",
       )}
     >
       {/* 顶部 header 行: 占满上方空间 (per 2026-11-14 用户发令) */}

@@ -39,7 +39,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader, Stat, SectionTitle } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
-import { Bot, RefreshCw } from "lucide-react";
+import { Bot, Info, RefreshCw } from "lucide-react";
 import {
   listAgents,
   listArgoCli,
@@ -81,6 +81,10 @@ const TacticalCore3D = dynamic(
 type AgentsPhase = "loading" | "ready" | "error";
 
 /** AgentsApiError.code → 诚实三态 (确定性映射, 不依赖错误文本) */
+function isCloudPreviewNotFound(err: unknown): boolean {
+  return err instanceof AgentsApiError && err.code === "http_error" && err.status === 404;
+}
+
 function noticeStateForError(err: unknown): NoticeState {
   if (err instanceof AgentsApiError) {
     if (err.code === "network_error") return "disconnected";
@@ -195,18 +199,23 @@ export default function AgentsPage() {
   const paused = rows.filter((a) => a.status === "paused" || a.status === "stopped").length;
   const failed = rows.filter((a) => a.status === "failed").length;
 
-  // ── 诚实三态映射 (加载中 / 未接入 / 未授权 / 失败 / 空) ──────────
+  // ── 诚实三态映射 (加载中 / 云端预览降级 / 未接入 / 未授权 / 失败 / 空) ──
+  const isCloudPreviewDegraded =
+    (phase === "error" && isCloudPreviewNotFound(loadError)) ||
+    isCloudPreviewNotFound(argoError);
   let notice: { state: NoticeState; title: string; hint: string } | null = null;
   if (phase === "loading") {
     notice = { state: "loading", title: t.agentCenter.loadingTitle, hint: t.agentCenter.loadingHint };
   } else if (phase === "error") {
-    const inferred = noticeStateForError(loadError);
-    if (inferred === "unauthorized") {
-      notice = { state: "unauthorized", title: t.agentCenter.unauthorizedTitle, hint: t.agentCenter.unauthorizedHint };
-    } else if (inferred === "disconnected") {
-      notice = { state: "disconnected", title: t.agentCenter.disconnectedTitle, hint: t.agentCenter.disconnectedHint };
-    } else {
-      notice = { state: "failed", title: t.agentCenter.loadFailedTitle, hint: t.agentCenter.loadFailedHint };
+    if (!isCloudPreviewNotFound(loadError)) {
+      const inferred = noticeStateForError(loadError);
+      if (inferred === "unauthorized") {
+        notice = { state: "unauthorized", title: t.agentCenter.unauthorizedTitle, hint: t.agentCenter.unauthorizedHint };
+      } else if (inferred === "disconnected") {
+        notice = { state: "disconnected", title: t.agentCenter.disconnectedTitle, hint: t.agentCenter.disconnectedHint };
+      } else {
+        notice = { state: "failed", title: t.agentCenter.loadFailedTitle, hint: t.agentCenter.loadFailedHint };
+      }
     }
   } else if (rows.length === 0) {
     notice = { state: "empty", title: t.agentCenter.emptyTitle, hint: t.agentCenter.emptyHint };
@@ -224,7 +233,16 @@ export default function AgentsPage() {
           ))}
         </div>
       )}
-      {argoError !== null && (
+      {isCloudPreviewDegraded && (
+        <div
+          data-testid="agents-cloud-preview-banner"
+          className="mb-3 flex items-center gap-2 rounded-lg border border-info/30 bg-info/10 px-3.5 py-2.5 text-xs text-info"
+        >
+          <Info size={14} className="shrink-0" />
+          <span>当前为云端预览模式，连接本地后端或 Argo 运行时后自动加载实时节点与会话</span>
+        </div>
+      )}
+      {argoError !== null && !isCloudPreviewNotFound(argoError) && (
         <div data-testid="agents-argo-unavailable" className="mb-3">
           <StatusNotice state="disconnected" compact title={t.agentCenter.argoUnavailable} />
         </div>
@@ -292,6 +310,20 @@ export default function AgentsPage() {
                     <RefreshCw size={12} /> {t.agentCenter.retry}
                   </button>
                 )}
+              </div>
+            ) : phase === "error" && isCloudPreviewNotFound(loadError) ? (
+              <div data-testid="agents-cloud-preview-empty" className="py-6 flex items-center justify-between gap-3">
+                <span className="text-xs text-ink-mute">
+                  当前为云端预览模式，连接本地后端或 Argo 运行时后自动加载实时节点与会话
+                </span>
+                <button
+                  type="button"
+                  data-testid="agents-retry"
+                  onClick={() => void loadAgents()}
+                  className="inline-flex shrink-0 items-center gap-1.5 text-xs px-3.5 py-2 rounded-lg border border-line text-ink-dim hover:bg-bg-soft"
+                >
+                  <RefreshCw size={12} /> {t.agentCenter.retry}
+                </button>
               </div>
             ) : (
               <table className="table">
@@ -402,7 +434,7 @@ export default function AgentsPage() {
         <div className="lg:col-span-5 space-y-6">
           <div className="card relative overflow-hidden">
             {/* Top Badge */}
-            <div className="flex items-center justify-between border-b-2 border-black pb-3 mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-black pb-3 mb-4">
               <div className="flex items-center gap-3">
                 <TacticalCore3D size={42} status="nominal" className="shrink-0" />
                 <div>
@@ -444,14 +476,13 @@ export default function AgentsPage() {
               />
 
               {/* Dynamic HUD Overlays */}
-              <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 z-20 pointer-events-none">
-                <span className="size-2 rounded-full bg-[var(--cel-cyan, var(--accent-DEFAULT))] animate-ping" />
-                <span className="bg-black/85 border border-[var(--cel-cyan, var(--accent-DEFAULT))]/50 text-[var(--cel-cyan, var(--accent-DEFAULT))] px-2.5 py-1 text-[11px] font-mono font-bold">
-                  REALTIME_GLSL_NPR_3D
-                </span>
-              </div>
-
-              <div className="absolute top-2.5 right-2.5 z-20 pointer-events-none">
+              <div className="absolute top-2.5 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-1.5 z-20 pointer-events-none">
+                <div className="flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-[var(--cel-cyan, var(--accent-DEFAULT))] animate-ping" />
+                  <span className="bg-black/85 border border-[var(--cel-cyan, var(--accent-DEFAULT))]/50 text-[var(--cel-cyan, var(--accent-DEFAULT))] px-2.5 py-1 text-[11px] font-mono font-bold">
+                    REALTIME_GLSL_NPR_3D
+                  </span>
+                </div>
                 <span className="bg-black/85 border border-[var(--cel-gold, var(--warn-DEFAULT))]/50 text-[var(--cel-gold, var(--warn-DEFAULT))] px-2.5 py-1 text-[11px] font-mono font-bold">
                   {celBands}-BAND CEL RAMP
                 </span>

@@ -41,7 +41,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { GuardedLink as Link } from "@/components/navigation/GuardedLink";
-import { authApi, clearSession, getSession } from "@/lib/auth";
+import { authApi, clearSession, getSession, hasAdminSessionRole } from "@/lib/auth";
 import {
   useTranslation,
   LANGUAGE_META,
@@ -72,9 +72,15 @@ export function UserMenu() {
       setIdentityName(identity);
       setIdentityRole((session.payload.roles?.[0] ?? "MEMBER").toUpperCase());
       setAuthenticated(true);
-      void authApi.adminStatus().then((response) => {
-        if (response.body?.admin.is_platform_operator) setIdentityRole("PLATFORM OPERATOR");
-      });
+      const isAdminRoute =
+        typeof window !== "undefined" &&
+        (window.location.pathname.startsWith("/admin") ||
+          window.location.pathname.startsWith("/ops"));
+      if (hasAdminSessionRole(session) || isAdminRoute) {
+        void authApi.adminStatus().then((response) => {
+          if (response.body?.admin.is_platform_operator) setIdentityRole("PLATFORM OPERATOR");
+        });
+      }
     } else {
       setIdentityName("未登录");
       setIdentityRole("GUEST");
