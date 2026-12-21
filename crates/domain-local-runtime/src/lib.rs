@@ -1659,4 +1659,5 @@ pub mod kill;
 pub mod spawn_linux;
 pub mod spawn_macos;
 pub mod spawn_windows;
+pub mod cli_runner;
 pub mod task_execution;
