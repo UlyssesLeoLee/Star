@@ -15,9 +15,15 @@ MERGE (self)-[:DEFINES]->(page)
  * App 行选中联动、集群与节点/告警、审计事件预览与环境选择器，并诚实标注未接入边界。
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ShieldAlert, Check, AlertTriangle } from "lucide-react";
 import { clsx } from "clsx";
+import { getSession, subscribeToAuthSessionChanges } from "@/lib/auth";
+import {
+  CoreEdgeClientError,
+  fetchOpsOverview,
+  type OpsOverviewResponse,
+} from "@/lib/agent/coreEdgeClients";
 import { LogAITab } from "./components/LogAITab";
 import { MetricsTab } from "./components/MetricsTab";
 import { DocsTab } from "./components/DocsTab";
@@ -342,6 +348,57 @@ function AppClusterPanel() {
 export default function OpsPage() {
   const [activeTab, setActiveTab] = useState<OpsTab>("App 集群");
   const [envName, setEnvName] = useState<"dev" | "staging" | "prod">("staging");
+  const [edgeState, setEdgeState] = useState<{
+    status: "unauthenticated" | "loading" | "ready" | "error";
+    roles: string[];
+    isAdmin: boolean;
+    overview?: OpsOverviewResponse;
+    errorText?: string;
+  }>({ status: "unauthenticated", roles: [], isAdmin: false });
+
+  useEffect(() => {
+    let cancelled = false;
+    let controller: AbortController | null = null;
+
+    const syncEdgeStatus = () => {
+      controller?.abort();
+      const session = getSession();
+      if (!session?.token) {
+        setEdgeState({ status: "unauthenticated", roles: [], isAdmin: false });
+        return;
+      }
+
+      const roles = Array.isArray(session.payload?.roles) ? session.payload.roles : [];
+      const isAdmin = Boolean(session.isAdmin);
+      setEdgeState({ status: "loading", roles, isAdmin });
+
+      controller = new AbortController();
+      void fetchOpsOverview({ signal: controller.signal })
+        .then((overview) => {
+          if (cancelled) return;
+          setEdgeState({ status: "ready", roles, isAdmin, overview });
+        })
+        .catch((err: unknown) => {
+          if (cancelled || (err instanceof DOMException && err.name === "AbortError")) {
+            return;
+          }
+          const detail =
+            err instanceof CoreEdgeClientError
+              ? `${err.code} (${err.status})`
+              : "连接失败";
+          setEdgeState({ status: "error", roles, isAdmin, errorText: detail });
+        });
+    };
+
+    syncEdgeStatus();
+    const unsubscribe = subscribeToAuthSessionChanges(syncEdgeStatus);
+
+    return () => {
+      cancelled = true;
+      controller?.abort();
+      unsubscribe();
+    };
+  }, []);
 
   return (
     <div data-testid="ops-page" className="flex flex-col h-full bg-bg">
@@ -392,6 +449,32 @@ export default function OpsPage() {
         </label>
         <span className="size-7 rounded-full bg-bg-soft text-ink-dim font-bold grid place-items-center text-[10px]">A</span>
         <span className="text-xs text-ink-dim">平台运营身份</span>
+        <div
+          data-testid="ops-edge-status"
+          className={clsx(
+            "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px]",
+            edgeState.status === "ready"
+              ? "border-ok/30 bg-ok/10 text-ok"
+              : edgeState.status === "error"
+                ? "border-warn/30 bg-warn/10 text-warn"
+                : "border-line bg-bg-soft text-ink-dim",
+          )}
+        >
+          <span>
+            {edgeState.status === "unauthenticated"
+              ? "云端边缘: 未登录"
+              : edgeState.status === "loading"
+                ? "云端边缘: 同步中…"
+                : edgeState.status === "error"
+                  ? `云端边缘: ${edgeState.errorText ?? "不可用"}`
+                  : `云端边缘: ${edgeState.overview?.health.status === "healthy" ? "健康" : "降级"} (${edgeState.overview?.health.services.length ?? 0} 服务 · ${edgeState.overview?.auditEvents.length ?? 0} 审计)`}
+          </span>
+          {edgeState.status !== "unauthenticated" && (
+            <span className="font-mono text-[10px] opacity-85">
+              · RBAC {edgeState.roles.length > 0 ? edgeState.roles.join("/") : edgeState.isAdmin ? "admin" : "只读"}
+            </span>
+          )}
+        </div>
       </header>
 
       {/* 内容 */}
