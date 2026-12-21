@@ -37,13 +37,43 @@ import { getSession } from "@/lib/auth";
 import { getBackendTarget } from "@/lib/backendTarget";
 import { useTranslation } from "@/lib/i18n";
 
-function buildSessionAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+function buildSessionAuthHeaders(
+  extra?: Record<string, string>,
+  includeTenantHeader = false,
+): Record<string, string> {
   const headers: Record<string, string> = { ...(extra ?? {}) };
-  const token = getSession()?.token;
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  const session = getSession();
+  if (session?.token) {
+    headers.Authorization = `Bearer ${session.token}`;
+  }
+  if (includeTenantHeader && session?.payload.tenant_id) {
+    headers["x-star-tenant-id"] = session.payload.tenant_id;
   }
   return headers;
+}
+
+function getApprovalsEndpoint(): { url: string; isLocal: boolean } {
+  const target = getBackendTarget();
+  if (target.mode === "local") {
+    return {
+      url: `${target.localOrigin}/api/v1/runtime/approvals`,
+      isLocal: true,
+    };
+  }
+  return {
+    url: "/api/agent/approvals",
+    isLocal: false,
+  };
+}
+
+function unwrapApprovalsPayload<T>(raw: unknown): T {
+  if (raw && typeof raw === "object" && "data" in raw) {
+    const wrapped = (raw as { data?: unknown }).data;
+    if (wrapped && typeof wrapped === "object") {
+      return wrapped as T;
+    }
+  }
+  return (raw ?? {}) as T;
 }
 
 function computeChatRailCssWidth(isOpen: boolean): string {
@@ -82,31 +112,27 @@ export function RightChatRail() {
   const fetchApprovals = useCallback(async () => {
     setApprovalLoading(true);
     setApprovalNotice(null);
+    const endpoint = getApprovalsEndpoint();
     try {
-      const res = await fetch("/api/agent/approvals", {
-        credentials: "include",
-        headers: buildSessionAuthHeaders(),
+      const res = await fetch(endpoint.url, {
+        credentials: endpoint.isLocal ? "same-origin" : "include",
+        headers: buildSessionAuthHeaders(undefined, endpoint.isLocal),
       });
       if (res.status === 401) {
         setApprovalTickets([]);
         setShadowCheckpoints([]);
-        if (getBackendTarget().mode === "local") {
-          setApprovalNotice(
-            "当前为本地后端模式，无法直接查询云端 /api/agent/approvals；如需查看待审批项与 Shadow 快照，请先登录云端模式",
-          );
-        } else {
-          setApprovalNotice("请先登录后查看待审批项与 Shadow 快照");
-        }
+        setApprovalNotice("请先登录后查看待审批项与 Shadow 快照");
         return;
       }
       if (!res.ok) {
         setApprovalNotice(`加载审批列表失败 (${res.status})`);
         return;
       }
-      const data = (await res.json()) as {
+      const raw = (await res.json()) as unknown;
+      const data = unwrapApprovalsPayload<{
         tickets?: ApprovalTicket[];
         checkpoints?: ShadowCheckpoint[];
-      };
+      }>(raw);
       setApprovalTickets(Array.isArray(data.tickets) ? data.tickets : []);
       setShadowCheckpoints(Array.isArray(data.checkpoints) ? data.checkpoints : []);
     } catch {
@@ -128,19 +154,24 @@ export function RightChatRail() {
       fallbackErr: string,
     ): Promise<T | null> => {
       setApprovalNotice(null);
+      const endpoint = getApprovalsEndpoint();
       try {
-        const res = await fetch("/api/agent/approvals", {
+        const res = await fetch(endpoint.url, {
           method: "POST",
-          credentials: "include",
-          headers: buildSessionAuthHeaders({ "Content-Type": "application/json" }),
+          credentials: endpoint.isLocal ? "same-origin" : "include",
+          headers: buildSessionAuthHeaders({ "Content-Type": "application/json" }, endpoint.isLocal),
           body: JSON.stringify(payload),
         });
-        const data = (await res.json().catch(() => ({}))) as T;
+        const raw = (await res.json().catch(() => ({}))) as unknown;
         if (!res.ok) {
-          setApprovalNotice(data.message ?? `${fallbackErr} (${res.status})`);
+          const errObj =
+            raw && typeof raw === "object" && "error" in raw && typeof (raw as { error?: unknown }).error === "object"
+              ? ((raw as { error?: { message?: string } }).error ?? {})
+              : (raw as { message?: string });
+          setApprovalNotice(errObj.message ?? `${fallbackErr} (${res.status})`);
           return null;
         }
-        return data;
+        return unwrapApprovalsPayload<T>(raw);
       } catch {
         setApprovalNotice(fallbackErr);
         return null;

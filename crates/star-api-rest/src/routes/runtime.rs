@@ -41,7 +41,7 @@ MERGE (self)-[:USES]->(qport)
 // 实装后从 JWT claim 注入 (同 routes/memory.rs tenant 占位模式, per 守门 #13 a)
 // =====================================================================
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
@@ -51,7 +51,10 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use serde::Deserialize;
+use domain_agent::approval_checkpoint::{
+    ApprovalCheckpointStore, ApprovalStatus, ApprovalTicket, ShadowCheckpoint,
+};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use star_agent_runtime::{
     AgentIdentity, AgentState, AgentType, LifecycleState, RuntimeMetrics, RuntimeMode,
@@ -83,6 +86,35 @@ pub struct EcsRuntimeState {
     pub metrics: RuntimeMetrics,
 }
 
+const APPROVAL_STORE_CAPACITY: usize = 256;
+const DEFAULT_APPROVAL_TTL_MS: u64 = 5 * 60 * 1000;
+const MAX_APPROVAL_TTL_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// 有界审批与 Shadow Checkpoint ID 索引 (capacity = 256)。
+#[derive(Debug, Default)]
+pub struct ApprovalRuntimeIndex {
+    /// 已创建的审批票据 ID (按插入顺序，超限时淘汰最旧项)
+    pub ticket_ids: VecDeque<Uuid>,
+    /// 已创建的 Shadow Checkpoint ID (按插入顺序，超限时淘汰最旧项)
+    pub checkpoint_ids: VecDeque<Uuid>,
+}
+
+impl ApprovalRuntimeIndex {
+    fn record_ticket(&mut self, id: Uuid) {
+        if self.ticket_ids.len() >= APPROVAL_STORE_CAPACITY {
+            self.ticket_ids.pop_front();
+        }
+        self.ticket_ids.push_back(id);
+    }
+
+    fn record_checkpoint(&mut self, id: Uuid) {
+        if self.checkpoint_ids.len() >= APPROVAL_STORE_CAPACITY {
+            self.checkpoint_ids.pop_front();
+        }
+        self.checkpoint_ids.push_back(id);
+    }
+}
+
 /// Runtime 端点共享状态。
 ///
 /// 内存态 (`Arc<Mutex<HashMap>>`) — 持久化 PostgreSQL 接入后替换:
@@ -90,6 +122,7 @@ pub struct EcsRuntimeState {
 /// - `runtimes`: runtime_id → LocalRuntime 快照索引, GET 列表 + tenant 回查用
 ///   (service 无 list_all 公开 API, 列表端点依赖此索引; 持久化后由 SQL 查询替换)
 /// - `ecs`: `star-agent-runtime` ECS World / ModeManager / Metrics 内存态
+/// - `approvals`: `domain-agent` 交互式审批与 Shadow Checkpoint 存储
 pub struct RuntimeApiState {
     /// 领域服务 (RuntimeCommandPort + RuntimeQueryPort 内存实现)
     pub service: Arc<InMemoryRuntimeService>,
@@ -97,6 +130,10 @@ pub struct RuntimeApiState {
     pub runtimes: Arc<Mutex<HashMap<Uuid, LocalRuntime>>>,
     /// `star-agent-runtime` ECS 状态
     pub ecs: Arc<Mutex<EcsRuntimeState>>,
+    /// 交互式审批与 Shadow Checkpoint 存储
+    pub approvals: Arc<ApprovalCheckpointStore>,
+    /// 有界审批/快照索引 (capacity = 256)
+    pub approval_index: Arc<Mutex<ApprovalRuntimeIndex>>,
 }
 
 /// 测试/多实例隔离用: 每次调用返回全新状态
@@ -111,6 +148,8 @@ pub fn default_state() -> Arc<RuntimeApiState> {
             world: World::new(),
             metrics,
         })),
+        approvals: Arc::new(ApprovalCheckpointStore::new()),
+        approval_index: Arc::new(Mutex::new(ApprovalRuntimeIndex::default())),
     })
 }
 
@@ -132,6 +171,7 @@ pub fn router_with_state(state: Arc<RuntimeApiState>) -> Router {
         .route("/register", post(register_runtime))
         .route("/ecs/status", get(ecs_status))
         .route("/ecs/spawn", post(ecs_spawn))
+        .route("/approvals", get(list_approvals).post(post_approval_action))
         .route("/{runtime_id}/heartbeat", post(heartbeat))
         .route("/{runtime_id}/mount", post(mount_worktree))
         .route("/{runtime_id}/heartbeats", get(list_heartbeats))
@@ -299,6 +339,117 @@ pub struct EcsSpawnRequest {
     /// 是否立即激活为 Hot (默认 false → Cold)
     #[serde(default)]
     pub activate: bool,
+}
+
+/// `POST /api/v1/runtime/approvals` 请求体 (镜像 `/api/agent/approvals` camelCase 形态)
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalActionRequest {
+    /// 动作: `"create"` (兼容 `"request"`) | `"approve"` | `"reject"` | `"consume"` | `"rollback"`
+    pub action: String,
+    /// 可选租户 ID (若提供则与 `x-star-tenant-id` 校验一致性)
+    #[serde(alias = "tenant_id")]
+    pub tenant_id: Option<Uuid>,
+    /// 可选用户 ID (若提供则与 `x-star-user-id` 校验一致性)
+    #[serde(alias = "user_id")]
+    pub user_id: Option<Uuid>,
+    /// 审批票据 ID
+    #[serde(alias = "ticket_id")]
+    pub ticket_id: Option<Uuid>,
+    /// Shadow Checkpoint ID
+    #[serde(alias = "checkpoint_id")]
+    pub checkpoint_id: Option<Uuid>,
+    /// Agent 会话 ID (省略时在 create 动作下自动生成 UUID)
+    #[serde(alias = "session_id")]
+    pub session_id: Option<Uuid>,
+    /// 请求审批的工具名
+    pub tool: Option<String>,
+    /// 目标路径
+    #[serde(alias = "target_path")]
+    pub target_path: Option<String>,
+    /// 审批原因
+    pub reason: Option<String>,
+    /// 票据 TTL (毫秒)
+    #[serde(alias = "ttl_ms")]
+    pub ttl_ms: Option<u64>,
+    /// 一次性审批令牌 (consume 动作)
+    #[serde(alias = "one_time_token")]
+    pub one_time_token: Option<String>,
+    /// 一次性审批令牌别名 (consume 动作)
+    pub token: Option<String>,
+    /// Worktree 路径 (create 动作可选创建 Shadow Checkpoint)
+    #[serde(alias = "worktree_path")]
+    pub worktree_path: Option<String>,
+    /// Git 引用 (create 动作可选创建 Shadow Checkpoint)
+    #[serde(alias = "git_ref")]
+    pub git_ref: Option<String>,
+    /// Checkpoint 标签
+    pub label: Option<String>,
+    /// 是否强制创建 Shadow Checkpoint
+    #[serde(alias = "create_checkpoint")]
+    pub create_checkpoint: Option<bool>,
+}
+
+/// 镜像 `/api/agent/approvals` camelCase 响应的 `ApprovalTicket` DTO。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ApprovalTicketDto {
+    ticket_id: Uuid,
+    tenant_id: Uuid,
+    session_id: Uuid,
+    tool: String,
+    target_path: String,
+    reason: String,
+    status: ApprovalStatus,
+    created_at_ms: u64,
+    expires_at_ms: u64,
+    one_time_token: Option<String>,
+}
+
+impl ApprovalTicketDto {
+    fn from_redacted(ticket: ApprovalTicket) -> Self {
+        Self {
+            ticket_id: ticket.ticket_id,
+            tenant_id: ticket.tenant_id,
+            session_id: ticket.session_id,
+            tool: ticket.tool,
+            target_path: ticket.target_path,
+            reason: ticket.reason,
+            status: ticket.status,
+            created_at_ms: ticket.created_at_ms,
+            expires_at_ms: ticket.expires_at_ms,
+            one_time_token: None,
+        }
+    }
+}
+
+/// 镜像 `/api/agent/approvals` camelCase 响应的 `ShadowCheckpoint` DTO。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ShadowCheckpointDto {
+    checkpoint_id: Uuid,
+    tenant_id: Uuid,
+    session_id: Uuid,
+    worktree_path: String,
+    git_ref: String,
+    label: String,
+    created_at_ms: u64,
+    rolled_back: bool,
+}
+
+impl From<ShadowCheckpoint> for ShadowCheckpointDto {
+    fn from(cp: ShadowCheckpoint) -> Self {
+        Self {
+            checkpoint_id: cp.checkpoint_id,
+            tenant_id: cp.tenant_id,
+            session_id: cp.session_id,
+            worktree_path: cp.worktree_path,
+            git_ref: cp.git_ref,
+            label: cp.label,
+            created_at_ms: cp.created_at_ms,
+            rolled_back: cp.rolled_back,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -643,6 +794,276 @@ pub async fn ecs_spawn(
     }))))
 }
 
+fn has_path_traversal(raw_path: &str) -> bool {
+    if raw_path.contains('\0') {
+        return true;
+    }
+    raw_path.replace('\\', "/").split('/').any(|seg| seg == "..")
+}
+
+fn map_approval_store_error(actor_tenant_id: Uuid, err: String) -> RestError {
+    if err.contains("tenant mismatch") {
+        RuntimeError::CrossTenantDenied(TenantId(actor_tenant_id), TenantId(Uuid::nil())).into()
+    } else if err.contains("not found") {
+        RuntimeError::NotFound(err).into()
+    } else if err.contains("session mismatch")
+        || err.contains("tool mismatch")
+        || err.contains("target path mismatch")
+        || err.contains("token mismatch")
+        || err.contains("invalid approval token")
+        || err.contains("unknown approval token")
+    {
+        RuntimeError::PermissionDenied.into()
+    } else {
+        RuntimeError::Conflict(err).into()
+    }
+}
+
+fn resolve_approval_actor(
+    headers: &HeaderMap,
+    body_tenant_id: Option<Uuid>,
+    body_user_id: Option<Uuid>,
+) -> Result<ActorContext, RestError> {
+    let header_tenant = parse_uuid_header(headers, HEADER_TENANT_ID)?;
+    let target_tenant = match (header_tenant, body_tenant_id) {
+        (_, Some(bt)) => bt,
+        (Some(ht), None) => ht,
+        (None, None) => {
+            return Err(RestError::unauthenticated(
+                "missing x-star-tenant-id header for approval endpoint",
+            ));
+        }
+    };
+    resolve_actor_context(headers, target_tenant, body_user_id)
+}
+
+/// `GET /api/v1/runtime/approvals` — 返回当前租户作用域下的审批票据与 Shadow Checkpoint 列表 (token 脱敏)
+pub async fn list_approvals(
+    State(state): State<Arc<RuntimeApiState>>,
+    headers: HeaderMap,
+) -> Result<Json<RestResponse<Value>>, RestError> {
+    let tenant_id = parse_uuid_header(&headers, HEADER_TENANT_ID)?.ok_or_else(|| {
+        RestError::unauthenticated("missing x-star-tenant-id header for approval listing")
+    })?;
+
+    let (ticket_ids, checkpoint_ids) = {
+        let idx = state
+            .approval_index
+            .lock()
+            .expect("approval index poisoned");
+        (
+            idx.ticket_ids.iter().copied().collect::<Vec<_>>(),
+            idx.checkpoint_ids.iter().copied().collect::<Vec<_>>(),
+        )
+    };
+
+    let mut tickets: Vec<ApprovalTicketDto> = ticket_ids
+        .into_iter()
+        .filter_map(|id| state.approvals.get_ticket(tenant_id, id))
+        .map(ApprovalTicketDto::from_redacted)
+        .collect();
+    tickets.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+
+    let mut checkpoints: Vec<ShadowCheckpointDto> = checkpoint_ids
+        .into_iter()
+        .filter_map(|id| state.approvals.get_checkpoint(tenant_id, id))
+        .map(ShadowCheckpointDto::from)
+        .collect();
+    checkpoints.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+
+    Ok(Json(RestResponse::ok(json!({
+        "tickets": tickets,
+        "checkpoints": checkpoints,
+    }))))
+}
+
+/// `POST /api/v1/runtime/approvals` — 执行审批与 Shadow Checkpoint 生命周期操作
+pub async fn post_approval_action(
+    State(state): State<Arc<RuntimeApiState>>,
+    headers: HeaderMap,
+    Json(req): Json<ApprovalActionRequest>,
+) -> Result<Json<RestResponse<Value>>, RestError> {
+    let actor = resolve_approval_actor(&headers, req.tenant_id, req.user_id)?;
+
+    match req.action.trim() {
+        "create" | "request" => {
+            let tool = req.tool.as_deref().unwrap_or("").trim();
+            let target_path = req.target_path.as_deref().unwrap_or("").trim();
+            let reason = req.reason.as_deref().unwrap_or("").trim();
+            if tool.is_empty() || target_path.is_empty() || reason.is_empty() {
+                return Err(RestError::validation(
+                    "tool, targetPath, and reason are required",
+                    "provide non-empty tool, targetPath, and reason",
+                ));
+            }
+            if has_path_traversal(target_path) {
+                return Err(RestError::validation(
+                    "targetPath must not contain '..' or null bytes",
+                    "provide a safe relative or normalized path without '..'",
+                ));
+            }
+            let worktree_path = req
+                .worktree_path
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(".");
+            if has_path_traversal(worktree_path) {
+                return Err(RestError::validation(
+                    "worktreePath must not contain '..' or null bytes",
+                    "provide a safe worktreePath without '..'",
+                ));
+            }
+
+            let session_id = req.session_id.unwrap_or_else(Uuid::new_v4);
+            let ttl_ms = req
+                .ttl_ms
+                .unwrap_or(DEFAULT_APPROVAL_TTL_MS)
+                .min(MAX_APPROVAL_TTL_MS);
+
+            let ticket = state.approvals.request_approval(
+                actor.tenant_id,
+                session_id,
+                tool,
+                target_path,
+                reason,
+                ttl_ms,
+            );
+
+            let git_ref = req.git_ref.as_deref().unwrap_or("").trim();
+            let checkpoint = if !git_ref.is_empty() || req.create_checkpoint == Some(true) {
+                let label = req
+                    .label
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+                    .unwrap_or_else(|| format!("{tool}: {target_path}"));
+                let cp = state.approvals.record_shadow_checkpoint(
+                    actor.tenant_id,
+                    session_id,
+                    worktree_path,
+                    if git_ref.is_empty() { "HEAD" } else { git_ref },
+                    label,
+                );
+                Some(cp)
+            } else {
+                None
+            };
+
+            {
+                let mut idx = state
+                    .approval_index
+                    .lock()
+                    .expect("approval index poisoned");
+                idx.record_ticket(ticket.ticket_id);
+                if let Some(ref cp) = checkpoint {
+                    idx.record_checkpoint(cp.checkpoint_id);
+                }
+            }
+
+            Ok(Json(RestResponse::ok(json!({
+                "ticket": ApprovalTicketDto::from_redacted(ticket),
+                "checkpoint": checkpoint.map(ShadowCheckpointDto::from),
+            }))))
+        }
+        "approve" => {
+            let ticket_id = req.ticket_id.ok_or_else(|| {
+                RestError::validation("ticketId is required", "provide a valid ticketId UUID")
+            })?;
+            let token = state
+                .approvals
+                .approve_ticket(actor.tenant_id, ticket_id)
+                .map_err(|e| map_approval_store_error(actor.tenant_id, e))?;
+            let ticket = state
+                .approvals
+                .get_ticket(actor.tenant_id, ticket_id)
+                .ok_or_else(|| {
+                    RuntimeError::NotFound(format!("approval ticket not found: {ticket_id}"))
+                })?;
+
+            Ok(Json(RestResponse::ok(json!({
+                "ticket": ApprovalTicketDto::from_redacted(ticket),
+                "oneTimeToken": token,
+            }))))
+        }
+        "reject" => {
+            let ticket_id = req.ticket_id.ok_or_else(|| {
+                RestError::validation("ticketId is required", "provide a valid ticketId UUID")
+            })?;
+            let ticket = state
+                .approvals
+                .reject_ticket(actor.tenant_id, ticket_id)
+                .map_err(|e| map_approval_store_error(actor.tenant_id, e))?;
+
+            Ok(Json(RestResponse::ok(json!({
+                "ticket": ApprovalTicketDto::from_redacted(ticket),
+            }))))
+        }
+        "consume" => {
+            let token = req
+                .one_time_token
+                .as_deref()
+                .or(req.token.as_deref())
+                .unwrap_or("")
+                .trim();
+            let session_id = req.session_id.ok_or_else(|| {
+                RestError::validation("sessionId is required", "provide a valid sessionId UUID")
+            })?;
+            let tool = req.tool.as_deref().unwrap_or("").trim();
+            let target_path = req.target_path.as_deref().unwrap_or("").trim();
+
+            if token.is_empty() || tool.is_empty() || target_path.is_empty() {
+                return Err(RestError::validation(
+                    "token, sessionId, tool, and targetPath are required",
+                    "provide token, sessionId, tool, and targetPath",
+                ));
+            }
+            if has_path_traversal(target_path) {
+                return Err(RestError::validation(
+                    "targetPath must not contain '..' or null bytes",
+                    "provide a safe targetPath without '..'",
+                ));
+            }
+
+            state
+                .approvals
+                .consume_token(actor.tenant_id, session_id, tool, target_path, token)
+                .map_err(|e| map_approval_store_error(actor.tenant_id, e))?;
+
+            let ticket = req
+                .ticket_id
+                .and_then(|id| state.approvals.get_ticket(actor.tenant_id, id))
+                .map(ApprovalTicketDto::from_redacted);
+
+            Ok(Json(RestResponse::ok(json!({
+                "ticket": ticket,
+                "consumed": true,
+            }))))
+        }
+        "rollback" => {
+            let checkpoint_id = req.checkpoint_id.ok_or_else(|| {
+                RestError::validation(
+                    "checkpointId is required",
+                    "provide a valid checkpointId UUID",
+                )
+            })?;
+            let checkpoint = state
+                .approvals
+                .mark_rolled_back(actor.tenant_id, checkpoint_id)
+                .map_err(|e| map_approval_store_error(actor.tenant_id, e))?;
+
+            Ok(Json(RestResponse::ok(json!({
+                "checkpoint": ShadowCheckpointDto::from(checkpoint),
+            }))))
+        }
+        other => Err(RestError::validation(
+            format!("unsupported approval action: {other}"),
+            "action must be one of create, approve, reject, consume, rollback",
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -762,6 +1183,284 @@ mod tests {
             ))
             .unwrap();
         let (status, body) = read_json(app.oneshot(reg_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"]["code"], "RUNTIME_CROSS_TENANT_DENIED");
+    }
+
+    #[tokio::test]
+    async fn approvals_lifecycle_and_token_redaction() {
+        let app = test_app();
+        let tenant_id = Uuid::new_v4();
+        let session_id = Uuid::new_v4();
+
+        // 1. Missing x-star-tenant-id fails closed with 401
+        let unauth_req = Request::builder()
+            .method("GET")
+            .uri("/api/v1/runtime/approvals")
+            .body(Body::empty())
+            .unwrap();
+        let (status, _) = read_json(app.clone().oneshot(unauth_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        // 2. Create ticket + shadow checkpoint
+        let create_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/approvals")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_id.to_string())
+            .body(Body::from(
+                json!({
+                    "action": "create",
+                    "sessionId": session_id,
+                    "tool": "delete_file",
+                    "targetPath": "src/legacy.rs",
+                    "reason": "Remove deprecated file",
+                    "gitRef": "refs/star-shadow/test",
+                    "worktreePath": "D:/Star/.wt-n15-1"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, create_body) = read_json(app.clone().oneshot(create_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        let ticket_id = create_body["data"]["ticket"]["ticketId"]
+            .as_str()
+            .expect("ticketId should be present");
+        let checkpoint_id = create_body["data"]["checkpoint"]["checkpointId"]
+            .as_str()
+            .expect("checkpointId should be present");
+        assert_eq!(create_body["data"]["ticket"]["status"], "pending");
+        assert!(create_body["data"]["ticket"]["oneTimeToken"].is_null());
+
+        // 3. Approve ticket -> returns oneTimeToken
+        let approve_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/approvals")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_id.to_string())
+            .body(Body::from(
+                json!({
+                    "action": "approve",
+                    "ticketId": ticket_id,
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, approve_body) =
+            read_json(app.clone().oneshot(approve_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(approve_body["data"]["ticket"]["status"], "approved");
+        assert!(approve_body["data"]["ticket"]["oneTimeToken"].is_null());
+        let token = approve_body["data"]["oneTimeToken"]
+            .as_str()
+            .expect("oneTimeToken should be issued on approve")
+            .to_string();
+        assert!(token.starts_with("appr_"));
+
+        // 4. GET /approvals returns tickets & checkpoints with oneTimeToken redacted
+        let list_req = Request::builder()
+            .method("GET")
+            .uri("/api/v1/runtime/approvals")
+            .header("x-star-tenant-id", tenant_id.to_string())
+            .body(Body::empty())
+            .unwrap();
+        let (status, list_body) = read_json(app.clone().oneshot(list_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(list_body["data"]["tickets"].as_array().unwrap().len(), 1);
+        assert!(list_body["data"]["tickets"][0]["oneTimeToken"].is_null());
+        assert_eq!(
+            list_body["data"]["checkpoints"].as_array().unwrap().len(),
+            1
+        );
+
+        // 5. Consume token once, replay fails with 409
+        let consume_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/approvals")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_id.to_string())
+            .body(Body::from(
+                json!({
+                    "action": "consume",
+                    "ticketId": ticket_id,
+                    "sessionId": session_id,
+                    "tool": "delete_file",
+                    "targetPath": "src/legacy.rs",
+                    "token": token,
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, consume_body) =
+            read_json(app.clone().oneshot(consume_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(consume_body["data"]["consumed"], true);
+        assert_eq!(consume_body["data"]["ticket"]["status"], "consumed");
+
+        let replay_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/approvals")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_id.to_string())
+            .body(Body::from(
+                json!({
+                    "action": "consume",
+                    "ticketId": ticket_id,
+                    "sessionId": session_id,
+                    "tool": "delete_file",
+                    "targetPath": "src/legacy.rs",
+                    "token": token,
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, _) = read_json(app.clone().oneshot(replay_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+
+        // 6. Rollback checkpoint
+        let rollback_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/approvals")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_id.to_string())
+            .body(Body::from(
+                json!({
+                    "action": "rollback",
+                    "checkpointId": checkpoint_id,
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, rollback_body) =
+            read_json(app.clone().oneshot(rollback_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(rollback_body["data"]["checkpoint"]["rolledBack"], true);
+
+        // 7. Reject flow on a second ticket
+        let create_req_2 = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/approvals")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_id.to_string())
+            .body(Body::from(
+                json!({
+                    "action": "create",
+                    "tool": "git_reset_hard",
+                    "targetPath": "src/main.rs",
+                    "reason": "Reset file"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, create_body_2) =
+            read_json(app.clone().oneshot(create_req_2).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        let ticket_id_2 = create_body_2["data"]["ticket"]["ticketId"]
+            .as_str()
+            .unwrap();
+
+        let reject_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/approvals")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_id.to_string())
+            .body(Body::from(
+                json!({
+                    "action": "reject",
+                    "ticketId": ticket_id_2,
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, reject_body) = read_json(app.oneshot(reject_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reject_body["data"]["ticket"]["status"], "rejected");
+    }
+
+    #[tokio::test]
+    async fn approvals_cross_tenant_rejected_with_403() {
+        let app = test_app();
+        let tenant_a = Uuid::new_v4();
+        let tenant_b = Uuid::new_v4();
+
+        // Create ticket as tenant A
+        let create_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/approvals")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_a.to_string())
+            .body(Body::from(
+                json!({
+                    "action": "create",
+                    "tool": "delete_file",
+                    "targetPath": "src/protected.rs",
+                    "reason": "Test isolation",
+                    "gitRef": "refs/star-shadow/a"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, create_body) = read_json(app.clone().oneshot(create_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        let ticket_id = create_body["data"]["ticket"]["ticketId"].as_str().unwrap();
+        let checkpoint_id = create_body["data"]["checkpoint"]["checkpointId"]
+            .as_str()
+            .unwrap();
+
+        // Tenant B cannot approve Tenant A's ticket -> 403
+        let cross_approve = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/approvals")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_b.to_string())
+            .body(Body::from(
+                json!({
+                    "action": "approve",
+                    "ticketId": ticket_id,
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, body) = read_json(app.clone().oneshot(cross_approve).await.unwrap()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"]["code"], "RUNTIME_CROSS_TENANT_DENIED");
+
+        // Tenant B cannot rollback Tenant A's checkpoint -> 403
+        let cross_rollback = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/approvals")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_b.to_string())
+            .body(Body::from(
+                json!({
+                    "action": "rollback",
+                    "checkpointId": checkpoint_id,
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, body) = read_json(app.clone().oneshot(cross_rollback).await.unwrap()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"]["code"], "RUNTIME_CROSS_TENANT_DENIED");
+
+        // Header/body tenant_id mismatch -> 403
+        let mismatch_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/approvals")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_b.to_string())
+            .body(Body::from(
+                json!({
+                    "action": "create",
+                    "tenantId": tenant_a,
+                    "tool": "delete_file",
+                    "targetPath": "src/x.rs",
+                    "reason": "Mismatch"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, body) = read_json(app.oneshot(mismatch_req).await.unwrap()).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(body["error"]["code"], "RUNTIME_CROSS_TENANT_DENIED");
     }
