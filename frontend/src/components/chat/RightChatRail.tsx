@@ -27,7 +27,24 @@ import { ContextPanel, estimateTokens } from "@/components/agent/ContextPanel";
 import { ApprovalCard } from "@/components/agent/ApprovalCard";
 import type { ApprovalTicket, ShadowCheckpoint } from "@/lib/agent/approvalCheckpoint";
 import { DmCenterPanel } from "@/components/chat/DmCenterPanel";
+import { getSession } from "@/lib/auth";
 import { useTranslation } from "@/lib/i18n";
+
+function buildSessionAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) };
+  const token = getSession()?.token;
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+function computeChatRailCssWidth(isOpen: boolean): string {
+  if (typeof window !== "undefined" && window.innerWidth < 768) {
+    return "0px";
+  }
+  return isOpen ? "320px" : "56px";
+}
 
 export function RightChatRail() {
   const { t } = useTranslation();
@@ -59,7 +76,10 @@ export function RightChatRail() {
     setApprovalLoading(true);
     setApprovalNotice(null);
     try {
-      const res = await fetch("/api/agent/approvals", { credentials: "include" });
+      const res = await fetch("/api/agent/approvals", {
+        credentials: "include",
+        headers: buildSessionAuthHeaders(),
+      });
       if (res.status === 401) {
         setApprovalTickets([]);
         setShadowCheckpoints([]);
@@ -99,7 +119,7 @@ export function RightChatRail() {
         const res = await fetch("/api/agent/approvals", {
           method: "POST",
           credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: buildSessionAuthHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify(payload),
         });
         const data = (await res.json().catch(() => ({}))) as T;
@@ -211,16 +231,21 @@ const [open, setOpen] = useState(false);
       } catch {
         /* ignore */
       }
-      // 顶端内容 (AppHeader) 随展开/折叠自适应排版
-      document.documentElement.style.setProperty("--chat-rail-w", next ? "320px" : "56px");
+      // 顶端内容 (AppHeader) 随展开/折叠自适应排版（移动端覆盖不挤压主内容区）
+      document.documentElement.style.setProperty("--chat-rail-w", computeChatRailCssWidth(next));
       return next;
     });
   };
 
-  // 初始化 CSS 变量 (恢复持久化状态)
+  // 初始化 CSS 变量 (恢复持久化状态) 并响应视口变化
   useEffect(() => {
-    document.documentElement.style.setProperty("--chat-rail-w", open ? "320px" : "56px");
+    const syncWidth = () => {
+      document.documentElement.style.setProperty("--chat-rail-w", computeChatRailCssWidth(open));
+    };
+    syncWidth();
+    window.addEventListener("resize", syncWidth);
     return () => {
+      window.removeEventListener("resize", syncWidth);
       document.documentElement.style.removeProperty("--chat-rail-w");
     };
   }, [open]);
@@ -576,8 +601,8 @@ const [open, setOpen] = useState(false);
             <span className="ml-auto text-[8px] text-ink-mute">{dmOpen ? "收起" : "展开"}</span>
           </button>
           {dmOpen && (
-            <div className="max-h-80 overflow-hidden border-t border-line" data-testid="chat-rail-dm-panel">
-              <DmCenterPanel />
+            <div className="h-80 overflow-hidden border-t border-line" data-testid="chat-rail-dm-panel">
+              <DmCenterPanel compact />
             </div>
           )}
         </div>

@@ -30,6 +30,7 @@ import {
 
 export interface DmCenterPanelProps {
   className?: string;
+  compact?: boolean;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -48,7 +49,7 @@ const initialOf = (name: string) => name.trim().slice(0, 1).toUpperCase() || "?"
 
 const STATE_LABEL = { sent: "发送", delivered: "送达", read: "已读" } as const;
 
-export function DmCenterPanel({ className }: DmCenterPanelProps) {
+export function DmCenterPanel({ className, compact = false }: DmCenterPanelProps) {
   const conversations = useDmStore((s) => s.conversations);
   const activeConversationId = useDmStore((s) => s.activeConversationId);
   const currentUserId = useDmStore((s) => s.currentUserId);
@@ -196,11 +197,14 @@ export function DmCenterPanel({ className }: DmCenterPanelProps) {
         </button>
       </header>
 
-      <div className="flex min-h-0 flex-1">
-        {/* 左: 会话列表 */}
+      <div className={clsx("flex min-h-0 flex-1", compact ? "flex-col" : "flex-row")}>
+        {/* 左/上: 会话列表 */}
         <aside
           data-testid="dm-conversations"
-          className="w-64 shrink-0 overflow-y-auto border-r border-line bg-bg-card p-2"
+          className={clsx(
+            "shrink-0 overflow-y-auto bg-bg-card p-2",
+            compact ? "max-h-24 w-full border-b border-line" : "w-64 border-r border-line",
+          )}
         >
           {sorted.length === 0 ? (
             <p className="p-2 text-[11px] leading-relaxed text-ink-mute">
