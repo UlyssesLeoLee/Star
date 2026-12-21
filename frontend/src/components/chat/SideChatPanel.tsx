@@ -38,6 +38,9 @@ import {
 import { clsx } from "clsx";
 import { useChatStore } from "@/lib/chat/chatStore";
 import { useWorktreeGroupSessionState } from "@/lib/group/groupProjection";
+import { useProviderStore } from "@/lib/providers/providerStore";
+import { sendLiveAgentChat, type LiveChatProvider } from "@/lib/agent/liveChatClient";
+import { DEFAULT_EXCLUSIVE_PROMPT } from "@/lib/agent/settings";
 import { useStore } from "@/lib/store";
 import { useTranslation } from "@/lib/i18n";
 import { StatusNotice } from "@/components/status/StatusNotice";
@@ -78,8 +81,15 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
   const [newTopicMode, setNewTopicMode] = useState(false);
   const [newTopicTitle, setNewTopicTitle] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-    const [scopeError, setScopeError] = useState<string | null>(null);
-    const listRef = useRef<HTMLDivElement>(null);
+  const [scopeError, setScopeError] = useState<string | null>(null);
+  const [sendingLive, setSendingLive] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const agentSettings = useChatStore((s) => s.agentSettings);
+  const todosByTopic = useChatStore((s) => s.todosByTopic);
+  const doubaoConnected = useProviderStore((s) => s.doubaoSession.connected);
+  const workbuddyConnected = useProviderStore((s) => s.workbuddySession.connected);
+  const googleConnected = useProviderStore((s) => s.googleSession.connected);
 
     // 右键菜单状态 (per 2026-11-22: 聊天消息右键菜单 — 清除/压缩/复制/全选 + 自定义快捷按钮)
     const contextMenu = useContextMenu();
@@ -192,15 +202,28 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
   }, [activeTopic?.messages.length, activeTopicId]);
 
-  // 聊天后端接入状态 (宿主 Group API 会话; 未接入 = 不写入本地消息冒充真实记录)
+  // 聊天后端接入状态: 宿主 Group API 会话 OR 已连接云端/个人 AI 提供商 (豆包 / WorkBuddy / Google Gemini)
   const groupSession = useWorktreeGroupSessionState();
-  const backendConnected = groupSession.status === "ready";
+  const hasAiProvider = doubaoConnected || workbuddyConnected || googleConnected;
+  const backendConnected = groupSession.status === "ready" || hasAiProvider;
+
+  const resolveActiveLiveProvider = (modelId: string): LiveChatProvider => {
+    const m = modelId.toLowerCase();
+    if (m.includes("doubao") || m.includes("ep-")) return "doubao-work";
+    if (m.includes("workbuddy")) return "workbuddy";
+    if (m.includes("gemini")) return "google-ai";
+    if (m.includes("claude")) return "claude";
+    if (m.includes("gpt") || m.includes("codex") || m.includes("o1") || m.includes("o3")) return "codex";
+    if (doubaoConnected) return "doubao-work";
+    if (workbuddyConnected) return "workbuddy";
+    return "google-ai";
+  };
 
   const send = () => {
     const text = draft.trim();
-    if (!text) return;
+    if (!text || sendingLive) return;
     if (!backendConnected) {
-      setScopeError("聊天后端尚未接入 — 只读模式, 消息不会写入 (接入后启用发送)。");
+      setScopeError("请先在「设置 → 提供商」连接豆包、WorkBuddy 或 Google Gemini，或接入本地运行时。");
       return;
     }
     // GLOBAL 范围: 提交前重新校验授权目标 (无真实后端, 校验=目标已选且非空且仍存在)。
@@ -220,18 +243,54 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("physis-burst"));
     }
-    if (newTopicMode) {
-      if (activeTopic) {
-        const id = createTopic(activeTopic.scope, activeTopic.refId, newTopicTitle.trim() || text.slice(0, 24));
-        reply(id, "Ulysses", "human", text);
-        setNewTopicMode(false);
-        setNewTopicTitle("");
-      }
+
+    let targetTopicId = activeTopic?.id ?? null;
+    if (newTopicMode && activeTopic) {
+      targetTopicId = createTopic(activeTopic.scope, activeTopic.refId, newTopicTitle.trim() || text.slice(0, 24));
+      reply(targetTopicId, "Ulysses", "human", text);
+      setNewTopicMode(false);
+      setNewTopicTitle("");
     } else if (activeTopic) {
       reply(activeTopic.id, "Ulysses", "human", text, replyingTo?.id);
       setReplyingTo(null);
     }
     setDraft("");
+
+    if (hasAiProvider && targetTopicId) {
+      const provider = resolveActiveLiveProvider(agentSettings.model);
+      const history = (useChatStore.getState().topics.find((tp) => tp.id === targetTopicId)?.messages ?? [])
+        .slice(-12)
+        .map((m) => ({
+          role: (m.authorKind === "human" ? "user" : m.authorKind === "agent" ? "assistant" : "system") as
+            | "user"
+            | "assistant"
+            | "system",
+          content: m.text,
+        }));
+      const activeTodos = (todosByTopic[targetTopicId] ?? [])
+        .filter((td) => td.status !== "done")
+        .map((td) => td.title);
+
+      setSendingLive(true);
+      void sendLiveAgentChat({
+        provider,
+        model: agentSettings.model,
+        messages: history.length > 0 ? history : [{ role: "user", content: text }],
+        stage: "implementation",
+        exclusivePrompt: DEFAULT_EXCLUSIVE_PROMPT,
+        activeTodos,
+      })
+        .then((res) => {
+          reply(targetTopicId, `${res.provider} · ${res.model}`, "agent", res.reply);
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : "AI 对话请求失败";
+          setScopeError(msg);
+        })
+        .finally(() => {
+          setSendingLive(false);
+        });
+    }
   };
 
   const toggleCollapse = (id: string) => {
@@ -383,10 +442,14 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
                   内部渲染统一收敛到 StatusNotice disconnected 态, 外层保留 chat-backend-status testid) */}
               <span
                 data-testid="chat-backend-status"
-                title="聊天后端尚未接入，消息仅本地暂存"
+                title={backendConnected ? "AI 对话服务已就绪" : "请先连接 AI 提供商或本地运行时"}
                 className="shrink-0"
               >
-                <StatusNotice state="disconnected" compact title={t.chatScope.backendNotConnected} />
+                {backendConnected ? (
+                  <StatusNotice state="success" compact title={sendingLive ? "思考中…" : "AI 已就绪"} />
+                ) : (
+                  <StatusNotice state="disconnected" compact title={t.chatScope.backendNotConnected} />
+                )}
               </span>
             </div>
             {!compact && activeTopic && (
@@ -434,7 +497,7 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
                       className={clsx(
                         "inline-block text-xs rounded-xl px-2.5 py-1.5 border",
                         m.authorKind === "human"
-                          ? "bg-accent text-white border-accent rounded-br-sm"
+                          ? "bg-accent text-[#111827] border-accent rounded-br-sm"
                           : m.authorKind === "agent"
                             ? "bg-bg-card border-line rounded-bl-sm text-ink"
                             : "bg-bg-soft border-line/60 text-ink-dim text-[10px]",
@@ -575,22 +638,28 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
               <button
                 type="button"
                 onClick={send}
-                disabled={!draft.trim() || !authTargetValid || !backendConnected}
+                disabled={!draft.trim() || !authTargetValid || !backendConnected || sendingLive}
                 data-testid="chat-send"
                 title={chatScope === "GLOBAL" && !authTargetValid ? t.chatScope["error.noTarget"] : undefined}
-                className="flex items-center gap-1 text-[11px] px-2.5 py-2 rounded-lg bg-accent text-white hover:bg-accent-soft disabled:opacity-50 shrink-0"
+                className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-2 rounded-lg bg-accent text-[#111827] hover:bg-accent-soft disabled:opacity-50 shrink-0 whitespace-nowrap"
               >
-                <Send size={11} /> 发
+                <Send size={11} /> {sendingLive ? "发送中" : "发"}
               </button>
             </div>
-            {/* 未接入状态说明 (per 2026-11-15 任务: 明确状态; 不生成示例消息冒充真实记录) */}
             <p
               data-testid="chat-scope-status"
-              className="mt-1.5 text-[9px] leading-relaxed text-warn"
+              className={clsx(
+                "mt-1.5 text-[9px] leading-relaxed",
+                backendConnected ? "text-ink-mute" : "text-warn",
+              )}
             >
-              {chatScope === "GLOBAL"
-                ? "聊天后端尚未接入，消息仅本地暂存；选择授权目标不授予权限，未选目标时发送禁用。"
-                : "聊天后端尚未接入，消息仅本地暂存；当前不生成示例消息。"}
+              {backendConnected
+                ? hasAiProvider
+                  ? `已连接 ${resolveActiveLiveProvider(agentSettings.model)} 服务端安全代理 (${agentSettings.model})。`
+                  : "已连接宿主工作区会话。"
+                : chatScope === "GLOBAL"
+                  ? "请先在「设置 → 提供商」连接 AI 账号或接入本地运行时；未选授权目标时禁止全局发送。"
+                  : "请先在「设置 → 提供商」连接豆包、WorkBuddy 或 Google Gemini 后启用对话。"}
             </p>
           </footer>
         </section>

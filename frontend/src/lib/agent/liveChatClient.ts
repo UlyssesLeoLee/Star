@@ -1,3 +1,4 @@
+import { getSession } from "@/lib/auth";
 import type { AgentExclusivePrompt } from "./settings";
 import type { WorkflowStage } from "./toolGating";
 
@@ -63,10 +64,15 @@ export async function sendLiveAgentChat(
   payload: LiveChatRequest,
   options?: { signal?: AbortSignal },
 ): Promise<LiveChatResponse> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const token = getSession()?.token;
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   const res = await fetch("/api/agent/chat", {
     method: "POST",
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(payload),
     signal: options?.signal,
   });
