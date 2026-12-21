@@ -5,11 +5,17 @@
 // /api/inbox, /api/analytics, and /api/ops (N9.1).
 
 import crypto from "node:crypto";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import {
-  extractRequestActorId,
-  verifyJwtAndExtractActorId,
+  extractRequestActorClaims,
+  type VerifiedActorClaims,
 } from "@/app/api/providers/_shared/accountSession";
+import {
+  hasOpsAdminRole,
+  unauthorizedResponse,
+} from "@/app/api/providers/_shared/apiHelpers";
+
+export { hasOpsAdminRole, unauthorizedResponse, type VerifiedActorClaims };
 
 export const MAX_ACTORS = 512;
 export const MAX_INBOX_ITEMS_PER_ACTOR = 200;
@@ -92,12 +98,6 @@ export interface OpsHealthSummary {
   services: OpsServiceHealth[];
 }
 
-export interface VerifiedActorClaims {
-  actorId: string;
-  roles: string[];
-  platformOperator: boolean;
-}
-
 const inboxByActor = new Map<string, InboxItem[]>();
 const telemetryByActor = new Map<string, TelemetrySample[]>();
 const opsAuditByActor = new Map<string, OpsAuditEvent[]>();
@@ -109,70 +109,9 @@ export function _resetCoreApiStoresForTests(): void {
   opsAuditByActor.clear();
 }
 
-export function unauthorizedResponse(): NextResponse {
-  return NextResponse.json(
-    {
-      error: "UNAUTHORIZED",
-      message: "Valid authenticated session (star_session cookie or Bearer JWT) is required.",
-    },
-    { status: 401 },
-  );
-}
-
-/**
- * Verifies the request's JWT signature via `extractRequestActorId` first, then
- * extracts RBAC claims (`platform_operator` and `roles`) from the same verified token.
- */
+/** Single-pass verified JWT claims extraction (delegated to accountSession). */
 export function extractVerifiedActorClaims(req: NextRequest): VerifiedActorClaims | null {
-  const actorId = extractRequestActorId(req);
-  if (!actorId) {
-    return null;
-  }
-
-  const cookieToken = req.cookies.get("star_session")?.value?.trim();
-  const rawToken =
-    cookieToken ||
-    req.headers
-      .get("authorization")
-      ?.replace(/^Bearer\s+/i, "")
-      .trim() ||
-    "";
-
-  if (!rawToken || verifyJwtAndExtractActorId(rawToken) !== actorId) {
-    return null;
-  }
-
-  const parts = rawToken.split(".");
-  if (parts.length !== 3 || !parts[1]) {
-    return null;
-  }
-
-  try {
-    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as {
-      platform_operator?: unknown;
-      roles?: unknown;
-    };
-    const platformOperator = payload.platform_operator === true;
-    const roles = Array.isArray(payload.roles)
-      ? payload.roles.filter((role): role is string => typeof role === "string")
-      : [];
-
-    return {
-      actorId,
-      roles,
-      platformOperator,
-    };
-  } catch {
-    return null;
-  }
-}
-
-export function hasOpsAdminRole(claims: VerifiedActorClaims): boolean {
-  return (
-    claims.platformOperator === true ||
-    claims.roles.includes("tenant_admin") ||
-    claims.roles.includes("admin")
-  );
+  return extractRequestActorClaims(req);
 }
 
 function ensureActorBucket<T>(map: Map<string, T[]>, actorId: string): T[] {

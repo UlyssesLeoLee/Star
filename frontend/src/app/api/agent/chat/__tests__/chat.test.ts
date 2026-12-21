@@ -295,4 +295,64 @@ describe("POST /api/agent/chat — authenticated multi-provider live chat proxy"
     expect(headers["x-goog-api-key"]).toBe(geminiKey);
     expect(headers.Authorization).toBeUndefined();
   });
+
+  it("fails closed with 401 BEFORE validating provider/body and supports SSE stream mode", async () => {
+    // 1. Unauthenticated request omitting provider MUST still return 401 (not 400)
+    const unauthRes = await chatPost(
+      new NextRequest("http://localhost:3000/api/agent/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: [{ role: "user", content: "missing provider probe" }],
+        }),
+      }),
+    );
+    expect(unauthRes.status).toBe(401);
+
+    // 2. stream: true returns text/event-stream SSE chunks ending with [DONE]
+    const aliceJwt = jwtFor("user-sse-alice", DOUBAO_WORK_SPEC);
+    const cookie = encodeAccountSessionCookie(
+      {
+        accountId: "dbw_sse_alice",
+        accountName: "Alice",
+        workspaceName: "Star",
+        authMode: "token",
+        ownerUserId: "user-sse-alice",
+        apiKey: "ark-sse-secret-key",
+        baseUrl: DOUBAO_WORK_SPEC.defaultBaseUrl,
+        issuedAt: Date.now(),
+        expiresAt: Date.now() + 60_000,
+      },
+      DOUBAO_WORK_SPEC.envPrefix,
+    );
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "SSE hello!" } }],
+          usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const sseRes = await chatPost(
+      new NextRequest("http://localhost:3000/api/agent/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: `${DOUBAO_WORK_SPEC.sessionCookieName}=${cookie}; star_session=${aliceJwt}`,
+        },
+        body: JSON.stringify({
+          provider: "doubao-work",
+          stream: true,
+          messages: [{ role: "user", content: "hi" }],
+        }),
+      }),
+    );
+    expect(sseRes.status).toBe(200);
+    expect(sseRes.headers.get("content-type")).toContain("text/event-stream");
+    const sseText = await sseRes.text();
+    expect(sseText).toContain("SSE hello!");
+    expect(sseText).toContain("data: [DONE]");
+    expect(sseText).not.toContain("ark-sse-secret-key");
+  });
 });

@@ -89,24 +89,41 @@ export function RightChatRail() {
     }
   }, [todoHubOpen, fetchApprovals]);
 
-  const handleApproveTicket = useCallback(async (approvedTicket: ApprovalTicket) => {
-    setApprovalNotice(null);
-    try {
-      const res = await fetch("/api/agent/approvals", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "approve", ticketId: approvedTicket.ticketId }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
+  const postApprovalAction = useCallback(
+    async <T extends { message?: string }>(
+      payload: Record<string, unknown>,
+      fallbackErr: string,
+    ): Promise<T | null> => {
+      setApprovalNotice(null);
+      try {
+        const res = await fetch("/api/agent/approvals", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = (await res.json().catch(() => ({}))) as T;
+        if (!res.ok) {
+          setApprovalNotice(data.message ?? `${fallbackErr} (${res.status})`);
+          return null;
+        }
+        return data;
+      } catch {
+        setApprovalNotice(fallbackErr);
+        return null;
+      }
+    },
+    [],
+  );
+
+  const handleApproveTicket = useCallback(
+    async (approvedTicket: ApprovalTicket) => {
+      const data = await postApprovalAction<{
         ticket?: ApprovalTicket;
         oneTimeToken?: string;
         message?: string;
-      };
-      if (!res.ok || !data.ticket) {
-        setApprovalNotice(data.message ?? `审批失败 (${res.status})`);
-        return;
-      }
+      }>({ action: "approve", ticketId: approvedTicket.ticketId }, "批准请求失败");
+      if (!data?.ticket) return;
       const nextTicket: ApprovalTicket = {
         ...data.ticket,
         oneTimeToken: data.oneTimeToken ?? null,
@@ -115,55 +132,33 @@ export function RightChatRail() {
         prev.map((item) => (item.ticketId === nextTicket.ticketId ? nextTicket : item)),
       );
       setApprovalNotice("已批准并签发一次性令牌");
-    } catch {
-      setApprovalNotice("批准请求失败");
-    }
-  }, []);
+    },
+    [postApprovalAction],
+  );
 
-  const handleRejectTicket = useCallback(async (rejectedTicket: ApprovalTicket) => {
-    setApprovalNotice(null);
-    try {
-      const res = await fetch("/api/agent/approvals", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "reject", ticketId: rejectedTicket.ticketId }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        ticket?: ApprovalTicket;
-        message?: string;
-      };
-      if (!res.ok || !data.ticket) {
-        setApprovalNotice(data.message ?? `拒绝失败 (${res.status})`);
-        return;
-      }
+  const handleRejectTicket = useCallback(
+    async (rejectedTicket: ApprovalTicket) => {
+      const data = await postApprovalAction<{ ticket?: ApprovalTicket; message?: string }>(
+        { action: "reject", ticketId: rejectedTicket.ticketId },
+        "拒绝请求失败",
+      );
+      if (!data?.ticket) return;
       const updatedTicket = data.ticket;
       setApprovalTickets((prev) =>
         prev.map((item) => (item.ticketId === updatedTicket.ticketId ? updatedTicket : item)),
       );
       setApprovalNotice("已拒绝审批请求");
-    } catch {
-      setApprovalNotice("拒绝请求失败");
-    }
-  }, []);
+    },
+    [postApprovalAction],
+  );
 
-  const handleRollbackCheckpoint = useCallback(async (checkpoint: ShadowCheckpoint) => {
-    setApprovalNotice(null);
-    try {
-      const res = await fetch("/api/agent/approvals", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "rollback", checkpointId: checkpoint.checkpointId }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        checkpoint?: ShadowCheckpoint;
-        message?: string;
-      };
-      if (!res.ok || !data.checkpoint) {
-        setApprovalNotice(data.message ?? `回滚失败 (${res.status})`);
-        return;
-      }
+  const handleRollbackCheckpoint = useCallback(
+    async (checkpoint: ShadowCheckpoint) => {
+      const data = await postApprovalAction<{ checkpoint?: ShadowCheckpoint; message?: string }>(
+        { action: "rollback", checkpointId: checkpoint.checkpointId },
+        "回滚快照请求失败",
+      );
+      if (!data?.checkpoint) return;
       const updatedCheckpoint = data.checkpoint;
       setShadowCheckpoints((prev) =>
         prev.map((item) =>
@@ -171,10 +166,9 @@ export function RightChatRail() {
         ),
       );
       setApprovalNotice(`已回滚 Shadow 快照 ${updatedCheckpoint.gitRef}`);
-    } catch {
-      setApprovalNotice("回滚快照请求失败");
-    }
-  }, []);
+    },
+    [postApprovalAction],
+  );
 
   const pendingApprovalCount = approvalTickets.filter((tkt) => tkt.status === "pending").length;
 

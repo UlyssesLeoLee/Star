@@ -3,55 +3,42 @@ import {
   DOUBAO_WORK_SPEC,
   GOOGLE_AI_SPEC,
   WORKBUDDY_SPEC,
+  extractRequestActorId,
   readAccountSessionFromRequest,
   type AccountProviderSpec,
 } from "@/app/api/providers/_shared/accountSession";
-import { validateOutboundHttpsUrl } from "@/app/api/providers/_shared/urlGuard";
 import {
-  compileExclusivePrompt,
-  type AgentExclusivePrompt,
-} from "@/lib/agent/settings";
+  escapeXmlText,
+  unauthorizedResponse,
+} from "@/app/api/providers/_shared/apiHelpers";
+import { validateOutboundHttpsUrl } from "@/app/api/providers/_shared/urlGuard";
+import { compileExclusivePrompt } from "@/lib/agent/settings";
 import {
   renderDeferredToolsBlock,
   selectToolsForStage,
   type WorkflowStage,
 } from "@/lib/agent/toolGating";
+import type {
+  LiveChatHarnessMeta,
+  LiveChatMessage,
+  LiveChatProvider,
+  LiveChatRequest,
+  LiveChatUsage,
+} from "@/lib/agent/liveChatClient";
 
-export type LiveChatProvider = "doubao-work" | "workbuddy" | "google-ai";
-
-export interface LiveChatMessage {
-  role: "user" | "assistant" | "system";
-  content: string;
-}
-
-export interface LiveChatRequestBody {
-  provider: LiveChatProvider;
-  model?: string;
-  messages: LiveChatMessage[];
-  stage?: WorkflowStage;
-  exclusivePrompt?: AgentExclusivePrompt;
-  activeTodos?: string[];
-  maxOutputTokens?: number;
-}
-
-export interface LiveChatUsage {
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-}
-
-export interface LiveChatHarnessMeta {
-  stage: WorkflowStage;
-  activeToolCount: number;
-  savedSchemaTokens: number;
-  promptCachePrefixApplied: true;
-}
-
-const PROVIDER_SPECS: Record<LiveChatProvider, AccountProviderSpec> = {
+const PROVIDER_SPECS: Partial<Record<LiveChatProvider, AccountProviderSpec>> = {
   "doubao-work": DOUBAO_WORK_SPEC,
   workbuddy: WORKBUDDY_SPEC,
   "google-ai": GOOGLE_AI_SPEC,
 };
+
+const VALID_PROVIDERS = new Set<LiveChatProvider>([
+  "doubao-work",
+  "workbuddy",
+  "google-ai",
+  "codex",
+  "claude",
+]);
 
 const VALID_STAGES = new Set<WorkflowStage>([
   "planning",
@@ -65,7 +52,52 @@ const DEFAULT_MAX_OUTPUT_TOKENS = 4096;
 const HARD_MAX_OUTPUT_TOKENS = 8192;
 
 function isLiveChatProvider(value: unknown): value is LiveChatProvider {
-  return value === "doubao-work" || value === "workbuddy" || value === "google-ai";
+  return typeof value === "string" && VALID_PROVIDERS.has(value as LiveChatProvider);
+}
+
+function hasAnyValidSession(req: NextRequest): boolean {
+  if (extractRequestActorId(req)) return true;
+  return Boolean(
+    readAccountSessionFromRequest(req, DOUBAO_WORK_SPEC) ||
+      readAccountSessionFromRequest(req, WORKBUDDY_SPEC) ||
+      readAccountSessionFromRequest(req, GOOGLE_AI_SPEC),
+  );
+}
+
+function buildFinalResponse(
+  stream: boolean,
+  payload: {
+    reply: string;
+    provider: LiveChatProvider;
+    model: string;
+    usage: LiveChatUsage;
+    harness: LiveChatHarnessMeta;
+  },
+): NextResponse {
+  if (!stream) {
+    return NextResponse.json(payload);
+  }
+  const encoder = new TextEncoder();
+  const sse = new ReadableStream({
+    start(controller) {
+      controller.enqueue(
+        encoder.encode(`data: ${JSON.stringify({ type: "delta", text: payload.reply })}\n\n`),
+      );
+      controller.enqueue(
+        encoder.encode(`data: ${JSON.stringify({ type: "done", ...payload })}\n\n`),
+      );
+      controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      controller.close();
+    },
+  });
+  return new NextResponse(sse, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+    },
+  });
 }
 
 function isValidMessage(value: unknown): value is LiveChatMessage {
@@ -77,10 +109,6 @@ function isValidMessage(value: unknown): value is LiveChatMessage {
     (role === "user" || role === "assistant" || role === "system") &&
     typeof content === "string"
   );
-}
-
-function escapeXmlText(raw: string): string {
-  return raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 function renderActiveTodosBlock(todos: readonly string[]): string {
@@ -137,9 +165,14 @@ interface GeminiGenerateContentResponse {
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  let body: Partial<LiveChatRequestBody>;
+  // Fail-closed: authenticate caller BEFORE parsing or validating body.
+  if (!hasAnyValidSession(req)) {
+    return unauthorizedResponse("请先登录后再调用实时对话代理");
+  }
+
+  let body: Partial<LiveChatRequest>;
   try {
-    body = (await req.json()) as Partial<LiveChatRequestBody>;
+    body = (await req.json()) as Partial<LiveChatRequest>;
   } catch {
     return NextResponse.json(
       { error: "INVALID_JSON", message: "请求体必须是合法的 JSON" },
@@ -151,7 +184,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json(
       {
         error: "INVALID_PROVIDER",
-        message: "provider 必须是 doubao-work、workbuddy 或 google-ai",
+        message: "provider 必须是 doubao-work、workbuddy、google-ai、codex 或 claude",
       },
       { status: 400 },
     );
@@ -175,30 +208,54 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     body.stage && VALID_STAGES.has(body.stage) ? body.stage : "implementation";
 
   const spec = PROVIDER_SPECS[body.provider];
-  const record = readAccountSessionFromRequest(req, spec);
-  if (!record) {
-    return NextResponse.json(
-      {
-        error: "UNAUTHORIZED",
-        message: `未检测到有效的 ${spec.displayName} 登录态或账号归属校验失败，请重新登录`,
-      },
-      { status: 401 },
-    );
+  let displayName = body.provider === "codex" ? "OpenAI Codex" : "Anthropic Claude";
+  let secret = "";
+  let rawBaseUrl = "";
+  let defaultModel = "";
+
+  if (spec) {
+    displayName = spec.displayName;
+    const record = readAccountSessionFromRequest(req, spec);
+    if (!record) {
+      return unauthorizedResponse(
+        `未检测到有效的 ${spec.displayName} 登录态或账号归属校验失败，请重新登录`,
+      );
+    }
+    secret = record.apiKey?.trim() || record.accessToken?.trim() || "";
+    if (!secret) {
+      return NextResponse.json(
+        {
+          error: "MISSING_API_KEY",
+          message: `当前 ${spec.displayName} 会话未配置个人 API Key 或 Access Token`,
+        },
+        { status: 400 },
+      );
+    }
+    rawBaseUrl = record.baseUrl || spec.defaultBaseUrl;
+    defaultModel = spec.defaultModels[0]?.id ?? "";
+  } else if (body.provider === "codex") {
+    secret = process.env.OPENAI_API_KEY?.trim() || "";
+    if (!secret) {
+      return NextResponse.json(
+        { error: "MISSING_API_KEY", message: "Codex 尚未配置服务端 OPENAI_API_KEY" },
+        { status: 400 },
+      );
+    }
+    rawBaseUrl = process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
+    defaultModel = "codex-1";
+  } else {
+    secret = process.env.ANTHROPIC_API_KEY?.trim() || "";
+    if (!secret) {
+      return NextResponse.json(
+        { error: "MISSING_API_KEY", message: "Claude 尚未配置服务端 ANTHROPIC_API_KEY" },
+        { status: 400 },
+      );
+    }
+    rawBaseUrl = process.env.ANTHROPIC_BASE_URL?.trim() || "https://api.anthropic.com/v1";
+    defaultModel = "claude-sonnet-4-5";
   }
 
-  // Strictly extract per-user server-side encrypted credential; never accept or echo raw keys.
-  const secret = record.apiKey?.trim() || record.accessToken?.trim();
-  if (!secret) {
-    return NextResponse.json(
-      {
-        error: "MISSING_API_KEY",
-        message: `当前 ${spec.displayName} 会话未配置个人 API Key 或 Access Token`,
-      },
-      { status: 400 },
-    );
-  }
-
-  const urlCheck = validateOutboundHttpsUrl(record.baseUrl || spec.defaultBaseUrl);
+  const urlCheck = validateOutboundHttpsUrl(rawBaseUrl);
   if (!urlCheck.ok) {
     return NextResponse.json(
       { error: urlCheck.error, message: urlCheck.message },
@@ -207,7 +264,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
   const normalizedBaseUrl = urlCheck.url.toString().replace(/\/+$/, "");
 
-  const model = body.model?.trim() || spec.defaultModels[0]?.id;
+  const model = body.model?.trim() || defaultModel;
   if (!model) {
     return NextResponse.json(
       { error: "MISSING_MODEL", message: "未指定可用模型" },
@@ -282,7 +339,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         return NextResponse.json(
           {
             error: "UPSTREAM_ERROR",
-            message: `${spec.displayName} 上游请求失败 (${upstreamRes.status})`,
+            message: `${displayName} 上游请求失败 (${upstreamRes.status})`,
           },
           { status: 502 },
         );
@@ -298,7 +355,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const totalTokens =
         data.usageMetadata?.totalTokenCount ?? promptTokens + completionTokens;
 
-      return NextResponse.json({
+      return buildFinalResponse(body.stream === true, {
         reply,
         provider: body.provider,
         model,
@@ -311,7 +368,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       });
     }
 
-    // OpenAI-compatible upstream for doubao-work and workbuddy
+    // OpenAI-compatible upstream for doubao-work, workbuddy, codex, and claude gateway
     const endpoint = `${normalizedBaseUrl}/chat/completions`;
     const upstreamMessages: LiveChatMessage[] = [
       ...(combinedSystemPrompt
@@ -338,7 +395,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       return NextResponse.json(
         {
           error: "UPSTREAM_ERROR",
-          message: `${spec.displayName} 上游请求失败 (${upstreamRes.status})`,
+          message: `${displayName} 上游请求失败 (${upstreamRes.status})`,
         },
         { status: 502 },
       );
@@ -350,7 +407,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const completionTokens = data.usage?.completion_tokens ?? 0;
     const totalTokens = data.usage?.total_tokens ?? promptTokens + completionTokens;
 
-    return NextResponse.json({
+    return buildFinalResponse(body.stream === true, {
       reply,
       provider: body.provider,
       model,

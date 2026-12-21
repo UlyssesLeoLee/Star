@@ -604,11 +604,13 @@ pub fn compact_internal_context(
     }
 }
 
-/// 项目管理型 Agent 循环边界实现：集成自动上下文压缩 + 阶段工具裁剪 + 震荡熔断 + PI-5 PolicyHooks。
+/// 项目管理型 Agent 循环边界实现：集成双层智能上下文压缩（含 TranscriptArchive）+ 阶段工具裁剪 + 震荡熔断 + PI-5 PolicyHooks。
 #[derive(Debug, Clone)]
 pub struct ProjectManagementLoopBoundary {
     /// 上下文压缩策略
     pub compaction: ContextCompactionPolicy,
+    /// 双层压缩归档库（折叠历史自动落入租户隔离归档，可按需回查）
+    pub archive: Arc<crate::transcript_archive::TranscriptArchive>,
     /// 可选阶段动态工具门控（设置后在 `convert_to_llm` 自动过滤非当前阶段工具）
     pub tool_gate: Option<crate::tool_gating::StageToolGate>,
     /// 当前工作流阶段
@@ -622,6 +624,7 @@ impl ProjectManagementLoopBoundary {
     pub fn new(compaction: ContextCompactionPolicy) -> Self {
         Self {
             compaction,
+            archive: Arc::new(crate::transcript_archive::TranscriptArchive::new()),
             tool_gate: Some(crate::tool_gating::StageToolGate::with_default_pm_catalog()),
             active_stage: crate::tool_gating::WorkflowStage::Implementation,
             circuit_breaker: Arc::new(std::sync::Mutex::new(
@@ -653,10 +656,29 @@ impl ProjectManagementLoopBoundary {
 impl AgentLoopBoundary for ProjectManagementLoopBoundary {
     async fn transform_context(
         &self,
-        _ctx: &LoopBoundaryContext,
+        ctx: &LoopBoundaryContext,
         context: InternalContext,
     ) -> TransformOutcome {
-        compact_internal_context(context, &self.compaction)
+        let summarizer = crate::transcript_archive::RuleBasedFastSummarizer;
+        let (compacted, report) = crate::transcript_archive::compact_context_two_tier(
+            ctx.tenant_id,
+            ctx.session_id,
+            context,
+            &self.compaction,
+            &self.archive,
+            &summarizer,
+        );
+        TransformOutcome {
+            context: compacted,
+            audit: format!(
+                "two_tier_compacted {}->{} msgs (archived={}, saved={} tokens, ratio={}%)",
+                report.before_messages,
+                report.after_messages,
+                report.archived_count,
+                report.saved_tokens,
+                report.compression_ratio_pct,
+            ),
+        }
     }
 
     async fn convert_to_llm(

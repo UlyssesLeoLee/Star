@@ -7,6 +7,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { extractRequestActorId } from "@/app/api/providers/_shared/accountSession";
+import { unauthorizedResponse } from "@/app/api/providers/_shared/apiHelpers";
 import {
   approveTicket,
   consumeApprovalToken,
@@ -37,16 +38,6 @@ function redactTicket(ticket: ApprovalTicket): ApprovalTicket {
     ...ticket,
     oneTimeToken: null,
   };
-}
-
-function unauthorizedResponse(): NextResponse {
-  return NextResponse.json(
-    {
-      error: "UNAUTHORIZED",
-      message: "Valid authenticated session (star_session cookie or Bearer JWT) is required.",
-    },
-    { status: 401 },
-  );
 }
 
 export async function GET(req: NextRequest): Promise<NextResponse> {

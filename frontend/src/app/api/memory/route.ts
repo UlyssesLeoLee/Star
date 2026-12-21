@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // frontend/src/app/api/memory/route.ts
 //
-// Authenticated Canonical Memory Owner API (N9.2).
-// Enforces strict verified-JWT actor isolation, provenance tracking,
-// bounded 16KB content size, and scope validation.
+// Authenticated Memory Edge API (Next.js in-memory facade;
+// Rust canonical PgMemoryRepository wiring remains tracked under N9.2).
 
 import { NextRequest, NextResponse } from "next/server";
 import { extractRequestActorId } from "@/app/api/providers/_shared/accountSession";
+import { unauthorizedResponse } from "@/app/api/providers/_shared/apiHelpers";
 import {
   MAX_MEMORY_CONTENT_BYTES,
   generateMemoryId,
@@ -18,16 +18,6 @@ import {
   type MemoryRecord,
   type MemoryScope,
 } from "./_store";
-
-function unauthorizedResponse(): NextResponse {
-  return NextResponse.json(
-    {
-      error: "UNAUTHORIZED",
-      message: "Valid authenticated session (star_session cookie or Bearer JWT) is required.",
-    },
-    { status: 401 },
-  );
-}
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const actorId = extractRequestActorId(req);

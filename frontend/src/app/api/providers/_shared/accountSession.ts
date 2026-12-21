@@ -336,7 +336,13 @@ function maskApiKey(raw?: string): string | null {
   return `${trimmed.slice(0, 3)}***${trimmed.slice(-3)}`;
 }
 
-export function verifyJwtAndExtractActorId(rawJwt: string): string | null {
+export interface VerifiedActorClaims {
+  actorId: string;
+  roles: string[];
+  platformOperator: boolean;
+}
+
+export function verifyJwtAndExtractClaims(rawJwt: string): VerifiedActorClaims | null {
   const parts = rawJwt.split(".");
   if (parts.length !== 3) return null;
   const [headerB64, payloadB64, sigB64] = parts;
@@ -379,31 +385,46 @@ export function verifyJwtAndExtractActorId(rawJwt: string): string | null {
       user_id?: string;
       sub?: string;
       exp?: number;
+      roles?: unknown;
+      platform_operator?: unknown;
     };
     if (typeof payload.exp === "number" && payload.exp * 1000 <= Date.now()) {
       return null;
     }
-    const id = (payload.user_id || payload.sub || "").trim();
-    return id.length > 0 ? id : null;
+    const actorId = (payload.user_id || payload.sub || "").trim();
+    if (!actorId) return null;
+    const roles = Array.isArray(payload.roles)
+      ? payload.roles.filter((r): r is string => typeof r === "string")
+      : [];
+    const platformOperator = payload.platform_operator === true;
+    return { actorId, roles, platformOperator };
   } catch {
     return null;
   }
 }
 
-export function extractRequestActorId(req: NextRequest): string | null {
+export function verifyJwtAndExtractActorId(rawJwt: string): string | null {
+  return verifyJwtAndExtractClaims(rawJwt)?.actorId ?? null;
+}
+
+export function extractRequestActorClaims(req: NextRequest): VerifiedActorClaims | null {
   // Prefer HttpOnly star_session cookie over JS-accessible Authorization header
   const cookieToken = req.cookies.get("star_session")?.value?.trim();
   if (cookieToken) {
-    return verifyJwtAndExtractActorId(cookieToken);
+    return verifyJwtAndExtractClaims(cookieToken);
   }
   const bearer = req.headers
     .get("authorization")
     ?.replace(/^Bearer\s+/i, "")
     .trim();
   if (bearer) {
-    return verifyJwtAndExtractActorId(bearer);
+    return verifyJwtAndExtractClaims(bearer);
   }
   return null;
+}
+
+export function extractRequestActorId(req: NextRequest): string | null {
+  return extractRequestActorClaims(req)?.actorId ?? null;
 }
 
 export function encodeAccountSessionCookie(

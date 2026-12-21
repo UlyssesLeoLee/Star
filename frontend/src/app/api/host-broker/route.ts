@@ -7,6 +7,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { extractRequestActorId } from "@/app/api/providers/_shared/accountSession";
+import { unauthorizedResponse } from "@/app/api/providers/_shared/apiHelpers";
 import {
   DEFAULT_GRANT_TTL_MS,
   MAX_GRANT_TTL_MS,
@@ -25,17 +26,6 @@ import {
   type RedactedRuntimeOperationGrantV1,
   type RuntimeOperationGrantV1,
 } from "./_store";
-
-function unauthorizedResponse(): NextResponse {
-  return NextResponse.json(
-    {
-      error: "UNAUTHORIZED",
-      message:
-        "Valid authenticated session (star_session cookie or Bearer JWT) is required.",
-    },
-    { status: 401 },
-  );
-}
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const actorId = extractRequestActorId(req);

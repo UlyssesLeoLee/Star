@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // frontend/src/app/api/context/route.ts
 //
-// Authenticated Bounded Context Owner API (N9.2).
-// Enforces strict verified-JWT authentication (zero unauthenticated bypass),
-// ContextBoundsV1 limits (maxInputBytes <= 65_536, maxInputTokens <= 16_384, maxSources <= 16),
-// actor-scoped memory resolution, and XML tag-breakout escaping.
+// Authenticated Bounded Context Assembly Edge API (Next.js in-memory facade;
+// Rust canonical `/api/v1/context` remains fail-closed 503 until Pg Owner is wired).
 
 import { NextRequest, NextResponse } from "next/server";
 import { extractRequestActorId } from "@/app/api/providers/_shared/accountSession";
+import {
+  escapeXmlText,
+  unauthorizedResponse,
+} from "@/app/api/providers/_shared/apiHelpers";
 import {
   CONTEXT_BOUNDS_V1_LIMITS,
   getActorMemoriesByIds,
@@ -31,27 +33,8 @@ interface ContextPostBody {
   bounds?: Partial<ContextBoundsV1>;
 }
 
-function unauthorizedResponse(): NextResponse {
-  return NextResponse.json(
-    {
-      error: "UNAUTHORIZED",
-      message: "Valid authenticated session (star_session cookie or Bearer JWT) is required.",
-    },
-    { status: 401 },
-  );
-}
-
-function escapeXmlText(raw: string): string {
-  return raw
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
 function escapeXmlAttr(raw: string): string {
-  return escapeXmlText(raw)
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
+  return escapeXmlText(raw).replace(/'/g, "&apos;");
 }
 
 function resolveEffectiveBounds(raw?: Partial<ContextBoundsV1>): ContextBoundsV1 {

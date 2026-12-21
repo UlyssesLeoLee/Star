@@ -1,7 +1,12 @@
 import type { AgentExclusivePrompt } from "./settings";
 import type { WorkflowStage } from "./toolGating";
 
-export type LiveChatProvider = "doubao-work" | "workbuddy" | "google-ai";
+export type LiveChatProvider =
+  | "doubao-work"
+  | "workbuddy"
+  | "google-ai"
+  | "codex"
+  | "claude";
 
 export interface LiveChatMessage {
   role: "user" | "assistant" | "system";
@@ -16,12 +21,14 @@ export interface LiveChatRequest {
   exclusivePrompt?: AgentExclusivePrompt;
   activeTodos?: string[];
   maxOutputTokens?: number;
+  /** When true, server returns `text/event-stream` SSE chunks. */
+  stream?: boolean;
 }
 
 export interface LiveChatUsage {
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  totalTokens: number | null;
 }
 
 export interface LiveChatHarnessMeta {
@@ -43,7 +50,7 @@ export class LiveChatClientError extends Error {
   readonly status: number;
   readonly code: string;
 
-  constructor(message: string, status: number, code: string) {
+  constructor(status: number, code: string, message: string) {
     super(message);
     this.name = "LiveChatClientError";
     this.status = status;
@@ -51,6 +58,7 @@ export class LiveChatClientError extends Error {
   }
 }
 
+/** Sends a live chat turn through the authenticated `/api/agent/chat` proxy. */
 export async function sendLiveAgentChat(
   payload: LiveChatRequest,
   options?: { signal?: AbortSignal },
@@ -58,24 +66,26 @@ export async function sendLiveAgentChat(
   const res = await fetch("/api/agent/chat", {
     method: "POST",
     credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
     signal: options?.signal,
   });
 
-  const data = (await res.json().catch(() => ({}))) as Partial<LiveChatResponse> & {
-    error?: string;
-    message?: string;
-  };
+  const data = (await res.json().catch(() => null)) as
+    | LiveChatResponse
+    | { error?: string; message?: string }
+    | null;
 
   if (!res.ok) {
-    throw new LiveChatClientError(
-      data.message || data.error || `Live chat request failed (${res.status})`,
-      res.status,
-      data.error || "LIVE_CHAT_ERROR",
-    );
+    const errCode =
+      data && "error" in data && typeof data.error === "string"
+        ? data.error
+        : "LIVE_CHAT_ERROR";
+    const errMsg =
+      data && "message" in data && typeof data.message === "string"
+        ? data.message
+        : `Chat request failed (${res.status})`;
+    throw new LiveChatClientError(res.status, errCode, errMsg);
   }
 
   return data as LiveChatResponse;

@@ -32,8 +32,82 @@ pub const ALLOWED_HOST_OPERATIONS: &[&str] = &[
 ///
 /// Any operation outside the allowlist (such as arbitrary shell execution) is
 /// rejected fail-closed.
+/// Strongly-typed allowlisted host broker operations (eliminates primitive obsession).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HostOperation {
+    /// Probe host runtime capabilities (e.g. Windows Sandbox / Multipass / Docker availability).
+    ProbeCapabilities,
+    /// Start a managed isolated sandbox instance.
+    StartSandbox,
+    /// Stop a managed isolated sandbox instance.
+    StopSandbox,
+    /// Synchronize authorized prototype artifacts.
+    SyncPrototype,
+    /// Synchronize Nema multi-agent presence state.
+    SyncNemaPresence,
+}
+
+impl HostOperation {
+    /// Parses a wire operation string into a strongly-typed [`HostOperation`].
+    pub fn parse(raw: &str) -> Result<Self, HostBrokerError> {
+        match raw.trim() {
+            "probe_capabilities" => Ok(Self::ProbeCapabilities),
+            "start_sandbox" => Ok(Self::StartSandbox),
+            "stop_sandbox" => Ok(Self::StopSandbox),
+            "sync_prototype" => Ok(Self::SyncPrototype),
+            "sync_nema_presence" => Ok(Self::SyncNemaPresence),
+            other => Err(HostBrokerError::OperationNotAllowed(other.to_string())),
+        }
+    }
+
+    /// Returns the canonical snake_case wire name.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::ProbeCapabilities => "probe_capabilities",
+            Self::StartSandbox => "start_sandbox",
+            Self::StopSandbox => "stop_sandbox",
+            Self::SyncPrototype => "sync_prototype",
+            Self::SyncNemaPresence => "sync_nema_presence",
+        }
+    }
+}
+
+/// Structured error type for [`HostBrokerRegistry`] operations.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum HostBrokerError {
+    /// Requested operation is not on the host broker allowlist.
+    #[error("operation '{0}' is not allowed by host broker allowlist")]
+    OperationNotAllowed(String),
+    /// Target paired host was not found.
+    #[error("paired host not found: {0}")]
+    HostNotFound(Uuid),
+    /// Target grant was not found.
+    #[error("operation grant not found: {0}")]
+    GrantNotFound(Uuid),
+    /// Caller tenant does not own the host or grant.
+    #[error("tenant mismatch")]
+    TenantMismatch,
+    /// Host pairing has been revoked.
+    #[error("paired host has been revoked")]
+    HostRevoked,
+    /// Grant generation does not match current host generation.
+    #[error("grant generation mismatch (host revoked or re-paired)")]
+    GenerationMismatch,
+    /// Grant has already been consumed (replay rejected).
+    #[error("operation grant already consumed (replay rejected)")]
+    GrantReplay,
+    /// Grant has expired.
+    #[error("operation grant expired")]
+    GrantExpired,
+    /// Nonce did not match.
+    #[error("operation grant nonce mismatch")]
+    NonceMismatch,
+}
+
+/// Returns `true` if `operation` is in [`ALLOWED_HOST_OPERATIONS`].
 pub fn is_allowed_host_operation(operation: &str) -> bool {
-    ALLOWED_HOST_OPERATIONS.contains(&operation)
+    HostOperation::parse(operation).is_ok()
 }
 
 /// Supported execution runtime kind for a paired Star host.
