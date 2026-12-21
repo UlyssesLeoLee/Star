@@ -472,4 +472,61 @@ mod tests {
         assert_eq!(rb.current_version, "0.1.0");
         assert!(matches!(rb.state, HotUpdateState::RolledBack { .. }));
     }
+
+    #[test]
+    fn prop_500_random_transitions_preserve_task_non_interruption_and_bounds() {
+        // Deterministic SplitMix64 PRNG for 100% reproducible property-based testing
+        let mut seed: u64 = 0x57A2_D067_2026_1221;
+        let mut next_u64 = || {
+            seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = seed;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        };
+
+        let mut coord = HotUpdateCoordinator::new("0.1.0");
+        let mut active_tasks: usize = 0;
+
+        for step in 0..500usize {
+            let op = next_u64() % 5;
+            match op {
+                0 => {
+                    let ver = format!("0.{}.0", (step % 9) + 1);
+                    let _ = coord.stage_update(
+                        &ver,
+                        SAMPLE_SHA,
+                        ".star-update-staging/star.exe",
+                        active_tasks,
+                    );
+                }
+                1 => {
+                    active_tasks = (next_u64() % 5) as usize;
+                    let snap = coord.on_active_tasks_changed(active_tasks);
+                    // INV-HU-01 & INV-HU-02: never ReadyToApply when active_tasks > 0
+                    if active_tasks > 0 {
+                        assert!(!matches!(snap.state, HotUpdateState::ReadyToApply { .. }));
+                    }
+                }
+                2 => {
+                    let res = coord.begin_apply(active_tasks, false, None);
+                    // INV-HU-01: non-forced apply MUST fail closed if active_tasks > 0
+                    if active_tasks > 0 {
+                        assert!(res.is_err());
+                    }
+                }
+                3 => {
+                    let _ = coord.complete_apply();
+                }
+                _ => {
+                    let _ = coord.rollback("synthetic fault injection");
+                }
+            }
+
+            let snap = coord.snapshot();
+            // Bounded audit history invariant
+            assert!(snap.history.len() <= MAX_HISTORY_LEN);
+            assert_eq!(snap.active_tasks, active_tasks);
+        }
+    }
 }
