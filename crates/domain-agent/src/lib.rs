@@ -2572,3 +2572,5 @@ pub mod tool_gating;
 pub mod approval_checkpoint;
 /// Swarm file-ownership lease lock, independent verifier verdict, and oscillation circuit breaker.
 pub mod swarm_governance;
+/// Two-tier smart context compaction and tenant-isolated transcript archive.
+pub mod transcript_archive;
