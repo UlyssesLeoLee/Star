@@ -541,6 +541,14 @@ interface LoginBody {
   baseUrl?: string;
 }
 
+function resolveOAuthRedirectUri(req: NextRequest, spec: AccountProviderSpec): string {
+  const explicit = process.env[`${spec.envPrefix}_REDIRECT_URI`]?.trim();
+  if (explicit) return explicit;
+  const publicOrigin = process.env.STAR_PUBLIC_ORIGIN?.trim().replace(/\/+$/, "");
+  const origin = publicOrigin || req.nextUrl.origin;
+  return `${origin}${spec.callbackPath}`;
+}
+
 export async function handleAccountLoginPost(
   req: NextRequest,
   spec: AccountProviderSpec,
@@ -605,8 +613,7 @@ export async function handleAccountLoginPost(
   }
 
   const state = crypto.randomBytes(16).toString("hex");
-  const origin = req.nextUrl.origin;
-  const redirectUri = `${origin}${spec.callbackPath}`;
+  const redirectUri = resolveOAuthRedirectUri(req, spec);
   const clientId = process.env[`${spec.envPrefix}_CLIENT_ID`]?.trim();
   const authEndpoint = process.env[`${spec.envPrefix}_AUTH_URL`]?.trim();
 
@@ -718,7 +725,7 @@ export async function handleAccountCallbackGet(
           code,
           client_id: clientId,
           client_secret: clientSecret,
-          redirect_uri: `${origin}${spec.callbackPath}`,
+          redirect_uri: resolveOAuthRedirectUri(req, spec),
         }),
       });
       if (!tokenRes.ok) {
