@@ -212,7 +212,7 @@ export default function LoginPage() {
       </div>
 
       <div className="relative z-10 w-full max-w-md rounded-2xl border border-line bg-bg-card shadow-2xl overflow-hidden">
-        <section className="p-7 sm:p-8 flex flex-col justify-center space-y-5">
+        <section className="p-5 sm:p-8 flex flex-col justify-center space-y-5">
           <h1 className="text-xl font-bold text-ink">登录账户</h1>
 
           {expiredNotice && (

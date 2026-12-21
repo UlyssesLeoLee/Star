@@ -68,7 +68,7 @@ function parseModelIds(raw: string): Array<{ id: string; name?: string }> {
 }
 
 const GOOGLE_MATCHED_BTN_CLASS =
-  "relative flex h-10 w-full max-w-[320px] items-center justify-center rounded-[4px] border border-[#dadce0] bg-white px-3 text-[13px] font-medium tracking-[0.01em] text-[#3c4043] transition-colors hover:border-[#d2e3fc] hover:bg-[#f8faff] active:bg-[#e8f0fe] disabled:cursor-not-allowed disabled:opacity-60";
+  "relative flex h-10 w-full max-w-[320px] items-center justify-center rounded-[4px] border border-[#dadce0] bg-white px-3 text-[12.5px] sm:text-[13px] font-medium tracking-[0.01em] text-[#3c4043] transition-colors hover:border-[#d2e3fc] hover:bg-[#f8faff] active:bg-[#e8f0fe] disabled:cursor-not-allowed disabled:opacity-60";
 
 export function ChinaProviderLoginSection() {
   const [tokenProvider, setTokenProvider] = useState<ChinaProviderId | null>(null);
@@ -313,7 +313,7 @@ export function ChinaProviderLoginSection() {
         <span className="absolute left-3 flex items-center">
           <DoubaoBrandIcon />
         </span>
-        <span className={doubaoSession.connected ? "truncate pl-7 pr-6" : "truncate pl-7 pr-2"}>
+        <span className={doubaoSession.connected ? "truncate pl-6 pr-6" : "truncate pl-6 pr-1"}>
           {doubaoSession.connected
             ? `豆包（中国版）已连接 · ${doubaoModels.length} 模型`
             : "使用 豆包（中国版）账号继续"}
@@ -337,7 +337,7 @@ export function ChinaProviderLoginSection() {
         <span className="absolute left-3 flex items-center">
           <WorkbuddyBrandIcon />
         </span>
-        <span className={workbuddySession.connected ? "truncate pl-7 pr-6" : "truncate pl-7 pr-2"}>
+        <span className={workbuddySession.connected ? "truncate pl-6 pr-6" : "truncate pl-6 pr-1"}>
           {workbuddySession.connected
             ? `WorkBuddy（中国版）已连接 · ${workbuddyModels.length} 模型`
             : "使用 WorkBuddy（中国版）账号继续"}
