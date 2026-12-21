@@ -26,6 +26,77 @@ import {
   refreshTicketExpiry,
   ticketsById,
 } from "./_store";
+import {
+  detectEdgeStoreMode,
+  loadCollection,
+  saveCollection,
+} from "@/lib/server/edgeStateStore";
+
+const APPROVAL_TICKETS_NAMESPACE = "approvals_tickets";
+const APPROVAL_CHECKPOINTS_NAMESPACE = "approvals_checkpoints";
+
+let approvalsHydrated = false;
+let approvalsHydrationPromise: Promise<void> | null = null;
+
+async function ensureApprovalsHydrated(): Promise<void> {
+  if (approvalsHydrated || detectEdgeStoreMode() === "memory") {
+    approvalsHydrated = true;
+    return;
+  }
+  if (approvalsHydrationPromise) {
+    return approvalsHydrationPromise;
+  }
+  approvalsHydrationPromise = (async () => {
+    try {
+      if (ticketsById.size === 0) {
+        const savedTickets = await loadCollection<ApprovalTicket>(
+          APPROVAL_TICKETS_NAMESPACE,
+        );
+        for (const ticket of savedTickets) {
+          if (
+            ticket &&
+            typeof ticket.ticketId === "string" &&
+            !ticketsById.has(ticket.ticketId)
+          ) {
+            ticketsById.set(ticket.ticketId, ticket);
+          }
+        }
+      }
+      if (checkpointsById.size === 0) {
+        const savedCheckpoints = await loadCollection<ShadowCheckpoint>(
+          APPROVAL_CHECKPOINTS_NAMESPACE,
+        );
+        for (const checkpoint of savedCheckpoints) {
+          if (
+            checkpoint &&
+            typeof checkpoint.checkpointId === "string" &&
+            !checkpointsById.has(checkpoint.checkpointId)
+          ) {
+            checkpointsById.set(checkpoint.checkpointId, checkpoint);
+          }
+        }
+      }
+    } finally {
+      approvalsHydrated = true;
+      approvalsHydrationPromise = null;
+    }
+  })();
+  return approvalsHydrationPromise;
+}
+
+function persistTicketsNonBlocking(): void {
+  void saveCollection(
+    APPROVAL_TICKETS_NAMESPACE,
+    Array.from(ticketsById.values()),
+  ).catch(() => {});
+}
+
+function persistCheckpointsNonBlocking(): void {
+  void saveCollection(
+    APPROVAL_CHECKPOINTS_NAMESPACE,
+    Array.from(checkpointsById.values()),
+  ).catch(() => {});
+}
 
 function hasPathTraversal(rawPath: string): boolean {
   if (rawPath.includes("\0")) return true;
@@ -46,12 +117,21 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return unauthorizedResponse();
   }
 
+  await ensureApprovalsHydrated();
+
   const nowMs = Date.now();
   const tickets: ApprovalTicket[] = [];
+  let ticketsMutated = false;
   for (const rawTicket of ticketsById.values()) {
     if (rawTicket.tenantId !== actorId) continue;
     const current = refreshTicketExpiry(rawTicket, nowMs);
+    if (current !== rawTicket) {
+      ticketsMutated = true;
+    }
     tickets.push(redactTicket(current));
+  }
+  if (ticketsMutated) {
+    persistTicketsNonBlocking();
   }
 
   const checkpoints: ShadowCheckpoint[] = [];
@@ -88,6 +168,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!actorId) {
     return unauthorizedResponse();
   }
+
+  await ensureApprovalsHydrated();
 
   let body: ApprovalPostBody;
   try {
@@ -168,6 +250,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         nowMs,
       });
       ticketsById.set(ticket.ticketId, ticket);
+      persistTicketsNonBlocking();
 
       let checkpoint: ShadowCheckpoint | null = null;
       const gitRef = typeof body.gitRef === "string" ? body.gitRef.trim() : "";
@@ -185,6 +268,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           nowMs,
         });
         checkpointsById.set(checkpoint.checkpointId, checkpoint);
+        persistCheckpointsNonBlocking();
       }
 
       return NextResponse.json(
@@ -221,6 +305,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       if (!result.ok) {
         if (result.ticket) {
           ticketsById.set(ticketId, result.ticket);
+          persistTicketsNonBlocking();
         }
         return NextResponse.json(
           { error: "CONFLICT", message: result.error },
@@ -229,6 +314,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
 
       ticketsById.set(ticketId, result.ticket);
+      persistTicketsNonBlocking();
       return NextResponse.json(
         {
           ticket: redactTicket(result.ticket),
@@ -272,6 +358,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
 
       ticketsById.set(ticketId, result.ticket);
+      persistTicketsNonBlocking();
       return NextResponse.json(
         { ticket: redactTicket(result.ticket) },
         { status: 200 },
@@ -348,6 +435,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       if (!result.ok) {
         if (result.ticket) {
           ticketsById.set(ticketId, result.ticket);
+          persistTicketsNonBlocking();
         }
         const isTokenError =
           result.error.includes("mismatch") || result.error.includes("invalid approval token");
@@ -358,6 +446,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
 
       ticketsById.set(ticketId, result.ticket);
+      persistTicketsNonBlocking();
       return NextResponse.json(
         { ticket: redactTicket(result.ticket), consumed: true },
         { status: 200 },
@@ -398,6 +487,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
 
       checkpointsById.set(checkpointId, result.checkpoint);
+      persistCheckpointsNonBlocking();
       return NextResponse.json(
         { checkpoint: result.checkpoint },
         { status: 200 },

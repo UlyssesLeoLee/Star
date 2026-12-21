@@ -18,12 +18,57 @@ import {
   type MemoryRecord,
   type MemoryScope,
 } from "./_store";
+import {
+  detectEdgeStoreMode,
+  loadCollection,
+  saveCollection,
+} from "@/lib/server/edgeStateStore";
+
+const MEMORIES_NAMESPACE = "memory_records";
+
+let memoriesHydrated = false;
+let memoriesHydrationPromise: Promise<void> | null = null;
+
+async function ensureMemoriesHydrated(): Promise<void> {
+  if (memoriesHydrated || detectEdgeStoreMode() === "memory") {
+    memoriesHydrated = true;
+    return;
+  }
+  if (memoriesHydrationPromise) {
+    return memoriesHydrationPromise;
+  }
+  memoriesHydrationPromise = (async () => {
+    try {
+      if (memoriesById.size === 0) {
+        const savedMemories = await loadCollection<MemoryRecord>(MEMORIES_NAMESPACE);
+        for (const record of savedMemories) {
+          if (record && typeof record.id === "string" && !memoriesById.has(record.id)) {
+            memoriesById.set(record.id, record);
+          }
+        }
+      }
+    } finally {
+      memoriesHydrated = true;
+      memoriesHydrationPromise = null;
+    }
+  })();
+  return memoriesHydrationPromise;
+}
+
+function persistMemoriesNonBlocking(): void {
+  void saveCollection(
+    MEMORIES_NAMESPACE,
+    Array.from(memoriesById.values()),
+  ).catch(() => {});
+}
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const actorId = extractRequestActorId(req);
   if (!actorId) {
     return unauthorizedResponse();
   }
+
+  await ensureMemoriesHydrated();
 
   const { searchParams } = req.nextUrl;
   const rawScope = searchParams.get("scope")?.trim();
@@ -71,6 +116,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!actorId) {
     return unauthorizedResponse();
   }
+
+  await ensureMemoriesHydrated();
 
   let body: MemoryPostBody;
   try {
@@ -175,6 +222,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         delete updated.taskCardId;
       }
       memoriesById.set(existing.id, updated);
+      persistMemoriesNonBlocking();
       return NextResponse.json({ memory: updated }, { status: 200 });
     }
   }
@@ -194,6 +242,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   };
 
   memoriesById.set(record.id, record);
+  persistMemoriesNonBlocking();
   return NextResponse.json({ memory: record }, { status: 201 });
 }
 
@@ -202,6 +251,8 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
   if (!actorId) {
     return unauthorizedResponse();
   }
+
+  await ensureMemoriesHydrated();
 
   let targetId = req.nextUrl.searchParams.get("id")?.trim() ?? "";
   if (!targetId) {
@@ -238,5 +289,6 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
   }
 
   memoriesById.delete(targetId);
+  persistMemoriesNonBlocking();
   return NextResponse.json({ deleted: true, id: targetId }, { status: 200 });
 }
