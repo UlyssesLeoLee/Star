@@ -399,6 +399,7 @@ mod tests {
     fn configured_scheduler(max_queue_size: usize, policy: OverflowPolicy) -> Scheduler {
         let config = RuntimeConfig {
             max_hot_agents: 4,
+            max_swarm_fanout: 4,
             max_queue_size,
             overflow_policy: policy,
             ..RuntimeConfig::default()
