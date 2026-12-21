@@ -489,3 +489,15 @@
   1. **Wave 1（立即启动 · 无外部环境依赖，约 3.5 人日）**：`N11.1`（清零 RustSec 漏洞） + `N8.1`（审批弹窗 & Shadow Snapshot 端到端接线） + `N10.2`（聊天栏直连豆包/Gemini/WorkBuddy 真流式对话与 Harness 串联）。
   2. **Wave 2（核心数据面收口，约 5 人日）**：`N9.1`（`/inbox`/`/analytics`/`/ops` 真接口） + `N9.2`（Memory/Context Owner 生产路由） + `N8.2`（双层智能压缩与归档回查）。
   3. **Wave 3（观测评测与发布总门，约 5 人日）**：`N8.3`（Harness 观测与 Eval Suite） + `N11.2`（Neon RLS + `JWT_PUBLIC_KEY_PEM`） + `N11.3`（Playwright E2E + Tag/SBOM 发布）。
+
+### 2026-12-20 Phase N12 WBS 规划（UAT 异常闭环、UI/UX 精修与 E2E 稳定性收口）
+
+- **触发来源：** [UAT 实测执行报告（2026-12-20）](reports/UAT-EXECUTION-REPORT-20261220.md) 归档的 `UAT-ANO-01` ~ `UAT-ANO-07` 及代码审查遗留项。
+- **并行拆解（3 条零文件冲突独立 Worktree Lane，完成后逐一 Rebase & Merge 回 `dev`）：**
+
+| WBS 编号 | 阶段 / 任务 | 对应 Lane | 优先级 | 交付物与验收标准（AC） | 预估工数(人日) | 当前状态 |
+|---|---|---|---|---|---|---|
+| **N12** | **UAT 异常闭环、UI/UX 精修与 E2E 稳定性收口** | 3 条并行 Worktree | **P0/P1/P2** | 清零 UAT 实测留存的界面遮挡、对比度、401/403/404 降级与 E2E 超时问题 | 2.0 | 进行中 |
+| N12.1 | P0 核心接线与运行时降级收口（`RightChatRail` 双层压缩 & 移动端首尾避让、`admin/status` 按需探测、`/agents` 云端降级与徽标换行） | `lane/n12-p0-wiring` | P0 | `RightChatRail` 接入 `compactContextTwoTier` 且移动端浮层避让底栏；非管理员不再轮询 `admin/status` 403；`/agents` 展示优雅降级且徽标不裁切 | 0.75 | 进行中 |
+| N12.2 | P1 UI 遮挡、按钮对比度与用户向文案精修（`AppMatrixDrawer` 快捷入口避让、`ProvidersSettingsPanel` 亮黄按钮深色高对比度、`/inbox` & `/analytics` 去除开发者术语） | `lane/n12-p1-ui-polish` | P1 | 悬浮「应用快捷导航」不再遮挡左上角标题；`/settings?tab=providers` 按钮对比度达标且不折行；空态文案无 `localStorage`/env 等开发术语 | 0.75 | 进行中 |
+| N12.3 | P2 Playwright E2E 外链去阻塞加固（`domcontentloaded` 替代 `load` + `/settings?tab=providers` 对比度/不折行断言） | `lane/n12-p2-e2e-stability` | P2 | `geometric-invariants-e2e.spec.ts`、`harness-security-e2e.spec.ts`、`uat-business-acceptance.spec.ts` 不再受外部 Google GSI CDN 波动超时，全量稳定通过 | 0.5 | 进行中 |
