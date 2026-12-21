@@ -2574,3 +2574,5 @@ pub mod approval_checkpoint;
 pub mod swarm_governance;
 /// Two-tier smart context compaction and tenant-isolated transcript archive.
 pub mod transcript_archive;
+/// Trusted Star Host Broker pairing and single-use RuntimeOperationGrantV1 anti-replay registry.
+pub mod host_broker;
