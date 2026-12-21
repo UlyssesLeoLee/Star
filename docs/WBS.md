@@ -545,7 +545,7 @@
 
 | WBS 编号 | 阶段 / 任务 | 对应 Lane | 优先级 | 交付物与验收标准（AC） | 预估工数(人日) | 当前状态 |
 |---|---|---|---|---|---|---|
-| **N16** | **N8–N10 终态代码收口（观测与 CI / Git 快照 / 原生 CLI 执行器）** | 3 条并行 Worktree | **P0/P1** | 补齐所有无外部密钥阻塞的剩余代码闭环并全绿验收 | 3.0 | 进行中 |
-| N16.1 | `HarnessMetricsPanel` 观测面板挂载 `/analytics` + `.github/workflows/harness-evals.yml` CI 评测流水线 | `lane/n16-harness-observability-ui` | P0 | 展示 Cache 命中/压缩节省/工具裁剪/15 场景评测摘要；单测 + CI workflow 落地 | 1.0 | 进行中 |
-| N16.2 | `domain-agent::git_snapshot` 真实 Git `ShadowCheckpoint` 执行器并接入 `star-api-rest` | `lane/n16-git-snapshot-executor` | P0 | 校验安全 worktree 路径执行真实 Git 快照创建与回滚，无仓库时安全回退；单测全绿 | 1.0 | 进行中 |
-| N16.3 | `domain-local-runtime::cli_runner` `tokio` 受控原生 CLI 子进程执行器与 WSB/容器探针 | `lane/n16-native-cli-tokio-runner` | P1 | 白名单二进制（`codex`/`claude`/`gemini`/`git`/`cargo`）有界超时/取消与 Windows Sandbox/Docker/Multipass 能力探测；单测全绿 | 1.0 | 进行中 |
+| **N16** | **N8–N10 终态代码收口（观测与 CI / Git 快照 / 原生 CLI 执行器）** | 3 条并行 Worktree | **P0/P1** | 补齐所有无外部密钥阻塞的剩余代码闭环并全绿验收 | 3.0 | 已完成（`dev@31ed3f38`） |
+| N16.1 | `HarnessMetricsPanel` 观测面板挂载 `/analytics` + `.github/workflows/harness-evals.yml` CI 评测流水线 | `lane/n16-harness-observability-ui` | P0 | 展示 Cache 命中/压缩节省/工具裁剪/15 场景评测摘要；单测 + CI workflow 落地 | 1.0 | 已完成（`049a387d`） |
+| N16.2 | `domain-agent::git_snapshot` 真实 Git `ShadowCheckpoint` 执行器并接入 `star-api-rest` | `lane/n16-git-snapshot-executor` | P0 | 校验安全 worktree 路径执行真实 Git 快照创建与回滚，无仓库时安全回退；单测全绿 | 1.0 | 已完成（`65cb3efa`） |
+| N16.3 | `domain-local-runtime::cli_runner` `tokio` 受控原生 CLI 子进程执行器与 WSB/容器探针 | `lane/n16-native-cli-tokio-runner` | P1 | 白名单二进制（`codex`/`claude`/`gemini`/`git`/`cargo`）有界超时/取消与 Windows Sandbox/Docker/Multipass 能力探测；单测全绿 | 1.0 | 已完成（`31ed3f38`） |
