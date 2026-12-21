@@ -35,7 +35,9 @@ MERGE (self:File {path:"crates/star-agent-runtime/src/lib.rs"})
 
 pub mod agent_state;
 pub mod agent_type;
+pub mod async_bridge;
 pub mod backpressure;
+pub mod checkpoint;
 pub mod components;
 pub mod config;
 pub mod ecs;
@@ -52,7 +54,12 @@ pub mod task;
 
 pub use agent_state::{AgentState, AgentStateEnum};
 pub use agent_type::{AgentType, SA_TYPES};
+pub use async_bridge::{
+    AdmitOutcome, AgentSummary, CoordinatorConfig, CoordinatorError, RuntimeCoordinator,
+    TickSummary,
+};
 pub use backpressure::{Backpressure, BackpressureDecision, BackpressureError, OverflowPolicy};
+pub use checkpoint::{CheckpointError, CheckpointStore, RuntimeCheckpoint};
 pub use components::{
     ContextRef, ContextTier, MailboxRef, McpPolicyRef, MemoryRef, MemoryType, ModelRef,
     PermissionRef, Priority, RateLimit, TokenBudget, ToolPolicyRef, WorkflowRef,
