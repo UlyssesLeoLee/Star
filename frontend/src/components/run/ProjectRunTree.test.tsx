@@ -85,14 +85,29 @@ vi.mock("@/lib/run/useFallbackRunDirectory", () => ({
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 vi.mock("@/components/navigation/GuardedLink", () => ({
-  GuardedLink: ({ href, children, onNavigate, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & {
+  GuardedLink: ({
+    href,
+    children,
+    onNavigate,
+    prefetch: _prefetch,
+    ...props
+  }: AnchorHTMLAttributes<HTMLAnchorElement> & {
     href: string;
     children: ReactNode;
     onNavigate?: () => void;
-  }) => <a href={href} {...props} onClick={(event) => {
-    event.preventDefault();
-    onNavigate?.();
-  }}>{children}</a>,
+    prefetch?: boolean;
+  }) => (
+    <a
+      href={href}
+      {...props}
+      onClick={(event) => {
+        event.preventDefault();
+        onNavigate?.();
+      }}
+    >
+      {children}
+    </a>
+  ),
 }));
 
 function laneFixture(overrides: Record<string, unknown> = {}) {

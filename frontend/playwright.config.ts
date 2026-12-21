@@ -35,7 +35,10 @@ export default defineConfig({
   webServer: skipWebServer
     ? undefined
     : {
-        command: `npx next dev -p ${resolvedPort}`,
+        command:
+          process.env.PLAYWRIGHT_PROD_SERVER === "1"
+            ? `npx next start -p ${resolvedPort}`
+            : `npx next dev -p ${resolvedPort}`,
         url: resolvedBaseURL,
         reuseExistingServer: !process.env.CI && process.env.UAT_MOCK !== "1",
         timeout: 120_000,
