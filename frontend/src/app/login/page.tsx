@@ -15,25 +15,7 @@ import { authApi, clearSession, getSession, setSessionToken } from "@/lib/auth";
 import { getBackendTarget } from "@/lib/backendTarget";
 import { BackendTargetCard } from "@/components/settings/BackendTargetCard";
 import { ChinaProviderLoginSection } from "@/components/auth/ChinaProviderLoginSection";
-
-type GoogleCredentialResponse = { credential?: string };
-type GoogleIdentityApi = {
-  initialize: (options: {
-    client_id: string;
-    callback: (response: GoogleCredentialResponse) => void;
-    auto_select?: boolean;
-  }) => void;
-  renderButton: (
-    target: HTMLElement,
-    options: { theme: "outline"; size: "large"; text: "continue_with"; width: number },
-  ) => void;
-};
-
-declare global {
-  interface Window {
-    google?: { accounts: { id: GoogleIdentityApi } };
-  }
-}
+import type { GoogleCredentialResponse } from "@/types/google-gsi";
 
 const RETENTION_OPTIONS = [
   { days: 7, label: "7 天" },
@@ -199,12 +181,15 @@ export default function LoginPage() {
       client_id: clientId,
       callback: (response) => void finishLogin(response),
     });
+    const containerWidth = target.parentElement?.clientWidth ?? 320;
+    const buttonWidth = Math.max(240, Math.min(320, Math.floor(containerWidth)));
     target.replaceChildren();
     google.renderButton(target, {
       theme: "outline",
       size: "large",
       text: "continue_with",
-      width: 320,
+      width: buttonWidth,
+      locale: "zh_CN",
     });
   }, [clientId, finishLogin, scriptReady]);
 
@@ -283,7 +268,12 @@ export default function LoginPage() {
 
           <div className="flex flex-col items-center gap-2.5 py-1">
             {clientId ? (
-              <div className="min-h-10 flex justify-center" ref={buttonRef} />
+              <div
+                data-testid="login-google-slot"
+                className="w-full max-w-[320px] min-h-10 overflow-hidden flex justify-center"
+              >
+                <div className="w-full min-h-10 flex justify-center" ref={buttonRef} />
+              </div>
             ) : (
               <p
                 data-testid="login-missing-client-id"

@@ -12,22 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { authApi, clearSession, setSessionToken, type GoogleTenantInvitationPreview } from "@/lib/auth";
-
-type GoogleCredentialResponse = { credential?: string };
-type GoogleIdentityApi = {
-  initialize: (options: {
-    client_id: string;
-    callback: (response: GoogleCredentialResponse) => void;
-    auto_select?: boolean;
-  }) => void;
-  renderButton: (target: HTMLElement, options: { theme: "outline"; size: "large"; text: "continue_with"; width: number }) => void;
-};
-
-declare global {
-  interface Window {
-    google?: { accounts: { id: GoogleIdentityApi } };
-  }
-}
+import type { GoogleCredentialResponse } from "@/types/google-gsi";
 
 export default function AcceptInvitationPage() {
   const router = useRouter();

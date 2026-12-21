@@ -194,9 +194,9 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-semibold text-ink">后端接入模式（云端 / 本地）</span>
-        <span className="font-mono text-[10px] text-ink-mute">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <span className="font-semibold text-ink whitespace-nowrap">后端接入模式（云端 / 本地）</span>
+        <span className="font-mono text-[10px] text-ink-mute truncate max-w-full">
           当前：{config.mode === "local" ? config.localOrigin : "云端同源"}
         </span>
       </div>
@@ -237,51 +237,55 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
               value={localInput}
               onChange={(e) => setLocalInput(e.target.value)}
               placeholder={DEFAULT_LOCAL_BACKEND_ORIGIN}
-              className="flex-1 rounded border border-line bg-bg px-2 py-1 font-mono text-[11px] text-ink"
+              className="min-w-0 flex-1 rounded border border-line bg-bg px-2 py-1 font-mono text-[11px] text-ink"
             />
             <button
               type="button"
               data-testid="backend-local-url-apply"
               onClick={applyLocalUrl}
-              className="rounded border border-line px-2.5 py-1 text-[11px] text-ink hover:border-accent"
+              className="shrink-0 whitespace-nowrap rounded border border-line px-2.5 py-1 text-[11px] text-ink hover:border-accent"
             >
               保存地址
             </button>
           </div>
           {urlError && <p className="text-[11px] text-err">{urlError}</p>}
 
-          <div className="flex items-center gap-1.5 pt-1 border-t border-line/60">
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-line/60">
             <input
               type="text"
               data-testid="backend-install-path-input"
               value={installPathInput}
               onChange={(e) => setInstallPathInput(e.target.value)}
               placeholder="本地安装路径（如 D:\\StarBackend，连接后自动同步）"
-              className="flex-1 rounded border border-line bg-bg px-2 py-1 font-mono text-[11px] text-ink"
+              className="min-w-[160px] flex-1 rounded border border-line bg-bg px-2 py-1 font-mono text-[11px] text-ink"
             />
-            <button
-              type="button"
-              data-testid="backend-install-path-save"
-              onClick={() => saveManagedInstallPath(installPathInput)}
-              className="rounded border border-line px-2.5 py-1 text-[11px] text-ink hover:border-accent"
-            >
-              保存路径
-            </button>
-            <button
-              type="button"
-              data-testid="backend-open-modal-btn"
-              onClick={() => setModalKind(config.installPath ? "launch" : "install")}
-              className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-semibold text-accent hover:bg-accent/20"
-            >
-              <Play size={10} />
-              {config.installPath ? "启动向导" : "安装向导"}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                data-testid="backend-install-path-save"
+                onClick={() => saveManagedInstallPath(installPathInput)}
+                className="shrink-0 whitespace-nowrap rounded border border-line px-2.5 py-1 text-[11px] text-ink hover:border-accent"
+              >
+                保存路径
+              </button>
+              <button
+                type="button"
+                data-testid="backend-open-modal-btn"
+                onClick={() => setModalKind(config.installPath ? "launch" : "install")}
+                className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-semibold text-accent hover:bg-accent/20"
+              >
+                <Play size={10} />
+                {config.installPath ? "启动向导" : "安装向导"}
+              </button>
+            </div>
           </div>
 
           <div className="space-y-1.5 pt-1 border-t border-line/60">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-ink">
-                GitHub Release 服务器启动包（含预编译 `star-api-rest` 与启动脚本）
+                GitHub Release 服务器启动包（含预编译{" "}
+                <code className="rounded bg-bg px-1 py-0.5 font-mono text-[10px]">star-api-rest</code>{" "}
+                与启动脚本）
               </span>
               <div className="flex items-center gap-2">
                 <a
@@ -307,56 +311,43 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
             <div className="text-[11px] text-ink-dim">
               单命令本地安装（支持交互选择安装硬盘，优先下载 Release 启动包，否则自动源码编译）：
             </div>
-            <div className="flex items-center gap-1.5">
-              <code className="flex-1 truncate rounded bg-bg px-2 py-1 font-mono text-[10px] text-ink-dim">
+            <div className="space-y-1.5">
+              <code className="block w-full overflow-x-auto whitespace-nowrap rounded bg-bg px-2 py-1.5 font-mono text-[10px] text-ink-dim">
                 {ONE_CLICK_REMOTE_WIN}
               </code>
-              <button
-                type="button"
-                data-testid="backend-copy-remote-win"
-                onClick={() => void copyCommand("remote")}
-                className="shrink-0 rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent flex items-center gap-1"
-              >
-                {copiedCmd === "remote" ? <Check size={10} /> : <Copy size={10} />}
-                Win 一键安装
-              </button>
-              <button
-                type="button"
-                data-testid="backend-copy-win"
-                onClick={() => void copyCommand("win")}
-                className="shrink-0 rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent flex items-center gap-1"
-              >
-                {copiedCmd === "win" ? <Check size={10} /> : <Copy size={10} />}
-                本地脚本
-              </button>
-              {!compact && (
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  data-testid="backend-copy-unix"
-                  onClick={() => void copyCommand("unix")}
-                  className="shrink-0 rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent flex items-center gap-1"
+                  data-testid="backend-copy-remote-win"
+                  onClick={() => void copyCommand("remote")}
+                  className="shrink-0 whitespace-nowrap rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent flex items-center gap-1"
                 >
-                  {copiedCmd === "unix" ? <Check size={10} /> : <Copy size={10} />}
-                  Linux/macOS
+                  {copiedCmd === "remote" ? <Check size={10} /> : <Copy size={10} />}
+                  Win 一键安装
                 </button>
-              )}
+                <button
+                  type="button"
+                  data-testid="backend-copy-win"
+                  onClick={() => void copyCommand("win")}
+                  className="shrink-0 whitespace-nowrap rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent flex items-center gap-1"
+                >
+                  {copiedCmd === "win" ? <Check size={10} /> : <Copy size={10} />}
+                  本地脚本
+                </button>
+                {!compact && (
+                  <button
+                    type="button"
+                    data-testid="backend-copy-unix"
+                    onClick={() => void copyCommand("unix")}
+                    className="shrink-0 whitespace-nowrap rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent flex items-center gap-1"
+                  >
+                    {copiedCmd === "unix" ? <Check size={10} /> : <Copy size={10} />}
+                    Linux/macOS
+                  </button>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
-
-      {crossBackendAuthWarn && (
-        <div
-          data-testid="backend-cross-auth-warn"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/40 bg-warn/10 px-2.5 py-2 text-[11px] text-warn"
-        >
-          <span>当前会话由原后端签发，与所选后端不互通，请重新登录目标后端。</span>
-          <a
-            href="/login"
-            className="rounded border border-warn/50 bg-warn/15 px-2 py-0.5 font-semibold text-warn hover:bg-warn/25"
-          >
-            前往登录
-          </a>
         </div>
       )}
 
@@ -389,6 +380,7 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
         openKind={modalKind}
         localOrigin={config.localOrigin}
         installPath={config.installPath}
+        isAlreadyConnected={Boolean(probe?.reachable)}
         onClose={() => setModalKind(null)}
         onSwitchToCloud={() => selectMode("cloud")}
         onSaveInstallPath={saveManagedInstallPath}

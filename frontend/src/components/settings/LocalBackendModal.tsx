@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Check,
   Cloud,
@@ -38,6 +39,7 @@ interface LocalBackendModalProps {
   openKind: LocalBackendModalKind;
   localOrigin: string;
   installPath?: string;
+  isAlreadyConnected?: boolean;
   onClose: () => void;
   onSwitchToCloud: () => void;
   onSaveInstallPath: (path: string | undefined) => void;
@@ -49,6 +51,7 @@ export function LocalBackendModal({
   openKind,
   localOrigin,
   installPath,
+  isAlreadyConnected = false,
   onClose,
   onSwitchToCloud,
   onSaveInstallPath,
@@ -85,7 +88,7 @@ export function LocalBackendModal({
       const res = await probeBackendHealth(localOrigin);
       if (!active) return;
       setLastProbe(res);
-      if (res.reachable) {
+      if (res.reachable && !isAlreadyConnected) {
         onConnected(res);
       }
     };
@@ -96,7 +99,7 @@ export function LocalBackendModal({
       active = false;
       window.clearInterval(timer);
     };
-  }, [localOrigin, onConnected, openKind]);
+  }, [isAlreadyConnected, localOrigin, onConnected, openKind]);
 
   if (!openKind) return null;
 
@@ -163,19 +166,23 @@ export function LocalBackendModal({
     }
   };
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
       data-testid={openKind === "install" ? "local-backend-install-modal" : "local-backend-launch-modal"}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-line bg-bg-card shadow-2xl overflow-hidden text-xs">
+      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-line bg-bg-card shadow-2xl text-xs">
         <div className="flex items-center justify-between gap-3 border-b border-line bg-bg-soft/70 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <Terminal size={15} className="text-accent" />
             <h3 className="text-sm font-bold text-ink">
-              {openKind === "install" ? "安装本地后端（未检测到安装路径）" : "启动本地后端（服务未运行）"}
+              {openKind === "install"
+                ? "安装本地后端（未检测到安装路径）"
+                : isAlreadyConnected
+                  ? "管理本地后端（服务运行中）"
+                  : "启动本地后端（服务未运行）"}
             </h3>
           </div>
           <button
@@ -190,10 +197,18 @@ export function LocalBackendModal({
         </div>
 
         <div className="p-5 space-y-4">
-          <div className="rounded-xl border border-warn/30 bg-warn/10 px-3.5 py-2.5 text-warn leading-relaxed">
+          <div
+            className={
+              isAlreadyConnected && openKind === "launch"
+                ? "rounded-xl border border-ok/30 bg-ok/10 px-3.5 py-2.5 text-ok leading-relaxed"
+                : "rounded-xl border border-warn/30 bg-warn/10 px-3.5 py-2.5 text-warn leading-relaxed"
+            }
+          >
             {openKind === "install"
               ? `当前为本地模式（${localOrigin}），尚未检测到已安装的本地后端路径。请先在本地电脑完成安装并保存安装路径。`
-              : `当前为本地模式（${localOrigin}），已记录安装路径 ${effectiveInstallPath}，但本地服务尚未启动。`}
+              : isAlreadyConnected
+                ? `当前为本地模式（${localOrigin}），服务已正常运行。可在此管理安装路径 ${effectiveInstallPath} 或重新拉起服务。`
+                : `当前为本地模式（${localOrigin}），已记录安装路径 ${effectiveInstallPath}，但本地服务尚未启动。`}
           </div>
 
           {openKind === "install" ? (
@@ -400,4 +415,9 @@ export function LocalBackendModal({
       </div>
     </div>
   );
+
+  if (typeof document !== "undefined") {
+    return createPortal(modalContent, document.body);
+  }
+  return modalContent;
 }
