@@ -1,6 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const resolvedBaseURL = process.env.BASE_URL?.trim() || "http://localhost:3000";
+const parsedBaseURL = new URL(resolvedBaseURL);
+const resolvedPort = parsedBaseURL.port || (parsedBaseURL.protocol === "https:" ? "443" : "80");
 const isRemoteTarget = /^https?:\/\/(?!localhost\b|127\.0\.0\.1\b)/i.test(resolvedBaseURL);
 const skipWebServer = process.env.PLAYWRIGHT_SKIP_WEBSERVER === "1" || isRemoteTarget;
 const chromiumChannel = process.env.PLAYWRIGHT_CHANNEL?.trim() || undefined;
@@ -33,9 +35,15 @@ export default defineConfig({
   webServer: skipWebServer
     ? undefined
     : {
-        command: "npm run dev",
+        command: `npx next dev -p ${resolvedPort}`,
         url: resolvedBaseURL,
-        reuseExistingServer: !process.env.CI,
+        reuseExistingServer: !process.env.CI && process.env.UAT_MOCK !== "1",
         timeout: 120_000,
+        env: {
+          ...process.env,
+          ...(process.env.UAT_MOCK === "1" && !process.env.STAR_SESSION_SECRET
+            ? { STAR_SESSION_SECRET: "star-uat-mock-session-secret-v1-deterministic" }
+            : {}),
+        },
       },
 });

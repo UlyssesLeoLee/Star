@@ -16,12 +16,17 @@
 
 import crypto from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
+import { installUatApiMocks } from "./mocks/uatMockHarness";
+
+const DEFAULT_UAT_MOCK_SECRET = "star-uat-mock-session-secret-v1-deterministic";
 
 function resolveUatToken(): string | null {
   const explicit = process.env.UAT_JWT?.trim();
   if (explicit) return explicit;
 
-  const secret = process.env.STAR_SESSION_SECRET?.trim();
+  const secret =
+    process.env.STAR_SESSION_SECRET?.trim() ||
+    (process.env.UAT_MOCK === "1" ? DEFAULT_UAT_MOCK_SECRET : "");
   if (!secret) return null;
 
   const now = Math.floor(Date.now() / 1000);
@@ -47,7 +52,11 @@ function resolveUatToken(): string | null {
 }
 
 async function seedAuthenticatedSession(page: Page, baseURL: string, token: string): Promise<void> {
+  if (process.env.UAT_MOCK === "1") {
+    await installUatApiMocks(page);
+  }
   const origin = new URL(baseURL);
+  const expMs = String(Date.now() + 7 * 24 * 60 * 60 * 1000);
   await page.context().addCookies([
     {
       name: "star_session",
@@ -58,16 +67,27 @@ async function seedAuthenticatedSession(page: Page, baseURL: string, token: stri
       secure: origin.protocol === "https:",
       sameSite: "Lax",
     },
+    {
+      name: "star_auth_exp",
+      value: expMs,
+      domain: origin.hostname,
+      path: "/",
+      httpOnly: false,
+      secure: origin.protocol === "https:",
+      sameSite: "Lax",
+    },
   ]);
 
   await page.addInitScript((jwt: string) => {
     try {
-      const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
-      window.localStorage.setItem("star_access_token", jwt);
+      const expiresAtMs = Date.now() + 7 * 24 * 60 * 60 * 1000;
+      window.localStorage.setItem("star.access_token", jwt);
       window.localStorage.setItem(
-        "star_auth_retention",
-        JSON.stringify({ autoLogin: true, retentionDays: 7, expiresAt }),
+        "star.auth.auto_login",
+        JSON.stringify({ enabled: true, retentionDays: 7, expiresAtMs }),
       );
+      window.sessionStorage.setItem("star.auth.tab_session", jwt);
+      window.localStorage.setItem("star:onboarding-completed", "skipped");
       window.localStorage.setItem("star_onboarding_dismissed", "1");
     } catch {
       /* ignore */
@@ -194,7 +214,10 @@ test.describe("UAT-02 & UAT-03 & UAT-05: Authenticated Workspace, Right Chat Rai
     // Expand rail if collapsed
     const dmToggle = page.getByTestId("chat-rail-dm-toggle");
     if (!(await dmToggle.isVisible().catch(() => false))) {
-      await rail.locator("button").first().click();
+      const expandBtn = page.getByTestId("chat-rail-expand");
+      if (await expandBtn.isVisible().catch(() => false)) {
+        await expandBtn.click();
+      }
     }
 
     // Open compact DM panel inside rail and verify it stacks vertically (not crushed to 64px)
@@ -229,8 +252,7 @@ test.describe("UAT-02 & UAT-03 & UAT-05: Authenticated Workspace, Right Chat Rai
     expect(mainBox && mainBox.width >= 300, `Mobile main crushed: ${JSON.stringify(mainBox)}`).toBe(true);
 
     // Expand RightChatRail on mobile and verify it overlays without crushing main
-    const rail = page.getByTestId("right-chat-rail");
-    const expandBtn = rail.locator("button").first();
+    const expandBtn = page.getByTestId("chat-rail-expand");
     if (await expandBtn.isVisible().catch(() => false)) {
       await expandBtn.click();
     }
@@ -258,7 +280,7 @@ test.describe("UAT-04: Authenticated API Business Lifecycle", () => {
     const createRes = await request.post("/api/agent/approvals", {
       headers: authHeaders,
       data: {
-        action: "create",
+        action: "request",
         sessionId: "uat-session-1",
         tool: "delete_file",
         targetPath: "tmp/uat-artifact.txt",

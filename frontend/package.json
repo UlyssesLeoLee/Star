@@ -12,6 +12,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:ut": "vitest run --exclude \"src/app/api/**/__tests__/**\" --exclude \"src/mocks/__tests__/**\"",
+    "test:it": "vitest run src/app/api src/mocks/__tests__",
+    "test:st": "playwright test e2e/geometric-invariants-e2e.spec.ts e2e/harness-security-e2e.spec.ts --project=chromium",
+    "test:uat:mock": "node -e \"const {spawnSync}=require('child_process'); process.exit(spawnSync('npx',['playwright','test','e2e/uat-business-acceptance.spec.ts','--project=chromium'],{stdio:'inherit',shell:true,env:{...process.env,BASE_URL:process.env.BASE_URL||'http://localhost:3105',UAT_MOCK:'1',STAR_SESSION_SECRET:process.env.STAR_SESSION_SECRET||'star-uat-mock-session-secret-v1-deterministic',PLAYWRIGHT_CHANNEL:process.env.PLAYWRIGHT_CHANNEL||'chrome'}}).status??1)\"",
+    "test:v-model": "npm run typecheck && npm run test:ut && npm run test:it && npm run test:st && npm run test:uat:mock",
     "test:e2e": "playwright test"
   },
   "dependencies": {

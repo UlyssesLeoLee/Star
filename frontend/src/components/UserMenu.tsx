@@ -78,7 +78,7 @@ export function UserMenu() {
           window.location.pathname.startsWith("/ops"));
       if (hasAdminSessionRole(session) || isAdminRoute) {
         void authApi.adminStatus().then((response) => {
-          if (response.body?.admin.is_platform_operator) setIdentityRole("PLATFORM OPERATOR");
+          if (response.body?.admin?.is_platform_operator) setIdentityRole("PLATFORM OPERATOR");
         });
       }
     } else {

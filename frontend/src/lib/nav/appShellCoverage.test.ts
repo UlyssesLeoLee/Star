@@ -10,6 +10,7 @@ const STANDALONE_ROUTE_ALLOWLIST = new Set([
   "/login",
   "/offline",
   "/invitations/accept",
+  "/local-backend-admin",
   "/terminal-stack-demo",
   "/wasm-demo",
 ]);

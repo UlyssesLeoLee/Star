@@ -112,8 +112,10 @@ describe("U4 minimal panels — render smoke", () => {
     // 6 KPI 卡片 (含 2 张待接入指标槽, 无伪造趋势百分比)
     expect(screen.getByTestId("analytics-kpi-0")).toBeInTheDocument();
     expect(screen.getByTestId("analytics-kpi-3")).toBeInTheDocument();
-    expect(screen.getByTestId("analytics-kpi-4")).toHaveTextContent("待接入指标 1");
-    expect(screen.getByTestId("analytics-kpi-5")).toHaveTextContent("待接入指标 2");
+    expect(screen.getByTestId("analytics-kpi-4")).toHaveTextContent("平均交付周期");
+    expect(screen.getByTestId("analytics-kpi-4")).toHaveTextContent("未接入");
+    expect(screen.getByTestId("analytics-kpi-5")).toHaveTextContent("团队吞吐趋势");
+    expect(screen.getByTestId("analytics-kpi-5")).toHaveTextContent("未接入");
     expect(screen.getByText("完成任务")).toBeInTheDocument();
     expect(screen.getByText("IPA 技能覆盖")).toBeInTheDocument();
     // IPA 阶段进度条 + 待接入图表 1/2 + 待接入排行表
