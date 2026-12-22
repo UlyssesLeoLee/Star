@@ -24,6 +24,8 @@ MERGE (self)-[:USES]->(qport)
 //   POST /api/v1/runtime/{runtime_id}/mount     — 挂载 Worktree, 返回 mounted
 //   GET  /api/v1/runtime?user_id=               — 列出运行时 (user_id 可选)
 //   GET  /api/v1/runtime/{runtime_id}/heartbeats?limit= — 最近心跳列表 (倒序)
+//   GET  /api/v1/runtime/host/capabilities      — 探测本机沙盒/CLI 能力
+//   POST /api/v1/runtime/cli/exec               — 受控白名单原生 CLI 执行
 //
 // 请求体字段 = domain-local-runtime 命令 DTO 的真实字段 (RegisterRuntimeCommand /
 // HeartbeatCommand / MountWorktreeCommand, per lib.rs §命令/查询 DTO), 不自行发明:
@@ -64,6 +66,10 @@ use star_agent_runtime::{
 use uuid::Uuid;
 
 use domain_local_runtime::{
+    cli_runner::{
+        probe_host_sandbox_capabilities, AllowedCliBinary, CliExecRequest, CliRunnerError,
+        NativeCliRunner,
+    },
     hot_update::{HotUpdateCoordinator, HotUpdateError},
     ActorContext, DeviceId, GetHeartbeatsQuery, HeartbeatCommand, InMemoryRuntimeService,
     LocalRuntime, LocalRuntimeId, MountWorktreeCommand, RegisterRuntimeCommand, RuntimeCommandPort,
@@ -180,6 +186,8 @@ pub fn router_with_state(state: Arc<RuntimeApiState>) -> Router {
         .route("/hot-update/stage", post(stage_hot_update))
         .route("/hot-update/apply", post(apply_hot_update))
         .route("/hot-update/rollback", post(rollback_hot_update))
+        .route("/host/capabilities", get(get_host_capabilities))
+        .route("/cli/exec", post(exec_native_cli))
         .route("/approvals", get(list_approvals).post(post_approval_action))
         .route("/{runtime_id}/heartbeat", post(heartbeat))
         .route("/{runtime_id}/mount", post(mount_worktree))
@@ -348,6 +356,30 @@ pub struct EcsSpawnRequest {
     /// 是否立即激活为 Hot (默认 false → Cold)
     #[serde(default)]
     pub activate: bool,
+}
+
+const DEFAULT_CLI_TIMEOUT_MS: u64 = 10_000;
+
+/// `POST /api/v1/runtime/cli/exec` body — 受控白名单原生 CLI 执行请求
+#[derive(Debug, Deserialize)]
+pub struct ExecNativeCliRequest {
+    /// 租户 ID (与 `x-star-tenant-id` 校验一致性)
+    #[serde(alias = "tenantId")]
+    pub tenant_id: Uuid,
+    /// 可选用户 ID (若提供则与 `x-star-user-id` 校验一致性)
+    #[serde(alias = "userId")]
+    pub user_id: Option<Uuid>,
+    /// 白名单 CLI 二进制 (`codex` | `claude` | `gemini` | `git` | `cargo`)
+    pub binary: String,
+    /// 参数列表 (直接透传给进程，不经过 shell 插值)
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Worktree 工作目录 (禁止空字符串、NUL 字节或 `..` 路径穿越)
+    #[serde(alias = "worktreePath", alias = "cwd")]
+    pub worktree_path: String,
+    /// 可选执行超时毫秒 (`100..=30_000`, 默认 `10_000`)
+    #[serde(alias = "timeoutMs")]
+    pub timeout_ms: Option<u64>,
 }
 
 /// `POST /api/v1/runtime/approvals` 请求体 (镜像 `/api/agent/approvals` camelCase 形态)
@@ -849,6 +881,103 @@ pub async fn ecs_spawn(
         "mode": mode_str,
         "agent_count": agent_count,
         "archetype": archetype,
+    }))))
+}
+
+fn map_cli_runner_error(err: CliRunnerError) -> RestError {
+    match &err {
+        CliRunnerError::DisallowedBinary(_) | CliRunnerError::DisallowedArgument(_) => RestError {
+            code: "RUNTIME_PERMISSION_DENIED".to_string(),
+            message: err.to_string(),
+            source_module: "domain-local-runtime".to_string(),
+            source_kind: "Policy".to_string(),
+            retriable: false,
+            hint: "Only allowlisted bare binaries (codex, claude, gemini, git, cargo) without dangerous override flags are permitted".to_string(),
+        },
+        CliRunnerError::InvalidTenantId
+        | CliRunnerError::TooManyArgs { .. }
+        | CliRunnerError::NulByteInInput { .. }
+        | CliRunnerError::InvalidCwd(_)
+        | CliRunnerError::InvalidTimeout { .. } => RestError {
+            code: "VALIDATION_FAILED".to_string(),
+            message: err.to_string(),
+            source_module: "domain-local-runtime".to_string(),
+            source_kind: "Validation".to_string(),
+            retriable: false,
+            hint: "Check worktree_path, args count (<= 32), and timeout_ms (100..=30000)"
+                .to_string(),
+        },
+        CliRunnerError::TimedOut { .. } => RestError {
+            code: "BATCH_NODE_TIMEOUT".to_string(),
+            message: err.to_string(),
+            source_module: "domain-local-runtime".to_string(),
+            source_kind: "Timeout".to_string(),
+            retriable: true,
+            hint: "Reduce command scope or increase timeout_ms within 100..=30000".to_string(),
+        },
+        CliRunnerError::SpawnFailed { .. } | CliRunnerError::IoFailed { .. } => RestError {
+            code: "RUNTIME_INTERNAL".to_string(),
+            message: err.to_string(),
+            source_module: "domain-local-runtime".to_string(),
+            source_kind: "Internal".to_string(),
+            retriable: true,
+            hint: "Verify the CLI binary is installed on PATH and worktree_path is accessible"
+                .to_string(),
+        },
+    }
+}
+
+/// `GET /api/v1/runtime/host/capabilities` — 探测宿主沙盒与 CLI 工具可用性
+pub async fn get_host_capabilities(
+    headers: HeaderMap,
+) -> Result<Json<RestResponse<Value>>, RestError> {
+    let _tenant_id = parse_uuid_header(&headers, HEADER_TENANT_ID)?.ok_or_else(|| {
+        RestError::unauthenticated("missing x-star-tenant-id header for host capabilities probe")
+    })?;
+    let caps = probe_host_sandbox_capabilities();
+    Ok(Json(RestResponse::ok(json!(caps))))
+}
+
+/// `POST /api/v1/runtime/cli/exec` — 通过 `NativeCliRunner` 执行受控白名单原生 CLI
+pub async fn exec_native_cli(
+    headers: HeaderMap,
+    Json(req): Json<ExecNativeCliRequest>,
+) -> Result<Json<RestResponse<Value>>, RestError> {
+    let actor = resolve_actor_context(&headers, req.tenant_id, req.user_id)?;
+
+    let worktree_path = req.worktree_path.trim();
+    if worktree_path.is_empty() || has_path_traversal(worktree_path) {
+        return Err(RestError::validation(
+            "worktree_path must be non-empty and must not contain '..' or null bytes",
+            "provide a valid worktree_path without path traversal",
+        ));
+    }
+
+    let binary = AllowedCliBinary::parse(&req.binary).map_err(map_cli_runner_error)?;
+
+    let exec_req = CliExecRequest {
+        tenant_id: TenantId(actor.tenant_id),
+        binary,
+        args: req.args,
+        cwd: worktree_path.to_string(),
+        timeout_ms: req.timeout_ms.unwrap_or(DEFAULT_CLI_TIMEOUT_MS),
+    };
+
+    let runner = NativeCliRunner::new();
+    let output = runner
+        .execute(exec_req)
+        .await
+        .map_err(map_cli_runner_error)?;
+
+    Ok(Json(RestResponse::ok(json!({
+        "tenant_id": actor.tenant_id,
+        "binary": binary.as_str(),
+        "worktree_path": worktree_path,
+        "exit_code": output.exit_code,
+        "success": output.success,
+        "stdout": output.stdout,
+        "stderr": output.stderr,
+        "duration_ms": output.duration_ms,
     }))))
 }
 
@@ -1895,5 +2024,176 @@ mod tests {
         let (get_status, get_body) = read_json(app.oneshot(get_req).await.unwrap()).await;
         assert_eq!(get_status, StatusCode::OK);
         assert_eq!(get_body["data"]["state"]["kind"], "staged_waiting_idle");
+    }
+
+    #[tokio::test]
+    async fn host_capabilities_requires_tenant_header_and_returns_probe() {
+        let app = test_app();
+
+        // Missing x-star-tenant-id -> 401 UNAUTHENTICATED
+        let unauth_req = Request::builder()
+            .method("GET")
+            .uri("/api/v1/runtime/host/capabilities")
+            .body(Body::empty())
+            .unwrap();
+        let (status, body) = read_json(app.clone().oneshot(unauth_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(body["error"]["code"], "UNAUTHENTICATED");
+
+        // Valid tenant header -> 200 OK with HostSandboxCapabilities payload
+        let tenant_id = Uuid::new_v4();
+        let ok_req = Request::builder()
+            .method("GET")
+            .uri("/api/v1/runtime/host/capabilities")
+            .header("x-star-tenant-id", tenant_id.to_string())
+            .body(Body::empty())
+            .unwrap();
+        let (status, body) = read_json(app.oneshot(ok_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["data"]["git_available"], true);
+        assert!(body["data"]["docker_available"].is_boolean());
+        assert!(body["data"]["multipass_available"].is_boolean());
+        assert!(body["data"]["wsl_available"].is_boolean());
+        assert!(body["data"]["windows_sandbox_available"].is_boolean());
+    }
+
+    #[tokio::test]
+    async fn cli_exec_rejects_cross_tenant_disallowed_binary_and_traversal() {
+        let app = test_app();
+        let header_tenant = Uuid::new_v4();
+        let body_tenant = Uuid::new_v4();
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+
+        // 1. Cross-tenant header mismatch -> 403 RUNTIME_CROSS_TENANT_DENIED
+        let cross_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/cli/exec")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", header_tenant.to_string())
+            .body(Body::from(
+                json!({
+                    "tenant_id": body_tenant,
+                    "binary": "git",
+                    "args": ["--version"],
+                    "worktree_path": manifest_dir,
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, body) = read_json(app.clone().oneshot(cross_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"]["code"], "RUNTIME_CROSS_TENANT_DENIED");
+
+        // 2. Disallowed binaries ("bash", "powershell") -> 403 RUNTIME_PERMISSION_DENIED
+        for bad_bin in ["bash", "powershell", "/bin/sh"] {
+            let bad_bin_req = Request::builder()
+                .method("POST")
+                .uri("/api/v1/runtime/cli/exec")
+                .header("content-type", "application/json")
+                .header("x-star-tenant-id", header_tenant.to_string())
+                .body(Body::from(
+                    json!({
+                        "tenant_id": header_tenant,
+                        "binary": bad_bin,
+                        "args": ["-c", "echo pwned"],
+                        "worktree_path": manifest_dir,
+                    })
+                    .to_string(),
+                ))
+                .unwrap();
+            let (status, body) = read_json(app.clone().oneshot(bad_bin_req).await.unwrap()).await;
+            assert!(
+                status == StatusCode::FORBIDDEN || status == StatusCode::BAD_REQUEST,
+                "expected 400 or 403 for disallowed binary '{bad_bin}', got {status}: {body}"
+            );
+            assert_eq!(body["error"]["code"], "RUNTIME_PERMISSION_DENIED");
+        }
+
+        // 3. Path traversal in worktree_path -> 400 VALIDATION_FAILED
+        let traversal_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/cli/exec")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", header_tenant.to_string())
+            .body(Body::from(
+                json!({
+                    "tenant_id": header_tenant,
+                    "binary": "git",
+                    "args": ["--version"],
+                    "worktree_path": "../escape",
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, body) = read_json(app.oneshot(traversal_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"]["code"], "VALIDATION_FAILED");
+    }
+
+    #[tokio::test]
+    async fn cli_exec_runs_allowlisted_git_and_maps_error_statuses() {
+        use axum::response::IntoResponse;
+
+        let app = test_app();
+        let tenant_id = Uuid::new_v4();
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+
+        let exec_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/runtime/cli/exec")
+            .header("content-type", "application/json")
+            .header("x-star-tenant-id", tenant_id.to_string())
+            .body(Body::from(
+                json!({
+                    "tenant_id": tenant_id,
+                    "binary": "git",
+                    "args": ["--version"],
+                    "worktree_path": manifest_dir,
+                    "timeout_ms": 5000,
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, body) = read_json(app.oneshot(exec_req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["data"]["binary"], "git");
+        assert_eq!(body["data"]["success"], true);
+        assert_eq!(body["data"]["exit_code"], 0);
+        assert!(body["data"]["stdout"]
+            .as_str()
+            .unwrap_or("")
+            .to_lowercase()
+            .contains("git version"));
+
+        assert_eq!(
+            map_cli_runner_error(CliRunnerError::InvalidCwd("missing".into()))
+                .into_response()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            map_cli_runner_error(CliRunnerError::DisallowedBinary("bash".into()))
+                .into_response()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            map_cli_runner_error(CliRunnerError::TimedOut {
+                binary: "git".into(),
+                timeout_ms: 100,
+            })
+            .into_response()
+            .status(),
+            StatusCode::REQUEST_TIMEOUT
+        );
+        assert_eq!(
+            map_cli_runner_error(CliRunnerError::SpawnFailed {
+                binary: "codex".into(),
+                source: std::io::Error::new(std::io::ErrorKind::NotFound, "not found"),
+            })
+            .into_response()
+            .status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
     }
 }

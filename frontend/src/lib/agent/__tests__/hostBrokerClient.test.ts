@@ -1,14 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setBackendTarget } from "@/lib/backendTarget";
 import {
+  ALLOWED_CLI_BINARIES,
   HostBrokerClientError,
   consumeHostGrant,
+  execLocalRuntimeCli,
   getHostBrokerState,
+  isAllowedCliBinary,
   issueHostGrant,
   pairHostBroker,
+  probeLocalHostCapabilities,
   revokeHostBroker,
 } from "../hostBrokerClient";
 
-const getSessionMock = vi.fn<() => { token: string } | null>();
+const getSessionMock = vi.fn<
+  () => {
+    token: string;
+    payload?: { tenant_id?: string; user_id?: string };
+  } | null
+>();
 
 vi.mock("@/lib/auth", () => ({
   getSession: () => getSessionMock(),
@@ -25,12 +35,14 @@ describe("hostBrokerClient", () => {
   const fetchMock = vi.fn<typeof fetch>();
 
   beforeEach(() => {
+    window.localStorage.clear();
     getSessionMock.mockReturnValue({ token: "jwt-token-abc" });
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
   });
 
   afterEach(() => {
+    window.localStorage.clear();
     vi.unstubAllGlobals();
   });
 
@@ -211,6 +223,164 @@ describe("hostBrokerClient", () => {
       status: 403,
       code: "FORBIDDEN",
       message: "Cross-actor host revocation is forbidden.",
+    });
+  });
+
+  it("probeLocalHostCapabilities targets local backend origin when configured and unwraps RestResponse", async () => {
+    const tenantId = "11111111-1111-4111-8111-111111111111";
+    getSessionMock.mockReturnValue({
+      token: "jwt-local-1",
+      payload: { tenant_id: tenantId },
+    });
+    setBackendTarget({ mode: "local", localOrigin: "http://127.0.0.1:8081" });
+
+    const caps = {
+      git_available: true,
+      docker_available: false,
+      multipass_available: false,
+      wsl_available: true,
+      windows_sandbox_available: false,
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: caps, meta: { version: "v1" } }, 200));
+
+    const res = await probeLocalHostCapabilities();
+    expect(res).toEqual(caps);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("http://127.0.0.1:8081/api/v1/runtime/host/capabilities");
+    expect(init?.method).toBe("GET");
+    expect(init?.credentials).toBe("same-origin");
+    expect(init?.headers).toEqual({
+      Accept: "application/json",
+      Authorization: "Bearer jwt-local-1",
+      "x-star-tenant-id": tenantId,
+    });
+  });
+
+  it("probeLocalHostCapabilities maps network failures and RestError 401 cleanly", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const offlineErr = await probeLocalHostCapabilities().catch((e: unknown) => e);
+    expect(offlineErr).toBeInstanceOf(HostBrokerClientError);
+    expect(offlineErr).toMatchObject({
+      status: 0,
+      code: "LOCAL_RUNTIME_OFFLINE",
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          error: {
+            code: "UNAUTHENTICATED",
+            message: "missing x-star-tenant-id header for host capabilities probe",
+          },
+        },
+        401,
+      ),
+    );
+    const authErr = await probeLocalHostCapabilities().catch((e: unknown) => e);
+    expect(authErr).toBeInstanceOf(HostBrokerClientError);
+    expect(authErr).toMatchObject({
+      status: 401,
+      code: "UNAUTHENTICATED",
+      message: "missing x-star-tenant-id header for host capabilities probe",
+    });
+  });
+
+  it("execLocalRuntimeCli enforces allowlisted binaries and safe paths client-side before fetch", async () => {
+    expect(ALLOWED_CLI_BINARIES).toEqual(["git", "cargo", "codex", "claude", "gemini"]);
+    expect(isAllowedCliBinary("git")).toBe(true);
+    expect(isAllowedCliBinary("bash")).toBe(false);
+
+    for (const badBin of ["bash", "powershell", "/bin/sh", "git --version"]) {
+      const err = await execLocalRuntimeCli({
+        binary: badBin as unknown as "git",
+        args: ["--version"],
+        worktreePath: "D:/Star/.worktrees/n18-1",
+      }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(HostBrokerClientError);
+      expect(err).toMatchObject({
+        status: 400,
+        code: "DISALLOWED_BINARY",
+      });
+    }
+
+    const traversalErr = await execLocalRuntimeCli({
+      binary: "git",
+      args: ["status", "--short"],
+      worktreePath: "../escape",
+    }).catch((e: unknown) => e);
+    expect(traversalErr).toBeInstanceOf(HostBrokerClientError);
+    expect(traversalErr).toMatchObject({
+      status: 400,
+      code: "INVALID_WORKTREE_PATH",
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("execLocalRuntimeCli executes allowlisted CLI and propagates structured errors", async () => {
+    const tenantId = "22222222-2222-4222-8222-222222222222";
+    getSessionMock.mockReturnValue({
+      token: "jwt-local-2",
+      payload: { tenant_id: tenantId },
+    });
+
+    const execResult = {
+      tenant_id: tenantId,
+      binary: "git",
+      worktree_path: "D:/Star/.worktrees/n18-1",
+      exit_code: 0,
+      success: true,
+      stdout: "M crates/star-api-rest/src/routes/runtime.rs\n",
+      stderr: "",
+      duration_ms: 18,
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: execResult }, 200));
+
+    const res = await execLocalRuntimeCli({
+      binary: "git",
+      args: ["status", "--short"],
+      worktreePath: "D:/Star/.worktrees/n18-1",
+    });
+    expect(res).toEqual(execResult);
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/v1/runtime/cli/exec");
+    expect(init?.method).toBe("POST");
+    expect(init?.credentials).toBe("include");
+    expect(init?.headers).toEqual({
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: "Bearer jwt-local-2",
+      "x-star-tenant-id": tenantId,
+    });
+    expect(JSON.parse(init?.body as string)).toEqual({
+      binary: "git",
+      args: ["status", "--short"],
+      worktree_path: "D:/Star/.worktrees/n18-1",
+      tenant_id: tenantId,
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          error: {
+            code: "RUNTIME_PERMISSION_DENIED",
+            message: "disallowed CLI binary: bash",
+          },
+        },
+        403,
+      ),
+    );
+    const deniedErr = await execLocalRuntimeCli({
+      binary: "cargo",
+      args: ["--version"],
+      worktreePath: "D:/Star/.worktrees/n18-1",
+    }).catch((e: unknown) => e);
+    expect(deniedErr).toBeInstanceOf(HostBrokerClientError);
+    expect(deniedErr).toMatchObject({
+      status: 403,
+      code: "RUNTIME_PERMISSION_DENIED",
     });
   });
 });

@@ -17,7 +17,7 @@ MERGE (suite)-[:TESTS]->(drawer)
 //   - prop 级 defaultKind 优先于 mode 级
 // =====================================================================
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { WorkItemDetailDrawer, type WorkItemDetailDrawerProps } from "./WorkItemDetailDrawer";
@@ -330,5 +330,77 @@ describe("task CLI entry", () => {
     expect(screen.getByTestId("work-item-shared-memory-read")).toBeDisabled();
     expect(screen.getByTestId("work-item-shared-memory-write")).toBeDisabled();
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("executes preset allowlisted native CLI only on explicit click and shows structured output or offline error", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: {
+            tenant_id: "tenant-1",
+            binary: "git",
+            worktree_path: "D:/Star/.worktrees/n18-1",
+            exit_code: 0,
+            success: true,
+            stdout: "M src/routes/runtime.rs\n",
+            stderr: "",
+            duration_ms: 14,
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    useStore.setState({
+      workItems: [task],
+      worktrees: [
+        {
+          id: "wt /one",
+          tenant_id: "tenant-1",
+          project_id: "prj-1",
+          name: "wt-n18",
+          branch: "lane/n18-1",
+          base_branch: "dev",
+          host_path: "D:/Star/.worktrees/n18-1",
+          status: "active",
+          lock_version: 1,
+          last_event_at: "2026-01-01T00:00:00Z",
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    });
+    renderDrawer({ open: { kind: "view", workItemId: task.id } });
+    fireEvent.click(screen.getByTestId("work-item-drawer-tab-cli"));
+
+    // Opening the CLI tab must NOT auto-execute any command
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("work-item-cli-quick-run")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("work-item-cli-preset-git-status"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("work-item-cli-exec-result")).toBeInTheDocument();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/v1/runtime/cli/exec");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(init?.body as string)).toEqual({
+      binary: "git",
+      args: ["status", "--short"],
+      worktree_path: "D:/Star/.worktrees/n18-1",
+      tenant_id: "tenant-1",
+    });
+    expect(screen.getByTestId("work-item-cli-exec-status")).toHaveTextContent("exit_code: 0");
+    expect(screen.getByTestId("work-item-cli-exec-stdout")).toHaveTextContent("M src/routes/runtime.rs");
+
+    // Offline failure displays honest offline message
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    fireEvent.click(screen.getByTestId("work-item-cli-preset-cargo-version"));
+    await waitFor(() => {
+      expect(screen.getByTestId("work-item-cli-exec-error")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("work-item-cli-exec-error")).toHaveTextContent("本地运行时离线或未连接");
   });
 });

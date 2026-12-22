@@ -47,6 +47,8 @@ import { useWorktreeGroupApi } from "@/lib/group/groupProjection";
 import {
   getHostBrokerState,
   HostBrokerClientError,
+  probeLocalHostCapabilities,
+  type HostSandboxCapabilities,
   type PairedHostIdentity,
 } from "@/lib/agent/hostBrokerClient";
 
@@ -299,6 +301,57 @@ export default function SandboxPage() {
     authRequired: boolean;
     error: boolean;
   }>({ loading: true, hosts: [], authRequired: false, error: false });
+  const [hostCapProbe, setHostCapProbe] = useState<{
+    status: "idle" | "probing" | "ready" | "offline" | "auth-required" | "error";
+    capabilities: HostSandboxCapabilities | null;
+    message: string | null;
+  }>({
+    status: "idle",
+    capabilities: null,
+    message: null,
+  });
+
+  const handleProbeHostCapabilities = useCallback(async () => {
+    setHostCapProbe((prev) => ({ ...prev, status: "probing", message: null }));
+    try {
+      const capabilities = await probeLocalHostCapabilities();
+      setHostCapProbe({
+        status: "ready",
+        capabilities,
+        message: null,
+      });
+    } catch (err) {
+      if (err instanceof HostBrokerClientError) {
+        if (err.status === 401) {
+          setHostCapProbe({
+            status: "auth-required",
+            capabilities: null,
+            message: err.message,
+          });
+          return;
+        }
+        if (err.status === 0 || err.status === 404) {
+          setHostCapProbe({
+            status: "offline",
+            capabilities: null,
+            message: err.message,
+          });
+          return;
+        }
+        setHostCapProbe({
+          status: "error",
+          capabilities: null,
+          message: `${err.code}: ${err.message}`,
+        });
+        return;
+      }
+      setHostCapProbe({
+        status: "error",
+        capabilities: null,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }, []);
 
   const refreshHostBroker = useCallback(async (signal?: AbortSignal) => {
     setHostBroker((prev) => ({ ...prev, loading: true, error: false }));
@@ -711,6 +764,60 @@ export default function SandboxPage() {
             <RefreshCw size={12} className={hostBroker.loading ? "animate-spin" : ""} />
             刷新状态
           </button>
+          <button
+            type="button"
+            data-testid="sandbox-probe-host-capabilities"
+            onClick={() => void handleProbeHostCapabilities()}
+            disabled={hostCapProbe.status === "probing"}
+            className="inline-flex items-center gap-1 rounded-lg border border-line bg-bg px-2.5 py-1.5 text-xs text-ink-dim hover:border-accent/60 hover:text-ink disabled:opacity-50"
+          >
+            <Server size={12} />
+            {hostCapProbe.status === "probing" ? "探测中…" : "探测宿主能力"}
+          </button>
+          <div
+            data-testid="sandbox-host-capabilities-readout"
+            className="w-full border-t border-line/60 pt-2 text-[11px] text-ink-dim flex flex-wrap items-center gap-2"
+          >
+            {hostCapProbe.status === "idle" && (
+              <span>本机沙盒能力：未探测（点击「探测宿主能力」查询 git / docker / multipass / wsl / Windows Sandbox）</span>
+            )}
+            {hostCapProbe.status === "probing" && (
+              <span>本机沙盒能力：正在探测本地运行时…</span>
+            )}
+            {hostCapProbe.status === "ready" && hostCapProbe.capabilities && (
+              <>
+                <span className="font-semibold text-ink">本机沙盒能力：</span>
+                {[
+                  { key: "git", ok: hostCapProbe.capabilities.git_available },
+                  { key: "docker", ok: hostCapProbe.capabilities.docker_available },
+                  { key: "multipass", ok: hostCapProbe.capabilities.multipass_available },
+                  { key: "wsl", ok: hostCapProbe.capabilities.wsl_available },
+                  { key: "Windows Sandbox", ok: hostCapProbe.capabilities.windows_sandbox_available },
+                ].map((cap) => (
+                  <span
+                    key={cap.key}
+                    className={clsx(
+                      "rounded border px-1.5 py-0.5 text-[10px] font-mono",
+                      cap.ok
+                        ? "border-ok/40 bg-ok/10 text-ok"
+                        : "border-line bg-bg-soft text-ink-mute",
+                    )}
+                  >
+                    {cap.key}: {cap.ok ? "可用" : "不可用"}
+                  </span>
+                ))}
+              </>
+            )}
+            {hostCapProbe.status === "auth-required" && (
+              <span>本机沙盒能力：需要登录并携带租户上下文（401）</span>
+            )}
+            {hostCapProbe.status === "offline" && (
+              <span>本机沙盒能力：本地运行时离线或处于云端预览模式</span>
+            )}
+            {hostCapProbe.status === "error" && (
+              <span className="text-err">本机沙盒能力探测失败：{hostCapProbe.message}</span>
+            )}
+          </div>
         </section>
 
         <section data-testid="sandbox-detail" className="bg-bg-card rounded-xl border border-line shadow-soft overflow-hidden">

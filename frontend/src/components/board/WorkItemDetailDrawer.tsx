@@ -73,6 +73,14 @@ import {
 import { StatusPill } from "@/components/StatusPill";
 import { useStore } from "@/lib/store";
 import { agentKindDisplayLabel } from "@/lib/agent/types";
+import {
+  ALLOWED_CLI_BINARIES,
+  execLocalRuntimeCli,
+  HostBrokerClientError,
+  type AllowedCliBinary,
+  type LocalRuntimeCliExecResult,
+} from "@/lib/agent/hostBrokerClient";
+import { getSession } from "@/lib/auth";
 import { openWorkItemDocument, DOCUMENT_KIND_META } from "@/lib/documents";
 import { searchIpaSkills } from "@/lib/ipa-skills/search";
 import { IPA_SKILL_BY_ID } from "@/lib/ipa-skills/catalog";
@@ -145,6 +153,19 @@ const STATUSES: WorkItemStatus[] = [
 const PRIORITIES: WorkItemPriority[] = ["p0", "p1", "p2", "p3"];
 const KINDS: WorkItemKind[] = ["story", "task", "bug", "spike", "epic"];
 
+interface CliPresetCommand {
+  id: string;
+  label: string;
+  binary: AllowedCliBinary;
+  args: readonly string[];
+}
+
+const CLI_PRESET_COMMANDS: readonly CliPresetCommand[] = [
+  { id: "git-status", label: "git status --short", binary: "git", args: ["status", "--short"] },
+  { id: "git-diff", label: "git diff --stat", binary: "git", args: ["diff", "--stat"] },
+  { id: "cargo-version", label: "cargo --version", binary: "cargo", args: ["--version"] },
+] as const;
+
 export function WorkItemDetailDrawer({
   open, onClose, projectId, projectKey, tenantId, reporterId, onOpenChildTask,
   defaultKind, lockKind, onCreate, onUpdate, onDelete,
@@ -178,10 +199,26 @@ export function WorkItemDetailDrawer({
   const [ipaQuery, setIpaQuery] = useState("");
   const [activeTab, setActiveTab] = useState<WorkItemDrawerTab>("details");
   const [taskChatError, setTaskChatError] = useState<string | null>(null);
+  const [cliWorktreePath, setCliWorktreePath] = useState("");
+  const [cliExecBusy, setCliExecBusy] = useState(false);
+  const [cliActivePresetId, setCliActivePresetId] = useState<string | null>(null);
+  const [cliExecResult, setCliExecResult] = useState<{
+    commandLabel: string;
+    output: LocalRuntimeCliExecResult;
+  } | null>(null);
+  const [cliExecError, setCliExecError] = useState<{
+    commandLabel: string;
+    kind: "offline" | "denied" | "unauthenticated" | "timeout" | "error";
+    message: string;
+  } | null>(null);
   const drawerIdentity = open?.kind === "view" ? open.workItemId : open?.kind ?? null;
   useEffect(() => {
     setActiveTab("details");
     setTaskChatError(null);
+    setCliExecBusy(false);
+    setCliActivePresetId(null);
+    setCliExecResult(null);
+    setCliExecError(null);
   }, [drawerIdentity]);
 
     // ---- 跨 branch 显式互传 (handoff) — per 2026-11-21 用户发令: 每个 branch 独立一套数据,
@@ -331,6 +368,11 @@ export function WorkItemDetailDrawer({
   const currentWtAgent: AgentSession | null = currentWt?.agent_session_id
     ? (agentMap[currentWt.agent_session_id] ?? null)
     : null;
+
+  useEffect(() => {
+    const resolved = currentWt?.host_path?.trim() || currentWi?.worktree_id || "";
+    setCliWorktreePath(resolved);
+  }, [drawerIdentity, currentWt?.host_path, currentWi?.worktree_id]);
 
   // ---- Comments stub (per view 模式显示 mock list; new 模式空) ----
   const currentComments = useMemo(() => {
@@ -559,6 +601,56 @@ export function WorkItemDetailDrawer({
   const taskCliHref = currentWi?.worktree_id && !taskCliBlocked
     ? `/worktree/${encodeURIComponent(currentWi.worktree_id)}/group?${new URLSearchParams({ app: "backlog", work_item_id: currentWi.id, scope: "WORKTREE", cli: "1" })}`
     : null;
+
+  const handleRunCliPreset = async (preset: CliPresetCommand) => {
+    if (taskCliBlocked || cliExecBusy) return;
+    const targetPath = cliWorktreePath.trim();
+    if (!targetPath) return;
+
+    setCliExecBusy(true);
+    setCliActivePresetId(preset.id);
+    setCliExecResult(null);
+    setCliExecError(null);
+
+    try {
+      const sessionTenantId = getSession()?.payload?.tenant_id?.trim();
+      const effectiveTenantId = sessionTenantId || currentWi?.tenant_id || tenantId;
+      const output = await execLocalRuntimeCli({
+        binary: preset.binary,
+        args: [...preset.args],
+        worktreePath: targetPath,
+        ...(effectiveTenantId ? { tenantId: effectiveTenantId } : {}),
+      });
+      setCliExecResult({ commandLabel: preset.label, output });
+    } catch (err) {
+      if (err instanceof HostBrokerClientError) {
+        const kind =
+          err.status === 0 || err.code === "LOCAL_RUNTIME_OFFLINE" || err.status === 404
+            ? "offline"
+            : err.status === 401
+              ? "unauthenticated"
+              : err.status === 403 || err.code === "DISALLOWED_BINARY"
+                ? "denied"
+                : err.status === 408
+                  ? "timeout"
+                  : "error";
+        setCliExecError({
+          commandLabel: preset.label,
+          kind,
+          message: err.message,
+        });
+      } else {
+        setCliExecError({
+          commandLabel: preset.label,
+          kind: "error",
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    } finally {
+      setCliExecBusy(false);
+      setCliActivePresetId(null);
+    }
+  };
   // per G-13 / DD §3.2.3: kind 锁定 (缺陷创建窗口 lockKind=true) — 只读文本, 不可切换
   const kindLocked = isNew && (lockKind === true || open.lockKind === true);
 
@@ -1071,6 +1163,112 @@ export function WorkItemDetailDrawer({
                   <button type="button" disabled className="btn-primary opacity-50" data-testid="work-item-cli-open">{taskCliBlocked}</button>
                 )}
               </div>
+              <section
+                data-testid="work-item-cli-quick-run"
+                className="mt-3 shrink-0 rounded-lg border border-white/15 bg-white/[0.03] p-3 text-xs text-white/85 space-y-2.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-mono font-semibold text-white">
+                      受控原生 CLI 快检（仅显式点击执行）
+                    </div>
+                    <div className="text-[11px] text-white/60">
+                      白名单二进制：{ALLOWED_CLI_BINARIES.join(" / ")} · 经 /api/v1/runtime/cli/exec 校验执行
+                    </div>
+                  </div>
+                  {taskCliBlocked && (
+                    <span
+                      data-testid="work-item-cli-quick-run-blocked"
+                      className="rounded border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 text-[10px] text-amber-200"
+                    >
+                      当前焦点受限 · 请先满足上方 Worktree 校验
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <label className="flex-1 flex items-center gap-2 text-[11px] text-white/70">
+                    <span className="shrink-0 font-mono">worktree_path</span>
+                    <input
+                      type="text"
+                      data-testid="work-item-cli-worktree-path"
+                      value={cliWorktreePath}
+                      onChange={(e) => setCliWorktreePath(e.target.value)}
+                      disabled={Boolean(taskCliBlocked) || cliExecBusy}
+                      placeholder="例如 D:/Star/.worktrees/..."
+                      className="flex-1 rounded border border-white/15 bg-[#0b0d10] px-2 py-1 font-mono text-[11px] text-white placeholder:text-white/35 focus:border-[#79c0ff] focus:outline-none disabled:opacity-50"
+                    />
+                  </label>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {CLI_PRESET_COMMANDS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`work-item-cli-preset-${preset.id}`}
+                      disabled={Boolean(taskCliBlocked) || cliExecBusy || !cliWorktreePath.trim()}
+                      onClick={() => void handleRunCliPreset(preset)}
+                      className="rounded border border-white/20 bg-white/5 px-2.5 py-1 font-mono text-[11px] text-[#79c0ff] hover:border-[#79c0ff]/60 hover:bg-[#79c0ff]/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    >
+                      {cliExecBusy && cliActivePresetId === preset.id
+                        ? `执行中: ${preset.label}…`
+                        : preset.label}
+                    </button>
+                  ))}
+                </div>
+                {cliExecResult && (
+                  <div
+                    data-testid="work-item-cli-exec-result"
+                    className="rounded border border-white/15 bg-[#0b0d10] p-2.5 font-mono text-[11px] space-y-1.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                      <span className="text-white/90">{cliExecResult.commandLabel}</span>
+                      <span
+                        data-testid="work-item-cli-exec-status"
+                        className={cliExecResult.output.success ? "text-emerald-300" : "text-rose-300"}
+                      >
+                        exit_code: {cliExecResult.output.exit_code} ·{" "}
+                        {cliExecResult.output.success ? "成功" : "失败"} ·{" "}
+                        {cliExecResult.output.duration_ms}ms
+                      </span>
+                    </div>
+                    <pre
+                      data-testid="work-item-cli-exec-stdout"
+                      className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-black/40 p-2 text-emerald-200/95"
+                    >
+                      {cliExecResult.output.stdout || "(stdout empty)"}
+                    </pre>
+                    {cliExecResult.output.stderr && (
+                      <pre
+                        data-testid="work-item-cli-exec-stderr"
+                        className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded bg-rose-950/30 p-2 text-rose-200/95"
+                      >
+                        {cliExecResult.output.stderr}
+                      </pre>
+                    )}
+                  </div>
+                )}
+                {cliExecError && (
+                  <div
+                    role="alert"
+                    data-testid="work-item-cli-exec-error"
+                    className="rounded border border-rose-400/40 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-200"
+                  >
+                    <div className="font-mono font-semibold">
+                      {cliExecError.commandLabel} ·{" "}
+                      {cliExecError.kind === "offline"
+                        ? "本地运行时离线或未连接"
+                        : cliExecError.kind === "unauthenticated"
+                          ? "未授权（需要登录并携带租户上下文）"
+                          : cliExecError.kind === "denied"
+                            ? "执行被安全策略拒绝"
+                            : cliExecError.kind === "timeout"
+                              ? "命令执行超时"
+                              : "命令执行失败"}
+                    </div>
+                    <div className="mt-0.5 text-rose-200/85">{cliExecError.message}</div>
+                  </div>
+                )}
+              </section>
               <details className="mt-3 shrink-0" data-testid="work-item-local-command-notes">
                 <summary className="cursor-pointer text-xs text-white/70">本地记录与聊天（不会执行命令）</summary>
               <TaskCardCommand

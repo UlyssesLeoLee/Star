@@ -16,7 +16,7 @@ MERGE (submitTest)-[:TESTS]->(component)
 @endcypher
 */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import SandboxPage from "./page";
 
 vi.mock("@/lib/store", () => ({
@@ -112,5 +112,64 @@ describe("SandboxPage attach dialog bounds", () => {
 
     fireEvent.click(screen.getByTestId("sandbox-tab-观测"));
     expect(screen.getByTestId("sandbox-panel-observe")).toHaveTextContent("CPU 使用");
+  });
+
+  it("probes local host sandbox capabilities via hostBrokerClient and renders readout", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/v1/runtime/host/capabilities")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              git_available: true,
+              docker_available: true,
+              multipass_available: false,
+              wsl_available: true,
+              windows_sandbox_available: false,
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/host-broker")) {
+        return new Response(JSON.stringify({ hosts: [], grants: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<SandboxPage />);
+    expect(screen.getByTestId("sandbox-host-capabilities-readout")).toHaveTextContent("未探测");
+
+    fireEvent.click(screen.getByTestId("sandbox-probe-host-capabilities"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("sandbox-host-capabilities-readout")).toHaveTextContent("git: 可用");
+    });
+    expect(screen.getByTestId("sandbox-host-capabilities-readout")).toHaveTextContent("docker: 可用");
+    expect(screen.getByTestId("sandbox-host-capabilities-readout")).toHaveTextContent("multipass: 不可用");
+    expect(screen.getByTestId("sandbox-host-capabilities-readout")).toHaveTextContent("wsl: 可用");
+    expect(screen.getByTestId("sandbox-host-capabilities-readout")).toHaveTextContent("Windows Sandbox: 不可用");
+  });
+
+  it("displays honest offline readout when local runtime host capabilities probe cannot reach backend", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/v1/runtime/host/capabilities")) {
+        throw new TypeError("Failed to fetch");
+      }
+      return { ok: false, status: 401, json: async () => null } as unknown as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<SandboxPage />);
+    fireEvent.click(screen.getByTestId("sandbox-probe-host-capabilities"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("sandbox-host-capabilities-readout")).toHaveTextContent("本地运行时离线或处于云端预览模式");
+    });
   });
 });
