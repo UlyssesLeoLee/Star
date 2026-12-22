@@ -22,7 +22,7 @@ MERGE (self)-[:TESTS]->(api)
 // =====================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TeamPanel } from "./TeamPanel";
 import { useStore } from "@/lib/store";
 import { localRuntimes as seedLocalRuntimes } from "@/lib/seed";
@@ -269,5 +269,77 @@ describe("TeamPanel", () => {
     await waitFor(() => {
       expect(calls.filter((c) => c.method === "GET" && c.url.includes("/api/v1/runtime")).length).toBe(2);
     });
+  });
+
+  it("渲染状态条汇总指标并在降级与连接态之间切换", async () => {
+    render(<TeamPanel />);
+    await waitFor(() => {
+      expect(screen.getByTestId("team-panel-connection-badge").textContent).toBe("预览数据");
+    });
+
+    // seedLocalRuntimes 共 5 条, 其中 3 条 status=online
+    expect(screen.getByTestId("team-panel-online-count").textContent).toContain("3/5");
+    expect(screen.getByTestId("team-panel-squad-count").textContent).toContain("3");
+
+    cleanup();
+
+    const { fn } = makeFetchMock([
+      { method: "GET", path: "/api/v1/runtime", body: () => API_RUNTIMES_FIXTURE },
+    ]);
+    vi.stubGlobal("fetch", fn);
+    render(<TeamPanel />);
+
+    // API_RUNTIMES_FIXTURE 共 2 条, 其中 1 条 online
+    await waitFor(() => {
+      expect(screen.getByTestId("team-panel-connection-badge").textContent).toBe("实时已连接");
+    });
+    expect(screen.getByTestId("team-panel-online-count").textContent).toContain("1/2");
+  });
+
+  it("空状态: store 与服务端均无 Runtime 时诚实展示空态提示", async () => {
+    useStore.setState({ localRuntimes: [] as never });
+    render(<TeamPanel />);
+    await act(async () => {});
+
+    expect(screen.getByTestId("team-runtime-empty")).toBeTruthy();
+    expect(screen.getByTestId("team-runtime-empty").textContent).toContain("暂无 Runtime 记录");
+    expect(screen.getByTestId("team-panel-online-count").textContent).toContain("0/0");
+
+    cleanup();
+
+    const { fn } = makeFetchMock([
+      { method: "GET", path: "/api/v1/runtime", body: () => ({ data: [] }) },
+    ]);
+    vi.stubGlobal("fetch", fn);
+    render(<TeamPanel />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("team-panel-connection-badge").textContent).toBe("实时已连接");
+    });
+    expect(screen.getByTestId("team-runtime-empty")).toBeTruthy();
+  });
+
+  it("筛选与空筛选态: 按在线状态与关键词过滤不修改 store 且支持重置", async () => {
+    render(<TeamPanel />);
+    await act(async () => {});
+
+    // 仅在线筛选: lr-001 (online) 保留, lr-004 (offline) 与 lr-005 (registered) 隐藏
+    fireEvent.click(screen.getByTestId("team-panel-filter-online"));
+    expect(screen.getByTestId("team-runtime-row-lr-001")).toBeTruthy();
+    expect(screen.queryByTestId("team-runtime-row-lr-004")).toBeNull();
+    expect(screen.queryByTestId("team-runtime-row-lr-005")).toBeNull();
+
+    // 输入无匹配关键词 -> 展示空筛选态并保留重置入口, store 数据不被改写
+    const search = screen.getByTestId("team-panel-search") as HTMLInputElement;
+    fireEvent.change(search, { target: { value: "non-existent-node-xyz" } });
+    expect(screen.getByTestId("team-runtime-filtered-empty")).toBeTruthy();
+    expect(screen.getByTestId("team-squad-filtered-empty")).toBeTruthy();
+    expect(useStore.getState().localRuntimes.length).toBe(seedLocalRuntimes.length);
+
+    // 点击重置筛选 -> 所有行恢复可见
+    fireEvent.click(screen.getByTestId("team-panel-reset-filters"));
+    expect(screen.getByTestId("team-runtime-row-lr-004")).toBeTruthy();
+    expect(screen.getByTestId("team-runtime-row-lr-005")).toBeTruthy();
+    expect(screen.getByTestId("team-squad-row-sq-001")).toBeTruthy();
   });
 });

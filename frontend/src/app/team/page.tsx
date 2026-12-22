@@ -30,27 +30,41 @@ import {
   Shield,
   Building2,
   Plus,
-  Mail,
-  Link as LinkIcon,
   Settings,
   Globe,
   Cpu,
   Activity,
+  Search,
+  X,
+  Lock,
+  ArrowUpRight,
+  KeyRound,
 } from "lucide-react";
 import { clsx } from "clsx";
-import { authApi, getSession, type GoogleTenantMembership } from "@/lib/auth";
+import {
+  authApi,
+  getSession,
+  hasAdminSessionRole,
+  subscribeToAuthSessionChanges,
+  type GoogleTenantMembership,
+  type StarSession,
+} from "@/lib/auth";
 import { probeBackendHealth, getBackendTarget, type BackendProbeResult } from "@/lib/backendTarget";
-import type { Identity, AgentSession, Tenant } from "@/types/ids";
+import type { Identity, AgentSession, Tenant, Uuid } from "@/types/ids";
 import type { AgentSettings } from "@/lib/agent/settings";
 import { useAvailableModels } from "@/lib/providers/useAvailableModels";
 import { agentKindDisplayLabel } from "@/lib/agent/types";
 import { MODEL_OPTIONS } from "@/lib/agent/settings";
 import { CelCard3D } from "@/components/effects/CelCard3D";
 import { AppShell } from "@/components/AppShell";
+import { TeamPanel } from "@/components/team/TeamPanel";
 import {
   useCollaborationCoordinator,
   type AgentAccessMode,
 } from "@/lib/exclusion/collaborationCoordinator";
+
+type MemberFilterKind = "all" | "human" | "agent";
+type TeamTabId = "members" | "runtime" | "providers" | "squads" | "sessions";
 
 // =====================================================================
 // 子组件: TeamMemberRow — 人类/agent 身份行 (统一列表, type 徽标区分)
@@ -59,56 +73,57 @@ function TeamMemberRow({ m }: { m: Identity }) {
   const isAgent = m.type === "agent";
   return (
     <li
-      key={m.id}
       data-testid={`team-member-${m.id}`}
-      className="flex items-center gap-3 border-b border-line last:border-b-0 bg-bg-card px-3.5 py-2.5"
+      className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 border-b border-line last:border-b-0 bg-bg-card px-3.5 py-2.5"
     >
       <div
-        className={`size-8 shrink-0 rounded-lg grid place-items-center text-[11px] font-bold ${
+        className={`size-8 shrink-0 rounded-lg border grid place-items-center text-[11px] font-bold ${
           isAgent
             ? "bg-emerald-500/15 text-emerald border-emerald-500/40"
-            : "bg-accent/15 text-accent border-accent-500/40"
+            : "bg-accent/15 text-accent border-accent/40"
         }`}
       >
         {m.display_name.slice(0, 1).toUpperCase()}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-ink">{m.display_name}</span>
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <span className="text-xs font-semibold text-ink truncate">{m.display_name}</span>
           {isAgent && (
             <span
               data-testid={`team-member-agent-badge-${m.id}`}
-              className="rounded-full border border-emerald-400/50 px-2 py-0.5 text-[9px] font-semibold text-emerald"
+              className="shrink-0 rounded-full border border-emerald-400/50 px-2 py-0.5 text-[9px] font-semibold text-emerald whitespace-nowrap"
             >
               AGENT
             </span>
           )}
-          <span className="ml-auto text-[10px] font-mono text-ink-mute">{m.id}</span>
+          <span className="ml-auto shrink-0 text-[10px] font-mono text-ink-mute">{m.id}</span>
         </div>
-        <div className="text-[10px] text-ink-mute font-mono mt-0.5">{m.email}</div>
+        <div className="text-[10px] text-ink-mute font-mono mt-0.5 truncate">{m.email}</div>
       </div>
-      <span className="hidden md:inline text-[10px] font-mono text-ink-dim">{m.provider}</span>
-      <span
-        data-testid={`team-member-status-${m.id}`}
-        className={`rounded-full border px-2 py-0.5 text-[10px] ${
-          m.status === "active"
-            ? "border-ok/40 bg-ok/10 text-ok"
-            : m.status === "invited"
-            ? "border-warn/40 bg-warn/10 text-warn"
-            : "border-err/40 bg-err/10 text-err"
-        }`}
-      >
-        {m.status === "active" ? "活跃" : m.status === "invited" ? "已邀请" : "已禁用"}
-      </span>
-      <button
-        type="button"
-        disabled
-        data-testid={`team-member-remove-${m.id}`}
-        title="成员移除未接入后端 API"
-        className="rounded-lg border border-line bg-bg-soft/60 px-2.5 py-1 text-[11px] text-ink-mute cursor-not-allowed"
-      >
-        移除
-      </button>
+      <div className="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
+        <span className="hidden md:inline text-[10px] font-mono text-ink-dim whitespace-nowrap">{m.provider}</span>
+        <span
+          data-testid={`team-member-status-${m.id}`}
+          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] whitespace-nowrap ${
+            m.status === "active"
+              ? "border-ok/40 bg-ok/10 text-ok"
+              : m.status === "invited"
+              ? "border-warn/40 bg-warn/10 text-warn"
+              : "border-err/40 bg-err/10 text-err"
+          }`}
+        >
+          {m.status === "active" ? "活跃" : m.status === "invited" ? "已邀请" : "已禁用"}
+        </span>
+        <button
+          type="button"
+          disabled
+          data-testid={`team-member-remove-${m.id}`}
+          title="成员移除未接入后端 API"
+          className="shrink-0 rounded-lg border border-line bg-bg-soft/60 px-2.5 py-1 text-[11px] text-ink-mute cursor-not-allowed whitespace-nowrap"
+        >
+          移除
+        </button>
+      </div>
     </li>
   );
 }
@@ -196,8 +211,8 @@ function AgentProviderRow({
         <StatusPill value={agent.status} size="xs" />
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5 items-end">
-        <div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+        <div className="min-w-0">
           <label className="text-[10px] text-ink-mute block mb-1">模型</label>
           <select
             value={model}
@@ -218,7 +233,7 @@ function AgentProviderRow({
             ))}
           </select>
         </div>
-        <div>
+        <div className="min-w-0">
           <label className="text-[10px] text-ink-mute block mb-1">Base URL</label>
           <input
             value={baseUrl}
@@ -227,37 +242,37 @@ function AgentProviderRow({
             className="w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-xs text-ink outline-none focus:border-accent"
           />
         </div>
-        <div className="flex items-end gap-2">
-          <label className="flex items-center gap-1.5 text-[10px] cursor-pointer select-none">
+        <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
+          <label className="flex items-center gap-1.5 text-[11px] text-ink-dim cursor-pointer select-none whitespace-nowrap">
             <input
               type="checkbox"
               checked={enabled}
               onChange={(e) => setEnabled(e.target.checked)}
               className="rounded border-line bg-bg text-accent focus:ring-accent"
             />
-            启用
+            启用该 Agent
           </label>
-        </div>
-        <div className="flex items-end gap-2">
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={busy}
-            data-testid={`team-agent-save-${agent.id}`}
-            className="btn-primary-ghost cel-btn-3d inline-flex items-center gap-1 rounded-lg border border-accent bg-accent/10 px-3 py-1.5 text-[10px] text-accent disabled:cursor-not-allowed disabled:border-line disabled:text-ink-dim transition-all"
-          >
-            {busy ? "保存中…" : "保存供应商"}
-          </button>
-          <button
-            type="button"
-            onClick={() => onDeleteKey(agent.id)}
-            disabled
-            data-testid={`team-agent-delete-key-${agent.id}`}
-            title="API Key 编辑/删除未接入后端 API"
-            className="inline-flex items-center gap-1 rounded-lg border border-line bg-bg-soft/60 px-3 py-1.5 text-[10px] text-ink-mute cursor-not-allowed"
-          >
-            移除密钥
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={busy}
+              data-testid={`team-agent-save-${agent.id}`}
+              className="btn-primary-ghost cel-btn-3d inline-flex shrink-0 items-center gap-1 rounded-lg border border-accent bg-accent/10 px-3 py-1.5 text-[11px] text-accent whitespace-nowrap disabled:cursor-not-allowed disabled:border-line disabled:text-ink-dim transition-all"
+            >
+              {busy ? "保存中…" : "保存供应商"}
+            </button>
+            <button
+              type="button"
+              onClick={() => onDeleteKey(agent.id)}
+              disabled
+              data-testid={`team-agent-delete-key-${agent.id}`}
+              title="API Key 编辑/删除未接入后端 API"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line bg-bg-soft/60 px-3 py-1.5 text-[11px] text-ink-mute cursor-not-allowed whitespace-nowrap"
+            >
+              移除密钥
+            </button>
+          </div>
         </div>
       </div>
 
@@ -329,10 +344,18 @@ export default function TeamPage() {
   const tenants = useStore((s) => s.tenants);
   const agentSessions = useStore((s) => s.agentSessions);
   const agentSettings = useStore((s) => s.agentSettings);
-  const [activeTab, setActiveTab] = useState<"members" | "runtime" | "providers" | "squads" | "sessions">("members");
+  const dynamicModels = useAvailableModels(true);
+
+  const [activeTab, setActiveTab] = useState<TeamTabId>("members");
+  const [memberFilter, setMemberFilter] = useState<MemberFilterKind>("all");
+  const [memberQuery, setMemberQuery] = useState("");
+  const [session, setSession] = useState<StarSession | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [liveMembers, setLiveMembers] = useState<GoogleTenantMembership[] | null>(null);
+  const [liveMembersErr, setLiveMembersErr] = useState<string | null>(null);
   const [memberActionErr, setMemberActionErr] = useState<string | null>(null);
   const [runtimeProbe, setRuntimeProbe] = useState<BackendProbeResult | null>(null);
+
   const humanLeases = useCollaborationCoordinator((s) => s.humanLeases);
   const collabConflicts = useCollaborationCoordinator((s) => s.conflicts);
   const agentSlots = useCollaborationCoordinator((s) => s.agentSlots);
@@ -364,15 +387,37 @@ export default function TeamPage() {
   );
 
   useEffect(() => {
-    const session = getSession();
-    if (session?.payload.auth_provider === "google") {
-      void authApi.tenantMembers().then((res) => {
-        if (res.body) setLiveMembers(res.body.items);
-      });
-    }
+    const syncSessionAndMembers = () => {
+      const current = getSession();
+      setSession(current);
+      setAuthChecked(true);
+      if (!current || !current.payload.tenant_id) {
+        setLiveMembers(null);
+        setLiveMembersErr("MISSING_TENANT_SESSION");
+        return;
+      }
+      setLiveMembersErr(null);
+      if (current.payload.auth_provider === "google") {
+        void authApi.tenantMembers().then((res) => {
+          if (res.body) {
+            setLiveMembers(res.body.items);
+          } else {
+            setLiveMembers(null);
+            setLiveMembersErr(res.error ?? "TENANT_MEMBERS_UNAVAILABLE");
+          }
+        });
+      } else {
+        setLiveMembers(null);
+      }
+    };
+
+    syncSessionAndMembers();
+    const unsub = subscribeToAuthSessionChanges(syncSessionAndMembers);
     const target = getBackendTarget();
     void probeBackendHealth(target.mode === "local" ? target.localOrigin : "cloud").then(setRuntimeProbe);
+    return unsub;
   }, []);
+
   const [squads, setSquads] = useState<Array<{ id: string; name: string; members: SquadMember[] }>>(
     [
       {
@@ -383,17 +428,78 @@ export default function TeamPage() {
           { id: "agent-001", name: "Coding Agent", kind: "agent", avatarColor: "emerald" },
         ],
       },
-    ]
+    ],
   );
 
   const humanMembers = useMemo(
     () => identities.filter((i) => i.type !== "agent"),
-    [identities]
+    [identities],
   );
   const agentMembers = useMemo(
     () => identities.filter((i) => i.type === "agent"),
-    [identities]
+    [identities],
   );
+  const activeAgentSessions = useMemo(
+    () => agentSessions.filter((a) => a.status !== "completed" && a.status !== "failed" && a.status !== "cancelled"),
+    [agentSessions],
+  );
+  const mfaEnabledCount = useMemo(
+    () => identities.filter((i) => i.mfa_enabled).length,
+    [identities],
+  );
+  const configuredProviderCount = useMemo(
+    () => Object.values(agentSettings).filter((cfg) => Boolean(cfg?.enabled)).length,
+    [agentSettings],
+  );
+
+  const normalizedMemberQuery = memberQuery.trim().toLowerCase();
+  const filteredHumans = useMemo(
+    () =>
+      humanMembers.filter((m) => {
+        if (!normalizedMemberQuery) return true;
+        return [m.display_name, m.email, m.id, m.provider, m.status]
+          .join(" ")
+          .toLowerCase()
+          .includes(normalizedMemberQuery);
+      }),
+    [humanMembers, normalizedMemberQuery],
+  );
+  const filteredAgents = useMemo(
+    () =>
+      agentMembers.filter((m) => {
+        if (!normalizedMemberQuery) return true;
+        return [m.display_name, m.email, m.id, m.provider, m.status]
+          .join(" ")
+          .toLowerCase()
+          .includes(normalizedMemberQuery);
+      }),
+    [agentMembers, normalizedMemberQuery],
+  );
+  const filteredAgentSessions = useMemo(
+    () =>
+      agentSessions.filter((a) => {
+        if (!normalizedMemberQuery) return true;
+        return [a.name, a.id, a.agent_kind, a.worktree_id, a.status]
+          .join(" ")
+          .toLowerCase()
+          .includes(normalizedMemberQuery);
+      }),
+    [agentSessions, normalizedMemberQuery],
+  );
+  const filteredLiveMembers = useMemo(() => {
+    if (!liveMembers) return null;
+    if (!normalizedMemberQuery) return liveMembers;
+    return liveMembers.filter((m) =>
+      [m.display_name ?? "", m.email, m.membership_id, m.role]
+        .join(" ")
+        .toLowerCase()
+        .includes(normalizedMemberQuery),
+    );
+  }, [liveMembers, normalizedMemberQuery]);
+
+  const hasValidSession = Boolean(session && session.payload.tenant_id);
+  const canManageTenant = hasAdminSessionRole(session);
+  const humanRatioPct = identities.length > 0 ? Math.round((humanMembers.length / identities.length) * 100) : 0;
 
   const saveProvider = useCallback(
     (id: string, patch: Partial<{ model: string; baseUrl: string; enabled: boolean }>) => {
@@ -406,7 +512,7 @@ export default function TeamPage() {
           .updateAgentSetting(id as Uuid, field as keyof AgentSettings, value);
       }
     },
-    []
+    [],
   );
 
   const deleteKey = useCallback((id: string) => {
@@ -432,7 +538,10 @@ export default function TeamPage() {
 
   return (
     <AppShell wide>
-    <div className="max-w-7xl mx-auto space-y-6" data-testid="team-page-root">
+    <div
+      className="max-w-7xl mx-auto min-w-0 pr-14 md:pr-0 pb-16 md:pb-0 space-y-6"
+      data-testid="team-page-root"
+    >
       <PageHeader
         title="团队"
         subtitle="人类与 Agent 身份统一管理 · 给 Agent 选供应商 · 创建人机小队"
@@ -441,41 +550,92 @@ export default function TeamPage() {
         count={`${identities.length} members`}
       />
 
-      {/* 统计卡 (3渲2 触觉卡片) */}
-      <SectionTitle>概览</SectionTitle>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 [perspective:900px]">
-        <CelCard3D className="h-full" depthLayers>
-          <div style={{ transformStyle: "preserve-3d" }}>
-            <div style={{ transform: "translateZ(1px)" }} className="text-[10px] font-mono font-bold uppercase text-ink-mute">总成员</div>
-            <div style={{ transform: "translateZ(2px)" }} className="text-xl font-black font-mono text-ink mt-1">{identities.length}</div>
-            <div style={{ transform: "translateZ(1px)" }} className="text-[10px] text-ink-mute mt-1">
-              {humanMembers.length} 人类 · {agentMembers.length} Agent
+      {/* 顶部 4 卡 KPI / 容量条 (grid-cols-2 lg:grid-cols-4) */}
+      <SectionTitle>概览与容量</SectionTitle>
+      <div
+        data-testid="team-kpi-strip"
+        className="grid grid-cols-2 lg:grid-cols-4 gap-3 [perspective:900px]"
+      >
+        <CelCard3D data-testid="team-kpi-total-members" className="h-full" depthLayers>
+          <div style={{ transformStyle: "preserve-3d" }} className="min-w-0">
+            <div style={{ transform: "translateZ(1px)" }} className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold uppercase text-ink-mute">
+              <span className="truncate">总成员</span>
+              <Users size={12} className="text-accent shrink-0" />
+            </div>
+            <div style={{ transform: "translateZ(2px)" }} className="text-xl sm:text-2xl font-black font-mono tabular-nums text-ink mt-1">
+              {identities.length}
+            </div>
+            <div style={{ transform: "translateZ(1px)" }} className="text-[10px] text-ink-mute mt-1 truncate">
+              {liveMembers ? `实时席位 ${liveMembers.length} · 租户 ${tenants.length}` : `目录成员 · ${tenants.length} 租户`}
             </div>
           </div>
         </CelCard3D>
-        <CelCard3D className="h-full" depthLayers>
-          <div style={{ transformStyle: "preserve-3d" }}>
-            <div style={{ transform: "translateZ(1px)" }} className="text-[10px] font-mono font-bold uppercase text-ink-mute">活跃 Agent 会话</div>
-            <div style={{ transform: "translateZ(2px)" }} className="text-xl font-black font-mono text-ink mt-1">
-              {agentSessions.filter((a) => a.status !== "completed" && a.status !== "failed").length}
+
+        <CelCard3D data-testid="team-kpi-human-agent" className="h-full" depthLayers>
+          <div style={{ transformStyle: "preserve-3d" }} className="min-w-0">
+            <div style={{ transform: "translateZ(1px)" }} className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold uppercase text-ink-mute">
+              <span className="truncate">人机配比</span>
+              <Bot size={12} className="text-emerald shrink-0" />
             </div>
-            <div style={{ transform: "translateZ(1px)" }} className="text-[10px] text-ink-mute mt-1">
-              {agentSessions.length} 个会话
+            <div style={{ transform: "translateZ(2px)" }} className="text-xl sm:text-2xl font-black font-mono tabular-nums text-ink mt-1">
+              {humanMembers.length} <span className="text-xs font-semibold text-ink-mute">/ {agentMembers.length}</span>
+            </div>
+            <div style={{ transform: "translateZ(1px)" }} className="mt-1.5 space-y-1">
+              <div className="h-1.5 w-full rounded-full bg-bg-soft overflow-hidden flex">
+                <div
+                  className="h-full bg-accent transition-all"
+                  style={{ width: `${humanRatioPct}%` }}
+                />
+                <div
+                  className="h-full bg-emerald-400 transition-all"
+                  style={{ width: `${identities.length > 0 ? 100 - humanRatioPct : 0}%` }}
+                />
+              </div>
+              <div className="text-[10px] text-ink-mute truncate">
+                {humanMembers.length} 人类 · {agentMembers.length} Agent
+              </div>
             </div>
           </div>
         </CelCard3D>
-        <CelCard3D className="h-full" depthLayers>
-          <div style={{ transformStyle: "preserve-3d" }}>
-            <div style={{ transform: "translateZ(1px)" }} className="text-[10px] font-mono font-bold uppercase text-ink-mute">小队</div>
-            <div style={{ transform: "translateZ(2px)" }} className="text-xl font-black font-mono text-ink mt-1">{squads.length}</div>
-            <div style={{ transform: "translateZ(1px)" }} className="text-[10px] text-ink-mute mt-1">人机协作小队</div>
+
+        <CelCard3D data-testid="team-kpi-active-sessions" className="h-full" depthLayers>
+          <div style={{ transformStyle: "preserve-3d" }} className="min-w-0">
+            <div style={{ transform: "translateZ(1px)" }} className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold uppercase text-ink-mute">
+              <span className="truncate">活跃 Agent 会话</span>
+              <Activity size={12} className="text-info shrink-0" />
+            </div>
+            <div style={{ transform: "translateZ(2px)" }} className="text-xl sm:text-2xl font-black font-mono tabular-nums text-ink mt-1">
+              {activeAgentSessions.length}
+            </div>
+            <div style={{ transform: "translateZ(1px)" }} className="text-[10px] text-ink-mute mt-1 truncate">
+              共 {agentSessions.length} 会话 · 并行 {runningAgentSlots.length}/{maxConcurrentAgents}
+            </div>
           </div>
         </CelCard3D>
-        <CelCard3D className="h-full" depthLayers>
-          <div style={{ transformStyle: "preserve-3d" }}>
-            <div style={{ transform: "translateZ(1px)" }} className="text-[10px] font-mono font-bold uppercase text-ink-mute">租户</div>
-            <div style={{ transform: "translateZ(2px)" }} className="text-xl font-black font-mono text-ink mt-1">{tenants.length}</div>
-            <div style={{ transform: "translateZ(1px)" }} className="text-[10px] text-ink-mute mt-1">多租户隔离</div>
+
+        <CelCard3D data-testid="team-kpi-runtime-status" className="h-full" depthLayers>
+          <div style={{ transformStyle: "preserve-3d" }} className="min-w-0">
+            <div style={{ transform: "translateZ(1px)" }} className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold uppercase text-ink-mute">
+              <span className="truncate">后端 Runtime</span>
+              <Cpu size={12} className="text-accent shrink-0" />
+            </div>
+            <div style={{ transform: "translateZ(2px)" }} className="mt-1.5 flex items-center gap-1.5 min-w-0">
+              <span
+                className={clsx(
+                  "inline-flex max-w-full items-center rounded-full border px-2 py-0.5 font-mono text-[11px] font-semibold truncate",
+                  runtimeProbe?.reachable
+                    ? "border-ok/40 bg-ok/10 text-ok"
+                    : runtimeProbe
+                    ? "border-warn/40 bg-warn/10 text-warn"
+                    : "border-line bg-bg-soft text-ink-dim",
+                )}
+              >
+                {runtimeProbe ? (runtimeProbe.reachable ? `在线 · ${runtimeProbe.latencyMs}ms` : "未连接") : "探测中…"}
+              </span>
+            </div>
+            <div style={{ transform: "translateZ(1px)" }} className="text-[10px] text-ink-mute mt-1.5 font-mono truncate">
+              {runtimeProbe?.origin ?? "cloud (same-origin)"}
+            </div>
           </div>
         </CelCard3D>
       </div>
@@ -483,7 +643,7 @@ export default function TeamPage() {
       {/* Tab: 成员身份 | Runtime/Daemon | Agent 供应商 | Worker/Router 小队 | Agent 会话 */}
       <TabsComponent
         activeTab={activeTab}
-        onChange={(id) => setActiveTab(id as "members" | "runtime" | "providers" | "squads" | "sessions")}
+        onChange={(id) => setActiveTab(id as TeamTabId)}
         items={[
           { id: "members", label: "成员与身份", icon: <Users size={12} />, badge: liveMembers?.length ?? identities.length },
           { id: "runtime", label: "Runtime / Daemon", icon: <Cpu size={12} />, badge: runtimeProbe?.reachable ? 1 : 0 },
@@ -578,27 +738,27 @@ export default function TeamPage() {
               value={dispatchAgentName}
               onChange={(e) => setDispatchAgentName(e.target.value)}
               placeholder="Agent 名称"
-              className="w-32 rounded border border-line bg-bg px-2 py-1 text-[11px] text-ink"
+              className="w-full sm:w-32 rounded border border-line bg-bg px-2 py-1 text-[11px] text-ink"
             />
             <input
               data-testid="team-dispatch-worktree"
               value={dispatchWorktreeId}
               onChange={(e) => setDispatchWorktreeId(e.target.value)}
               placeholder="Worktree ID"
-              className="w-36 rounded border border-line bg-bg px-2 py-1 font-mono text-[11px] text-ink"
+              className="w-full sm:w-36 rounded border border-line bg-bg px-2 py-1 font-mono text-[11px] text-ink"
             />
             <input
               data-testid="team-dispatch-path"
               value={dispatchTargetPath}
               onChange={(e) => setDispatchTargetPath(e.target.value)}
               placeholder="目标路径 (留空=整 Worktree)"
-              className="flex-1 min-w-[160px] rounded border border-line bg-bg px-2 py-1 font-mono text-[11px] text-ink"
+              className="w-full sm:flex-1 sm:min-w-[160px] rounded border border-line bg-bg px-2 py-1 font-mono text-[11px] text-ink"
             />
             <select
               data-testid="team-dispatch-mode"
               value={dispatchMode}
               onChange={(e) => setDispatchMode(e.target.value as AgentAccessMode)}
-              className="rounded border border-line bg-bg px-2 py-1 font-mono text-[11px] text-ink"
+              className="w-full sm:w-auto rounded border border-line bg-bg px-2 py-1 font-mono text-[11px] text-ink"
             >
               <option value="write">write (写排他)</option>
               <option value="read">read (只读并行)</option>
@@ -628,7 +788,7 @@ export default function TeamPage() {
                   setDispatchFeedback(`背压拒绝: ${res.reason}`);
                 }
               }}
-              className="btn-primary !min-h-0 !px-2.5 !py-1 text-[11px]"
+              className="btn-primary !min-h-0 !px-2.5 !py-1 text-[11px] whitespace-nowrap shrink-0"
             >
               派发 Agent
             </button>
@@ -768,19 +928,19 @@ export default function TeamPage() {
                     data-testid={`team-conflict-item-${c.conflictId}`}
                     className="rounded border border-warn/40 bg-warn/5 p-2 space-y-1"
                   >
-                    <div className="flex items-center justify-between font-mono text-[10px] text-warn">
-                      <span>{c.conflictId} · {c.resourceKey}</span>
-                      <span>rev {c.serverRevision.revision} vs {c.incomingProposal.revision}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] text-warn">
+                      <span className="min-w-0 break-all">{c.conflictId} · {c.resourceKey}</span>
+                      <span className="shrink-0">rev {c.serverRevision.revision} vs {c.incomingProposal.revision}</span>
                     </div>
                     <div className="text-[10px] text-ink-dim">
                       服务端 ({c.serverRevision.actorName}): {c.serverRevision.summary} | 提案 ({c.incomingProposal.actorName}): {c.incomingProposal.summary}
                     </div>
-                    <div className="flex items-center gap-1.5 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                       <button
                         type="button"
                         data-testid={`team-conflict-keep-server-${c.conflictId}`}
                         onClick={() => resolveConflict(c.conflictId, "keep_server")}
-                        className="rounded border border-line px-1.5 py-0.5 text-[10px] text-ink hover:border-accent"
+                        className="rounded border border-line px-1.5 py-0.5 text-[10px] text-ink whitespace-nowrap hover:border-accent"
                       >
                         保留服务端
                       </button>
@@ -788,7 +948,7 @@ export default function TeamPage() {
                         type="button"
                         data-testid={`team-conflict-keep-incoming-${c.conflictId}`}
                         onClick={() => resolveConflict(c.conflictId, "keep_incoming")}
-                        className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent"
+                        className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent whitespace-nowrap"
                       >
                         采纳新提案
                       </button>
@@ -801,125 +961,439 @@ export default function TeamPage() {
         </div>
       </section>
 
-      {/* 成员与身份 */}
-      <section data-testid="team-section-members" className={clsx("space-y-3", activeTab !== "members" && "hidden")}>
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold text-ink">成员与身份</h2>
-            <p className="text-xs text-ink-dim mt-1">
-              人类与 Agent 统一身份注册表 (store.identities) · 移除/邀请/角色变更未接入后端
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled
-            data-testid="team-invite-member"
-            className="btn-secondary text-xs disabled:opacity-60"
+      {/* 成员与身份 — 响应式指挥台布局 (xl:grid-cols-12) */}
+      <section data-testid="team-section-members" className={clsx("space-y-5", activeTab !== "members" && "hidden")}>
+        {authChecked && !hasValidSession && (
+          <div
+            data-testid="team-auth-guard"
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-err/40 bg-err/10 px-3.5 py-2.5 text-xs text-err"
           >
-            <Plus size={12} /> 邀请成员
-          </button>
-        </div>
-
-        {liveMembers && liveMembers.length > 0 && (
-          <div data-testid="team-live-members-card" className="rounded-xl border border-accent/35 bg-bg-card overflow-hidden">
-            <div className="flex items-center justify-between border-b border-line bg-bg-soft/60 px-3.5 py-2 text-[10px] font-semibold text-ink">
-              <span>当前 Google 租户成员（真实 Owner API · {liveMembers.length}）</span>
-              {memberActionErr && <span className="text-err">{memberActionErr}</span>}
+            <div className="flex items-center gap-2 min-w-0">
+              <Lock size={14} className="shrink-0" />
+              <span>未检测到有效租户会话，实时成员与租户管理操作已按 fail-closed 原则锁定。</span>
             </div>
-            <ul className="divide-y divide-line">
-              {liveMembers.map((m) => (
-                <li key={m.membership_id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
-                  <div className="min-w-0">
-                    <div className="font-semibold text-ink">{m.display_name || m.email}</div>
-                    <div className="font-mono text-[10px] text-ink-mute">{m.email} · gen {m.generation}</div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <select
-                      aria-label={`修改 ${m.email} 角色`}
-                      value={m.role}
-                      onChange={(e) => {
-                        const nextRole = e.target.value as "owner" | "admin" | "member";
-                        setMemberActionErr(null);
-                        void authApi.updateMembershipRole(m.membership_id, nextRole).then((res) => {
-                          if (!res.body) {
-                            setMemberActionErr(res.error ?? "ROLE_UPDATE_FAILED");
-                            return;
-                          }
-                          setLiveMembers((prev) =>
-                            prev ? prev.map((item) => (item.membership_id === m.membership_id ? res.body!.membership : item)) : prev,
-                          );
-                        });
-                      }}
-                      className="rounded border border-line bg-bg px-2 py-1 text-[11px] text-ink"
-                    >
-                      <option value="owner">owner</option>
-                      <option value="admin">admin</option>
-                      <option value="member">member</option>
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMemberActionErr(null);
-                        void authApi.revokeMembership(m.membership_id).then((res) => {
-                          if (res.error) {
-                            setMemberActionErr(res.error);
-                            return;
-                          }
-                          setLiveMembers((prev) =>
-                            prev ? prev.filter((item) => item.membership_id !== m.membership_id) : prev,
-                          );
-                        });
-                      }}
-                      className="rounded border border-err/40 px-2 py-1 text-[11px] text-err hover:bg-err/10"
-                    >
-                      移除
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <Link
+              href="/login"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-err/40 bg-bg px-2.5 py-1 text-[11px] font-medium text-err whitespace-nowrap hover:bg-err/10"
+            >
+              前往登录 <ArrowUpRight size={12} />
+            </Link>
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="rounded-xl border border-line overflow-hidden">
-            <div className="border-b border-line bg-bg-soft/60 px-3.5 py-2 text-[10px] font-semibold text-ink-mute">
-              人类成员 ({humanMembers.length})
+        <div data-testid="team-command-grid" className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          {/* 左列 (xl:col-span-7): 身份与 Agent 目录 */}
+          <div data-testid="team-directory-panel" className="xl:col-span-7 min-w-0 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-ink">成员与身份目录</h2>
+                <p className="text-xs text-ink-dim mt-1">
+                  人类与 Agent 统一身份注册表 (store.identities) · 移除/邀请/角色变更未接入后端
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled
+                data-testid="team-invite-member"
+                title="邀请成员未接入后端 API"
+                className="btn-secondary shrink-0 text-xs whitespace-nowrap disabled:opacity-60"
+              >
+                <Plus size={12} /> 邀请成员
+              </button>
             </div>
-            <ul className="divide-y divide-line bg-bg-card">
-              {humanMembers.length === 0 ? (
-                <li className="px-3.5 py-4 text-center text-[11px] text-ink-mute">暂无人类成员</li>
-              ) : (
-                humanMembers.map((m) => <TeamMemberRow key={m.id} m={m} />)
-              )}
-            </ul>
-          </div>
-          <div className="rounded-xl border border-line overflow-hidden">
-            <div className="border-b border-line bg-bg-soft/60 px-3.5 py-2 text-[10px] font-semibold text-ink-mute">
-              Agent 成员 ({agentMembers.length})
+
+            {/* 交互筛选条 (纯客户端派生过滤, 不修改 store 或服务端状态) */}
+            <div
+              data-testid="team-member-filter-bar"
+              className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-bg-card p-3"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ["all", "全部成员", identities.length],
+                    ["human", "人类成员", humanMembers.length],
+                    ["agent", "AI Agents", agentMembers.length],
+                  ] as const
+                ).map(([kind, label, count]) => {
+                  const active = memberFilter === kind;
+                  return (
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => setMemberFilter(kind)}
+                      data-testid={`team-filter-${kind}`}
+                      aria-pressed={active}
+                      className={clsx(
+                        "inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors",
+                        active
+                          ? "border-accent bg-accent/15 text-accent font-semibold"
+                          : "border-line bg-bg-soft/50 text-ink-dim hover:text-ink",
+                      )}
+                    >
+                      <span>{label}</span>
+                      <span className="rounded-full bg-bg px-1.5 py-0.5 font-mono text-[10px] text-ink-mute tabular-nums">
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="relative min-w-[180px] flex-1">
+                <Search
+                  size={13}
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-mute"
+                />
+                <input
+                  type="text"
+                  value={memberQuery}
+                  onChange={(e) => setMemberQuery(e.target.value)}
+                  data-testid="team-member-search"
+                  aria-label="搜索成员或 Agent"
+                  placeholder="按姓名、邮箱、ID 或 Provider 筛选…"
+                  className="w-full rounded-lg border border-line bg-bg pl-8 pr-8 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                />
+                {memberQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setMemberQuery("")}
+                    data-testid="team-member-search-clear"
+                    aria-label="清除成员搜索"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-mute hover:text-ink"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
             </div>
-            <ul className="divide-y divide-line bg-bg-card">
-              {agentMembers.length === 0 ? (
-                <li className="px-3.5 py-4 text-center text-[11px] text-ink-mute">暂无 Agent 成员</li>
-              ) : (
-                agentMembers.map((m) => <TeamMemberRow key={m.id} m={m} />)
+
+            {memberFilter !== "agent" && filteredLiveMembers && filteredLiveMembers.length > 0 && (
+              <div data-testid="team-live-members-card" className="rounded-xl border border-accent/35 bg-bg-card overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-bg-soft/60 px-3.5 py-2 text-[10px] font-semibold text-ink">
+                  <span>当前 Google 租户成员（真实 Owner API · {filteredLiveMembers.length}）</span>
+                  {memberActionErr && <span className="text-err">{memberActionErr}</span>}
+                </div>
+                <ul className="divide-y divide-line">
+                  {filteredLiveMembers.map((m) => (
+                    <li key={m.membership_id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-ink truncate">{m.display_name || m.email}</div>
+                        <div className="font-mono text-[10px] text-ink-mute truncate">{m.email} · gen {m.generation}</div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <select
+                          aria-label={`修改 ${m.email} 角色`}
+                          value={m.role}
+                          disabled={!hasValidSession || !canManageTenant}
+                          title={!hasValidSession || !canManageTenant ? "仅 owner/admin 可修改租户角色" : undefined}
+                          onChange={(e) => {
+                            if (!hasValidSession || !canManageTenant) return;
+                            const nextRole = e.target.value as "owner" | "admin" | "member";
+                            setMemberActionErr(null);
+                            void authApi.updateMembershipRole(m.membership_id, nextRole).then((res) => {
+                              if (!res.body) {
+                                setMemberActionErr(res.error ?? "ROLE_UPDATE_FAILED");
+                                return;
+                              }
+                              setLiveMembers((prev) =>
+                                prev ? prev.map((item) => (item.membership_id === m.membership_id ? res.body!.membership : item)) : prev,
+                              );
+                            });
+                          }}
+                          className="rounded border border-line bg-bg px-2 py-1 text-[11px] text-ink disabled:opacity-60 disabled:cursor-not-allowed"
+                        >
+                          <option value="owner">owner</option>
+                          <option value="admin">admin</option>
+                          <option value="member">member</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={!hasValidSession || !canManageTenant}
+                          title={!hasValidSession || !canManageTenant ? "仅 owner/admin 可移除租户成员" : undefined}
+                          onClick={() => {
+                            if (!hasValidSession || !canManageTenant) return;
+                            setMemberActionErr(null);
+                            void authApi.revokeMembership(m.membership_id).then((res) => {
+                              if (res.error) {
+                                setMemberActionErr(res.error);
+                                return;
+                              }
+                              setLiveMembers((prev) =>
+                                prev ? prev.filter((item) => item.membership_id !== m.membership_id) : prev,
+                              );
+                            });
+                          }}
+                          className="rounded border border-err/40 px-2 py-1 text-[11px] text-err whitespace-nowrap hover:bg-err/10 disabled:opacity-60 disabled:cursor-not-allowed"
+                        >
+                          移除
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="space-y-3">
+              {(memberFilter === "all" || memberFilter === "human") && (
+                <div data-testid="team-directory-humans" className="rounded-xl border border-line overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-line bg-bg-soft/60 px-3.5 py-2 text-[10px] font-semibold text-ink-mute">
+                    <span>人类成员 ({filteredHumans.length})</span>
+                    {normalizedMemberQuery && (
+                      <span className="font-mono text-ink-dim">匹配自 {humanMembers.length} 人</span>
+                    )}
+                  </div>
+                  <ul className="divide-y divide-line bg-bg-card">
+                    {filteredHumans.length === 0 ? (
+                      <li data-testid="team-directory-humans-empty" className="px-3.5 py-4 text-center text-[11px] text-ink-mute">
+                        {normalizedMemberQuery ? "无匹配的人类成员" : "暂无人类成员"}
+                      </li>
+                    ) : (
+                      filteredHumans.map((m) => <TeamMemberRow key={m.id} m={m} />)
+                    )}
+                  </ul>
+                </div>
               )}
-            </ul>
+
+              {(memberFilter === "all" || memberFilter === "agent") && (
+                <div data-testid="team-directory-agents" className="rounded-xl border border-line overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-line bg-bg-soft/60 px-3.5 py-2 text-[10px] font-semibold text-ink-mute">
+                    <span>Agent 成员 ({filteredAgents.length})</span>
+                    <span className="font-mono text-ink-dim">
+                      {filteredAgentSessions.length} 个关联会话
+                    </span>
+                  </div>
+                  <ul className="divide-y divide-line bg-bg-card">
+                    {filteredAgents.length === 0 ? (
+                      <li data-testid="team-directory-agents-empty" className="px-3.5 py-4 text-center text-[11px] text-ink-mute">
+                        {normalizedMemberQuery ? "无匹配的 Agent 成员" : "暂无 Agent 成员"}
+                      </li>
+                    ) : (
+                      filteredAgents.map((m) => <TeamMemberRow key={m.id} m={m} />)
+                    )}
+                  </ul>
+                  {filteredAgentSessions.length > 0 && (
+                    <div className="border-t border-line bg-bg-soft/30 px-3.5 py-2.5 space-y-1.5">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-ink-mute">
+                        运行期 Agent 会话映射 (store.agentSessions)
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {filteredAgentSessions.slice(0, 6).map((a) => (
+                          <span
+                            key={a.id}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-bg-card px-2 py-1 text-[10px] text-ink"
+                          >
+                            <Bot size={11} className="text-emerald shrink-0" />
+                            <span className="font-mono text-info">{a.id}</span>
+                            <span className="text-ink-dim">{agentKindDisplayLabel(a.agent_kind)}</span>
+                            <StatusPill value={a.status} size="xs" />
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div
+              className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-[10px] leading-relaxed text-warn"
+              data-testid="team-members-honest-note"
+            >
+              成员数据为本地 seed (store.identities) · 移除 / 邀请 / 角色变更未接入后端 API,
+              对应操作已禁用并标注原因。
+            </div>
           </div>
+
+          {/* 右列 (xl:col-span-5): 租户 / 供应商 / 访问治理面板 */}
+          <aside data-testid="team-governance-panel" className="xl:col-span-5 min-w-0 space-y-4">
+            {/* 租户与访问控制治理 */}
+            <div
+              data-testid="team-tenant-governance-card"
+              className="rounded-xl border border-line bg-bg-card p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Building2 size={15} className="text-accent shrink-0" />
+                  <h3 className="text-sm font-bold text-ink truncate">租户与访问治理</h3>
+                </div>
+                <span
+                  className={clsx(
+                    "shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] whitespace-nowrap",
+                    !hasValidSession
+                      ? "border-err/40 bg-err/10 text-err"
+                      : canManageTenant
+                      ? "border-ok/40 bg-ok/10 text-ok"
+                      : "border-info/40 bg-info/10 text-info",
+                  )}
+                >
+                  {!hasValidSession ? "未认证锁定" : canManageTenant ? "管理员权限" : "成员只读"}
+                </span>
+              </div>
+
+              <dl className="grid grid-cols-2 gap-2 rounded-lg border border-line bg-bg-soft/40 p-2.5 text-[11px]">
+                <div className="min-w-0">
+                  <dt className="text-[10px] text-ink-mute">当前租户 ID</dt>
+                  <dd className="font-mono text-ink truncate mt-0.5">
+                    {session?.payload.tenant_id ?? "未验证"}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[10px] text-ink-mute">认证提供方</dt>
+                  <dd className="font-mono text-ink truncate mt-0.5">
+                    {session?.payload.auth_provider ?? "none"}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[10px] text-ink-mute">MFA 覆盖率</dt>
+                  <dd className="font-mono text-ink mt-0.5 tabular-nums">
+                    {mfaEnabledCount}/{identities.length} 已启用
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[10px] text-ink-mute">租户数量</dt>
+                  <dd className="font-mono text-ink mt-0.5 tabular-nums">
+                    {tenants.length} 个工作空间
+                  </dd>
+                </div>
+              </dl>
+
+              {liveMembersErr && session?.payload.auth_provider === "google" && (
+                <div className="rounded-lg border border-warn/40 bg-warn/10 px-2.5 py-1.5 text-[10px] text-warn">
+                  实时租户成员读取受限 ({liveMembersErr})，已保持 fail-closed 不生成替代数据。
+                </div>
+              )}
+
+              {tenants.length > 0 ? (
+                <div className="space-y-1.5">
+                  {tenants.map((t: Tenant) => (
+                    <div
+                      key={t.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-bg-soft/30 px-2.5 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-ink truncate">{t.name}</div>
+                        <div className="font-mono text-[10px] text-ink-mute truncate">
+                          {t.slug} · {t.plan} · 席位 {identities.length}/{t.seat_limit}
+                        </div>
+                      </div>
+                      <StatusPill value={t.status} size="xs" />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-lg border border-dashed border-line px-3 py-2 text-[11px] text-ink-mute">
+                  本地 store 暂无额外租户记录，当前以会话 Claims ({session?.payload.tenant_id ?? "—"}) 隔离。
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Link
+                  href="/settings?tab=account"
+                  className="inline-flex items-center gap-1 rounded-lg border border-line bg-bg-soft/60 px-2.5 py-1.5 text-[11px] text-ink whitespace-nowrap hover:border-accent"
+                >
+                  <Settings size={12} /> 账户与租户设置
+                </Link>
+              </div>
+            </div>
+
+            {/* Agent Provider 治理摘要 */}
+            <div
+              data-testid="team-provider-governance-card"
+              className="rounded-xl border border-line bg-bg-card p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <KeyRound size={15} className="text-accent shrink-0" />
+                  <h3 className="text-sm font-bold text-ink truncate">Agent Provider 治理</h3>
+                </div>
+                <span className="shrink-0 rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-ink-mute whitespace-nowrap">
+                  {dynamicModels.length} 可用模型
+                </span>
+              </div>
+              <p className="text-xs text-ink-dim leading-relaxed">
+                已配置本地草稿 {configuredProviderCount}/{agentSessions.length} 个 Agent 通道 · 真实 API Key 仍需后端密钥库持久化。
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="team-goto-providers"
+                  onClick={() => setActiveTab("providers")}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-accent/50 bg-accent/10 px-2.5 py-1.5 text-[11px] font-medium text-accent whitespace-nowrap hover:bg-accent/15"
+                >
+                  <Globe size={12} /> 配置 Agent 供应商
+                </button>
+                <Link
+                  href="/settings?tab=providers"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line bg-bg-soft/60 px-2.5 py-1.5 text-[11px] text-ink whitespace-nowrap hover:border-accent"
+                >
+                  全局 Provider 管理 <ArrowUpRight size={12} />
+                </Link>
+              </div>
+            </div>
+
+            {/* 小队与 Runtime 协同概览 */}
+            <div
+              data-testid="team-squad-governance-card"
+              className="rounded-xl border border-line bg-bg-card p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Shield size={15} className="text-accent shrink-0" />
+                  <h3 className="text-sm font-bold text-ink truncate">协作小队与排他保护</h3>
+                </div>
+                <span className="shrink-0 rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-ink-mute whitespace-nowrap">
+                  {squads.length} 小队 · 冲突 {unreadConflicts.length}
+                </span>
+              </div>
+              <div className="space-y-2">
+                {squads.slice(0, 2).map((s) => (
+                  <div
+                    key={`gov-${s.id}`}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-line bg-bg-soft/30 px-2.5 py-2 text-xs"
+                  >
+                    <span className="font-medium text-ink truncate">{s.name}</span>
+                    <span className="shrink-0 font-mono text-[10px] text-ink-mute whitespace-nowrap">
+                      {s.members.length} 成员
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="team-goto-runtime"
+                  onClick={() => setActiveTab("runtime")}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line bg-bg-soft/60 px-2.5 py-1.5 text-[11px] text-ink whitespace-nowrap hover:border-accent"
+                >
+                  <Cpu size={12} /> Runtime 与排他调度
+                </button>
+                <button
+                  type="button"
+                  data-testid="team-goto-squads"
+                  onClick={() => setActiveTab("squads")}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line bg-bg-soft/60 px-2.5 py-1.5 text-[11px] text-ink whitespace-nowrap hover:border-accent"
+                >
+                  <Users size={12} /> 管理小队 ({squads.length})
+                </button>
+              </div>
+            </div>
+          </aside>
         </div>
 
+        {/* 底部全宽 Runtime / Daemon 与 Worker / Router 小队实时控制面 */}
         <div
-          className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-[10px] leading-relaxed text-warn"
-          data-testid="team-members-honest-note"
+          data-testid="team-command-squads-region"
+          className="rounded-2xl border border-line bg-bg-card/85 p-4"
         >
-          成员数据为本地 seed (store.identities) · 移除 / 邀请 / 角色变更未接入后端 API,
-          对应操作已禁用并标注原因。
+          <TeamPanel />
         </div>
       </section>
 
       {/* Agent 供应商 */}
       <section data-testid="team-section-providers" className={clsx("space-y-3", activeTab !== "providers" && "hidden")}>
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-ink">给 Agent 选供应商</h2>
             <p className="text-xs text-ink-dim mt-1">
@@ -928,13 +1402,13 @@ export default function TeamPage() {
             </p>
           </div>
         </div>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {agentSessions.map((agent) => (
             <AgentProviderRow
               key={agent.id}
               agent={agent}
               settings={
-                agentSettings[agent.id as unknown as Uuid] ?? null
+                agentSettings[agent.id as Uuid] ?? null
               }
               onSave={saveProvider}
               onDeleteKey={deleteKey}
@@ -950,7 +1424,7 @@ export default function TeamPage() {
 
       {/* 小队 */}
       <section data-testid="team-section-squads" className={clsx("space-y-3", activeTab !== "squads" && "hidden")}>
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-ink">小队</h2>
             <p className="text-xs text-ink-dim mt-1">
@@ -961,7 +1435,7 @@ export default function TeamPage() {
             type="button"
             onClick={createSquad}
             data-testid="team-create-squad"
-            className="btn-primary cel-btn-3d inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] transition-all"
+            className="btn-primary cel-btn-3d inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] whitespace-nowrap transition-all"
           >
             <Plus size={12} /> 新建小队
           </button>
@@ -985,7 +1459,7 @@ export default function TeamPage() {
 
       {/* Agent 会话 */}
       <section data-testid="team-section-sessions" className={clsx("space-y-3", activeTab !== "sessions" && "hidden")}>
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-ink">Agent 会话中心</h2>
             <p className="text-xs text-ink-dim mt-1">
@@ -997,37 +1471,39 @@ export default function TeamPage() {
           <div className="border-b border-line bg-bg-soft/60 px-3.5 py-2 text-[10px] font-semibold text-ink-mute">
             Agent 会话列表 ({agentSessions.length})
           </div>
-          <table className="table divide-y divide-line bg-bg-card text-xs">
-            <thead>
-              <tr>
-                <th className="text-left text-ink-mute font-medium">ID</th>
-                <th className="text-left text-ink-mute font-medium">Kind</th>
-                <th className="text-left text-ink-mute font-medium">Status</th>
-                <th className="text-left text-ink-mute font-medium">Worktree</th>
-                <th className="text-left text-ink-mute font-medium">Cost</th>
-              </tr>
-            </thead>
-            <tbody>
-              {agentSessions.map((a) => (
-                <tr key={a.id} className="hover:bg-bg-soft/50">
-                  <td className="font-mono text-info">{a.id}</td>
-                  <td>{agentKindDisplayLabel(a.agent_kind)}</td>
-                  <td><StatusPill value={a.status} size="xs" /></td>
-                  <td className="font-mono text-ink-dim">{a.worktree_id}</td>
-                  <td className="font-mono text-ink">
-                    ${a.cost_summary.usd.toFixed(2)} / ${a.cost_summary.budget_usd.toFixed(2)}
-                  </td>
-                </tr>
-              ))}
-              {agentSessions.length === 0 && (
+          <div className="overflow-x-auto">
+            <table className="table min-w-[540px] w-full divide-y divide-line bg-bg-card text-xs">
+              <thead>
                 <tr>
-                  <td colSpan={5} className="px-3.5 py-4 text-center text-[11px] text-ink-mute">
-                    暂无 Agent 会话
-                  </td>
+                  <th className="text-left text-ink-mute font-medium">ID</th>
+                  <th className="text-left text-ink-mute font-medium">Kind</th>
+                  <th className="text-left text-ink-mute font-medium">Status</th>
+                  <th className="text-left text-ink-mute font-medium">Worktree</th>
+                  <th className="text-left text-ink-mute font-medium">Cost</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {agentSessions.map((a) => (
+                  <tr key={a.id} className="hover:bg-bg-soft/50">
+                    <td className="font-mono text-info whitespace-nowrap">{a.id}</td>
+                    <td className="whitespace-nowrap">{agentKindDisplayLabel(a.agent_kind)}</td>
+                    <td className="whitespace-nowrap"><StatusPill value={a.status} size="xs" /></td>
+                    <td className="font-mono text-ink-dim whitespace-nowrap">{a.worktree_id}</td>
+                    <td className="font-mono text-ink whitespace-nowrap">
+                      ${a.cost_summary.usd.toFixed(2)} / ${a.cost_summary.budget_usd.toFixed(2)}
+                    </td>
+                  </tr>
+                ))}
+                {agentSessions.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-3.5 py-4 text-center text-[11px] text-ink-mute">
+                      暂无 Agent 会话
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
     </div>
@@ -1036,7 +1512,7 @@ export default function TeamPage() {
 }
 
 // =====================================================================
-// TabsComponent — 内部 Tab 切换 (复用 settings 的 tab 模式)
+// TabsComponent — 内部 Tab 切换 (响应式换行, 避免窄屏横向溢出)
 // =====================================================================
 interface TabsItem {
   id: string;
@@ -1055,7 +1531,7 @@ function TabsComponent({
   items: TabsItem[];
 }) {
   return (
-    <div className="flex gap-1 border-b border-line mb-4 [perspective:900px]">
+    <div className="flex flex-wrap items-center gap-1.5 border-b border-line pb-2.5 mb-4 [perspective:900px]">
       {items.map((item) => {
         const active = activeTab === item.id;
         return (
@@ -1066,16 +1542,16 @@ function TabsComponent({
             data-testid={`team-tab-${item.id}`}
             data-active={active ? "true" : "false"}
             className={clsx(
-              "ui-3d-tab flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs transition-all border-b-2",
+              "ui-3d-tab flex shrink-0 items-center gap-1.5 px-3 py-2 rounded-lg text-xs transition-all border-b-2 whitespace-nowrap",
               active
                 ? "border-accent bg-accent/10 text-accent font-semibold"
                 : "border-transparent text-ink-dim hover:bg-bg-soft/60 hover:text-ink"
             )}
           >
-            <span className="text-ink-mute">{item.icon}</span>
-            {item.label}
+            <span className="text-ink-mute shrink-0">{item.icon}</span>
+            <span>{item.label}</span>
             {typeof item.badge === "number" && item.badge > 0 && (
-              <span className="ml-auto rounded-full bg-bg-soft px-1.5 py-0.5 text-[9px] font-semibold text-ink-mute">
+              <span className="rounded-full bg-bg-soft px-1.5 py-0.5 text-[9px] font-semibold text-ink-mute tabular-nums">
                 {item.badge}
               </span>
             )}
@@ -1085,6 +1561,3 @@ function TabsComponent({
     </div>
   );
 }
-
-// Uuid 类型用于 settings 访问 (避免 import 循环，局部类型断言)
-type Uuid = string;

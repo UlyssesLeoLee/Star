@@ -40,7 +40,7 @@ MERGE (self)-[:USES_TYPE]->(runtimeStatus)
 //      常量 (预览数据, 宿主 daemon 投影接入后替换)。
 // =====================================================================
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -50,9 +50,11 @@ import {
   Play,
   Plus,
   RotateCw,
+  Search,
   Square,
   UserMinus,
   UserPlus,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
@@ -62,6 +64,7 @@ import { fetchRuntimeList, registerRuntime, sendHeartbeat } from "./runtimeApi";
 type RuntimeAction = "start" | "stop" | "restart";
 type SquadAction = "assign" | "recall";
 type ApiState = "connecting" | "connected" | "unreachable";
+type RuntimeFilter = "all" | "online" | "inactive";
 
 interface TeamSquadRow {
   id: string;
@@ -105,15 +108,38 @@ const RUNTIME_API_UNREACHABLE_REASON = "star-api-rest 不可达 (预览数据, �
 
 export function TeamPanel() {
   const storeRuntimes = useStore((s) => s.localRuntimes);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [isNarrowContainer, setIsNarrowContainer] = useState(false);
 
   // liveRuntimes === null 表示 API 列表尚未到达 (连接中/失败), 此时降级到 store 预览
   const [liveRuntimes, setLiveRuntimes] = useState<LocalRuntime[] | null>(null);
   const [apiState, setApiState] = useState<ApiState>("connecting");
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [runtimeFilter, setRuntimeFilter] = useState<RuntimeFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const connected = apiState === "connected";
-  const runtimes = connected && liveRuntimes !== null ? liveRuntimes : storeRuntimes;
+  const runtimes = useMemo(
+    () => (connected && liveRuntimes !== null ? liveRuntimes : storeRuntimes),
+    [connected, liveRuntimes, storeRuntimes],
+  );
+
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const updateWidth = (width: number) => {
+      if (width > 0) setIsNarrowContainer(width < 640);
+    };
+    updateWidth(el.getBoundingClientRect().width);
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        updateWidth(entry.contentRect.width);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -170,19 +196,100 @@ export function TeamPanel() {
     [busyAction, refreshList],
   );
 
+  const onlineCount = useMemo(
+    () => runtimes.filter((r) => r.status === "online").length,
+    [runtimes],
+  );
+  const workerCount = useMemo(
+    () => TEAM_SQUAD_PREVIEW.filter((s) => s.role === "worker").length,
+    [],
+  );
+  const routerCount = useMemo(
+    () => TEAM_SQUAD_PREVIEW.filter((s) => s.role === "router").length,
+    [],
+  );
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const hasActiveFilter = runtimeFilter !== "all" || normalizedQuery.length > 0;
+
+  const filteredRuntimes = useMemo(
+    () =>
+      runtimes.filter((runtime) => {
+        if (runtimeFilter === "online" && runtime.status !== "online") return false;
+        if (runtimeFilter === "inactive" && runtime.status === "online") return false;
+        if (!normalizedQuery) return true;
+        return [
+          runtime.hostname,
+          runtime.id,
+          runtime.mount_root,
+          runtime.bound_user_id,
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(normalizedQuery);
+      }),
+    [runtimes, runtimeFilter, normalizedQuery],
+  );
+
+  const filteredSquads = useMemo(
+    () =>
+      TEAM_SQUAD_PREVIEW.filter((squad) => {
+        if (!normalizedQuery) return true;
+        return [squad.name, squad.currentTask, squad.role, squad.id]
+          .join(" ")
+          .toLowerCase()
+          .includes(normalizedQuery);
+      }),
+    [normalizedQuery],
+  );
+
+  const resetFilters = useCallback(() => {
+    setRuntimeFilter("all");
+    setSearchQuery("");
+  }, []);
+
   return (
-    <div data-testid="team-panel" className="space-y-3">
-      <div className="flex items-start justify-between gap-2">
-        <div>
+    <div ref={panelRef} data-testid="team-panel" className="min-w-0 space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
           <div className="mb-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-ink-mute">TEAM</div>
-          <h2 className="text-sm font-semibold">运行时与 Agent 小队</h2>
-          <p className="mt-1 text-[9px] leading-relaxed text-ink-mute">
+          <h2 className="text-sm font-semibold text-ink">运行时与 Agent 小队</h2>
+          <p className="mt-1 text-[10px] leading-relaxed text-ink-mute">
             Runtime / Daemon 与 Worker / Router 小队统一在团队管理；控制通道未接入前只读展示。
           </p>
         </div>
-        {!connected && (
+      </div>
+
+      {/* 精简状态条: 在线节点数 + 小队统计 + 连接/预览徽标 */}
+      <div
+        data-testid="team-panel-status-strip"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-bg-soft/40 px-2.5 py-2"
+      >
+        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
           <span
-            className="shrink-0 rounded border border-warning/30 px-1.5 py-0.5 text-[8px] text-warning"
+            data-testid="team-panel-online-count"
+            className="inline-flex shrink-0 items-center gap-1 rounded border border-ok/30 bg-ok/10 px-2 py-0.5 font-mono font-semibold text-ok tabular-nums whitespace-nowrap"
+          >
+            在线节点 {onlineCount}/{runtimes.length}
+          </span>
+          <span
+            data-testid="team-panel-squad-count"
+            className="inline-flex shrink-0 items-center gap-1 rounded border border-line bg-bg px-2 py-0.5 font-mono text-ink-dim tabular-nums whitespace-nowrap"
+          >
+            协作小队 {TEAM_SQUAD_PREVIEW.length} · W{workerCount}/R{routerCount}
+          </span>
+        </div>
+        {connected ? (
+          <span
+            data-testid="team-panel-connection-badge"
+            className="inline-flex shrink-0 items-center gap-1 rounded border border-ok/40 bg-ok/10 px-2 py-0.5 text-[10px] font-medium text-ok whitespace-nowrap"
+          >
+            实时已连接
+          </span>
+        ) : (
+          <span
+            data-testid="team-panel-connection-badge"
+            className="inline-flex shrink-0 items-center gap-1 rounded border border-warn/40 bg-warn/10 px-2 py-0.5 text-[10px] font-medium text-warn whitespace-nowrap"
             title={
               apiState === "unreachable"
                 ? "后端 API 不可达 (GET /api/v1/runtime), 当前展示本地 seed 预览数据, 非授权服务端运行时事实; 接入前动作保持禁用"
@@ -194,96 +301,267 @@ export function TeamPanel() {
         )}
       </div>
 
-      <section aria-label="Runtime / Daemon 管理">
-        <div className="mb-1.5 flex items-center gap-2 text-[10px] font-semibold">
-          <Cpu size={13} className="text-accent" />
-          Runtime / Daemon
-          <span className="font-normal text-ink-mute">
-            {connected ? "star-api-rest /api/v1/runtime · 实时数据" : "store.localRuntimes · seed 预览"}
-          </span>
-          <span className="flex-1" />
-          <button
-            type="button"
-            data-testid="team-action-register"
-            onClick={handleRegister}
-            disabled={!connected || busyAction !== null}
-            aria-disabled={!connected || busyAction !== null}
-            title={
-              connected
-                ? "注册当前设备为 Runtime (POST /api/v1/runtime/register) 并刷新列表"
-                : `注册未接入：${RUNTIME_API_UNREACHABLE_REASON}`
-            }
-            className="inline-flex items-center gap-1 rounded border border-accent/50 px-1.5 py-0.5 text-[9px] text-accent hover:bg-accent/10 disabled:cursor-not-allowed disabled:border-line disabled:text-ink-dim disabled:opacity-60"
-          >
-            <Plus size={10} />
-            注册
-          </button>
+      {/* 本地筛选条 (只读视图过滤, 不改写 store/服务端状态) */}
+      <div data-testid="team-panel-filters" className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[160px] flex-1">
+          <Search
+            size={12}
+            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-mute"
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            data-testid="team-panel-search"
+            aria-label="筛选 Runtime 节点或小队"
+            placeholder="筛选主机名、挂载目录或小队…"
+            className="w-full rounded-lg border border-line bg-bg pl-7 pr-7 py-1.5 text-[11px] text-ink outline-none focus:border-accent"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              data-testid="team-panel-search-clear"
+              aria-label="清除搜索"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-mute hover:text-ink"
+            >
+              <X size={12} />
+            </button>
+          )}
         </div>
-        <div className="space-y-1.5">
-          {runtimes.length === 0 && (
-            <p className="rounded-lg border border-dashed border-line p-3 text-center text-[9px] text-ink-mute">
-              暂无 Runtime 记录
+        <div className="flex flex-wrap items-center gap-1">
+          {(
+            [
+              ["all", "全部"],
+              ["online", "仅在线"],
+              ["inactive", "离线/待命"],
+            ] as const
+          ).map(([id, label]) => {
+            const active = runtimeFilter === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setRuntimeFilter(id)}
+                data-testid={`team-panel-filter-${id}`}
+                aria-pressed={active}
+                className={`inline-flex shrink-0 items-center rounded-lg border px-2 py-1 text-[10px] font-medium whitespace-nowrap transition-colors ${
+                  active
+                    ? "border-accent bg-accent/15 text-accent"
+                    : "border-line bg-bg-soft/40 text-ink-dim hover:text-ink"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 响应式分栏卡片: Runtime/Daemon 节点 vs Worker/Router 小队 */}
+      <div className={isNarrowContainer ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 xl:grid-cols-2 gap-3"}>
+        <section
+          aria-label="Runtime / Daemon 管理"
+          className="min-w-0 rounded-xl border border-line bg-bg-card p-3 space-y-2"
+        >
+          <div className="flex flex-wrap items-center gap-2 text-[10px] font-semibold">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <Cpu size={13} className="text-accent shrink-0" />
+              Runtime / Daemon
+            </span>
+            <span className="min-w-0 truncate font-normal text-ink-mute">
+              {connected ? "star-api-rest /api/v1/runtime · 实时数据" : "store.localRuntimes · seed 预览"}
+            </span>
+            <span className="flex-1" />
+            <button
+              type="button"
+              data-testid="team-action-register"
+              onClick={handleRegister}
+              disabled={!connected || busyAction !== null}
+              aria-disabled={!connected || busyAction !== null}
+              title={
+                connected
+                  ? "注册当前设备为 Runtime (POST /api/v1/runtime/register) 并刷新列表"
+                  : `注册未接入：${RUNTIME_API_UNREACHABLE_REASON}`
+              }
+              className="inline-flex shrink-0 items-center gap-1 rounded border border-accent/50 px-2 py-1 text-[10px] text-accent whitespace-nowrap hover:bg-accent/10 disabled:cursor-not-allowed disabled:border-line disabled:text-ink-dim disabled:opacity-60"
+            >
+              <Plus size={10} />
+              注册
+            </button>
+          </div>
+          <div className="space-y-2">
+            {runtimes.length === 0 && (
+              <p
+                data-testid="team-runtime-empty"
+                className="rounded-lg border border-dashed border-line p-3 text-center text-[10px] text-ink-mute"
+              >
+                暂无 Runtime 记录
+              </p>
+            )}
+            {runtimes.length > 0 && filteredRuntimes.length === 0 && (
+              <div
+                data-testid="team-runtime-filtered-empty"
+                className="rounded-lg border border-dashed border-line p-3 text-center text-[10px] text-ink-mute space-y-1.5"
+              >
+                <p>无匹配的 Runtime 节点</p>
+                {hasActiveFilter && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    data-testid="team-panel-reset-filters"
+                    className="inline-flex shrink-0 items-center rounded border border-line bg-bg px-2 py-0.5 text-[10px] text-accent whitespace-nowrap hover:border-accent"
+                  >
+                    重置筛选
+                  </button>
+                )}
+              </div>
+            )}
+            {filteredRuntimes.map((runtime: LocalRuntime) => {
+              const status = RUNTIME_STATUS_META[runtime.status];
+              const statusLabel = connected ? status.label : "预览 · " + status.label;
+              return (
+                <div
+                  key={runtime.id}
+                  data-testid={`team-runtime-row-${runtime.id}`}
+                  className="min-w-0 rounded-lg border border-line bg-bg-soft/40 p-2.5"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className="min-w-0 flex-1 truncate text-[11px] font-medium text-ink"
+                      title={`${runtime.hostname} · ${runtime.id}`}
+                    >
+                      {runtime.hostname}
+                    </span>
+                    <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[9px] whitespace-nowrap ${status.cls}`}>
+                      {statusLabel}
+                    </span>
+                    {!connected && (
+                      <span className="shrink-0 rounded border border-warn/40 bg-warn/10 px-1.5 py-0.5 text-[9px] text-warn whitespace-nowrap">
+                        未接入
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className="min-w-0 truncate font-mono text-[9px] text-ink-mute"
+                      title="租约到期信息未由宿主投影提供"
+                    >
+                      租约到期 <span className="text-ink-dim">—</span>
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        data-testid={`team-action-heartbeat-${runtime.id}`}
+                        onClick={() => handleHeartbeat(runtime.id)}
+                        disabled={!connected || busyAction !== null}
+                        aria-disabled={!connected || busyAction !== null}
+                        title={
+                          connected
+                            ? `发送心跳 (POST /api/v1/runtime/${runtime.id}/heartbeat) 并刷新列表`
+                            : `心跳未接入：${RUNTIME_API_UNREACHABLE_REASON}`
+                        }
+                        className="inline-flex shrink-0 items-center gap-1 rounded border border-info/50 px-1.5 py-0.5 text-[10px] text-info whitespace-nowrap hover:bg-info/10 disabled:cursor-not-allowed disabled:border-line disabled:text-ink-dim disabled:opacity-60"
+                      >
+                        <Activity size={10} />
+                        心跳
+                      </button>
+                      {RUNTIME_ACTIONS.map(({ action, label, icon: Icon }) => (
+                        <button
+                          key={action}
+                          type="button"
+                          disabled
+                          aria-disabled="true"
+                          title={`${label}未接入：${RUNTIME_ACTION_REASON}`}
+                          data-testid={`team-action-${action}-${runtime.id}`}
+                          className="inline-flex shrink-0 cursor-not-allowed items-center gap-1 rounded border border-line px-1.5 py-0.5 text-[10px] text-ink-dim opacity-60 whitespace-nowrap"
+                        >
+                          <Icon size={10} />
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {actionError && (
+            <p
+              data-testid="team-runtime-action-error"
+              className="mt-1.5 rounded border border-err/30 bg-err/5 px-2 py-1 text-[9px] text-err"
+            >
+              操作失败：{actionError}（展示数据未变，未生成虚假执行状态）
             </p>
           )}
-          {runtimes.map((runtime: LocalRuntime) => {
-            const status = RUNTIME_STATUS_META[runtime.status];
-            const statusLabel = connected ? status.label : "预览 · " + status.label;
-            return (
+        </section>
+
+        <section
+          aria-label="Worker / Router 小队"
+          className="min-w-0 rounded-xl border border-line bg-bg-card p-3 space-y-2"
+        >
+          <div className="flex flex-wrap items-center gap-2 text-[10px] font-semibold">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <Bot size={13} className="text-accent shrink-0" />
+              Worker / Router 小队
+            </span>
+            <span className="min-w-0 truncate font-normal text-ink-mute">
+              本地预览常量 · 宿主投影接入后替换
+            </span>
+          </div>
+          <div className="space-y-2">
+            {filteredSquads.length === 0 && (
               <div
-                key={runtime.id}
-                data-testid={`team-runtime-row-${runtime.id}`}
-                className="rounded-lg border border-line bg-bg-soft/40 p-2"
+                data-testid="team-squad-filtered-empty"
+                className="rounded-lg border border-dashed border-line p-3 text-center text-[10px] text-ink-mute space-y-1.5"
               >
-                <div className="flex items-center gap-2">
-                  <span
-                    className="min-w-0 flex-1 truncate text-[10px] font-medium"
-                    title={`${runtime.hostname} · ${runtime.id}`}
+                <p>无匹配的 Worker / Router 小队</p>
+                {hasActiveFilter && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="inline-flex shrink-0 items-center rounded border border-line bg-bg px-2 py-0.5 text-[10px] text-accent whitespace-nowrap hover:border-accent"
                   >
-                    {runtime.hostname}
+                    重置筛选
+                  </button>
+                )}
+              </div>
+            )}
+            {filteredSquads.map((squad) => (
+              <div
+                key={squad.id}
+                data-testid={`team-squad-row-${squad.id}`}
+                className="min-w-0 rounded-lg border border-line bg-bg-soft/40 p-2.5"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-semibold whitespace-nowrap ${
+                      squad.role === "worker"
+                        ? "border-info/40 text-info bg-info/10"
+                        : "border-warn/40 text-warn bg-warn/10"
+                    }`}
+                  >
+                    {squad.role === "worker" ? "Worker" : "Router"}
                   </span>
-                  <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[8px] ${status.cls}`}>
-                    {statusLabel}
+                  <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-ink">{squad.name}</span>
+                  <span className="shrink-0 rounded border border-warn/40 bg-warn/10 px-1.5 py-0.5 text-[9px] text-warn whitespace-nowrap">
+                    未接入
                   </span>
-                  {!connected && (
-                    <span className="shrink-0 rounded border border-warning/30 px-1.5 py-0.5 text-[8px] text-warning">
-                      未接入
-                    </span>
-                  )}
                 </div>
-                <div className="mt-1.5 flex items-center gap-2">
-                  <span
-                    className="min-w-0 truncate font-mono text-[8px] text-ink-mute"
-                    title="租约到期信息未由宿主投影提供"
-                  >
-                    租约到期 <span className="text-ink-dim">—</span>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="min-w-0 flex-1 truncate text-[10px] text-ink-mute">
+                    当前任务 <span className="text-ink-dim">{squad.currentTask}</span>
                   </span>
-                  <span className="flex-1" />
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      data-testid={`team-action-heartbeat-${runtime.id}`}
-                      onClick={() => handleHeartbeat(runtime.id)}
-                      disabled={!connected || busyAction !== null}
-                      aria-disabled={!connected || busyAction !== null}
-                      title={
-                        connected
-                          ? `发送心跳 (POST /api/v1/runtime/${runtime.id}/heartbeat) 并刷新列表`
-                          : `心跳未接入：${RUNTIME_API_UNREACHABLE_REASON}`
-                      }
-                      className="inline-flex items-center gap-1 rounded border border-info/50 px-1.5 py-0.5 text-[9px] text-info hover:bg-info/10 disabled:cursor-not-allowed disabled:border-line disabled:text-ink-dim disabled:opacity-60"
-                    >
-                      <Activity size={10} />
-                      心跳
-                    </button>
-                    {RUNTIME_ACTIONS.map(({ action, label, icon: Icon }) => (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {SQUAD_ACTIONS.map(({ action, label, icon: Icon }) => (
                       <button
                         key={action}
                         type="button"
                         disabled
                         aria-disabled="true"
-                        title={`${label}未接入：${RUNTIME_ACTION_REASON}`}
-                        data-testid={`team-action-${action}-${runtime.id}`}
-                        className="inline-flex cursor-not-allowed items-center gap-1 rounded border border-line px-1.5 py-0.5 text-[9px] text-ink-dim opacity-60"
+                        title={`${label}未接入：${SQUAD_ACTION_REASON}`}
+                        data-testid={`team-action-${action}-${squad.id}`}
+                        className="inline-flex shrink-0 cursor-not-allowed items-center gap-1 rounded border border-line px-1.5 py-0.5 text-[10px] text-ink-dim opacity-60 whitespace-nowrap"
                       >
                         <Icon size={10} />
                         {label}
@@ -292,90 +570,28 @@ export function TeamPanel() {
                   </div>
                 </div>
               </div>
-            );
-          })}
-        </div>
-        {actionError && (
-          <p
-            data-testid="team-runtime-action-error"
-            className="mt-1.5 rounded border border-err/30 bg-err/5 px-2 py-1 text-[8px] text-err"
-          >
-            操作失败：{actionError}（展示数据未变，未生成虚假执行状态）
-          </p>
-        )}
-      </section>
+            ))}
+          </div>
+        </section>
+      </div>
 
-      <section aria-label="Worker / Router 小队">
-        <div className="mb-1.5 flex items-center gap-2 text-[10px] font-semibold">
-          <Bot size={13} className="text-accent" />
-          Worker / Router 小队
-          <span className="font-normal text-ink-mute">本地预览常量 · 宿主投影接入后替换</span>
-        </div>
-        <div className="space-y-1.5">
-          {TEAM_SQUAD_PREVIEW.map((squad) => (
-            <div
-              key={squad.id}
-              data-testid={`team-squad-row-${squad.id}`}
-              className="rounded-lg border border-line bg-bg-soft/40 p-2"
-            >
-              <div className="flex items-center gap-2">
-                <span
-                  className={`shrink-0 rounded px-1 py-0.5 text-[8px] font-semibold ${
-                    squad.role === "worker"
-                      ? "border-info/40 text-info bg-info/10"
-                      : "border-warn/40 text-warn bg-warn/10"
-                  }`}
-                >
-                  {squad.role === "worker" ? "Worker" : "Router"}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[10px] font-medium">{squad.name}</span>
-                <span className="shrink-0 rounded border border-warning/30 px-1.5 py-0.5 text-[8px] text-warning">
-                  未接入
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate text-[9px] text-ink-mute">
-                  当前任务 <span className="text-ink-dim">{squad.currentTask}</span>
-                </span>
-                <div className="flex shrink-0 items-center gap-1">
-                  {SQUAD_ACTIONS.map(({ action, label, icon: Icon }) => (
-                    <button
-                      key={action}
-                      type="button"
-                      disabled
-                      aria-disabled="true"
-                      title={`${label}未接入：${SQUAD_ACTION_REASON}`}
-                      data-testid={`team-action-${action}-${squad.id}`}
-                      className="inline-flex cursor-not-allowed items-center gap-1 rounded border border-line px-1.5 py-0.5 text-[9px] text-ink-dim opacity-60"
-                    >
-                      <Icon size={10} />
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <p className="rounded border border-dashed border-line px-2 py-1.5 text-[8px] leading-relaxed text-ink-mute">
+      <p className="rounded border border-dashed border-line px-2.5 py-1.5 text-[9px] leading-relaxed text-ink-mute">
         {connected
           ? "已接入 star-api-rest 数据通道：注册 / 心跳可用；启动 / 停止 / 重启与小队分配 / 回收仍待宿主控制通道接入。"
           : "控制通道未接入：启动 / 停止 / 重启 / 分配 / 回收按钮均不可用；接入前不生成演示执行状态，不冒充真实记录。"}
       </p>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Link href="/local-runtime" className="inline-flex items-center gap-1 text-[9px] text-accent">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <Link href="/local-runtime" className="inline-flex items-center gap-1 text-[10px] text-accent whitespace-nowrap">
           管理 Runtime <ArrowUpRight size={10} />
         </Link>
-        <Link href="/canvas" className="inline-flex items-center gap-1 text-[9px] text-accent">
+        <Link href="/canvas" className="inline-flex items-center gap-1 text-[10px] text-accent whitespace-nowrap">
           管理小队关系 <ArrowUpRight size={10} />
         </Link>
-        <Link href="/agents" className="inline-flex items-center gap-1 text-[9px] text-accent">
+        <Link href="/agents" className="inline-flex items-center gap-1 text-[10px] text-accent whitespace-nowrap">
           Agent 会话 <ArrowUpRight size={10} />
         </Link>
-        <Link href="/remote" className="inline-flex items-center gap-1 text-[9px] text-accent">
+        <Link href="/remote" className="inline-flex items-center gap-1 text-[10px] text-accent whitespace-nowrap">
           远程协作 <ArrowUpRight size={10} />
         </Link>
       </div>
