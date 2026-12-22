@@ -101,4 +101,165 @@ describe("local-backend-admin API route", () => {
     const travRes = await POST(travReq);
     expect(travRes.status).toBe(400);
   });
+
+  it("validates inline manifest and remote manifestUrl in hot-update-check", async () => {
+    delete process.env.VERCEL_ENV;
+    const validSha = "ABCDEF0123456789".repeat(4);
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/runtime/ecs/status")) {
+        return new Response(JSON.stringify({ data: { agent_count: 1 } }), { status: 200 });
+      }
+      if (url.includes("/api/v1/runtime/hot-update")) {
+        return new Response(JSON.stringify({ data: { state: { kind: "idle" } } }), { status: 200 });
+      }
+      if (url === "https://releases.example.com/star/manifest.json") {
+        return new Response(
+          JSON.stringify({
+            version: "v0.3.0-rc1",
+            target: "windows-x86_64",
+            artifact_name: "star-local-server-v0.3.0-rc1-windows-x86_64.zip",
+            sha256: validSha,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === "https://unreachable.example.com/manifest.json") {
+        throw new Error("ECONNREFUSED");
+      }
+      if (url === "https://redirect.example.com/manifest.json") {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://127.0.0.1/internal.json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      // 1. Valid inline manifest
+      const inlineValidReq = new NextRequest("http://localhost:3000/api/local-backend-admin", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "hot-update-check",
+          manifest: {
+            version: "0.2.0",
+            sha256: validSha,
+            artifactUrl: "https://cdn.example.com/star-0.2.0.zip",
+          },
+        }),
+        headers: { "Content-Type": "application/json" },
+      });
+      const inlineValidRes = await POST(inlineValidReq);
+      expect(inlineValidRes.status).toBe(200);
+      const inlineValidBody = await inlineValidRes.json();
+      expect(inlineValidBody.ok).toBe(true);
+      expect(inlineValidBody.activeTasks).toBe(1);
+      expect(inlineValidBody.hotUpdate).toEqual({ state: { kind: "idle" } });
+      expect(inlineValidBody.snapshot).toBeDefined();
+      expect(inlineValidBody.manifestCheck).toEqual({
+        valid: true,
+        version: "0.2.0",
+        sha256: validSha.toLowerCase(),
+        artifactUrl: "https://cdn.example.com/star-0.2.0.zip",
+      });
+
+      // 2. Invalid inline manifest (bad sha256, non-https URL, malformed version)
+      for (const badManifest of [
+        { version: "not-semver", sha256: validSha, artifactUrl: "https://cdn.example.com/a.zip" },
+        { version: "0.2.0", sha256: "short", artifactUrl: "https://cdn.example.com/a.zip" },
+        { version: "0.2.0", sha256: validSha, artifactUrl: "http://cdn.example.com/a.zip" },
+      ]) {
+        const badInlineReq = new NextRequest("http://localhost:3000/api/local-backend-admin", {
+          method: "POST",
+          body: JSON.stringify({ action: "hot-update-check", manifest: badManifest }),
+          headers: { "Content-Type": "application/json" },
+        });
+        const badInlineRes = await POST(badInlineReq);
+        expect(badInlineRes.status).toBe(200);
+        const badInlineBody = await badInlineRes.json();
+        expect(badInlineBody.manifestCheck.valid).toBe(false);
+        expect(typeof badInlineBody.manifestCheck.error).toBe("string");
+      }
+
+      // 3. Valid remote manifestUrl (deriving artifactUrl from artifact_name)
+      const remoteValidReq = new NextRequest("http://localhost:3000/api/local-backend-admin", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "hot-update-check",
+          manifestUrl: "https://releases.example.com/star/manifest.json",
+        }),
+        headers: { "Content-Type": "application/json" },
+      });
+      const remoteValidRes = await POST(remoteValidReq);
+      expect(remoteValidRes.status).toBe(200);
+      const remoteValidBody = await remoteValidRes.json();
+      expect(remoteValidBody.manifestCheck).toEqual({
+        valid: true,
+        version: "v0.3.0-rc1",
+        sha256: validSha.toLowerCase(),
+        artifactUrl: "https://releases.example.com/star/star-local-server-v0.3.0-rc1-windows-x86_64.zip",
+      });
+
+      // 4. Unreachable remote manifestUrl fails gracefully alongside snapshot
+      const unreachableReq = new NextRequest("http://localhost:3000/api/local-backend-admin", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "hot-update-check",
+          manifestUrl: "https://unreachable.example.com/manifest.json",
+        }),
+        headers: { "Content-Type": "application/json" },
+      });
+      const unreachableRes = await POST(unreachableReq);
+      expect(unreachableRes.status).toBe(200);
+      const unreachableBody = await unreachableRes.json();
+      expect(unreachableBody.ok).toBe(true);
+      expect(unreachableBody.snapshot).toBeDefined();
+      expect(unreachableBody.manifestCheck.valid).toBe(false);
+      expect(unreachableBody.manifestCheck.error).toContain("ECONNREFUSED");
+
+      // 4b. Redirect to loopback IP is blocked fail-closed without throwing
+      const redirectReq = new NextRequest("http://localhost:3000/api/local-backend-admin", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "hot-update-check",
+          manifestUrl: "https://redirect.example.com/manifest.json",
+        }),
+        headers: { "Content-Type": "application/json" },
+      });
+      const redirectRes = await POST(redirectReq);
+      expect(redirectRes.status).toBe(200);
+      const redirectBody = await redirectRes.json();
+      expect(redirectBody.manifestCheck.valid).toBe(false);
+      expect(redirectBody.manifestCheck.error).toContain("禁止");
+
+      // 5. Rejects non-HTTPS, loopback/private IP, and whitespace/control chars in manifestUrl
+      for (const badUrl of [
+        "http://releases.example.com/manifest.json",
+        "https://127.0.0.1/manifest.json",
+        "https://localhost/manifest.json",
+        "https://10.0.0.5/manifest.json",
+        "https://172.16.0.1/manifest.json",
+        "https://192.168.1.1/manifest.json",
+        "https://169.254.169.254/latest/meta-data",
+        "https://[::1]/manifest.json",
+        "https://releases.example.com/manifest.json\nX-Injected: 1",
+        "https://releases.example.com/manifest with space.json",
+      ]) {
+        const unsafeReq = new NextRequest("http://localhost:3000/api/local-backend-admin", {
+          method: "POST",
+          body: JSON.stringify({ action: "hot-update-check", manifestUrl: badUrl }),
+          headers: { "Content-Type": "application/json" },
+        });
+        const unsafeRes = await POST(unsafeReq);
+        expect(unsafeRes.status).toBe(400);
+        const unsafeBody = await unsafeRes.json();
+        expect(unsafeBody.error).toBe("INVALID_MANIFEST_URL");
+        expect(unsafeBody.manifestCheck.valid).toBe(false);
+      }
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });

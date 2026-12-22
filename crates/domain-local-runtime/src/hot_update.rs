@@ -26,6 +26,32 @@ use thiserror::Error;
 
 const MAX_HISTORY_LEN: usize = 64;
 
+/// Release manifest describing a downloadable hot-update package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HotUpdateManifest {
+    /// Target release version (e.g. `"0.2.0"` or `"v0.2.0"`).
+    pub version: String,
+    /// Target platform identifier (e.g. `"windows-x86_64"` or `"linux-x86_64"`).
+    pub target: String,
+    /// HTTPS download URL for the release artifact.
+    pub artifact_url: String,
+    /// Expected 64-character SHA-256 hex digest.
+    pub sha256: String,
+    /// Optional artifact size in bytes.
+    #[serde(default)]
+    pub size_bytes: Option<u64>,
+    /// Optional ISO-8601 publication timestamp.
+    #[serde(default)]
+    pub published_at: Option<String>,
+}
+
+impl HotUpdateManifest {
+    /// Validates all manifest fields against strict version, target, HTTPS URL, and SHA-256 rules.
+    pub fn validate(&self) -> Result<(), HotUpdateError> {
+        validate_manifest(self)
+    }
+}
+
 /// Lifecycle state of the task-safe hot-update coordinator.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -180,6 +206,39 @@ impl HotUpdateCoordinator {
             deferred_reason,
             history: self.history.iter().cloned().collect(),
         }
+    }
+
+    /// Validates `manifest` and transitions `Idle`/`Checking`/`Available` to `Available` if newer.
+    pub fn evaluate_manifest(&mut self, manifest: &HotUpdateManifest) -> Result<bool, HotUpdateError> {
+        validate_manifest(manifest)?;
+
+        let is_newer = match (parse_semver(&self.current_version), parse_semver(&manifest.version)) {
+            (Some(current_ver), Some(manifest_ver)) => manifest_ver > current_ver,
+            _ => manifest.version != self.current_version,
+        };
+        if !is_newer {
+            return Ok(false);
+        }
+
+        if matches!(
+            self.state,
+            HotUpdateState::Idle | HotUpdateState::Checking | HotUpdateState::Available { .. }
+        ) {
+            self.state = HotUpdateState::Available {
+                version: manifest.version.clone(),
+                artifact_url: manifest.artifact_url.clone(),
+                sha256: manifest.sha256.to_ascii_lowercase(),
+            };
+            self.push_event(
+                "manifest_available",
+                format!(
+                    "Discovered hot update {} ({}) at {}",
+                    manifest.version, manifest.target, manifest.artifact_url
+                ),
+            );
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     /// Stages a verified update artifact, deferring automatically if `active_tasks > 0`.
@@ -377,6 +436,9 @@ impl HotUpdateCoordinator {
 fn validate_version(version: &str) -> Result<(), HotUpdateError> {
     if version.is_empty()
         || version.len() > 64
+        || version.contains("..")
+        || version.starts_with('.')
+        || version.ends_with('.')
         || !version
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
@@ -384,6 +446,68 @@ fn validate_version(version: &str) -> Result<(), HotUpdateError> {
         return Err(HotUpdateError::InvalidVersion(version.to_string()));
     }
     Ok(())
+}
+
+fn validate_target(target: &str) -> Result<(), HotUpdateError> {
+    if target.trim().is_empty()
+        || target.len() > 64
+        || target.chars().any(|c| c.is_whitespace() || c.is_control())
+        || target.contains("..")
+        || target.contains(['/', '\\'])
+    {
+        return Err(HotUpdateError::InvalidStagingPath(format!(
+            "invalid manifest target: {target}"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_artifact_url(url: &str) -> Result<(), HotUpdateError> {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return Err(HotUpdateError::InvalidStagingPath(format!(
+            "artifact_url must start with https://: {url}"
+        )));
+    };
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) || url.contains("..") {
+        return Err(HotUpdateError::InvalidStagingPath(format!(
+            "artifact_url must not contain whitespace, control characters, or '..': {url}"
+        )));
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return Err(HotUpdateError::InvalidStagingPath(format!(
+            "artifact_url must include a valid host without credentials: {url}"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_manifest(manifest: &HotUpdateManifest) -> Result<(), HotUpdateError> {
+    validate_version(&manifest.version)?;
+    validate_target(&manifest.target)?;
+    validate_artifact_url(&manifest.artifact_url)?;
+    validate_sha256(&manifest.sha256)?;
+    Ok(())
+}
+
+fn parse_u64_digits(part: &str) -> Option<u64> {
+    if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    part.parse::<u64>().ok()
+}
+
+fn parse_semver(version: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = version.strip_prefix('v').unwrap_or(version);
+    let core = trimmed.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parse_u64_digits(parts.next()?)?;
+    let minor = parse_u64_digits(parts.next()?)?;
+    let patch = parse_u64_digits(parts.next()?)?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
 }
 
 fn validate_sha256(sha256: &str) -> Result<(), HotUpdateError> {
@@ -551,5 +675,154 @@ mod tests {
             assert!(snap.history.len() <= MAX_HISTORY_LEN);
             assert_eq!(snap.active_tasks, active_tasks);
         }
+    }
+
+    fn sample_manifest(version: &str) -> HotUpdateManifest {
+        HotUpdateManifest {
+            version: version.to_string(),
+            target: "windows-x86_64".to_string(),
+            artifact_url: format!(
+                "https://github.com/UlyssesLeoLee/Star/releases/download/{version}/star-local-server-{version}-windows-x86_64.zip"
+            ),
+            sha256: SAMPLE_SHA.to_ascii_uppercase(),
+            size_bytes: Some(42_000_000),
+            published_at: Some("2026-12-22T12:00:00Z".to_string()),
+        }
+    }
+
+    #[test]
+    fn evaluate_manifest_transitions_from_idle_checking_and_available_when_newer() {
+        let mut coord = HotUpdateCoordinator::new("0.1.0");
+        let m1 = sample_manifest("v0.2.0-rc1");
+        assert!(coord.evaluate_manifest(&m1).unwrap());
+        let snap1 = coord.snapshot();
+        assert_eq!(
+            snap1.state,
+            HotUpdateState::Available {
+                version: "v0.2.0-rc1".to_string(),
+                artifact_url: m1.artifact_url.clone(),
+                sha256: SAMPLE_SHA.to_string(),
+            }
+        );
+        assert_eq!(snap1.history.len(), 1);
+        assert_eq!(snap1.history[0].action, "manifest_available");
+
+        // Also transitions cleanly from Checking and Available (numerical minor 10 > 2)
+        coord.state = HotUpdateState::Checking;
+        let m2 = sample_manifest("0.10.0");
+        assert!(coord.evaluate_manifest(&m2).unwrap());
+        assert!(matches!(
+            coord.snapshot().state,
+            HotUpdateState::Available { ref version, .. } if version == "0.10.0"
+        ));
+
+        let m3 = sample_manifest("1.0.0");
+        assert!(coord.evaluate_manifest(&m3).unwrap());
+        assert!(matches!(
+            coord.snapshot().state,
+            HotUpdateState::Available { ref version, .. } if version == "1.0.0"
+        ));
+    }
+
+    #[test]
+    fn evaluate_manifest_is_noop_when_same_or_older_version() {
+        let mut coord = HotUpdateCoordinator::new("0.2.0");
+        coord.state = HotUpdateState::Checking;
+
+        for ver in ["0.2.0", "v0.2.0", "0.2.0-rc1", "0.1.9", "v0.0.99"] {
+            let m = sample_manifest(ver);
+            assert!(!coord.evaluate_manifest(&m).unwrap());
+            let snap = coord.snapshot();
+            assert_eq!(snap.state, HotUpdateState::Checking);
+            assert!(snap.history.is_empty());
+        }
+    }
+
+    #[test]
+    fn evaluate_manifest_does_not_clobber_staged_or_applying_state() {
+        let mut coord = HotUpdateCoordinator::new("0.1.0");
+        coord
+            .stage_update("0.2.0", SAMPLE_SHA, "staging/star.exe", 1)
+            .unwrap();
+        let before = coord.snapshot();
+
+        let newer = sample_manifest("0.3.0");
+        assert!(!coord.evaluate_manifest(&newer).unwrap());
+        assert_eq!(coord.snapshot().state, before.state);
+        assert_eq!(coord.snapshot().history.len(), before.history.len());
+    }
+
+    #[test]
+    fn evaluate_manifest_rejects_invalid_sha256_url_target_and_version() {
+        let mut coord = HotUpdateCoordinator::new("0.1.0");
+
+        let mut bad_sha = sample_manifest("0.2.0");
+        bad_sha.sha256 = "zzzz".repeat(16);
+        assert!(matches!(
+            coord.evaluate_manifest(&bad_sha),
+            Err(HotUpdateError::InvalidSha256(_))
+        ));
+
+        let mut short_sha = sample_manifest("0.2.0");
+        short_sha.sha256 = "deadbeef".to_string();
+        assert!(matches!(
+            coord.evaluate_manifest(&short_sha),
+            Err(HotUpdateError::InvalidSha256(_))
+        ));
+
+        for bad_url in [
+            "http://github.com/UlyssesLeoLee/Star/releases/download/0.2.0/star.zip",
+            "file:///tmp/star.zip",
+            "https://",
+            "https:///missing-host.zip",
+            "https://github.com/UlyssesLeoLee/Star/releases/star 0.2.0.zip",
+            "https://github.com/UlyssesLeoLee/Star/releases/star\n0.2.0.zip",
+            "https://github.com/UlyssesLeoLee/Star/../secret.zip",
+            "https://user:pass@github.com/star.zip",
+        ] {
+            let mut bad_url_manifest = sample_manifest("0.2.0");
+            bad_url_manifest.artifact_url = bad_url.to_string();
+            assert!(
+                matches!(
+                    coord.evaluate_manifest(&bad_url_manifest),
+                    Err(HotUpdateError::InvalidStagingPath(_))
+                ),
+                "expected InvalidStagingPath for {bad_url}"
+            );
+        }
+
+        for bad_ver in ["", "0.2.0 beta", "0.2.0\n", "../0.2.0", "0.2..0", ".0.2.0", "0.2.0."] {
+            let mut bad_ver_manifest = sample_manifest("0.2.0");
+            bad_ver_manifest.version = bad_ver.to_string();
+            assert!(
+                matches!(
+                    coord.evaluate_manifest(&bad_ver_manifest),
+                    Err(HotUpdateError::InvalidVersion(_))
+                ),
+                "expected InvalidVersion for {bad_ver:?}"
+            );
+        }
+
+        let mut bad_target = sample_manifest("0.2.0");
+        bad_target.target = "   ".to_string();
+        assert!(matches!(
+            coord.evaluate_manifest(&bad_target),
+            Err(HotUpdateError::InvalidStagingPath(_))
+        ));
+
+        // Failed evaluations must never mutate state or history
+        assert_eq!(coord.snapshot().state, HotUpdateState::Idle);
+        assert!(coord.snapshot().history.is_empty());
+    }
+
+    #[test]
+    fn hot_update_manifest_serde_roundtrip() {
+        let minimal_json = format!(
+            r#"{{"version":"0.2.0","target":"linux-x86_64","artifact_url":"https://example.com/star.tar.gz","sha256":"{SAMPLE_SHA}"}}"#
+        );
+        let parsed: HotUpdateManifest = serde_json::from_str(&minimal_json).unwrap();
+        assert_eq!(parsed.size_bytes, None);
+        assert_eq!(parsed.published_at, None);
+        parsed.validate().unwrap();
     }
 }

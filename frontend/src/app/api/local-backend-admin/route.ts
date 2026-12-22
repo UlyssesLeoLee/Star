@@ -29,6 +29,14 @@ interface AdminAuditEntry {
   detail: string;
 }
 
+export interface ManifestCheckResult {
+  valid: boolean;
+  version: string | null;
+  sha256: string | null;
+  artifactUrl: string | null;
+  error?: string;
+}
+
 interface ManagedBackendState {
   child: ChildProcess | null;
   pid: number | null;
@@ -319,6 +327,307 @@ async function buildSnapshot() {
   };
 }
 
+const SEMVER_LIKE_RE = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z._-]+)?(?:\+[0-9A-Za-z._-]+)?$/;
+const SHA256_HEX_RE = /^[a-fA-F0-9]{64}$/;
+const SAFE_ARTIFACT_NAME_RE = /^[A-Za-z0-9._-]+$/;
+
+function hasControlOrWhitespace(value: string): boolean {
+  return /[\s\x00-\x1f\x7f]/.test(value);
+}
+
+function normalizeHost(rawHostname: string): string {
+  const lower = rawHostname.trim().toLowerCase();
+  const unbracketed = lower.startsWith("[") && lower.endsWith("]") ? lower.slice(1, -1) : lower;
+  return unbracketed.replace(/\.+$/, "");
+}
+
+function isPrivateOrLoopbackIpv4(ip: string): boolean {
+  const parts = ip.split(".").map((n) => Number(n));
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b] = parts;
+  if (a === 0) return true; // 0.0.0.0/8
+  if (a === 10) return true; // 10.0.0.0/8
+  if (a === 127) return true; // 127.0.0.0/8 loopback
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local / cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
+  if (a >= 224) return true; // multicast / reserved
+  return false;
+}
+
+function isPrivateOrLoopbackHost(rawHostname: string): boolean {
+  const host = normalizeHost(rawHostname);
+  if (!host) return true;
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "ip6-localhost" ||
+    host === "ip6-loopback"
+  ) {
+    return true;
+  }
+  if (net.isIPv4(host)) {
+    return isPrivateOrLoopbackIpv4(host);
+  }
+  if (net.isIPv6(host)) {
+    const noZone = host.split("%")[0];
+    if (noZone === "::" || noZone === "::1") return true;
+    if (noZone.startsWith("::ffff:")) {
+      const mapped = noZone.slice("::ffff:".length);
+      if (net.isIPv4(mapped)) return isPrivateOrLoopbackIpv4(mapped);
+      const hexParts = mapped.split(":");
+      if (hexParts.length === 2) {
+        const hi = parseInt(hexParts[0], 16);
+        const lo = parseInt(hexParts[1], 16);
+        if (Number.isFinite(hi) && Number.isFinite(lo)) {
+          const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+          return isPrivateOrLoopbackIpv4(ipv4);
+        }
+      }
+      return true;
+    }
+    const firstGroupHex = noZone.split(":")[0] || "0";
+    const firstGroup = parseInt(firstGroupHex, 16);
+    if (!Number.isFinite(firstGroup)) return true;
+    if ((firstGroup & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+    if ((firstGroup & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((firstGroup & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+    if (firstGroup === 0 && noZone.endsWith(":1")) return true;
+  }
+  return false;
+}
+
+function validateManifestUrl(rawUrl: unknown): { ok: true; url: string } | { ok: false; error: string } {
+  if (typeof rawUrl !== "string" || !rawUrl) {
+    return { ok: false, error: "manifestUrl 必须为非空字符串" };
+  }
+  if (hasControlOrWhitespace(rawUrl)) {
+    return { ok: false, error: "manifestUrl 不得包含空白或控制字符" };
+  }
+  if (!rawUrl.startsWith("https://")) {
+    return { ok: false, error: "manifestUrl 必须使用 https:// 协议" };
+  }
+  if (rawUrl.includes("..")) {
+    return { ok: false, error: "manifestUrl 不得包含 .. 路径遍历" };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return { ok: false, error: "manifestUrl 格式非法" };
+  }
+  if (parsed.protocol !== "https:" || !parsed.hostname) {
+    return { ok: false, error: "manifestUrl 必须包含合法 https:// 主机名" };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: "manifestUrl 不得包含内嵌凭证" };
+  }
+  if (isPrivateOrLoopbackHost(parsed.hostname)) {
+    return { ok: false, error: "manifestUrl 禁止指向回环、本地或内网地址" };
+  }
+  return { ok: true, url: parsed.toString() };
+}
+
+function validateHttpsArtifactUrl(rawUrl: unknown): { ok: true; url: string } | { ok: false; error: string } {
+  if (typeof rawUrl !== "string" || !rawUrl) {
+    return { ok: false, error: "artifactUrl 必须为非空 https:// URL" };
+  }
+  if (hasControlOrWhitespace(rawUrl) || rawUrl.includes("..")) {
+    return { ok: false, error: "artifactUrl 不得包含空白、控制字符或 .." };
+  }
+  if (!rawUrl.startsWith("https://")) {
+    return { ok: false, error: "artifactUrl 必须使用 https:// 协议" };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return { ok: false, error: "artifactUrl 格式非法" };
+  }
+  if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password) {
+    return { ok: false, error: "artifactUrl 必须为不含内嵌凭证的合法 https:// URL" };
+  }
+  return { ok: true, url: rawUrl };
+}
+
+function validateHotUpdateManifestPayload(
+  raw: unknown,
+  baseManifestUrl?: string,
+): ManifestCheckResult {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {
+      valid: false,
+      version: null,
+      sha256: null,
+      artifactUrl: null,
+      error: "manifest 必须为 JSON 对象",
+    };
+  }
+  const obj = raw as Record<string, unknown>;
+  const rawVersion = typeof obj.version === "string" ? obj.version : null;
+  const rawSha256 = typeof obj.sha256 === "string" ? obj.sha256 : null;
+
+  let rawArtifactUrl: string | null = null;
+  if (obj.artifactUrl !== undefined) {
+    rawArtifactUrl = typeof obj.artifactUrl === "string" ? obj.artifactUrl : null;
+  } else if (obj.artifact_url !== undefined) {
+    rawArtifactUrl = typeof obj.artifact_url === "string" ? obj.artifact_url : null;
+  } else if (
+    typeof obj.artifact_name === "string" &&
+    baseManifestUrl &&
+    obj.artifact_name !== "." &&
+    SAFE_ARTIFACT_NAME_RE.test(obj.artifact_name) &&
+    !obj.artifact_name.includes("..")
+  ) {
+    try {
+      rawArtifactUrl = new URL(obj.artifact_name, baseManifestUrl).toString();
+    } catch {
+      rawArtifactUrl = null;
+    }
+  }
+
+  if (
+    !rawVersion ||
+    rawVersion.length > 64 ||
+    hasControlOrWhitespace(rawVersion) ||
+    rawVersion.includes("..") ||
+    !SEMVER_LIKE_RE.test(rawVersion)
+  ) {
+    return {
+      valid: false,
+      version: rawVersion,
+      sha256: rawSha256,
+      artifactUrl: rawArtifactUrl,
+      error: "manifest.version 必须为合法 semver 版本号",
+    };
+  }
+
+  if (!rawSha256 || !SHA256_HEX_RE.test(rawSha256)) {
+    return {
+      valid: false,
+      version: rawVersion,
+      sha256: rawSha256,
+      artifactUrl: rawArtifactUrl,
+      error: "manifest.sha256 必须为 64 位 hex 摘要",
+    };
+  }
+
+  const artifactCheck = validateHttpsArtifactUrl(rawArtifactUrl);
+  if (!artifactCheck.ok) {
+    return {
+      valid: false,
+      version: rawVersion,
+      sha256: rawSha256.toLowerCase(),
+      artifactUrl: rawArtifactUrl,
+      error: artifactCheck.error,
+    };
+  }
+
+  return {
+    valid: true,
+    version: rawVersion,
+    sha256: rawSha256.toLowerCase(),
+    artifactUrl: artifactCheck.url,
+  };
+}
+
+async function fetchAndValidateManifest(initialUrl: string): Promise<ManifestCheckResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  let currentUrl = initialUrl;
+  try {
+    for (let hop = 0; hop < 4; hop += 1) {
+      const res = await fetch(currentUrl, {
+        method: "GET",
+        signal: controller.signal,
+        cache: "no-store",
+        redirect: "manual",
+      });
+
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get("location");
+        if (!location) {
+          return {
+            valid: false,
+            version: null,
+            sha256: null,
+            artifactUrl: null,
+            error: `拉取 manifest 重定向缺少 Location (HTTP ${res.status})`,
+          };
+        }
+        let resolvedRedirect: string;
+        try {
+          resolvedRedirect = new URL(location, currentUrl).toString();
+        } catch {
+          return {
+            valid: false,
+            version: null,
+            sha256: null,
+            artifactUrl: null,
+            error: "manifest 重定向目标 URL 非法",
+          };
+        }
+        const redirectCheck = validateManifestUrl(resolvedRedirect);
+        if (!redirectCheck.ok) {
+          return {
+            valid: false,
+            version: null,
+            sha256: null,
+            artifactUrl: null,
+            error: redirectCheck.error,
+          };
+        }
+        currentUrl = redirectCheck.url;
+        continue;
+      }
+
+      if (!res.ok) {
+        return {
+          valid: false,
+          version: null,
+          sha256: null,
+          artifactUrl: null,
+          error: `拉取 manifest 失败: HTTP ${res.status}`,
+        };
+      }
+
+      const payload = (await res.json().catch(() => null)) as unknown;
+      if (payload === null) {
+        return {
+          valid: false,
+          version: null,
+          sha256: null,
+          artifactUrl: null,
+          error: "manifest 响应不是合法 JSON",
+        };
+      }
+      return validateHotUpdateManifestPayload(payload, currentUrl);
+    }
+    return {
+      valid: false,
+      version: null,
+      sha256: null,
+      artifactUrl: null,
+      error: "manifest 重定向次数过多",
+    };
+  } catch (err) {
+    return {
+      valid: false,
+      version: null,
+      sha256: null,
+      artifactUrl: null,
+      error: `manifest 网络请求失败: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function probeRuntimeHotUpdate(origin: string): Promise<{
   probeOk: boolean;
   activeTasks: number;
@@ -568,6 +877,8 @@ export async function POST(req: NextRequest) {
     version?: string;
     sha256?: string;
     stagedPath?: string;
+    manifestUrl?: unknown;
+    manifest?: unknown;
   } | null;
 
   const action = body?.action?.trim();
@@ -618,10 +929,42 @@ export async function POST(req: NextRequest) {
   }
 
   if (action === "hot-update-check") {
+    let manifestCheck: ManifestCheckResult | null = null;
+    const hasManifestUrl = body?.manifestUrl !== undefined && body?.manifestUrl !== null;
+    const hasInlineManifest = body?.manifest !== undefined && body?.manifest !== null;
+
+    if (hasManifestUrl) {
+      const urlValidation = validateManifestUrl(body?.manifestUrl);
+      if (!urlValidation.ok) {
+        appendAudit("hot-update-check", "error", urlValidation.error);
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "INVALID_MANIFEST_URL",
+            message: urlValidation.error,
+            manifestCheck: {
+              valid: false,
+              version: null,
+              sha256: null,
+              artifactUrl: null,
+              error: urlValidation.error,
+            },
+          },
+          { status: 400 },
+        );
+      }
+      manifestCheck = await fetchAndValidateManifest(urlValidation.url);
+    } else if (hasInlineManifest) {
+      manifestCheck = validateHotUpdateManifestPayload(body?.manifest);
+    }
+
     const origin = resolveBindOrigin(installRoot);
     const { activeTasks, hotUpdate } = await probeRuntimeHotUpdate(origin);
     const snapshot = await buildSnapshot();
-    return NextResponse.json({ ok: true, activeTasks, hotUpdate, snapshot }, { status: 200 });
+    return NextResponse.json(
+      { ok: true, activeTasks, hotUpdate, manifestCheck, snapshot },
+      { status: 200 },
+    );
   }
 
   if (action === "hot-update-stage") {
