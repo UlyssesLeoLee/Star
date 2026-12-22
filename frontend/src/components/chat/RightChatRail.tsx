@@ -28,10 +28,11 @@ import { ApprovalCard } from "@/components/agent/ApprovalCard";
 import type { ApprovalTicket, ShadowCheckpoint } from "@/lib/agent/approvalCheckpoint";
 import {
   TranscriptArchive,
-  compactContextTwoTier,
+  compactContextTwoTierAsync,
   type InternalContext,
   type InternalMessage,
 } from "@/lib/agent/transcriptArchive";
+import { summarizeArchivedTurnsWithFastTier } from "@/lib/agent/liveChatClient";
 import { DmCenterPanel } from "@/components/chat/DmCenterPanel";
 import { getSession } from "@/lib/auth";
 import { getBackendTarget } from "@/lib/backendTarget";
@@ -250,8 +251,20 @@ export function RightChatRail() {
   if (!transcriptArchiveRef.current) {
     transcriptArchiveRef.current = new TranscriptArchive();
   }
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    setLastCompactSummary(null);
+  }, [activeTopicId]);
+
   const compactContext = async () => {
     if (!activeTopic) return;
+    const targetTopicId = activeTopic.id;
     const internalMessages: InternalMessage[] = activeTopic.messages.map((msg, idx) => ({
       id: msg.id,
       role:
@@ -268,9 +281,9 @@ export function RightChatRail() {
       tools: [],
       tokenEstimate: ctxTokenEstimate,
     };
-    const twoTier = compactContextTwoTier(
+    const twoTier = await compactContextTwoTierAsync(
       getSession()?.payload.tenant_id ?? "default",
-      activeTopic.id,
+      targetTopicId,
       internalContext,
       {
         maxContextTokens: Math.max(1, ctxTokenEstimate),
@@ -280,8 +293,14 @@ export function RightChatRail() {
         preservePmAnchors: true,
       },
       transcriptArchiveRef.current!,
+      {
+        summarizeAsync: (turns) => summarizeArchivedTurnsWithFastTier(turns),
+      },
     );
-    const report = compressContext(activeTopic.id, 10);
+    if (!mountedRef.current || useChatStore.getState().activeTopicId !== targetTopicId) {
+      return;
+    }
+    const report = compressContext(targetTopicId, 10);
     const archivedCount = twoTier.report.archivedCount || report.foldedCount;
     const savedTokens = Math.max(twoTier.report.savedTokens, report.savedTokens);
     if (archivedCount > 0) {

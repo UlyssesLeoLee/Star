@@ -1,6 +1,7 @@
 import { getSession } from "@/lib/auth";
 import type { AgentExclusivePrompt } from "./settings";
 import type { WorkflowStage } from "./toolGating";
+import type { ArchivedTurn } from "./transcriptArchive";
 
 export type LiveChatProvider =
   | "doubao-work"
@@ -129,26 +130,11 @@ function buildFallbackResponse(
   };
 }
 
-/**
- * Streams a live chat turn through `/api/agent/chat` with `stream: true`.
- * Supports `text/event-stream` SSE incremental deltas as well as `application/json` fallback.
- */
-export async function streamLiveAgentChat(
+async function readLiveChatResponse(
+  res: Response,
   payload: LiveChatRequest,
   options?: StreamLiveChatOptions,
 ): Promise<LiveChatResponse> {
-  const res = await fetch("/api/agent/chat", {
-    method: "POST",
-    credentials: "include",
-    headers: buildAuthHeaders(),
-    body: JSON.stringify({ ...payload, stream: true }),
-    signal: options?.signal,
-  });
-
-  if (!res.ok) {
-    await throwLiveChatError(res);
-  }
-
   const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
   if (!contentType.includes("text/event-stream") || !res.body) {
     const data = (await res.json()) as LiveChatResponse;
@@ -186,7 +172,10 @@ export async function streamLiveAgentChat(
     } else if (parsed.type === "done") {
       const fallback = buildFallbackResponse(payload, fullText);
       finalResponse = {
-        reply: typeof parsed.reply === "string" ? parsed.reply : fallback.reply,
+        reply:
+          typeof parsed.reply === "string" && parsed.reply.length > 0
+            ? parsed.reply
+            : fallback.reply,
         provider:
           typeof parsed.provider === "string"
             ? (parsed.provider as LiveChatProvider)
@@ -242,4 +231,188 @@ export async function streamLiveAgentChat(
   const result = finalResponse ?? buildFallbackResponse(payload, fullText);
   options?.onDone?.(result);
   return result;
+}
+
+/**
+ * Streams a live chat turn through `/api/agent/chat` with `stream: true`.
+ * Supports `text/event-stream` SSE incremental deltas as well as `application/json` fallback.
+ */
+export async function streamLiveAgentChat(
+  payload: LiveChatRequest,
+  options?: StreamLiveChatOptions,
+): Promise<LiveChatResponse> {
+  const res = await fetch("/api/agent/chat", {
+    method: "POST",
+    credentials: "include",
+    headers: buildAuthHeaders(),
+    body: JSON.stringify({ ...payload, stream: true }),
+    signal: options?.signal,
+  });
+
+  if (!res.ok) {
+    await throwLiveChatError(res);
+  }
+
+  return readLiveChatResponse(res, payload, options);
+}
+
+const DEFAULT_FAST_SUMMARY_TIMEOUT_MS = 4_500;
+const DEFAULT_FAST_SUMMARY_PROVIDER: LiveChatProvider = "google-ai";
+const DEFAULT_FAST_SUMMARY_MODEL = "gemini-2.5-flash";
+const MAX_SUMMARY_PROMPT_TURN_CHARS = 360;
+const MAX_SUMMARY_PROMPT_TOTAL_CHARS = 6_000;
+
+export interface SummarizeArchivedTurnsOptions {
+  provider?: LiveChatProvider;
+  model?: string;
+  timeoutMs?: number;
+  maxOutputTokens?: number;
+  signal?: AbortSignal;
+}
+
+function buildCompactSummaryPrompt(
+  turns: readonly ArchivedTurn[],
+): LiveChatMessage[] {
+  const lines: string[] = [];
+  let usedChars = 0;
+  let includedCount = 0;
+
+  for (const turn of turns) {
+    const compact = turn.content.replace(/\s+/g, " ").trim();
+    const snippet =
+      compact.length > MAX_SUMMARY_PROMPT_TURN_CHARS
+        ? `${compact.slice(0, MAX_SUMMARY_PROMPT_TURN_CHARS)}…`
+        : compact;
+    const refSuffixParts: string[] = [];
+    if (turn.fileLineRefs.length > 0) {
+      refSuffixParts.push(`files=[${turn.fileLineRefs.slice(0, 6).join(", ")}]`);
+    }
+    if (turn.errorRefs.length > 0) {
+      refSuffixParts.push(`errors=[${turn.errorRefs.slice(0, 3).join(" | ")}]`);
+    }
+    const refSuffix =
+      refSuffixParts.length > 0 ? ` (${refSuffixParts.join("; ")})` : "";
+    const line = `- [seq=${turn.seq} ${turn.role}] ${snippet}${refSuffix}`;
+
+    if (
+      usedChars + line.length + 1 > MAX_SUMMARY_PROMPT_TOTAL_CHARS &&
+      lines.length > 0
+    ) {
+      break;
+    }
+    lines.push(line);
+    usedChars += line.length + 1;
+    includedCount += 1;
+  }
+
+  if (includedCount < turns.length) {
+    lines.push(
+      `- ... (${turns.length - includedCount} more turns omitted for fast-tier budget)`,
+    );
+  }
+
+  return [
+    {
+      role: "system",
+      content:
+        "You are a fast-tier context compaction summarizer. Summarize archived conversation turns into concise factual bullet points, preserving decisions, pending work, file:line locations, and error signatures verbatim.",
+    },
+    {
+      role: "user",
+      content: `Summarize these ${turns.length} archived turns concisely:\n${lines.join("\n")}`,
+    },
+  ];
+}
+
+/**
+ * Calls `/api/agent/chat` with a bounded timeout to produce a fast-tier LLM
+ * summary of archived turns. Skips network calls when unauthenticated and
+ * returns `null` cleanly on empty output, HTTP error, abort, or timeout.
+ */
+export async function summarizeArchivedTurnsWithFastTier(
+  turns: readonly ArchivedTurn[],
+  options?: SummarizeArchivedTurnsOptions,
+): Promise<string | null> {
+  if (turns.length === 0) {
+    return null;
+  }
+  const session = getSession();
+  if (!session?.token) {
+    return null;
+  }
+  if (options?.signal?.aborted) {
+    return null;
+  }
+
+  const provider: LiveChatProvider =
+    options?.provider ?? DEFAULT_FAST_SUMMARY_PROVIDER;
+  const model =
+    options?.model ??
+    (provider === "google-ai" ? DEFAULT_FAST_SUMMARY_MODEL : undefined);
+  const timeoutMs =
+    typeof options?.timeoutMs === "number" &&
+    Number.isFinite(options.timeoutMs) &&
+    options.timeoutMs > 0
+      ? options.timeoutMs
+      : DEFAULT_FAST_SUMMARY_TIMEOUT_MS;
+
+  const payload: LiveChatRequest = {
+    provider,
+    ...(model ? { model } : {}),
+    messages: buildCompactSummaryPrompt(turns),
+    stage: "implementation",
+    maxOutputTokens: options?.maxOutputTokens ?? 512,
+    stream: false,
+  };
+
+  const controller = new AbortController();
+  const externalSignal = options?.signal;
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbortReject: (() => void) | undefined;
+
+  try {
+    const abortPromise = new Promise<never>((_, reject) => {
+      onAbortReject = () => reject(new Error("Fast-tier summary timed out"));
+      if (controller.signal.aborted) {
+        onAbortReject();
+        return;
+      }
+      controller.signal.addEventListener("abort", onAbortReject, {
+        once: true,
+      });
+    });
+    timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    const responsePromise = (async () => {
+      const res = await fetch("/api/agent/chat", {
+        method: "POST",
+        credentials: "include",
+        headers: buildAuthHeaders(),
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        return null;
+      }
+      const data = await readLiveChatResponse(res, payload);
+      const trimmed = typeof data?.reply === "string" ? data.reply.trim() : "";
+      return trimmed.length > 0 ? trimmed : null;
+    })();
+    void responsePromise.catch(() => undefined);
+
+    return await Promise.race([responsePromise, abortPromise]);
+  } catch {
+    return null;
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+    externalSignal?.removeEventListener("abort", onExternalAbort);
+    if (onAbortReject) {
+      controller.signal.removeEventListener("abort", onAbortReject);
+    }
+  }
 }

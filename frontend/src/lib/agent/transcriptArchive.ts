@@ -51,6 +51,10 @@ export interface FastTierSummarizer {
   summarize(turns: readonly ArchivedTurn[]): string;
 }
 
+export interface AsyncFastTierSummarizer {
+  summarizeAsync(turns: readonly ArchivedTurn[]): Promise<string | null>;
+}
+
 export interface TwoTierCompactionReport {
   beforeMessages: number;
   afterMessages: number;
@@ -310,6 +314,50 @@ export class TranscriptArchive {
   }
 }
 
+function collectTurnRefs(turns: readonly ArchivedTurn[]): {
+  fileRefs: string[];
+  errorRefs: string[];
+} {
+  const fileRefs: string[] = [];
+  const fileSeen = new Set<string>();
+  const errorRefs: string[] = [];
+  const errorSeen = new Set<string>();
+
+  for (const turn of turns) {
+    for (const ref of turn.fileLineRefs) {
+      if (!fileSeen.has(ref)) {
+        fileSeen.add(ref);
+        fileRefs.push(ref);
+      }
+    }
+    for (const ref of turn.errorRefs) {
+      if (!errorSeen.has(ref)) {
+        errorSeen.add(ref);
+        errorRefs.push(ref);
+      }
+    }
+  }
+
+  return { fileRefs, errorRefs };
+}
+
+function formatDeterministicRefLines(
+  fileRefs: readonly string[],
+  errorRefs: readonly string[],
+): string[] {
+  const lines: string[] = [];
+  if (fileRefs.length > 0) {
+    lines.push(`File refs: ${fileRefs.join(", ")}`);
+  }
+  if (errorRefs.length > 0) {
+    lines.push("Error refs:");
+    for (const err of errorRefs) {
+      lines.push(`  * ${err}`);
+    }
+  }
+  return lines;
+}
+
 /**
  * Rule-based fast-tier summarizer that preserves all `file:line` and error refs.
  */
@@ -320,29 +368,12 @@ export class RuleBasedFastSummarizer implements FastTierSummarizer {
     }
 
     const lines: string[] = [];
-    const fileRefs: string[] = [];
-    const fileSeen = new Set<string>();
-    const errorRefs: string[] = [];
-    const errorSeen = new Set<string>();
-
     turns.forEach((turn, idx) => {
       if (idx < MAX_SUMMARY_BULLETS) {
         const compact = turn.content.replace(/\s+/g, " ").trim();
         const snippet = compact.slice(0, MAX_SUMMARY_SNIPPET_CHARS);
         if (snippet.length > 0) {
           lines.push(`- [seq=${turn.seq} ${turn.role}] ${snippet}`);
-        }
-      }
-      for (const ref of turn.fileLineRefs) {
-        if (!fileSeen.has(ref)) {
-          fileSeen.add(ref);
-          fileRefs.push(ref);
-        }
-      }
-      for (const ref of turn.errorRefs) {
-        if (!errorSeen.has(ref)) {
-          errorSeen.add(ref);
-          errorRefs.push(ref);
         }
       }
     });
@@ -353,34 +384,35 @@ export class RuleBasedFastSummarizer implements FastTierSummarizer {
       );
     }
 
-    if (fileRefs.length > 0) {
-      lines.push(`File refs: ${fileRefs.join(", ")}`);
-    }
-    if (errorRefs.length > 0) {
-      lines.push("Error refs:");
-      for (const err of errorRefs) {
-        lines.push(`  * ${err}`);
-      }
-    }
+    const { fileRefs, errorRefs } = collectTurnRefs(turns);
+    lines.push(...formatDeterministicRefLines(fileRefs, errorRefs));
 
     return lines.join("\n");
   }
 }
 
-/**
- * Runs two-tier smart context compaction: archives folded older turns into
- * `archive`, injects an angle-bracket-escaped fast-tier summary with archive
- * recall hint and preserved refs, and retains PM anchors plus recent turns.
- */
-export function compactContextTwoTier(
+export { RuleBasedFastSummarizer as DefaultRuleFastTierSummarizer };
+
+interface PreparedCompaction {
+  noopResult?: TwoTierCompactionResult;
+  beforeMessages: number;
+  beforeTokens: number;
+  keptAnchors: InternalMessage[];
+  recent: InternalMessage[];
+  archivedTurns: ArchivedTurn[];
+  archivedCount: number;
+  preservedRefs: string[];
+  summarySeq: number;
+}
+
+function prepareTwoTierCompaction(
   tenantId: string,
   sessionId: string,
   context: InternalContext,
   policy: ContextCompactionPolicy,
   archive: TranscriptArchive,
-  summarizer: FastTierSummarizer = new RuleBasedFastSummarizer(),
-  nowMs: number = Date.now(),
-): TwoTierCompactionResult {
+  nowMs: number,
+): PreparedCompaction {
   const beforeMessages = context.messages.length;
   const beforeTokens = Math.max(
     estimateContextTokens(context),
@@ -390,20 +422,30 @@ export function compactContextTwoTier(
 
   if (beforeTokens < trigger || beforeMessages <= policy.keepRecentMessages) {
     return {
-      context: {
-        ...context,
-        messages: context.messages.map((m) => ({ ...m })),
-        tools: [...context.tools],
-        tokenEstimate: beforeTokens,
+      noopResult: {
+        context: {
+          ...context,
+          messages: context.messages.map((m) => ({ ...m })),
+          tools: [...context.tools],
+          tokenEstimate: beforeTokens,
+        },
+        report: {
+          beforeMessages,
+          afterMessages: beforeMessages,
+          archivedCount: 0,
+          savedTokens: 0,
+          compressionRatioPct: 0,
+          preservedRefs: [],
+        },
       },
-      report: {
-        beforeMessages,
-        afterMessages: beforeMessages,
-        archivedCount: 0,
-        savedTokens: 0,
-        compressionRatioPct: 0,
-        preservedRefs: [],
-      },
+      beforeMessages,
+      beforeTokens,
+      keptAnchors: [],
+      recent: [],
+      archivedTurns: [],
+      archivedCount: 0,
+      preservedRefs: [],
+      summarySeq: 0,
     };
   }
 
@@ -431,10 +473,39 @@ export function compactContextTwoTier(
   const archivedCount = archive.pushArchivedTurns(archivedTurns);
   const preservedRefs = collectPreservedRefs(archivedTurns);
 
+  return {
+    beforeMessages,
+    beforeTokens,
+    keptAnchors,
+    recent,
+    archivedTurns,
+    archivedCount,
+    preservedRefs,
+    summarySeq: older[older.length - 1]?.seq ?? 0,
+  };
+}
+
+function finalizeTwoTierCompaction(
+  sessionId: string,
+  context: InternalContext,
+  policy: ContextCompactionPolicy,
+  prepared: PreparedCompaction,
+  rawSummary: string | null,
+): TwoTierCompactionResult {
+  const {
+    beforeMessages,
+    beforeTokens,
+    keptAnchors,
+    recent,
+    archivedTurns,
+    archivedCount,
+    preservedRefs,
+    summarySeq,
+  } = prepared;
+
   const nextMessages: InternalMessage[] = [...keptAnchors];
 
-  if (archivedTurns.length > 0) {
-    const rawSummary = summarizer.summarize(archivedTurns);
+  if (archivedTurns.length > 0 && rawSummary !== null) {
     const escapedBody = escapeAngleBrackets(rawSummary);
     const parts = [
       `[Two-Tier Compacted Context Summary] archived=${archivedCount} session=${sessionId} anchors=${keptAnchors.length} recent=${recent.length} (recall via TranscriptArchive.search with tenantId & sessionId)`,
@@ -449,10 +520,10 @@ export function compactContextTwoTier(
     }
 
     nextMessages.push({
-      id: `summary-${sessionId}-${older[older.length - 1]?.seq ?? 0}`,
+      id: `summary-${sessionId}-${summarySeq}`,
       role: "system",
       content: parts.join("\n"),
-      seq: older[older.length - 1]?.seq ?? 0,
+      seq: summarySeq,
     });
   }
 
@@ -492,4 +563,136 @@ export function compactContextTwoTier(
       preservedRefs,
     },
   };
+}
+
+function blendLlmSummaryWithAnchors(
+  llmSummary: string,
+  turns: readonly ArchivedTurn[],
+  keptAnchors: readonly InternalMessage[],
+): string {
+  const { fileRefs, errorRefs } = collectTurnRefs(turns);
+  const lines: string[] = [`[Fast-Tier LLM Summary]\n${llmSummary.trim()}`];
+  lines.push(...formatDeterministicRefLines(fileRefs, errorRefs));
+
+  if (keptAnchors.length > 0) {
+    const anchorHints = keptAnchors
+      .slice(0, 5)
+      .map((anchor) => {
+        const compact = anchor.content.replace(/\s+/g, " ").trim();
+        const snippet = compact.slice(0, MAX_SUMMARY_SNIPPET_CHARS);
+        return snippet ? `[seq=${anchor.seq} ${anchor.role}] ${snippet}` : "";
+      })
+      .filter(Boolean);
+    if (anchorHints.length > 0) {
+      lines.push(`PM anchors preserved: ${anchorHints.join(" | ")}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+/**
+ * Runs two-tier smart context compaction: archives folded older turns into
+ * `archive`, injects an angle-bracket-escaped fast-tier summary with archive
+ * recall hint and preserved refs, and retains PM anchors plus recent turns.
+ */
+export function compactContextTwoTier(
+  tenantId: string,
+  sessionId: string,
+  context: InternalContext,
+  policy: ContextCompactionPolicy,
+  archive: TranscriptArchive,
+  summarizer: FastTierSummarizer = new RuleBasedFastSummarizer(),
+  nowMs: number = Date.now(),
+): TwoTierCompactionResult {
+  const prepared = prepareTwoTierCompaction(
+    tenantId,
+    sessionId,
+    context,
+    policy,
+    archive,
+    nowMs,
+  );
+  if (prepared.noopResult) {
+    return prepared.noopResult;
+  }
+  const rawSummary =
+    prepared.archivedTurns.length > 0
+      ? summarizer.summarize(prepared.archivedTurns)
+      : null;
+  return finalizeTwoTierCompaction(
+    sessionId,
+    context,
+    policy,
+    prepared,
+    rawSummary,
+  );
+}
+
+/**
+ * Async variant of two-tier smart context compaction using a fast-tier LLM
+ * summarizer with deterministic anchor/ref preservation and rule-based fallback.
+ */
+export async function compactContextTwoTierAsync(
+  tenantId: string,
+  sessionId: string,
+  context: InternalContext,
+  policy: ContextCompactionPolicy,
+  archive: TranscriptArchive,
+  asyncSummarizer?: AsyncFastTierSummarizer,
+  fallbackOrNow?: FastTierSummarizer | number,
+  nowMs: number = Date.now(),
+): Promise<TwoTierCompactionResult> {
+  const fallbackSummarizer =
+    typeof fallbackOrNow === "object" && fallbackOrNow !== null
+      ? fallbackOrNow
+      : new RuleBasedFastSummarizer();
+  const effectiveNowMs =
+    typeof fallbackOrNow === "number" ? fallbackOrNow : nowMs;
+
+  const prepared = prepareTwoTierCompaction(
+    tenantId,
+    sessionId,
+    context,
+    policy,
+    archive,
+    effectiveNowMs,
+  );
+  if (prepared.noopResult) {
+    return prepared.noopResult;
+  }
+
+  let rawSummary: string | null = null;
+  if (prepared.archivedTurns.length > 0) {
+    let llmSummary: string | null = null;
+    if (asyncSummarizer) {
+      try {
+        const candidate = await asyncSummarizer.summarizeAsync(
+          prepared.archivedTurns,
+        );
+        if (typeof candidate === "string" && candidate.trim().length > 0) {
+          llmSummary = candidate.trim();
+        }
+      } catch {
+        llmSummary = null;
+      }
+    }
+
+    rawSummary =
+      llmSummary !== null
+        ? blendLlmSummaryWithAnchors(
+            llmSummary,
+            prepared.archivedTurns,
+            prepared.keptAnchors,
+          )
+        : fallbackSummarizer.summarize(prepared.archivedTurns);
+  }
+
+  return finalizeTwoTierCompaction(
+    sessionId,
+    context,
+    policy,
+    prepared,
+    rawSummary,
+  );
 }

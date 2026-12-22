@@ -3,13 +3,16 @@
 // tenant-isolated transcript archive recall tests.
 // =====================================================================
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   TranscriptArchive,
   RuleBasedFastSummarizer,
+  DefaultRuleFastTierSummarizer,
   compactContextTwoTier,
+  compactContextTwoTierAsync,
   extractFileLineRefs,
   extractErrorRefs,
+  type AsyncFastTierSummarizer,
   type ContextCompactionPolicy,
   type InternalContext,
   type InternalMessage,
@@ -233,6 +236,185 @@ describe("compactContextTwoTier", () => {
     expect(report.savedTokens).toBe(0);
     expect(report.compressionRatioPct).toBe(0);
     expect(next.messages).toHaveLength(1);
+    expect(archive.size).toBe(0);
+  });
+});
+
+describe("compactContextTwoTierAsync", () => {
+  const buildLongContext = (): InternalContext => ({
+    system: "You are a disciplined engineering agent.",
+    tools: ["read_file"],
+    tokenEstimate: 0,
+    messages: [
+      makeMsg(
+        1,
+        "user",
+        "Task Contract & WBS: implement N18.2 async compaction with anchor preservation.",
+      ),
+      makeMsg(
+        2,
+        "tool",
+        `error[E0308]: expected <Vec<String>> at src/foo.rs:42 ${"verbose_log ".repeat(40)}`,
+      ),
+      makeMsg(
+        3,
+        "assistant",
+        `Investigating <script>alert(1)</script> panicked at src/bar.rs:99 ${"analysis_detail ".repeat(40)}`,
+      ),
+      makeMsg(
+        4,
+        "tool",
+        `Gateway returned HTTP 503 Service Unavailable ${"trace_line ".repeat(40)}`,
+      ),
+      makeMsg(5, "user", "Keep this recent user turn intact."),
+      makeMsg(
+        6,
+        "tool",
+        "0123456789012345678901234567890123456789_extra_tail_to_truncate",
+      ),
+    ],
+  });
+
+  const policy: ContextCompactionPolicy = {
+    maxContextTokens: 400,
+    compactTriggerRatioPct: 50,
+    keepRecentMessages: 2,
+    maxToolOutputChars: 40,
+    preservePmAnchors: true,
+  };
+
+  it("blends non-empty LLM summary with deterministic file:line, error refs, and PM anchors while escaping angle brackets", async () => {
+    const archive = new TranscriptArchive();
+    const asyncSummarizer: AsyncFastTierSummarizer = {
+      summarizeAsync: vi.fn().mockResolvedValue(
+        "LLM summary: resolved type mismatch & <unsafe> gateway retry logic.",
+      ),
+    };
+
+    const { context: compacted, report } = await compactContextTwoTierAsync(
+      "tenant-a",
+      "session-async-1",
+      buildLongContext(),
+      policy,
+      archive,
+      asyncSummarizer,
+      NOW_MS,
+    );
+
+    expect(asyncSummarizer.summarizeAsync).toHaveBeenCalledTimes(1);
+    expect(report.beforeMessages).toBe(6);
+    expect(report.archivedCount).toBe(3);
+    expect(report.afterMessages).toBe(4);
+    expect(report.savedTokens).toBeGreaterThan(0);
+
+    // PM anchor preserved verbatim at index 0.
+    expect(compacted.messages[0].content).toContain("Task Contract & WBS");
+
+    // Summary message includes LLM summary AND deterministic anchors/refs even though LLM omitted them.
+    const summaryMsg = compacted.messages[1];
+    expect(summaryMsg.role).toBe("system");
+    expect(summaryMsg.content).toContain("LLM summary: resolved type mismatch");
+    expect(summaryMsg.content).toContain("src/foo.rs:42");
+    expect(summaryMsg.content).toContain("src/bar.rs:99");
+    expect(summaryMsg.content).toContain("error[E0308]");
+    expect(summaryMsg.content).toContain("panicked at");
+    expect(summaryMsg.content).toContain("HTTP 503");
+    expect(summaryMsg.content).toContain("PM anchors preserved:");
+    expect(summaryMsg.content).not.toContain("<");
+    expect(summaryMsg.content).not.toContain(">");
+    expect(summaryMsg.content).toContain("&lt;unsafe&gt;");
+
+    // Archived turns remain queryable via TranscriptArchive.
+    const hits = archive.search("tenant-a", "session-async-1", "HTTP 503", 5);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].seq).toBe(4);
+  });
+
+  it("falls back cleanly to DefaultRuleFastTierSummarizer when asyncSummarizer rejects or returns whitespace", async () => {
+    const archiveErr = new TranscriptArchive();
+    const throwingSummarizer: AsyncFastTierSummarizer = {
+      summarizeAsync: vi.fn().mockRejectedValue(new Error("LLM timeout")),
+    };
+
+    const errResult = await compactContextTwoTierAsync(
+      "tenant-a",
+      "session-err",
+      buildLongContext(),
+      policy,
+      archiveErr,
+      throwingSummarizer,
+      NOW_MS,
+    );
+
+    const expectedFallback = compactContextTwoTier(
+      "tenant-a",
+      "session-err",
+      buildLongContext(),
+      policy,
+      new TranscriptArchive(),
+      new DefaultRuleFastTierSummarizer(),
+      NOW_MS,
+    );
+    expect(errResult.context.messages[1].content).toBe(
+      expectedFallback.context.messages[1].content,
+    );
+
+    const archiveEmpty = new TranscriptArchive();
+    const emptySummarizer: AsyncFastTierSummarizer = {
+      summarizeAsync: vi.fn().mockResolvedValue("   \n\t  "),
+    };
+
+    const emptyResult = await compactContextTwoTierAsync(
+      "tenant-a",
+      "session-empty",
+      buildLongContext(),
+      policy,
+      archiveEmpty,
+      emptySummarizer,
+      NOW_MS,
+    );
+
+    expect(emptyResult.context.messages[1].content).toBe(
+      compactContextTwoTier(
+        "tenant-a",
+        "session-empty",
+        buildLongContext(),
+        policy,
+        new TranscriptArchive(),
+        new RuleBasedFastSummarizer(),
+        NOW_MS,
+      ).context.messages[1].content,
+    );
+  });
+
+  it("skips asyncSummarizer and returns no-op when below trigger watermark", async () => {
+    const archive = new TranscriptArchive();
+    const asyncSummarizer: AsyncFastTierSummarizer = {
+      summarizeAsync: vi.fn().mockResolvedValue("Should not be called"),
+    };
+
+    const result = await compactContextTwoTierAsync(
+      "tenant-a",
+      "session-noop",
+      {
+        messages: [makeMsg(1, "user", "short prompt")],
+        tools: [],
+        tokenEstimate: 0,
+      },
+      {
+        maxContextTokens: 160_000,
+        compactTriggerRatioPct: 75,
+        keepRecentMessages: 10,
+        maxToolOutputChars: 240,
+        preservePmAnchors: true,
+      },
+      archive,
+      asyncSummarizer,
+      NOW_MS,
+    );
+
+    expect(asyncSummarizer.summarizeAsync).not.toHaveBeenCalled();
+    expect(result.report.archivedCount).toBe(0);
     expect(archive.size).toBe(0);
   });
 });
