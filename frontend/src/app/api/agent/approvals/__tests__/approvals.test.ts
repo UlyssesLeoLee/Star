@@ -4,8 +4,9 @@ import {
   GOOGLE_AI_SPEC,
   signStarWebSessionJwt,
 } from "@/app/api/providers/_shared/accountSession";
+import { createApprovalTicket } from "@/lib/agent/approvalCheckpoint";
 import { GET, POST } from "../route";
-import { _resetApprovalStoreForTests, MAX_STORE_ENTRIES } from "../_store";
+import { _resetApprovalStoreForTests, MAX_STORE_ENTRIES, ticketsById } from "../_store";
 
 function jwtFor(userId: string): string {
   return signStarWebSessionJwt(
@@ -356,14 +357,27 @@ describe("/api/agent/approvals route", () => {
     expect(aliceReq.status).toBe(201);
     const aliceId = (await aliceReq.json()).ticket.ticketId;
 
-    for (let i = 0; i < MAX_STORE_ENTRIES; i++) {
+    const nowMs = Date.now();
+    for (let i = 0; i < MAX_STORE_ENTRIES - 1; i++) {
+      const seeded = createApprovalTicket({
+        tenantId: "user-bob-flood",
+        sessionId: "sess-bob",
+        tool: "file_write",
+        targetPath: `src/bob-seed-${i}.ts`,
+        reason: "Bob seed flood",
+        ttlMs: 600_000,
+        nowMs,
+      });
+      ticketsById.set(seeded.ticketId, seeded);
+    }
+    for (let i = 0; i < 4; i++) {
       await POST(
         makePost(
           {
             action: "request",
             tool: "file_write",
-            targetPath: `src/bob-${i}.ts`,
-            reason: "Bob flood",
+            targetPath: `src/bob-live-${i}.ts`,
+            reason: "Bob live flood triggering eviction",
             ttlMs: 600_000,
           },
           bobAuth,

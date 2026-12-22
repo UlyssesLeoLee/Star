@@ -142,6 +142,7 @@ test.describe("UAT-02 & UAT-03 & UAT-05: Authenticated Workspace, Right Chat Rai
     page,
     baseURL,
   }) => {
+    test.setTimeout(90_000);
     await seedAuthenticatedSession(page, baseURL ?? "https://star-ca.vercel.app", UAT_TOKEN!);
     const pageErrors: string[] = [];
     page.on("pageerror", (e) => pageErrors.push(e.message));

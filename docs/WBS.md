@@ -557,10 +557,10 @@
 
 | WBS 编号 | 阶段 / 任务 | 对应 Lane | 优先级 | 交付物与验收标准（AC） | 预估工数(人日) | 当前状态 |
 |---|---|---|---|---|---|---|
-| **N17** | **本地安装脚本审定与桌面/服务热更新发行 Manifest 闭环** | 顺序先行 `.ps1` + 并行 Lane | **P0** | 完成 Docker PostgreSQL 安装/启动脚本安全加固与版本清单（manifest）验签分发机制 | 1.5 | 进行中 |
-| N17.1 | 本地安装与启动脚本（`install-local-backend.ps1` / `start-local-backend.ps1`）安全加固、镜像同步与 Vercel 发布 | `dev` 主线先行落地 | P0 | 消除静态弱口令、转义迁移版本号、校验镜像/容器名、保留既有 `.env.local` 配置，PowerShell 语法校验通过并同步 `frontend/public/scripts/` | 0.5 | 已完成 |
-| N17.2 | 热更新版本清单（Manifest + SHA-256 校验）与 `release.yml` / `HotUpdateCoordinator` / `/api/local-backend-admin` 闭环 | `lane/n17-hotupdate-manifest` | P0 | `package_local_server.py` 与 `HotUpdateCoordinator` / `/api/local-backend-admin` 支持规范 JSON Manifest 检查与 SHA-256 门禁；Rust + Vitest + Python 单测全绿 | 1.0 | 进行中 |
-| **N18** | **CLI/Host 真执行、Fast-Tier 实时摘要与 Team 页面重设计** | 3 条并行 Worktree | **P0/P1** | 补齐核心开发工作流真执行、智能上下文压缩实时摘要与 Team 排版重构 | 3.0 | 进行中 |
-| N18.1 | `star-api-rest` `/api/v1/runtime/cli/exec`（`NativeCliRunner` + 宿主能力探针）+ `hostBrokerClient` & Task Card CLI 实接 | `lane/n18-cli-host-wiring` | P0 | 暴露租户隔离的原生 CLI 白名单执行与宿主探测接口；任务卡 CLI 面板与 `/sandbox` 支持一键触发与实时状态回显；Rust + Vitest 全绿 | 1.0 | 进行中 |
-| N18.2 | `TranscriptArchive` + `RightChatRail` 实时 Fast-Tier LLM 增量摘要与退避规则回退 | `lane/n18-fast-tier-compact` | P0 | 新增异步 Fast-Tier LLM 摘要调用链（在线走模型、离线/错误自动无损回退规则摘要且锚点零丢失）；`RightChatRail` 接入 `compactContextAsync` | 1.0 | 进行中 |
-| N18.3 | `/team` 与 `TeamPanel` 响应式双栏/分层布局重设计 + 全视口 Playwright E2E | `lane/n18-team-redesign-e2e` | P1 | 优化 `/team` 身份/Provider/小队分区视觉层级与桌面/移动端响应式网格，保留全部受保护操作与既有 `testid`；新增 Playwright 视口与交互测试 | 1.0 | 进行中 |
+| **N17** | **本地安装脚本审定与桌面/服务热更新发行 Manifest 闭环** | 顺序先行 `.ps1` + 并行 Lane | **P0** | 完成 Docker PostgreSQL 安装/启动脚本安全加固与版本清单（manifest）验签分发机制 | 1.5 | 已完成（`dev@6eebc96d`） |
+| N17.1 | 本地安装与启动脚本（`install-local-backend.ps1` / `start-local-backend.ps1`）安全加固、镜像同步与 Vercel 发布 | `dev` 主线先行落地 | P0 | 消除静态弱口令、转义迁移版本号、校验镜像/容器名、保留既有 `.env.local` 配置，PowerShell 语法校验通过并同步 `frontend/public/scripts/` | 0.5 | 已完成（`1f752bb3`） |
+| N17.2 | 热更新版本清单（Manifest + SHA-256 校验）与 `release.yml` / `HotUpdateCoordinator` / `/api/local-backend-admin` 闭环 | `lane/n17-hotupdate-manifest` | P0 | `package_local_server.py` 与 `HotUpdateCoordinator` / `/api/local-backend-admin` 支持规范 JSON Manifest 检查与 SHA-256 门禁；Rust + Vitest + Python 单测全绿 | 1.0 | 已完成（`6eebc96d`） |
+| **N18** | **CLI/Host 真执行、Fast-Tier 实时摘要与 Team 页面重设计** | 3 条并行 Worktree | **P0/P1** | 补齐核心开发工作流真执行、智能上下文压缩实时摘要与 Team 排版重构 | 3.0 | 已完成（`dev@b01b488a`） |
+| N18.1 | `star-api-rest` `/api/v1/runtime/cli/exec`（`NativeCliRunner` + 宿主能力探针）+ `hostBrokerClient` & Task Card CLI 实接 | `lane/n18-cli-host-wiring` | P0 | 暴露租户隔离的原生 CLI 白名单执行与宿主探测接口；任务卡 CLI 面板与 `/sandbox` 支持一键触发与实时状态回显；Rust + Vitest 全绿 | 1.0 | 已完成（`32986dea`） |
+| N18.2 | `TranscriptArchive` + `RightChatRail` 实时 Fast-Tier LLM 增量摘要与退避规则回退 | `lane/n18-fast-tier-compact` | P0 | 新增异步 Fast-Tier LLM 摘要调用链（在线走模型、离线/错误自动无损回退规则摘要且锚点零丢失）；`RightChatRail` 接入 `compactContextAsync` | 1.0 | 已完成（`43f9931a`） |
+| N18.3 | `/team` 与 `TeamPanel` 响应式双栏/分层布局重设计 + 全视口 Playwright E2E | `lane/n18-team-redesign-e2e` | P1 | 优化 `/team` 身份/Provider/小队分区视觉层级与桌面/移动端响应式网格，保留全部受保护操作与既有 `testid`；新增 Playwright 视口与交互测试 | 1.0 | 已完成（`b01b488a`） |

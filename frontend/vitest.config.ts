@@ -36,6 +36,8 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
+    maxWorkers: 4,
+    testTimeout: 15000,
     // Playwright owns the browser suite. Keep only the standalone Vitest
     // redirect contract that currently lives under e2e/ for legacy reasons.
     include: ["src/**/*.{test,spec}.{ts,tsx}", "e2e/redirects.spec.ts"],

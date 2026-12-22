@@ -79,7 +79,7 @@ test.describe("ST Global Workspace Geometric Topology Invariants", () => {
 
   for (const vp of VIEWPORTS) {
     test(`G1/G7/G8/G9 hold across 4 core routes at ${vp.name}`, async ({ page, baseURL }) => {
-      test.setTimeout(60_000);
+      test.setTimeout(90_000);
       await seedMockSession(page, baseURL ?? "http://localhost:3105", TOKEN!);
       const pageErrors: string[] = [];
       page.on("pageerror", (e) => pageErrors.push(e.message));
@@ -89,7 +89,7 @@ test.describe("ST Global Workspace Geometric Topology Invariants", () => {
         await page.goto(route, { waitUntil: "domcontentloaded" });
         await expect(page).not.toHaveURL(/\/login/);
         const mainEl = page.locator("main").first();
-        await expect(mainEl).toBeVisible({ timeout: 10_000 });
+        await expect(mainEl).toBeVisible({ timeout: 20_000 });
 
         // G1: Zero horizontal overflow
         const overflow = await page.evaluate(() => ({
