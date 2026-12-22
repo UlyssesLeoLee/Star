@@ -90,6 +90,11 @@ describe("auth auto-login retention & proxy gate", () => {
     const validRes = proxy(validReq);
     expect(validRes.status).toBe(307);
     expect(validRes.headers.get("location")).toBe("https://star-ca.vercel.app/inbox");
+
+    const scriptReq = new NextRequest("https://star-ca.vercel.app/scripts/install-local-backend.ps1");
+    const scriptRes = proxy(scriptReq);
+    expect(scriptRes.status).toBe(200);
+    expect(scriptRes.headers.get("location")).toBeNull();
   });
 
   it("rejects non-finite or non-numeric JWT exp and fails closed if sessionStorage throws", () => {

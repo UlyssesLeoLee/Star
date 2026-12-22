@@ -48,6 +48,10 @@ export function proxy(req: NextRequest) {
     return NextResponse.redirect(dest, 307);
   }
 
+  if (/^\/scripts\/[A-Za-z0-9_.-]+\.(?:ps1|sh)$/.test(pathname)) {
+    return NextResponse.next();
+  }
+
   if (!isPublicAuthPath(pathname) && !authed) {
     const loginUrl = req.nextUrl.clone();
     loginUrl.pathname = "/login";
@@ -65,5 +69,5 @@ export function proxy(req: NextRequest) {
 
 export const config = {
   matcher:
-    "/((?!api|_next|static|physis|favicon\\.ico|sidebar-icon\\.png|[^/]+\\.(?:css|js|map|png|jpg|jpeg|gif|svg|ico|webp|woff2?|json|webmanifest)$).*)",
+    "/((?!api|_next|static|scripts|physis|favicon\\.ico|sidebar-icon\\.png|[^/]+\\.(?:css|js|map|png|jpg|jpeg|gif|svg|ico|webp|woff2?|json|webmanifest)$).*)",
 };
