@@ -129,6 +129,51 @@ if ([string]::IsNullOrWhiteSpace($env:DATABASE_URL)) {
     exit 1
 }
 
+# If a managed Docker PostgreSQL compose file exists under RepoRoot\postgres, ensure the container is running
+$ManagedPgCompose = Join-Path $RepoRoot 'postgres\docker-compose.yml'
+if (Test-Path -LiteralPath $ManagedPgCompose) {
+    $DockerCmd = Get-Command docker -ErrorAction SilentlyContinue
+    if ($DockerCmd) {
+        $pgContainer = 'star-local-postgres'
+        $pgCredFile = Join-Path $RepoRoot 'postgres\credentials.env'
+        $pgUser = 'star'
+        $pgDb = 'star'
+        if (Test-Path -LiteralPath $pgCredFile) {
+            foreach ($line in Get-Content -LiteralPath $pgCredFile -ErrorAction SilentlyContinue) {
+                if ($line -match '^\s*CONTAINER_NAME=(.+)$') { $pgContainer = $Matches[1].Trim() }
+                elseif ($line -match '^\s*POSTGRES_USER=(.+)$') { $pgUser = $Matches[1].Trim() }
+                elseif ($line -match '^\s*POSTGRES_DB=(.+)$') { $pgDb = $Matches[1].Trim() }
+            }
+        }
+        if ($pgContainer -notmatch '^[A-Za-z0-9_.-]+$' -or $pgUser -notmatch '^[A-Za-z0-9_]+$' -or $pgDb -notmatch '^[A-Za-z0-9_]+$') {
+            Write-Host 'WARN: Ignoring invalid managed Postgres identifier in credentials.env.' -ForegroundColor Yellow
+        } else {
+            $PrevEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            & $DockerCmd.Source info *> $null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host 'WARN: Docker engine is not running; start Docker Desktop if managed PostgreSQL is unavailable.' -ForegroundColor Yellow
+            } else {
+                $runningState = (& $DockerCmd.Source inspect -f '{{.State.Running}}' $pgContainer 2>$null | Select-Object -First 1)
+                if ($runningState -ne 'true') {
+                    Write-Host "Starting managed Docker PostgreSQL container '$pgContainer'..." -ForegroundColor Cyan
+                    & $DockerCmd.Source start $pgContainer *> $null
+                    if ($LASTEXITCODE -ne 0) {
+                        & $DockerCmd.Source compose -f $ManagedPgCompose up -d *> $null
+                    }
+                    $pgDeadline = (Get-Date).AddSeconds(30)
+                    while ((Get-Date) -lt $pgDeadline) {
+                        & $DockerCmd.Source exec $pgContainer pg_isready -U $pgUser -d $pgDb *> $null
+                        if ($LASTEXITCODE -eq 0) { break }
+                        Start-Sleep -Seconds 1
+                    }
+                }
+            }
+            $ErrorActionPreference = $PrevEap
+        }
+    }
+}
+
 if (-not [string]::IsNullOrWhiteSpace($GoogleClientId)) {
     $env:GOOGLE_CLIENT_ID = $GoogleClientId.Trim()
 } elseif ([string]::IsNullOrWhiteSpace($env:GOOGLE_CLIENT_ID) -and -not [string]::IsNullOrWhiteSpace($env:NEXT_PUBLIC_GOOGLE_CLIENT_ID)) {
