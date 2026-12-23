@@ -111,6 +111,16 @@ export default function AdminPage() {
         icon={<ShieldCheck className="text-warn" size={20} />}
         track="D"
         count={session.payload.email ?? session.payload.sub}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/ops" data-testid="admin-link-ops" className="btn text-xs">
+              超级管理员控制台 (/ops)
+            </Link>
+            <Link href="/qa" data-testid="admin-link-qa" className="btn-secondary text-xs">
+              回归测试项目 (/qa)
+            </Link>
+          </div>
+        }
       />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">

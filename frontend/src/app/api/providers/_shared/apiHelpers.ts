@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import type { VerifiedActorClaims } from "./accountSession";
 
+export { hasSuperAdminAccess } from "@/lib/auth/superAdmin";
+
 /** Shared fail-closed 401 response for all authenticated API routes. */
 export function unauthorizedResponse(
   message = "Valid authenticated session (star_session cookie or Bearer JWT) is required.",
@@ -11,6 +13,19 @@ export function unauthorizedResponse(
       message,
     },
     { status: 401 },
+  );
+}
+
+/** Shared fail-closed 403 response for Super-Admin governance routes. */
+export function forbiddenSuperAdminResponse(
+  message = "Super-admin authorization (lidian727@gmail.com or platform_operator) is required.",
+): NextResponse {
+  return NextResponse.json(
+    {
+      error: "FORBIDDEN_SUPER_ADMIN",
+      message,
+    },
+    { status: 403 },
   );
 }
 

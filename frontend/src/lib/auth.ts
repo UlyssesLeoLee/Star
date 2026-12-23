@@ -24,6 +24,7 @@ MERGE (clearSession)-[:CALLS]->(dispatchSessionChanged)
 // 本地 JWT 存储 + claims 解码 (客户端只读解码, 验签由后端负责) + API 调用。
 
 import { SESSION_EXP_COOKIE } from "@/lib/authCookie";
+import { PRIMARY_SUPER_ADMIN_EMAIL } from "@/lib/auth/superAdmin";
 import { resolveBackendUrl } from "@/lib/backendTarget";
 
 const TOKEN_KEY = "star.access_token";
@@ -77,6 +78,7 @@ export interface StarJwtPayload {
   roles: string[];
   scope: string;
   email?: string;
+  email_verified?: boolean;
   auth_provider?: string;
   tenant_membership_id?: string;
   tenant_membership_generation?: number;
@@ -479,6 +481,28 @@ export function hasAdminSessionRole(session: StarSession | null): boolean {
   if (session.payload.platform_operator === true) return true;
   const roles = (session.payload.roles ?? []).map((r) => r.toLowerCase());
   return roles.some((r) => r === "admin" || r === "tenant_admin" || r === "owner");
+}
+
+/**
+ * Client-side UX gate for Super-Admin Operations Console (`/ops`).
+ * NOTE: Client JWT decoding is strictly for UI gating; server cryptographic verification
+ * in `/api/ops/super-admin` via `hasSuperAdminAccess` is authoritative.
+ */
+export function isSuperAdminSession(session: StarSession | null): boolean {
+  if (!session) return false;
+  const { payload } = session;
+  if (payload.platform_operator === true) return true;
+  const roles = Array.isArray(payload.roles)
+    ? payload.roles.map((r) => r.trim().toLowerCase())
+    : [];
+  if (roles.includes("platform_operator")) return true;
+  const email = payload.email?.trim().toLowerCase();
+  if (!email || payload.email_verified === false) return false;
+  const verifiedSource =
+    payload.email_verified === true ||
+    payload.auth_provider === "google" ||
+    payload.iss === "https://api.star.local";
+  return email === PRIMARY_SUPER_ADMIN_EMAIL && verifiedSource;
 }
 
 export const authApi = {

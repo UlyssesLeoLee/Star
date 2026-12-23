@@ -340,6 +340,10 @@ export interface VerifiedActorClaims {
   actorId: string;
   roles: string[];
   platformOperator: boolean;
+  email?: string;
+  issuer?: string;
+  authProvider?: string;
+  emailVerified?: boolean;
 }
 
 export function verifyJwtAndExtractClaims(rawJwt: string): VerifiedActorClaims | null {
@@ -387,6 +391,10 @@ export function verifyJwtAndExtractClaims(rawJwt: string): VerifiedActorClaims |
       exp?: number;
       roles?: unknown;
       platform_operator?: unknown;
+      email?: unknown;
+      iss?: unknown;
+      auth_provider?: unknown;
+      email_verified?: unknown;
     };
     if (
       typeof payload.exp !== "number" ||
@@ -401,7 +409,29 @@ export function verifyJwtAndExtractClaims(rawJwt: string): VerifiedActorClaims |
       ? payload.roles.filter((r): r is string => typeof r === "string")
       : [];
     const platformOperator = payload.platform_operator === true;
-    return { actorId, roles, platformOperator };
+    const email =
+      typeof payload.email === "string" && payload.email.trim().length > 0
+        ? payload.email.trim()
+        : undefined;
+    const issuer =
+      typeof payload.iss === "string" && payload.iss.trim().length > 0
+        ? payload.iss.trim()
+        : undefined;
+    const authProvider =
+      typeof payload.auth_provider === "string" && payload.auth_provider.trim().length > 0
+        ? payload.auth_provider.trim()
+        : undefined;
+    const emailVerified =
+      typeof payload.email_verified === "boolean" ? payload.email_verified : undefined;
+    return {
+      actorId,
+      roles,
+      platformOperator,
+      ...(email !== undefined ? { email } : {}),
+      ...(issuer !== undefined ? { issuer } : {}),
+      ...(authProvider !== undefined ? { authProvider } : {}),
+      ...(emailVerified !== undefined ? { emailVerified } : {}),
+    };
   } catch {
     return null;
   }

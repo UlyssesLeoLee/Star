@@ -86,8 +86,32 @@ if (
   throw new Error("Vercel Google OAuth requires STAR_GOOGLE_AUTH_API_ORIGIN");
 }
 
+const fs = require("node:fs");
+const path = require("node:path");
+
+function resolveWorktreeTurbopackRoot() {
+  try {
+    const appReal = fs.realpathSync(__dirname);
+    const nmReal = fs.realpathSync(path.join(__dirname, "node_modules"));
+    if (nmReal.startsWith(appReal + path.sep)) return undefined;
+    const appParts = appReal.split(path.sep);
+    const nmParts = nmReal.split(path.sep);
+    const common = [];
+    for (let i = 0; i < Math.min(appParts.length, nmParts.length); i++) {
+      if (appParts[i].toLowerCase() !== nmParts[i].toLowerCase()) break;
+      common.push(appParts[i]);
+    }
+    return common.length > 0 ? common.join(path.sep) || path.sep : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const turbopackRoot = resolveWorktreeTurbopackRoot();
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  ...(turbopackRoot ? { turbopack: { root: turbopackRoot } } : {}),
   reactStrictMode: true,
   poweredByHeader: false,
   typedRoutes: false,

@@ -23,6 +23,7 @@ import { useEffect } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UserMenu } from "@/components/UserMenu";
+import { clearSession, setSessionToken } from "@/lib/auth";
 import { I18nProvider } from "@/lib/i18n";
 import {
   UnsavedNavigationGuardProvider,
@@ -73,11 +74,15 @@ function DirtyDraft() {
 
 describe("UserMenu guarded navigation", () => {
   beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    clearSession();
     navigation.push.mockReset();
     vi.spyOn(window, "confirm").mockReturnValue(false);
   });
 
   afterEach(() => {
+    clearSession();
     cleanup();
     vi.restoreAllMocks();
   });
@@ -110,5 +115,39 @@ describe("UserMenu guarded navigation", () => {
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(navigation.push).toHaveBeenCalledWith("/settings?tab=profile");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("displays authenticated super-admin identity, SUPER ADMIN badge, and /ops + /qa links instead of hardcoded Ulysses", () => {
+    const hdr = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+    const now = Math.floor(Date.now() / 1000);
+    const body = btoa(
+      JSON.stringify({
+        sub: "usr-lidian",
+        user_id: "usr-lidian",
+        email: "lidian727@gmail.com",
+        auth_provider: "google",
+        iss: "https://api.star.local",
+        roles: ["tenant_admin"],
+        platform_operator: false,
+        exp: now + 3600,
+      }),
+    );
+    setSessionToken(`${hdr}.${body}.sig`, { autoLogin: true });
+
+    render(
+      <I18nProvider initialLanguage="zh-CN">
+        <UnsavedNavigationGuardProvider>
+          <UserMenu />
+        </UnsavedNavigationGuardProvider>
+      </I18nProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("user-avatar"));
+    const menu = screen.getByRole("menu");
+    expect(menu).not.toHaveTextContent("ulysses@mavis.local");
+    expect(screen.getByTestId("user-menu-email")).toHaveTextContent("lidian727@gmail.com");
+    expect(screen.getByTestId("user-menu-role-badge")).toHaveTextContent("SUPER ADMIN");
+    expect(screen.getByTestId("user-menu-ops")).toHaveTextContent("超级管理员后台 (Ops)");
+    expect(screen.getByTestId("user-menu-qa")).toHaveAttribute("data-destination", "/qa");
   });
 });

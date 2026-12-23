@@ -39,9 +39,17 @@ import {
   Globe,
   Check,
   Wrench,
+  FlaskConical,
 } from "lucide-react";
 import { GuardedLink as Link } from "@/components/navigation/GuardedLink";
-import { authApi, clearSession, getSession, hasAdminSessionRole } from "@/lib/auth";
+import {
+  authApi,
+  clearSession,
+  getSession,
+  hasAdminSessionRole,
+  isSuperAdminSession,
+  subscribeToAuthSessionChanges,
+} from "@/lib/auth";
 import {
   useTranslation,
   LANGUAGE_META,
@@ -58,34 +66,53 @@ export function UserMenu() {
   const [isDark, setIsDark] = useState(true);
   const [mounted, setMounted] = useState(false);
   const [identityName, setIdentityName] = useState("未登录");
+  const [identityEmail, setIdentityEmail] = useState("未登录会话");
   const [identityRole, setIdentityRole] = useState("GUEST");
   const [authenticated, setAuthenticated] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const langMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMounted(true);
-    const session = getSession();
-    if (session) {
-      const identity = session.payload.email?.trim() || session.payload.user_id || "已登录";
-      setIdentityName(identity);
-      setIdentityRole((session.payload.roles?.[0] ?? "MEMBER").toUpperCase());
-      setAuthenticated(true);
-      const isAdminRoute =
-        typeof window !== "undefined" &&
-        (window.location.pathname.startsWith("/admin") ||
-          window.location.pathname.startsWith("/ops"));
-      if (hasAdminSessionRole(session) || isAdminRoute) {
-        void authApi.adminStatus().then((response) => {
-          if (response.body?.admin?.is_platform_operator) setIdentityRole("PLATFORM OPERATOR");
-        });
+    const syncIdentity = () => {
+      const session = getSession();
+      if (session) {
+        const email = session.payload.email?.trim() || "";
+        const identity = email || session.payload.user_id || session.payload.sub || "已登录";
+        const superAdmin = isSuperAdminSession(session);
+        setIdentityName(identity);
+        setIdentityEmail(email || session.payload.user_id || session.payload.sub || "");
+        setIdentityRole(
+          superAdmin
+            ? "SUPER ADMIN"
+            : (session.payload.roles?.[0] ?? "MEMBER").toUpperCase(),
+        );
+        setIsSuperAdmin(superAdmin);
+        setAuthenticated(true);
+        const isAdminRoute =
+          typeof window !== "undefined" &&
+          (window.location.pathname.startsWith("/admin") ||
+            window.location.pathname.startsWith("/ops"));
+        if (!superAdmin && (hasAdminSessionRole(session) || isAdminRoute)) {
+          void authApi.adminStatus().then((response) => {
+            if (response.body?.admin?.is_platform_operator) {
+              setIdentityRole("SUPER ADMIN");
+              setIsSuperAdmin(true);
+            }
+          });
+        }
+      } else {
+        setIdentityName("未登录");
+        setIdentityEmail("未登录会话");
+        setIdentityRole("GUEST");
+        setIsSuperAdmin(false);
+        setAuthenticated(false);
       }
-    } else {
-      setIdentityName("未登录");
-      setIdentityRole("GUEST");
-      setAuthenticated(false);
-    }
+    };
+    syncIdentity();
+    const unsubscribe = subscribeToAuthSessionChanges(syncIdentity);
     if (typeof window !== "undefined") {
       const saved = resolvedTheme ?? localStorage.getItem("star-theme");
       if (saved === "light" || saved === "shanghai" || saved === "cel") {
@@ -100,6 +127,7 @@ export function UserMenu() {
         root.classList.add("dark");
       }
     }
+    return () => unsubscribe();
   }, [resolvedTheme]);
   // i18nMounted is read once to ensure I18nProvider effect has run; we don't gate UI on it
   // because translation dictionary always returns a value (zh-CN is the SSR fallback).
@@ -177,14 +205,26 @@ export function UserMenu() {
         >
           {/* 用户信息区 */}
           <div className="popover-panel px-3.5 py-3 border-b border-line">
-            <div className="flex items-center justify-between">
-              <div className="text-sm font-semibold text-ink">Ulysses</div>
-              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded border border-accent/40 bg-accent/10 text-accent">
-                ADMIN
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-sm font-semibold text-ink truncate min-w-0">
+                {identityName}
+              </div>
+              <span
+                data-testid="user-menu-role-badge"
+                className={`text-[9px] font-mono px-1.5 py-0.2 rounded border shrink-0 ${
+                  isSuperAdmin
+                    ? "border-err/50 bg-err/15 text-err font-semibold"
+                    : "border-accent/40 bg-accent/10 text-accent"
+                }`}
+              >
+                {identityRole}
               </span>
             </div>
-            <div className="text-xs text-ink-dim font-mono mt-0.5">
-              ulysses@mavis.local
+            <div
+              data-testid="user-menu-email"
+              className="text-xs text-ink-dim font-mono mt-0.5 truncate"
+            >
+              {identityEmail}
             </div>
           </div>
 
@@ -278,9 +318,38 @@ export function UserMenu() {
               onNavigate={() => setOpen(false)}
               className="flex items-center gap-2.5 px-3.5 py-1.5 text-xs text-ink hover:bg-bg-soft hover:text-accent transition-colors"
             >
-              <Wrench size={13} className="text-info" />
-              <span className="flex-1">{t.userMenu.ops}</span>
-              <span className="text-[9px] font-mono text-ok">NEW</span>
+              <Wrench size={13} className={isSuperAdmin ? "text-err" : "text-info"} />
+              <span className="flex-1">
+                {isSuperAdmin
+                  ? language === "en"
+                    ? "Super-Admin Ops"
+                    : language === "ja"
+                      ? "スーパー管理者運用 (Ops)"
+                      : "超级管理员后台 (Ops)"
+                  : t.userMenu.ops}
+              </span>
+              <span
+                className={`text-[9px] font-mono ${isSuperAdmin ? "text-err font-semibold" : "text-ok"}`}
+              >
+                {isSuperAdmin ? "SUPER" : "NEW"}
+              </span>
+            </Link>
+            <Link
+              href="/qa"
+              role="menuitem"
+              data-testid="user-menu-qa"
+              onNavigate={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-3.5 py-1.5 text-xs text-ink hover:bg-bg-soft hover:text-accent transition-colors"
+            >
+              <FlaskConical size={13} className="text-accent" />
+              <span className="flex-1">
+                {language === "en"
+                  ? "Regression QA Project"
+                  : language === "ja"
+                    ? "回帰テストプロジェクト"
+                    : "回归测试项目"}
+              </span>
+              <span className="text-[9px] font-mono text-ink-mute">QA</span>
             </Link>
           </div>
 
