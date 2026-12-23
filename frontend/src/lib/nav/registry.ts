@@ -49,6 +49,7 @@ import {
   Network,
   Brain,
   MessageSquareText,
+  ShieldCheck,
 } from "lucide-react";
 
 export type ModuleCategory =
@@ -509,6 +510,16 @@ export const ALL_MODULES: ModuleDefinition[] = [
     icon: MessageSquare,
     isCore: true,
   },
+  {
+    id: "qa",
+    label: "QA Regression",
+    code: "QA",
+    href: "/qa",
+    category: "system",
+    categoryLabel: "System & Meta",
+    description: "隔离回归测试专用项目 (prj-regression-qa) · V 模型 >=95% 门禁与合成夹具控制台",
+    icon: ShieldCheck,
+  },
 ];
 
 export const MODULE_MAP = new Map<string, ModuleDefinition>(
@@ -563,6 +574,7 @@ export const NAV_GROUPS: Record<NavGroupId, string[]> = {
     "instructions",
     "developer-console",
     "admin",
+    "qa",
   ],
   // 仅承载用户钉选自定义 (per §1.2 交互原则 Pinned ≤3); 不再兜底未映射模块
   other: [],
@@ -607,7 +619,7 @@ export const MODULE_GROUPS: ModuleGroupDef[] = [
   },
   {
     id: "execution",
-    tabs: ["workflow"],
+    tabs: ["workflow", "qa"],
     defaultTab: "workflow",
   },
   {
@@ -642,6 +654,7 @@ export const MATRIX_SEARCH_KEYWORDS: Readonly<Record<string, readonly string[]>>
   kanban: ["planning", "board", "work-item", "waterfall", "瀑布", "规划", "需求"],
   canvas: ["agent-relationships", "development", "validation", "关系图", "拓扑", "画布"],
   inbox: ["notification", "feedback", "audit", "context", "search", "通知", "反馈", "审计", "提及"],
+  qa: ["regression", "v-model", "coverage", "fixture", "回归测试", "覆盖率", "门禁", "隔离"],
   settings: ["advanced-settings", "hooks", "skills", "mcp", "plugins", "api-keys", "cli-profiles", "developer-console", "webhooks", "identity", "permission", "tenant", "integration", "权限", "成员", "租户", "集成", "凭据"],
 };
 

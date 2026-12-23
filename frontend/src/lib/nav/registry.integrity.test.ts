@@ -118,7 +118,7 @@ describe("导航 registry 完整性 (per 2026-11-12 用户发令)", () => {
   it("matrix catalog is curated and excludes retired shadowed/duplicate entries", () => {
     const ids = MATRIX_MODULES.map((module) => module.id);
     expect(ids.slice().sort()).toEqual([
-      "agents", "analytics", "canvas", "inbox", "kanban", "nema", "projects", "prototype", "settings", "team", "workflow",
+      "agents", "analytics", "canvas", "inbox", "kanban", "nema", "projects", "prototype", "qa", "settings", "team", "workflow",
     ].sort());
     expect(new Set(MATRIX_MODULES.map((module) => module.href)).size).toBe(ids.length);
 
@@ -149,5 +149,16 @@ describe("导航 registry 完整性 (per 2026-11-12 用户发令)", () => {
       expect(ids).toContain(id);
       expect(keywords.length).toBeGreaterThan(0);
     }
+  });
+
+  it("qa regression module is registered in admin-dev, execution group, and real /qa AppShell route", () => {
+    const executionGroup = MODULE_GROUPS.find((group) => group.id === "execution");
+    const qaModule = ALL_MODULES.find((module) => module.id === "qa");
+    expect(executionGroup?.tabs).toContain("qa");
+    expect(NAV_GROUPS["admin-dev"]).toContain("qa");
+    expect(qaModule?.href).toBe("/qa");
+    expect(qaModule?.code).toBe("QA");
+    const routes = collectRoutes(join(process.cwd(), "src", "app"));
+    expect(routes.some((route) => routeMatches(route, "/qa"))).toBe(true);
   });
 });

@@ -208,6 +208,7 @@ export const en: Dictionary = {
       agents: { label: "Agent Center", description: "View Agent sessions, runtime status, and connection results." },
       inbox: { label: "Inbox", description: "Receive and handle notifications and items for the current account." },
       settings: { label: "Settings", description: "Manage account, permissions, Skills, Hooks, MCP, and Plugins settings." },
+      qa: { label: "QA Regression", description: "Manage the strictly isolated regression testing project, V-model >=95% coverage gates, and resettable fixtures." },
     },
     resetDefault: "Reset Default",
     resetDefaultTitle: "Restore system default navigation",
@@ -500,6 +501,7 @@ export const en: Dictionary = {
     review: { label: "Review", categoryLabel: "Core Workspace", description: "Self-review and cross-review ReviewRecord queue" },
     notification: { label: "Notifications", categoryLabel: "Integration / Security", description: "In-app notification feed and subscription management" },
     collaboration: { label: "Collaboration", categoryLabel: "System / Meta", description: "Multi-user collaborative workspace and device identities" },
+    qa: { label: "QA Regression", categoryLabel: "System / Meta", description: "Dedicated isolated regression testing project, V-model >=95% gates, and synthetic fixtures" },
   },
   // 28 page title/subtitle (mirror zh-CN shape; English source = registry)
   pageTitles: {
@@ -539,6 +541,7 @@ export const en: Dictionary = {
     "/api-keys": { title: "API Keys" },
     "/cli-profiles": { title: "CLI Profiles" },
     "/credentials": { title: "Credentials" },
+    "/qa": { title: "QA Regression", subtitle: "Isolated regression testing project (prj-regression-qa) · V-model >= 95% gate" },
   },
   ariaLabels: {
     primaryNav: "Primary navigation",

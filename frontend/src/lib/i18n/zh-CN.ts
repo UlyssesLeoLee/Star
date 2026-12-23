@@ -219,6 +219,7 @@ export const zhCN: Dictionary = {
       agents: { label: "Agent 中心", description: "查看 Agent 会话、运行状态与连接结果。" },
       inbox: { label: "收件箱", description: "接收并处理当前账号的通知与待办。" },
       settings: { label: "设置", description: "管理账户、权限和 Skills、Hooks、MCP、Plugins 配置。" },
+      qa: { label: "回归测试", description: "管理严格隔离的回归测试专用项目、V 模型 >=95% 门禁与可重置合成夹具。" },
     },
     resetDefault: "重置默认",
     resetDefaultTitle: "恢复系统默认导航",
@@ -513,6 +514,7 @@ export const zhCN: Dictionary = {
     review: { label: "审核中心", categoryLabel: "核心工作区", description: "自审与交叉审核 ReviewRecord 列表" },
     notification: { label: "站内通知", categoryLabel: "集成 / 安全", description: "站内通知流与订阅偏好管理" },
     collaboration: { label: "协同工作区", categoryLabel: "系统 / 治理", description: "多用户协同工作区与设备身份管理" },
+    qa: { label: "回归测试", categoryLabel: "系统 / 治理", description: "隔离回归测试专用项目 · V 模型 >=95% 门禁与合成测试夹具控制台" },
   },
   // 28 page title/subtitle (key = route, e.g. "/notification" "/agent")
   pageTitles: {
@@ -552,6 +554,7 @@ export const zhCN: Dictionary = {
     "/api-keys": { title: "API 凭据" },
     "/cli-profiles": { title: "CLI 配置" },
     "/credentials": { title: "凭证管理" },
+    "/qa": { title: "回归测试中心", subtitle: "严格隔离回归测试专用项目 (prj-regression-qa) · V 模型 >=95% 门禁控制" },
   },
   // 通用 aria-label 兜底 (key = 业务语义, 复用度高)
   ariaLabels: {

@@ -209,6 +209,7 @@ export const ja: Dictionary = {
       agents: { label: "Agent センター", description: "Agent セッション、稼働状態、接続結果を表示します。" },
       inbox: { label: "受信箱", description: "現在のアカウントの通知と対応事項を確認します。" },
       settings: { label: "設定", description: "アカウント、権限、Skills、Hooks、MCP、Plugins を設定します。" },
+      qa: { label: "回帰テスト", description: "厳密に隔離された回帰テスト専用プロジェクト、V字モデル>=95%ゲート、合成フィクスチャを管理します。" },
     },
     resetDefault: "デフォルトに戻す",
     resetDefaultTitle: "システムデフォルトのナビゲーションに戻す",
@@ -501,6 +502,7 @@ export const ja: Dictionary = {
     review: { label: "レビュー", categoryLabel: "コア作業区", description: "セルフレビューおよび相互レビューの ReviewRecord 一覧" },
     notification: { label: "通知管理", categoryLabel: "連携 / セキュリティ", description: "アプリ内通知フィードと購読設定" },
     collaboration: { label: "コラボレーション", categoryLabel: "システム / 治理", description: "マルチユーザー協調ワークスペースとデバイス ID 管理" },
+    qa: { label: "回帰テスト", categoryLabel: "システム / 治理", description: "隔離回帰テスト専用プロジェクト · V字モデル>=95%ゲートと合成フィクスチャ" },
   },
   // 28 page title/subtitle (mirror zh-CN shape; Japanese)
   pageTitles: {
@@ -540,6 +542,7 @@ export const ja: Dictionary = {
     "/api-keys": { title: "API 凭据" },
     "/cli-profiles": { title: "CLI プロファイル" },
     "/credentials": { title: "凭证管理" },
+    "/qa": { title: "回帰テスト", subtitle: "隔離回帰テスト専用プロジェクト (prj-regression-qa) · V字モデル >=95% ゲート" },
   },
   ariaLabels: {
     primaryNav: "メインナビゲーション",
