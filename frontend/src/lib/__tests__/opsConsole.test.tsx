@@ -588,7 +588,7 @@ describe("/ops layout, page, and tabs coverage", () => {
     });
   });
 
-  it("covers OpsPage tabs, app row selection, env selector, and auth edge-status transitions", async () => {
+  it("covers OpsPage fail-closed auth gates and authenticated super-admin edge transitions", async () => {
     const listeners = new Set<() => void>();
     let currentSession: authLib.StarSession | null = null;
     vi.spyOn(authLib, "getSession").mockImplementation(() => currentSession);
@@ -605,7 +605,6 @@ describe("/ops layout, page, and tabs coverage", () => {
       },
       auditEvents: [],
     });
-    // Stub ops-api calls triggered inside child tabs (ClusterTab/MetricsTab/DocsTab)
     vi.spyOn(opsApi, "listDocs").mockResolvedValue({
       data: { data: [], meta: { stub: true, total: 0 } },
       meta: { stub: true, total: 0, hint: null, ai_channel: null, analysis_triggered: null, needs_review: null, entry_count: null, phase: null },
@@ -614,20 +613,158 @@ describe("/ops layout, page, and tabs coverage", () => {
       data: [],
       meta: { stub: true, total: 0, hint: null, ai_channel: null, analysis_triggered: null, needs_review: null, entry_count: null, phase: null },
     });
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ data: [] }), { status: 200 }));
 
+    const superAdminSnapshot = {
+      operator: {
+        actorId: "usr-lidian",
+        email: "lidian727@gmail.com",
+        roles: ["tenant_admin", "platform_operator"],
+        platformOperator: true,
+        verificationSource: "verified_oidc_super_admin",
+        isPrimarySuperAdmin: true,
+      },
+      summary: {
+        totalTenants: 1,
+        activeTenants: 1,
+        suspendedTenants: 0,
+        totalUsers: 1,
+        activeUsers: 1,
+        activeOperators: 1,
+        canaryApps: 0,
+        healthyApps: 2,
+        auditCount: 0,
+      },
+      tenants: [
+        {
+          id: "ten-physis",
+          name: "Physis 研发",
+          memberCount: 12,
+          projectCount: 3,
+          concurrentRunLimit: 20,
+          storageUsedGb: 20,
+          storageLimitGb: 200,
+          status: "active",
+          updatedAt: "2026-12-23T00:00:00.000Z",
+        },
+      ],
+      users: [
+        {
+          id: "usr-superadmin-lidian727",
+          name: "Lidian",
+          email: "lidian727@gmail.com",
+          role: "platform_operator",
+          baseRole: "tenant_admin",
+          tenantName: "全部租户",
+          tenantRole: "主超级管理员 · 不可降级",
+          isPrimarySuperAdmin: true,
+          status: "active",
+          updatedAt: "2026-12-23T00:00:00.000Z",
+        },
+      ],
+      apps: [
+        {
+          appName: "star-bff",
+          kind: "服务 · 前端网关",
+          currentVersion: "0.2.0",
+          previousVersion: "0.1.9",
+          targetVersion: null,
+          canaryWeight: 0,
+          status: "healthy",
+          contract: "v3 兼容",
+          contractTone: "ok",
+          checks: [{ ok: true, text: "已最新" }],
+          updatedAt: "2026-12-23T00:00:00.000Z",
+        },
+        {
+          appName: "star-api-rest",
+          kind: "服务 · 核心后端",
+          currentVersion: "0.4.2",
+          previousVersion: "0.4.1",
+          targetVersion: "0.4.3",
+          canaryWeight: 10,
+          status: "canary",
+          contract: "v3 兼容",
+          contractTone: "ok",
+          checks: [{ ok: true, text: "灰度健康" }],
+          updatedAt: "2026-12-23T00:00:00.000Z",
+        },
+      ],
+      platformControls: {
+        maintenanceMode: false,
+        teamCreationEnabled: true,
+        hotUpdateChannel: "stable",
+        regressionMinCoveragePct: 95,
+        maxConcurrentRunsPerTenant: 20,
+        updatedAt: "2026-12-23T00:00:00.000Z",
+      },
+      auditTrail: [],
+    };
+    fetchMock.mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/ops/super-admin")) {
+        return new Response(JSON.stringify(superAdminSnapshot), { status: 200 });
+      }
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    });
+
+    // 1. Unauthenticated -> fail-closed sign-in gate
     renderWithProviders(<OpsPage />);
-    expect(screen.getByTestId("ops-edge-status").textContent).toContain("云端边缘: 未登录");
+    expect(screen.getByTestId("ops-unauthenticated")).toBeTruthy();
 
-    // Select star-bff (upgrade === null) and switch env
-    fireEvent.click(screen.getByTestId("ops-app-star-bff"));
-    expect(screen.getByTestId("ops-release-check").textContent).toContain("已是最新");
+    // 2. Non-super-admin session -> 403 barrier
+    currentSession = {
+      token: "jwt-member",
+      isAdmin: false,
+      payload: {
+        sub: "u-mem",
+        iss: "https://api.star.local",
+        aud: "star-web",
+        exp: 9999999999,
+        iat: 1,
+        tenant_id: "t1",
+        user_id: "u-mem",
+        roles: ["tenant_admin"],
+        email: "other@gmail.com",
+        scope: "all",
+      },
+    };
+    act(() => {
+      for (const cb of listeners) cb();
+    });
+    expect(screen.getByTestId("ops-forbidden")).toBeTruthy();
+
+    // 3. Verified super-admin lidian727@gmail.com -> full console & edge-status transitions
+    currentSession = {
+      token: "jwt-super",
+      isAdmin: true,
+      payload: {
+        sub: "usr-lidian",
+        iss: "https://api.star.local",
+        aud: "star-web",
+        exp: 9999999999,
+        iat: 1,
+        tenant_id: "ten-physis",
+        user_id: "usr-lidian",
+        email: "lidian727@gmail.com",
+        auth_provider: "google",
+        platform_operator: true,
+        roles: ["platform_operator"],
+        scope: "all",
+      },
+    };
+    act(() => {
+      for (const cb of listeners) cb();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("ops-edge-status").textContent).toContain("云端边缘: 健康");
+    });
+
     fireEvent.change(screen.getByTestId("ops-env"), { target: { value: "prod" } });
     expect((screen.getByTestId("ops-env") as HTMLSelectElement).value).toBe("prod");
 
-    // Switch through all 5 tabs
-    fireEvent.click(screen.getByTestId("ops-tab-运维数据"));
-    expect(screen.getByTestId("ops-overview-panel")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("ops-tab-App 集群"));
+    expect(screen.getByTestId("ops-app-cluster")).toBeTruthy();
 
     fireEvent.click(screen.getByTestId("ops-tab-租户"));
     expect(screen.getByTestId("ops-tenants-panel")).toBeTruthy();
@@ -638,48 +775,18 @@ describe("/ops layout, page, and tabs coverage", () => {
     fireEvent.click(screen.getByTestId("ops-tab-审计"));
     expect(screen.getByTestId("ops-audit-panel")).toBeTruthy();
 
-    // Authenticate session -> ready
-    currentSession = {
-      token: "jwt-1",
-      isAdmin: true,
-      payload: {
-        sub: "u1",
-        iss: "star",
-        aud: "star",
-        exp: 9999999999,
-        iat: 1,
-        tenant_id: "t1",
-        user_id: "u1",
-        roles: ["tenant_admin"],
-        scope: "all",
-      },
-    };
-    act(() => {
-      for (const cb of listeners) cb();
-    });
-    await waitFor(() => {
-      expect(screen.getByTestId("ops-edge-status").textContent).toContain("云端边缘: 健康");
-    });
-
-    // Degraded health + empty roles fallback
+    // Edge overview degraded and error states
     overviewSpy.mockResolvedValueOnce({
       health: { status: "degraded", checkedAt: "2026-12-23T00:00:00Z", services: [] },
       auditEvents: [],
     });
-    currentSession = {
-      ...currentSession,
-      isAdmin: false,
-      payload: { ...currentSession.payload, roles: [] },
-    };
     act(() => {
       for (const cb of listeners) cb();
     });
     await waitFor(() => {
       expect(screen.getByTestId("ops-edge-status").textContent).toContain("降级");
-      expect(screen.getByTestId("ops-edge-status").textContent).toContain("只读");
     });
 
-    // Error paths: CoreEdgeClientError and generic error
     overviewSpy.mockRejectedValueOnce(new coreEdgeClients.CoreEdgeClientError(403, "FORBIDDEN", "denied"));
     act(() => {
       for (const cb of listeners) cb();
@@ -693,37 +800,8 @@ describe("/ops layout, page, and tabs coverage", () => {
       for (const cb of listeners) cb();
     });
     await waitFor(() => {
-      expect(screen.getByTestId("ops-edge-status").textContent).toContain("连接失败");
+      expect(screen.getByTestId("ops-edge-status").textContent).toContain("云端边缘: 不可用");
     });
-
-    // Switch to App 集群 tab, select star-api-rest (has upgrade path), and click disabled action inside row
-    fireEvent.click(screen.getByTestId("ops-tab-App 集群"));
-    fireEvent.click(screen.getByTestId("ops-app-star-api-rest"));
-    expect(screen.getByTestId("ops-release-check").textContent).toContain("0.4.3");
-    const disabledBtn = screen.getAllByRole("button", { name: "更新·未接入" })[0];
-    fireEvent.click(disabledBtn);
-
-    // Admin flag true with empty roles array & non-array roles fallback, plus unmount abort cleanup
-    currentSession = {
-      ...currentSession,
-      isAdmin: true,
-      payload: { ...currentSession.payload, roles: undefined as unknown as string[] },
-    };
-    let resolveInFlight: ((v: coreEdgeClients.OpsOverviewResponse) => void) | undefined;
-    overviewSpy.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveInFlight = resolve;
-        }),
-    );
-    act(() => {
-      for (const cb of listeners) cb();
-    });
-    expect(screen.getByTestId("ops-edge-status").textContent).toContain("RBAC admin");
     cleanup();
-    resolveInFlight?.({
-      health: { status: "healthy", checkedAt: "2026-12-23T00:00:00Z", services: [] },
-      auditEvents: [],
-    });
   });
 });

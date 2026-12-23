@@ -59,8 +59,8 @@ export async function installUatApiMocks(page: Page): Promise<void> {
     const provider = url.includes("/workbuddy/")
       ? "workbuddy"
       : url.includes("/google/")
-        ? "google"
-        : "doubao";
+        ? "google-ai"
+        : "doubao-work";
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -70,14 +70,78 @@ export async function installUatApiMocks(page: Page): Promise<void> {
         provider,
         session: {
           connected: true,
-          provider,
           accountId: `uat-${provider}-acct`,
-          accountLabel: `UAT ${provider} Account`,
-          email: "uat@star.local",
+          accountName: `UAT ${provider} Account`,
+          workspaceName: "UAT Workspace",
+          authMode: "oauth",
+          baseUrl: "https://example.invalid/v1",
+          issuedAt: Date.now(),
+          expiresAt: Date.now() + 86_400_000,
+          hasToken: true,
+          hasApiKey: false,
         },
         models: [
-          { id: `${provider}-pro`, name: `${provider} Pro (Mock)` },
-          { id: `${provider}-fast`, name: `${provider} Fast (Mock)` },
+          {
+            id: `${provider}-pro`,
+            name: `${provider} Pro (Mock)`,
+            provider,
+            contextWindow: 128_000,
+            capabilities: ["chat", "tools"],
+          },
+          {
+            id: `${provider}-fast`,
+            name: `${provider} Fast (Mock)`,
+            provider,
+            contextWindow: 128_000,
+            capabilities: ["chat"],
+          },
+        ],
+      }),
+    });
+  });
+
+  await page.route("**/api/providers/*/models", async (route) => {
+    const url = route.request().url();
+    const provider = url.includes("/workbuddy/")
+      ? "workbuddy"
+      : url.includes("/google/")
+        ? "google-ai"
+        : "doubao-work";
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        provider,
+        source: "uat_mock",
+        syncedAt: Date.now(),
+        session: {
+          connected: true,
+          accountId: `uat-${provider}-acct`,
+          accountName: `UAT ${provider} Account`,
+          workspaceName: "UAT Workspace",
+          authMode: "oauth",
+          baseUrl: "https://example.invalid/v1",
+          issuedAt: Date.now(),
+          expiresAt: Date.now() + 86_400_000,
+          hasToken: true,
+          hasApiKey: false,
+        },
+        models: [
+          {
+            id: `${provider}-pro`,
+            name: `${provider} Pro (Mock)`,
+            provider,
+            contextWindow: 128_000,
+            capabilities: ["chat", "tools"],
+          },
+          {
+            id: `${provider}-fast`,
+            name: `${provider} Fast (Mock)`,
+            provider,
+            contextWindow: 128_000,
+            capabilities: ["chat"],
+          },
         ],
       }),
     });

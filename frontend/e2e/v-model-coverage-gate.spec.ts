@@ -135,7 +135,6 @@ test.describe("V-Model 95% Coverage Gate E2E", () => {
   test("login route renders OAuth and backend target controls cleanly on desktop & mobile", async ({
     page,
   }) => {
-    await installUatApiMocks(page);
     const { pageErrors, consoleErrors } = await attachErrorCollectors(page);
 
     for (const viewport of [

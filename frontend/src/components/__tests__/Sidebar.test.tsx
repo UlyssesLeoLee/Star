@@ -31,6 +31,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { Sidebar } from "../Sidebar";
 import { AppMatrixDrawer } from "../nav/AppMatrixDrawer";
 import { useNavStore } from "@/lib/nav/navStore";
+import { MATRIX_MODULES } from "@/lib/nav/registry";
 import { I18nProvider } from "@/lib/i18n";
 
 vi.mock("next/navigation", () => ({
@@ -155,7 +156,8 @@ describe("Sidebar Project navigation", () => {
     const dialog = screen.getByRole("dialog");
     fireEvent.click(within(dialog).getByTestId("matrix-view-all"));
 
-    expect(within(dialog).getAllByTestId(/^matrix-card-(?!icon-tile-)/)).toHaveLength(11);
+    expect(within(dialog).getAllByTestId(/^matrix-card-(?!icon-tile-)/)).toHaveLength(MATRIX_MODULES.length);
+    expect(within(dialog).getByTestId("matrix-card-qa")).toBeVisible();
     expect(within(dialog).getByTestId("matrix-card-prototype")).toBeVisible();
     expect(within(dialog).queryByTestId("matrix-card-validation")).toBeNull();
     expect(within(dialog).queryByTestId("matrix-card-development")).toBeNull();
