@@ -564,3 +564,14 @@
 | N18.1 | `star-api-rest` `/api/v1/runtime/cli/exec`（`NativeCliRunner` + 宿主能力探针）+ `hostBrokerClient` & Task Card CLI 实接 | `lane/n18-cli-host-wiring` | P0 | 暴露租户隔离的原生 CLI 白名单执行与宿主探测接口；任务卡 CLI 面板与 `/sandbox` 支持一键触发与实时状态回显；Rust + Vitest 全绿 | 1.0 | 已完成（`32986dea`） |
 | N18.2 | `TranscriptArchive` + `RightChatRail` 实时 Fast-Tier LLM 增量摘要与退避规则回退 | `lane/n18-fast-tier-compact` | P0 | 新增异步 Fast-Tier LLM 摘要调用链（在线走模型、离线/错误自动无损回退规则摘要且锚点零丢失）；`RightChatRail` 接入 `compactContextAsync` | 1.0 | 已完成（`43f9931a`） |
 | N18.3 | `/team` 与 `TeamPanel` 响应式双栏/分层布局重设计 + 全视口 Playwright E2E | `lane/n18-team-redesign-e2e` | P1 | 优化 `/team` 身份/Provider/小队分区视觉层级与桌面/移动端响应式网格，保留全部受保护操作与既有 `testid`；新增 Playwright 视口与交互测试 | 1.0 | 已完成（`b01b488a`） |
+
+### 2026-12-23 Phase N19–N21 WBS 规划（>=95% 全层覆盖测试体系、回归测试专用项目与 `/qa` 管理台、超级管理员 `lidian727@gmail.com` 运营后台）
+
+- **触发来源：** 全面完善 UT/IT/ST/E2E 测试脚本并达成 **>= 95%** 真实代码覆盖率门禁，建立与生产数据严格隔离的**回归测试专用项目（含独立管理界面 `/qa`）**，并将**运营后台 `/ops`** 完善为面向超级管理员 **`lidian727@gmail.com`** 的全功能 Fail-Closed 运营治理台。
+- **并行拆解（3 条零文件冲突独立 Worktree Lane，完成后逐一 Rebase & Merge 回 `dev`）：**
+
+| WBS 编号 | 阶段 / 任务 | 对应 Lane | 优先级 | 交付物与验收标准（AC） | 预估工数(人日) | 当前状态 |
+|---|---|---|---|---|---|---|
+| **N19** | **全栈测试脚本完善与 >=95% UT/IT/ST/E2E 覆盖率门禁** | `lane/n19-coverage-95-suite` | **P0** | 集成 `@vitest/coverage-v8` 与统一测试编排脚本（`test:coverage:ut` / `test:coverage:it` / `test:coverage` / `test:e2e:regression` / `cargo llvm-cov` 门禁），补齐未覆盖分支/边界用例使核心域/API/安全/运营/回归模块覆盖率均 **>= 95%**，全量 Playwright E2E 通过 | 1.5 | 进行中 |
+| **N20** | **回归测试专用项目（严格隔离 + `/qa` 独立管理台）** | `lane/n20-regression-project` | **P0** | 建立独立测试专案 `prj-regression-qa`（`ws-regression-qa` 隔离夹具边界 + `/api/regression-project/*` Fail-Closed API + `/qa` 5 页签管理台：覆盖率门禁总览/UT-IT-ST-E2E 用例台账/执行流水与报告/隔离夹具控制/回归缺陷联动），注册导航与三语 i18n，测试覆盖率 >= 95% | 1.5 | 进行中 |
+| **N21** | **超级管理员 `lidian727@gmail.com` 专属运营后台 `/ops`** | `lane/n21-super-admin-ops` | **P0** | 强化 `/api/ops/super-admin` 与前端 `hasSuperAdminAccess`（严格校验签发 JWT + `platform_operator` 或 OIDC 可信 `lidian727@gmail.com`，拒绝未登录与普通 `tenant_admin`/其他用户 `403`）；升级 `/ops` 去除占位“未接入”标签，实装租户配额/启停治理、超级管理员/Operator 授权防自锁保护、平台控制开关、App 灰度/回滚与回归门禁联动审计，修复 `UserMenu` 真实身份展示；测试覆盖率 >= 95% | 1.5 | 进行中 |
