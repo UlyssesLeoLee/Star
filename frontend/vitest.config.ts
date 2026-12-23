@@ -47,6 +47,37 @@ export default defineConfig({
       "**/node_modules/**",
     ],
     setupFiles: ["./vitest.setup.ts"],
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "json", "json-summary", "html", "lcov"],
+      reportsDirectory: "./coverage",
+      thresholds: {
+        statements: 95,
+        branches: 95,
+        functions: 95,
+        lines: 95,
+      },
+      include: [
+        "src/app/api/**/*.{ts,tsx}",
+        "src/lib/agent/**/*.{ts,tsx}",
+        "src/lib/auth/**/*.{ts,tsx}",
+        "src/lib/auth.ts",
+        "src/lib/authCookie.ts",
+        "src/lib/backendTarget.ts",
+        "src/lib/cookies.ts",
+        "src/lib/regression/**/*.{ts,tsx}",
+        "src/lib/nav/**/*.{ts,tsx}",
+        "src/lib/i18n/**/*.{ts,tsx}",
+        "src/app/(app)/qa/**/*.{ts,tsx}",
+        "src/app/ops/**/*.{ts,tsx}",
+      ],
+      exclude: [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/__tests__/**",
+        "**/*.d.ts",
+      ],
+    },
   },
   resolve: {
     alias: {
