@@ -1,0 +1,18 @@
+{
+  "$comment": "WBS Q1.2 — required status checks as code. Sync with: node scripts/ci/sync_required_checks.mjs [--apply]. Applying requires repo admin and is gated on user confirmation (Q1.6).",
+  "rulesets": {
+    "main": {
+      "id": 27169779,
+      "name": "Star main (PR + CI gate)",
+      "required_status_checks": ["CI gate (required)", "License (cargo-deny)", "Smoke / deploy"],
+      "remove_admin_bypass": true
+    },
+    "dev": {
+      "id": 27169776,
+      "name": "Star dev (no delete / force-push)",
+      "required_status_checks": ["CI gate (required)"],
+      "require_pull_request": true,
+      "remove_admin_bypass": false
+    }
+  }
+}

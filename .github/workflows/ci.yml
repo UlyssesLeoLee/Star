@@ -93,6 +93,28 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: python3 scripts/quality/validate_agent_section_refs.py
 
+      # WBS Q1.4 — smoke suite must stay self-consistent on every change.
+      - name: Smoke suite & governance script self-tests
+        run: node --test "scripts/smoke/__tests__/*.test.mjs" "scripts/ci/__tests__/*.test.mjs"
+
+      # WBS Q1.4 S1 — install scripts are fetched via `irm | iex`; a parse error
+      # there breaks every user install, so parse them on every PR.
+      - name: PowerShell install scripts parse check
+        shell: pwsh
+        run: |
+          $failed = $false
+          $files = Get-ChildItem -Path scripts, frontend/public/scripts -Recurse -Filter *.ps1 -ErrorAction SilentlyContinue
+          foreach ($f in $files) {
+            $tokens = $null; $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $failed = $true
+              foreach ($e in $errors) { Write-Host "::error file=$($f.FullName),line=$($e.Extent.StartLineNumber)::$($e.Message)" }
+            }
+          }
+          Write-Host "parsed $($files.Count) PowerShell scripts"
+          if ($failed) { exit 1 }
+
   # ─────────────────────────────────────────────────────────────
   # Rust
   # ─────────────────────────────────────────────────────────────
@@ -407,6 +429,30 @@ jobs:
 
       - name: Build
         run: npx next build
+
+      # WBS Q1.4 S1 — the built artifact must boot and serve the smoke checks.
+      - name: Smoke (S1 build) — boot next start and probe
+        env:
+          PORT: "3200"
+          STAR_BUILD_SHA: ${{ github.sha }}
+        run: |
+          npx next start -p "$PORT" > ../next-start.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS "http://127.0.0.1:$PORT/api/health" > /dev/null; then break; fi
+            sleep 2
+          done
+          node ../scripts/smoke/run.mjs --target "http://127.0.0.1:$PORT" --level build \
+            --json ../smoke-results/build.json --junit ../smoke-results/build.xml
+
+      - name: Upload smoke evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-build
+          path: |
+            smoke-results/
+            next-start.log
+          if-no-files-found: ignore
 
   workflow-lint:
     name: Workflow lint (actionlint)
