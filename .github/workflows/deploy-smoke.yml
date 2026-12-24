@@ -57,16 +57,27 @@ jobs:
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
           if [ -z "$branch" ]; then echo "not a dev/main deployment; skipping"; exit 0; fi
           dpl_id="dpl_${TARGET_URL##*/}"
-          echo "deployment_id=$dpl_id" >> "$GITHUB_OUTPUT"
           if [ "$branch" = dev ]; then
-            echo "url=$STAR_PREVIEW_DEV_URL" >> "$GITHUB_OUTPUT"; echo "level=deploy" >> "$GITHUB_OUTPUT"
+            {
+              echo "deployment_id=$dpl_id"
+              echo "url=$STAR_PREVIEW_DEV_URL"
+              echo "level=deploy"
+            } >> "$GITHUB_OUTPUT"
           elif [ "$PROMOTE_MODE" = gated ] && [ "$HAS_TOKEN" = true ]; then
             host=$(curl -fsS -H "Authorization: Bearer $VERCEL_TOKEN" \
               "https://api.vercel.com/v13/deployments/${dpl_id}?slug=${VERCEL_SCOPE}" | jq -r .url)
-            echo "url=https://$host" >> "$GITHUB_OUTPUT"; echo "level=prod" >> "$GITHUB_OUTPUT"
-            echo "gated=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "deployment_id=$dpl_id"
+              echo "url=https://$host"
+              echo "level=prod"
+              echo "gated=true"
+            } >> "$GITHUB_OUTPUT"
           else
-            echo "url=$STAR_PROD_URL" >> "$GITHUB_OUTPUT"; echo "level=prod" >> "$GITHUB_OUTPUT"
+            {
+              echo "deployment_id=$dpl_id"
+              echo "url=$STAR_PROD_URL"
+              echo "level=prod"
+            } >> "$GITHUB_OUTPUT"
           fi
 
       - name: Setup Node.js

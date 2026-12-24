@@ -533,6 +533,8 @@ fn validate_staging_path(path_str: &str) -> Result<(), HotUpdateError> {
     }
     let p = Path::new(path_str);
     if p.is_absolute()
+        || path_str.starts_with('/')
+        || path_str.starts_with('\\')
         || p.components().any(|c| {
             matches!(
                 c,

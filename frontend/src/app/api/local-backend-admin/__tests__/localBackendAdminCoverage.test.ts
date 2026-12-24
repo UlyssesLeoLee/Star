@@ -414,7 +414,7 @@ describe("local-backend-admin route comprehensive coverage", () => {
 
     // Start managed backend then test hot-update-apply:
     // 1) RUNTIME_PROBE_UNAVAILABLE (503) when running & probe fails
-    const liveBin = path.join(root, "star-api-rest.exe");
+    const liveBin = path.join(root, process.platform === "win32" ? "star-api-rest.exe" : "star-api-rest");
     const stagingDir = path.join(root, ".star-update-staging");
     fs.mkdirSync(stagingDir, { recursive: true });
     fs.writeFileSync(liveBin, "v1-bin");
