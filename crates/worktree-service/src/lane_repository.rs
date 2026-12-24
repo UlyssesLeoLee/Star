@@ -388,9 +388,7 @@ fn row_to_lane(row: sqlx::postgres::PgRow) -> Result<LaneRow, ServiceError> {
 /// 单行 → `LaneWorktreeRow` 解析
 fn row_to_lane_worktree(row: sqlx::postgres::PgRow) -> Result<LaneWorktreeRow, ServiceError> {
     Ok(LaneWorktreeRow {
-        worktree_id: row
-            .try_get("id")
-            .map_err(|e| map_sqlx_err(e, "trace"))?,
+        worktree_id: row.try_get("id").map_err(|e| map_sqlx_err(e, "trace"))?,
         lane_id: row
             .try_get("lane_id")
             .map_err(|e| map_sqlx_err(e, "trace"))?,

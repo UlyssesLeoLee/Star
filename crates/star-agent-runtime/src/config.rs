@@ -194,7 +194,9 @@ mod tests {
         cfg.max_subagent_depth = 0;
         cfg.max_swarm_fanout = 999;
         cfg.auto_compact_threshold_pct = 99;
-        let err = cfg.validate().expect_err("must reject invalid swarm limits");
+        let err = cfg
+            .validate()
+            .expect_err("must reject invalid swarm limits");
         assert!(err.problems.len() >= 3);
     }
 }

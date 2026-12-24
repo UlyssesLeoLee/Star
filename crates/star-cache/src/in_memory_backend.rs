@@ -88,9 +88,7 @@ impl CacheBackend for InMemoryBackend {
         } else {
             now + ttl_sec as u64
         };
-        let inserted_seq = self
-            .seq
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let inserted_seq = self.seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         g.insert(
             key.to_string(),
             Entry {

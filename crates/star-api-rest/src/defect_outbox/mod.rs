@@ -36,22 +36,19 @@ MERGE (self)-[:CREATES]->(:Table {name:"defect.notification_projection",kind:"ta
 //! (`defect.notification_inbox` / `_cursor` / `_projection` / `_incident`)
 //! back the consumer half of the loop (per G-8).
 
-pub mod contract;
 pub mod consumer;
+pub mod contract;
 pub mod relay;
 
+pub use consumer::{
+    ApplyOutcome, DefectInboxError, DefectInboxStore, InMemoryDefectInbox, PgDefectInboxStore,
+};
 pub use contract::{
     decide_apply, event_digest, owner_stream_id, validate_envelope, ApplyDecision,
-    DefectOutboxEvent, EnvelopeError, InboxCursor, ReceivedEvent, StoredInboxRow,
-    SuspensionReason, CONSUMER_ID, EVENT_DIGEST_LEN,
-    EVENT_TYPE_DEFECT_CREATED, EVENT_TYPE_DEFECT_TRANSITIONED,
-    EVENT_TYPE_VERIFICATION_SUBMITTED, EVENT_TYPE_VERIFICATION_PASSED,
-    EVENT_TYPE_VERIFICATION_FAILED,
-    PRODUCER_ID, SCHEMA_VERSION,
-};
-pub use consumer::{
-    ApplyOutcome, DefectInboxError, DefectInboxStore,
-    InMemoryDefectInbox, PgDefectInboxStore,
+    DefectOutboxEvent, EnvelopeError, InboxCursor, ReceivedEvent, StoredInboxRow, SuspensionReason,
+    CONSUMER_ID, EVENT_DIGEST_LEN, EVENT_TYPE_DEFECT_CREATED, EVENT_TYPE_DEFECT_TRANSITIONED,
+    EVENT_TYPE_VERIFICATION_FAILED, EVENT_TYPE_VERIFICATION_PASSED,
+    EVENT_TYPE_VERIFICATION_SUBMITTED, PRODUCER_ID, SCHEMA_VERSION,
 };
 pub use relay::{
     run_relay_worker, BoundedRelay, OutboxRelay, PendingDelivery, ProfileSwitchOutcome,

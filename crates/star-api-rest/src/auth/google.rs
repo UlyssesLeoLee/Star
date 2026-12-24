@@ -95,14 +95,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::{
-    Router,
     extract::{DefaultBodyLimit, FromRef, FromRequestParts, Path, Request, State},
-    http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
+    http::{header, request::Parts, HeaderMap, HeaderValue, StatusCode},
     middleware::Next,
     response::{IntoResponse, Json, Response},
     routing::{delete, get, patch, post},
+    Router,
 };
-use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
+use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::Digest;
@@ -110,7 +110,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::auth::{
-    AuthUser, Claims, JwtConfig, JwtError, issue_google_membership_token, verify_token,
+    issue_google_membership_token, verify_token, AuthUser, Claims, JwtConfig, JwtError,
 };
 use star_pg_adapter::repository::{
     AccountDeactivationOutcome, GoogleTenantAuthRepository, GoogleTenantMembership,
@@ -883,12 +883,9 @@ pub async fn transfer_team_ownership_handler(
         .await
         .map_err(|_| GoogleAuthError::Unavailable("ownership transfer failed".to_string()))?
         .ok_or(GoogleAuthError::Forbidden)?;
-    let session = issue_membership_session(
-        &state,
-        &result.previous_owner,
-        &result.previous_owner.email,
-    )
-    .await?;
+    let session =
+        issue_membership_session(&state, &result.previous_owner, &result.previous_owner.email)
+            .await?;
     let cookie = build_session_cookie(
         &session.access_token,
         state.jwt.ttl_seconds,
@@ -1566,7 +1563,7 @@ pub fn router(state: GoogleAuthState) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
     use jsonwebtoken::{EncodingKey, Header};
     use rsa::pkcs8::{EncodePrivateKey, LineEnding};
     use rsa::traits::PublicKeyParts;
@@ -1645,14 +1642,12 @@ mod tests {
         let (private, public) = test_rsa_keypair();
         let jwks = jwks_for(&public, "kid-1");
         let token = sign_test_id_token(&private, "kid-1", &base_payload("other-client"));
-        assert!(
-            verify_google_id_token_with_jwks(
-                &jwks,
-                Some("test-client.apps.googleusercontent.com"),
-                &token,
-            )
-            .is_err()
-        );
+        assert!(verify_google_id_token_with_jwks(
+            &jwks,
+            Some("test-client.apps.googleusercontent.com"),
+            &token,
+        )
+        .is_err());
     }
 
     #[test]
@@ -1662,14 +1657,12 @@ mod tests {
         let mut payload = base_payload("test-client.apps.googleusercontent.com");
         payload["email_verified"] = serde_json::json!(false);
         let token = sign_test_id_token(&private, "kid-1", &payload);
-        assert!(
-            verify_google_id_token_with_jwks(
-                &jwks,
-                Some("test-client.apps.googleusercontent.com"),
-                &token,
-            )
-            .is_err()
-        );
+        assert!(verify_google_id_token_with_jwks(
+            &jwks,
+            Some("test-client.apps.googleusercontent.com"),
+            &token,
+        )
+        .is_err());
     }
 
     #[test]
@@ -1681,14 +1674,12 @@ mod tests {
             "kid-2",
             &base_payload("test-client.apps.googleusercontent.com"),
         );
-        assert!(
-            verify_google_id_token_with_jwks(
-                &jwks,
-                Some("test-client.apps.googleusercontent.com"),
-                &token,
-            )
-            .is_err()
-        );
+        assert!(verify_google_id_token_with_jwks(
+            &jwks,
+            Some("test-client.apps.googleusercontent.com"),
+            &token,
+        )
+        .is_err());
     }
 
     #[test]
@@ -1732,8 +1723,12 @@ mod tests {
             .iter()
             .filter_map(|v| v.to_str().ok().map(str::to_owned))
             .collect();
-        assert!(cookies.iter().any(|c| c.starts_with("star_session=; HttpOnly; Path=/; Max-Age=0")));
-        assert!(cookies.iter().any(|c| c.starts_with("star_auth_exp=; Path=/; Max-Age=0")));
+        assert!(cookies
+            .iter()
+            .any(|c| c.starts_with("star_session=; HttpOnly; Path=/; Max-Age=0")));
+        assert!(cookies
+            .iter()
+            .any(|c| c.starts_with("star_auth_exp=; Path=/; Max-Age=0")));
     }
 
     struct MockGoogleRepo {
@@ -2091,7 +2086,9 @@ mod tests {
         assert_eq!(parsed["previous_owner"]["generation"], 2);
         assert_eq!(parsed["new_owner"]["role"], "owner");
         assert_eq!(parsed["new_owner"]["generation"], 2);
-        assert!(parsed["access_token"].as_str().is_some_and(|t| !t.is_empty()));
+        assert!(parsed["access_token"]
+            .as_str()
+            .is_some_and(|t| !t.is_empty()));
     }
 
     #[tokio::test]
@@ -2115,7 +2112,9 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_slice(&body).expect("json");
         assert_eq!(parsed["status"], "suspended");
         assert_eq!(parsed["tenant"]["tenant_kind"], "personal");
-        assert!(parsed["access_token"].as_str().is_some_and(|t| !t.is_empty()));
+        assert!(parsed["access_token"]
+            .as_str()
+            .is_some_and(|t| !t.is_empty()));
     }
 
     #[tokio::test]
@@ -2157,7 +2156,9 @@ mod tests {
             .iter()
             .filter_map(|v| v.to_str().ok().map(str::to_owned))
             .collect();
-        assert!(cookies.iter().any(|c| c.starts_with("star_session=; HttpOnly; Path=/; Max-Age=0")));
+        assert!(cookies
+            .iter()
+            .any(|c| c.starts_with("star_session=; HttpOnly; Path=/; Max-Age=0")));
     }
 
     #[tokio::test]

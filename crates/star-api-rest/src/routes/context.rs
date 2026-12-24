@@ -58,10 +58,10 @@ pub async fn get() -> Result<Json<RestResponse<Value>>, RestError> {
 #[cfg(test)]
 mod tests {
     use axum::{
-        Router,
-        body::{Body, to_bytes},
+        body::{to_bytes, Body},
         http::{Request, StatusCode},
         routing::get as get_route,
+        Router,
     };
     use tower::ServiceExt;
 

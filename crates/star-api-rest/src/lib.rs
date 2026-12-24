@@ -85,8 +85,8 @@ pub mod defect_outbox;
 pub mod workspace_files;
 
 use axum::{
-    Router,
     routing::{delete, get, patch, post},
+    Router,
 };
 
 /// REST API 版本前缀 (per spec §2.1)
@@ -276,7 +276,7 @@ async fn local_cors_middleware(
     req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
-    use axum::http::{HeaderValue, Method, StatusCode, header};
+    use axum::http::{header, HeaderValue, Method, StatusCode};
 
     let origin = req
         .headers()
@@ -863,7 +863,7 @@ mod tests {
     /// 真实 DB 不可达, 用 `sqlx::PgPool::connect_lazy` 构造 lazy pool
     /// (handler 调用时才会 connect, 跨 session 续真实 DB).
     async fn mock_oauth2_state() -> auth::oauth::OAuth2State {
-        use auth::oauth::{OAuth2State, keypair::OAuthKeyManager};
+        use auth::oauth::{keypair::OAuthKeyManager, OAuth2State};
         use star_pg_adapter::repository::{
             OAuthAccessTokenRepository, OAuthAuthorizationCodeRepository, OAuthClientRepository,
             OAuthRefreshTokenRepository, PgOAuthAccessTokenRepository,
@@ -1035,7 +1035,7 @@ mod tests {
 
     #[tokio::test]
     async fn local_cors_allows_vercel_private_network_preflight() {
-        use axum::http::{Method, header};
+        use axum::http::{header, Method};
 
         let app = Router::new()
             .route("/api/v1/auth/google", post(|| async { StatusCode::OK }))

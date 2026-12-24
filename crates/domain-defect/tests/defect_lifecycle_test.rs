@@ -15,7 +15,7 @@ MERGE (self)-[:TESTS]->(svc)
 
 use domain_defect::{
     CreateDefectCommand, Defect, DefectCommandPort, DefectError, DefectId, DefectQueryPort,
-    DefectStatus, InMemoryDefectService, IdempotencyKey, SubmitVerificationCommand,
+    DefectStatus, IdempotencyKey, InMemoryDefectService, SubmitVerificationCommand,
     TransitionDefectCommand, VerificationResult,
 };
 use star_context::ActorContext;
@@ -71,7 +71,10 @@ async fn it_v0_create_get_list() {
     let actor = make_dev_actor(tenant_id, Uuid::new_v4(), project_id);
     let cmd = basic_cmd(tenant_id, project_id, actor.user_id);
 
-    let defect = svc.create_defect(cmd.clone(), &actor).await.expect("create 必成功");
+    let defect = svc
+        .create_defect(cmd.clone(), &actor)
+        .await
+        .expect("create 必成功");
     assert_eq!(defect.status, DefectStatus::Triage);
     assert_eq!(defect.tenant_id, tenant_id);
     assert_eq!(defect.project_id, project_id);
@@ -168,13 +171,31 @@ async fn it_v1_normal_flow() {
     let cmd = basic_cmd(tenant_id, project_id, actor.user_id);
     let defect = svc.create_defect(cmd.clone(), &actor).await.unwrap();
 
-    let d = transition(&svc, defect.id, DefectStatus::Confirmed, &actor, None).await.unwrap();
+    let d = transition(&svc, defect.id, DefectStatus::Confirmed, &actor, None)
+        .await
+        .unwrap();
     assert_eq!(d.status, DefectStatus::Confirmed);
 
-    let d = transition(&svc, defect.id, DefectStatus::InProgress, &actor, Some("v1.0.1-fix")).await.unwrap();
+    let d = transition(
+        &svc,
+        defect.id,
+        DefectStatus::InProgress,
+        &actor,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
     assert_eq!(d.status, DefectStatus::InProgress);
 
-    let d = transition(&svc, defect.id, DefectStatus::PendingVerify, &actor, Some("v1.0.1-fix")).await.unwrap();
+    let d = transition(
+        &svc,
+        defect.id,
+        DefectStatus::PendingVerify,
+        &actor,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
     assert_eq!(d.status, DefectStatus::PendingVerify);
 
     // --- G-25 / INV-SM-03: 关闭必须有通过的独立验证记录 ---
@@ -229,7 +250,9 @@ async fn it_v1_no_direct_close() {
     assert!(matches!(err, DefectError::InvalidTransition { .. }));
 
     // Confirmed -> Closed 禁止
-    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &actor, None).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &actor, None)
+        .await
+        .unwrap();
     let err = transition(&svc, defect.id, DefectStatus::Closed, &actor, None)
         .await
         .expect_err("Confirmed -> Closed 必须被拒绝");
@@ -246,14 +269,18 @@ async fn it_v1_terminal_states() {
     let cmd = basic_cmd(tenant_id, project_id, actor.user_id);
     let defect = svc.create_defect(cmd.clone(), &actor).await.unwrap();
 
-    let _ = transition(&svc, defect.id, DefectStatus::Duplicate, &actor, None).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Duplicate, &actor, None)
+        .await
+        .unwrap();
     let err = transition(&svc, defect.id, DefectStatus::Confirmed, &actor, None)
         .await
         .expect_err("Duplicate -> Confirmed 必须被拒绝");
     assert!(matches!(err, DefectError::InvalidTransition { .. }));
 
     let defect2 = svc.create_defect(cmd.clone(), &actor).await.unwrap();
-    let _ = transition(&svc, defect2.id, DefectStatus::NoAction, &actor, None).await.unwrap();
+    let _ = transition(&svc, defect2.id, DefectStatus::NoAction, &actor, None)
+        .await
+        .unwrap();
     let err = transition(&svc, defect2.id, DefectStatus::Triage, &actor, None)
         .await
         .expect_err("NoAction -> Triage 必须被拒绝");
@@ -280,9 +307,27 @@ async fn it_v2_first_submit_verification_passed() {
     let defect = svc.create_defect(cmd.clone(), &fixer).await.unwrap();
 
     // 进入 PendingVerify（由实际修复者操作 → fixer_id 被记录）
-    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &fixer, None).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::InProgress, &fixer, Some("v1.0.1-fix")).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::PendingVerify, &fixer, Some("v1.0.1-fix")).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &fixer, None)
+        .await
+        .unwrap();
+    let _ = transition(
+        &svc,
+        defect.id,
+        DefectStatus::InProgress,
+        &fixer,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
+    let _ = transition(
+        &svc,
+        defect.id,
+        DefectStatus::PendingVerify,
+        &fixer,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
 
     // 实际修复者已记录
     let after_fix = svc.get_defect(defect.id, &fixer).await.unwrap();
@@ -324,9 +369,27 @@ async fn it_v2_verifier_is_reporter_rejected() {
     let cmd = basic_cmd(tenant_id, project_id, same_user);
     let defect = svc.create_defect(cmd.clone(), &actor).await.unwrap();
 
-    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &actor, None).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::InProgress, &actor, Some("v1.0.1-fix")).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::PendingVerify, &actor, Some("v1.0.1-fix")).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &actor, None)
+        .await
+        .unwrap();
+    let _ = transition(
+        &svc,
+        defect.id,
+        DefectStatus::InProgress,
+        &actor,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
+    let _ = transition(
+        &svc,
+        defect.id,
+        DefectStatus::PendingVerify,
+        &actor,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
     let vcmd = SubmitVerificationCommand {
         idempotency_key: None,
         fix_version: "v1.0.1-fix".to_string(),
@@ -355,9 +418,27 @@ async fn it_v2_fix_version_mismatch_rejected() {
     let actor = make_verifier_actor(tenant_id, verifier_id, project_id);
     let cmd = basic_cmd(tenant_id, project_id, reporter_id);
     let defect = svc.create_defect(cmd.clone(), &fixer).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &fixer, None).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::InProgress, &fixer, Some("v1.0.1-fix")).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::PendingVerify, &fixer, Some("v1.0.1-fix")).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &fixer, None)
+        .await
+        .unwrap();
+    let _ = transition(
+        &svc,
+        defect.id,
+        DefectStatus::InProgress,
+        &fixer,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
+    let _ = transition(
+        &svc,
+        defect.id,
+        DefectStatus::PendingVerify,
+        &fixer,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
 
     let vcmd = SubmitVerificationCommand {
         idempotency_key: None,
@@ -394,9 +475,27 @@ async fn it_v3_verification_failed_reopen() {
     let actor = make_verifier_actor(tenant_id, verifier_id, project_id);
     let cmd = basic_cmd(tenant_id, project_id, reporter_id);
     let defect = svc.create_defect(cmd.clone(), &fixer).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &fixer, None).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::InProgress, &fixer, Some("v1.0.1-fix")).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::PendingVerify, &fixer, Some("v1.0.1-fix")).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &fixer, None)
+        .await
+        .unwrap();
+    let _ = transition(
+        &svc,
+        defect.id,
+        DefectStatus::InProgress,
+        &fixer,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
+    let _ = transition(
+        &svc,
+        defect.id,
+        DefectStatus::PendingVerify,
+        &fixer,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
 
     let vcmd = SubmitVerificationCommand {
         idempotency_key: None,
@@ -417,7 +516,9 @@ async fn it_v3_verification_failed_reopen() {
     assert_eq!(got.status, DefectStatus::Reopened);
 
     // 重开后可继续处理（由修复者继续修复）
-    let d = transition(&svc, defect.id, DefectStatus::InProgress, &fixer, None).await.unwrap();
+    let d = transition(&svc, defect.id, DefectStatus::InProgress, &fixer, None)
+        .await
+        .unwrap();
     assert_eq!(d.status, DefectStatus::InProgress);
 
     // 原验证记录仍可查询（保留历史）
@@ -442,9 +543,27 @@ async fn it_v3_closed_reopen() {
     let actor = make_verifier_actor(tenant_id, verifier_id, project_id);
     let cmd = basic_cmd(tenant_id, project_id, reporter_id);
     let defect = svc.create_defect(cmd.clone(), &fixer).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &fixer, None).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::InProgress, &fixer, Some("v1.0.1-fix")).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::PendingVerify, &fixer, Some("v1.0.1-fix")).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &fixer, None)
+        .await
+        .unwrap();
+    let _ = transition(
+        &svc,
+        defect.id,
+        DefectStatus::InProgress,
+        &fixer,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
+    let _ = transition(
+        &svc,
+        defect.id,
+        DefectStatus::PendingVerify,
+        &fixer,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
 
     let vcmd = SubmitVerificationCommand {
         idempotency_key: None,
@@ -454,17 +573,23 @@ async fn it_v3_closed_reopen() {
         evidence_id: None,
         exemption_reason: None,
     };
-    svc.submit_verification(defect.id, vcmd, &actor).await.unwrap();
+    svc.submit_verification(defect.id, vcmd, &actor)
+        .await
+        .unwrap();
 
     let got = svc.get_defect(defect.id, &fixer).await.unwrap();
     assert_eq!(got.status, DefectStatus::Closed);
 
     // Closed → Reopened（允许）
-    let d = transition(&svc, defect.id, DefectStatus::Reopened, &fixer, None).await.unwrap();
+    let d = transition(&svc, defect.id, DefectStatus::Reopened, &fixer, None)
+        .await
+        .unwrap();
     assert_eq!(d.status, DefectStatus::Reopened);
 
     // Reopened → InProgress（允许）
-    let d = transition(&svc, defect.id, DefectStatus::InProgress, &fixer, None).await.unwrap();
+    let d = transition(&svc, defect.id, DefectStatus::InProgress, &fixer, None)
+        .await
+        .unwrap();
     assert_eq!(d.status, DefectStatus::InProgress);
 }
 
@@ -483,7 +608,9 @@ async fn it_v4_version_conflict() {
     let defect = svc.create_defect(cmd.clone(), &actor).await.unwrap();
 
     // 第一次修改成功，版本 1 -> 2
-    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &actor, None).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &actor, None)
+        .await
+        .unwrap();
 
     // 第二次基于旧版本（expected_version=1）再提交应冲突
     let err = svc
@@ -548,8 +675,14 @@ async fn it_v5_idempotent_transition() {
         fix_version: None,
         fixer_id: None,
     };
-    let d1 = svc.transition_status(defect.id, cmd1.clone(), &actor).await.unwrap();
-    let d2 = svc.transition_status(defect.id, cmd1.clone(), &actor).await.unwrap();
+    let d1 = svc
+        .transition_status(defect.id, cmd1.clone(), &actor)
+        .await
+        .unwrap();
+    let d2 = svc
+        .transition_status(defect.id, cmd1.clone(), &actor)
+        .await
+        .unwrap();
     assert_eq!(d1.id, d2.id);
     assert_eq!(d2.lifecycle_version, 2); // 仅增加一次
 }
@@ -567,9 +700,27 @@ async fn it_v6_fixer_cannot_verify_own_fix() {
     let fixer = make_dev_actor(tenant_id, Uuid::new_v4(), project_id);
     let cmd = basic_cmd(tenant_id, project_id, Uuid::new_v4());
     let defect = svc.create_defect(cmd.clone(), &fixer).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &fixer, None).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::InProgress, &fixer, Some("v1.0.1-fix")).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::PendingVerify, &fixer, Some("v1.0.1-fix")).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &fixer, None)
+        .await
+        .unwrap();
+    let _ = transition(
+        &svc,
+        defect.id,
+        DefectStatus::InProgress,
+        &fixer,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
+    let _ = transition(
+        &svc,
+        defect.id,
+        DefectStatus::PendingVerify,
+        &fixer,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
 
     let vcmd = SubmitVerificationCommand {
         idempotency_key: None,
@@ -619,9 +770,27 @@ async fn it_v6_admin_exemption_requires_and_records_reason() {
     let admin = make_admin_actor(tenant_id, admin_id, project_id);
     let cmd = basic_cmd(tenant_id, project_id, Uuid::new_v4());
     let defect = svc.create_defect(cmd, &admin).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &admin, None).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::InProgress, &admin, Some("v1.0.1-fix")).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::PendingVerify, &admin, Some("v1.0.1-fix")).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &admin, None)
+        .await
+        .unwrap();
+    let _ = transition(
+        &svc,
+        defect.id,
+        DefectStatus::InProgress,
+        &admin,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
+    let _ = transition(
+        &svc,
+        defect.id,
+        DefectStatus::PendingVerify,
+        &admin,
+        Some("v1.0.1-fix"),
+    )
+    .await
+    .unwrap();
 
     let mut vcmd = SubmitVerificationCommand {
         idempotency_key: None,
@@ -638,7 +807,10 @@ async fn it_v6_admin_exemption_requires_and_records_reason() {
     assert!(matches!(err, DefectError::PermissionDenied(_)));
 
     vcmd.exemption_reason = Some("   ".to_string());
-    assert!(svc.submit_verification(defect.id, vcmd.clone(), &admin).await.is_err());
+    assert!(svc
+        .submit_verification(defect.id, vcmd.clone(), &admin)
+        .await
+        .is_err());
 
     vcmd.exemption_reason = Some("on-call rotation".to_string());
     let (closed, verification) = svc
@@ -677,10 +849,16 @@ async fn it_v6_non_admin_cannot_declare_other_fixer() {
     let other = Uuid::new_v4();
     let cmd = basic_cmd(tenant_id, project_id, Uuid::new_v4());
     let defect = svc.create_defect(cmd, &dev).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &dev, None).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &dev, None)
+        .await
+        .unwrap();
 
     let err = svc
-        .transition_status(defect.id, move_cmd(DefectStatus::InProgress, Some(other)), &dev)
+        .transition_status(
+            defect.id,
+            move_cmd(DefectStatus::InProgress, Some(other)),
+            &dev,
+        )
         .await
         .expect_err("non-admin must not declare another fixer");
     assert!(matches!(err, DefectError::PermissionDenied(_)));
@@ -701,22 +879,36 @@ async fn it_v6_admin_declared_fixer_is_frozen_and_audited() {
     let actual_fixer = Uuid::new_v4();
     let cmd = basic_cmd(tenant_id, project_id, Uuid::new_v4());
     let defect = svc.create_defect(cmd, &admin).await.unwrap();
-    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &admin, None).await.unwrap();
+    let _ = transition(&svc, defect.id, DefectStatus::Confirmed, &admin, None)
+        .await
+        .unwrap();
 
     let d = svc
-        .transition_status(defect.id, move_cmd(DefectStatus::InProgress, Some(actual_fixer)), &admin)
+        .transition_status(
+            defect.id,
+            move_cmd(DefectStatus::InProgress, Some(actual_fixer)),
+            &admin,
+        )
         .await
         .expect("admin may declare the actual fixer");
     assert_eq!(d.fixer_id, Some(actual_fixer));
     // Freeze: at pending_verify the recorded fixer cannot be replaced.
     let err = svc
-        .transition_status(defect.id, move_cmd(DefectStatus::PendingVerify, Some(Uuid::new_v4())), &admin)
+        .transition_status(
+            defect.id,
+            move_cmd(DefectStatus::PendingVerify, Some(Uuid::new_v4())),
+            &admin,
+        )
         .await
         .expect_err("fixer identity must be frozen at pending_verify");
     assert!(matches!(err, DefectError::PermissionDenied(_)));
 
     let d = svc
-        .transition_status(defect.id, move_cmd(DefectStatus::PendingVerify, None), &admin)
+        .transition_status(
+            defect.id,
+            move_cmd(DefectStatus::PendingVerify, None),
+            &admin,
+        )
         .await
         .unwrap();
     assert_eq!(d.fixer_id, Some(actual_fixer));

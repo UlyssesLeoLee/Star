@@ -503,27 +503,21 @@ mod tests {
         assert!(!anchor.validates_user_global_scope(&other_actor_scope, actor_id));
         assert!(!anchor.validates_user_global_scope(&shared_scope, actor_id));
         assert!(!anchor.validates_user_global_scope(&own_scope, Uuid::nil()));
-        assert!(
-            !IdentityHomeTenantAnchorV1 {
-                home_tenant_id: Uuid::nil(),
-                ..anchor.clone()
-            }
-            .validates_user_global_scope(&own_scope, actor_id)
-        );
-        assert!(
-            !IdentityHomeTenantAnchorV1 {
-                generation: 0,
-                ..anchor.clone()
-            }
-            .validates_user_global_scope(&own_scope, actor_id)
-        );
-        assert!(
-            !IdentityHomeTenantAnchorV1 {
-                contract_version: 2,
-                ..anchor
-            }
-            .validates_user_global_scope(&own_scope, actor_id)
-        );
+        assert!(!IdentityHomeTenantAnchorV1 {
+            home_tenant_id: Uuid::nil(),
+            ..anchor.clone()
+        }
+        .validates_user_global_scope(&own_scope, actor_id));
+        assert!(!IdentityHomeTenantAnchorV1 {
+            generation: 0,
+            ..anchor.clone()
+        }
+        .validates_user_global_scope(&own_scope, actor_id));
+        assert!(!IdentityHomeTenantAnchorV1 {
+            contract_version: 2,
+            ..anchor
+        }
+        .validates_user_global_scope(&own_scope, actor_id));
     }
 
     fn user_global_preference_revision(actor_id: Uuid) -> MemoryRevisionV1 {

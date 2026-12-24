@@ -139,11 +139,17 @@ pub async fn create(Json(body): Json<CreateBody>) -> Result<Json<RestResponse<Va
         // 创建容器并挂载用户指定路径到 /src
         let create_status = std::process::Command::new("podman")
             .args([
-                "run", "-d", "--name", &container_name,
-                "-v", &format!("{}:{}", host_path, "/src"),
-                "-w", "/src",
+                "run",
+                "-d",
+                "--name",
+                &container_name,
+                "-v",
+                &format!("{}:{}", host_path, "/src"),
+                "-w",
+                "/src",
                 "ubuntu:22.04",
-                "sleep", "infinity",
+                "sleep",
+                "infinity",
             ])
             .status()?;
         if !create_status.success() {

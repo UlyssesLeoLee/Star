@@ -90,9 +90,7 @@ pub mod pg_worktree_repository;
 pub mod pg_worktree_service;
 
 #[cfg(feature = "pg")]
-pub use lane_repository::{
-    LaneRow, LaneWorktreeBindingRow, LaneWorktreeRow, PgLaneRepository,
-};
+pub use lane_repository::{LaneRow, LaneWorktreeBindingRow, LaneWorktreeRow, PgLaneRepository};
 #[cfg(feature = "pg")]
 pub use pg_worktree_repository::{PgWorktreeRepository, WorktreeRow};
 #[cfg(feature = "pg")]

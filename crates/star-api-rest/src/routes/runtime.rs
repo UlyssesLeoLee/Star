@@ -160,7 +160,9 @@ pub fn default_state() -> Arc<RuntimeApiState> {
         })),
         approvals: Arc::new(ApprovalCheckpointStore::new()),
         approval_index: Arc::new(Mutex::new(ApprovalRuntimeIndex::default())),
-        hot_update: Arc::new(Mutex::new(HotUpdateCoordinator::new(env!("CARGO_PKG_VERSION")))),
+        hot_update: Arc::new(Mutex::new(HotUpdateCoordinator::new(env!(
+            "CARGO_PKG_VERSION"
+        )))),
     })
 }
 
@@ -263,11 +265,9 @@ fn resolve_actor_context(
     let header_tenant = parse_uuid_header(headers, HEADER_TENANT_ID)?;
     if let Some(ht) = header_tenant {
         if ht != body_tenant_id {
-            return Err(RuntimeError::CrossTenantDenied(
-                TenantId(ht),
-                TenantId(body_tenant_id),
-            )
-            .into());
+            return Err(
+                RuntimeError::CrossTenantDenied(TenantId(ht), TenantId(body_tenant_id)).into(),
+            );
         }
     }
 
@@ -861,7 +861,10 @@ pub async fn ecs_spawn(
         RuntimeMode::Lightweight => "Lightweight",
         RuntimeMode::Ecs => "Ecs",
     };
-    let archetype = ecs.world.archetype(agent_id).map(|a| format!("0x{:x}", a.0));
+    let archetype = ecs
+        .world
+        .archetype(agent_id)
+        .map(|a| format!("0x{:x}", a.0));
     let (hot, warm, cold) = ecs.world.lifecycle_counts();
     ecs.metrics.logical_agent_count = agent_count;
     ecs.metrics.resident_agent_count = agent_count;
@@ -985,7 +988,10 @@ fn has_path_traversal(raw_path: &str) -> bool {
     if raw_path.contains('\0') {
         return true;
     }
-    raw_path.replace('\\', "/").split('/').any(|seg| seg == "..")
+    raw_path
+        .replace('\\', "/")
+        .split('/')
+        .any(|seg| seg == "..")
 }
 
 fn map_approval_store_error(actor_tenant_id: Uuid, err: String) -> RestError {
@@ -1427,9 +1433,7 @@ async fn rollback_hot_update(
         .hot_update
         .lock()
         .map_err(|_| RestError::internal("hot_update lock poisoned", "retry request"))?;
-    let snapshot = coord
-        .rollback(&body.reason)
-        .map_err(map_hot_update_error)?;
+    let snapshot = coord.rollback(&body.reason).map_err(map_hot_update_error)?;
     Ok(Json(RestResponse::ok(json!(snapshot))))
 }
 

@@ -197,10 +197,7 @@ impl RealPostgresAdapterRegistry {
         }
         // 1) 插入 per-tenant pool 索引；如覆盖旧连接池，释放锁后再异步关闭以防连接泄漏
         let replaced_pool = {
-            let mut tenant_pools = self
-                .tenant_pools
-                .write()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut tenant_pools = self.tenant_pools.write().unwrap_or_else(|e| e.into_inner());
             tenant_pools.insert(tenant_id, pool)
         };
         if let Some(old_pool) = replaced_pool {

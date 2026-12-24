@@ -1832,7 +1832,7 @@ fn home_tenant_anchor_from_row(
 
 #[cfg(test)]
 mod home_tenant_anchor_tests {
-    use super::{GoogleIdentityHomeTenantAnchor, home_tenant_anchor_from_row};
+    use super::{home_tenant_anchor_from_row, GoogleIdentityHomeTenantAnchor};
     use uuid::Uuid;
 
     fn valid_row(actor_id: Uuid) -> (Uuid, i64, Option<String>, Option<Uuid>) {

@@ -38,9 +38,9 @@ use uuid::Uuid;
 pub mod lane;
 pub mod project_owner;
 pub use lane::{
-    CreateLaneCommand, DeleteLaneCommand, GetLaneQuery, InMemoryLaneRepository,
-    InMemoryLaneService, Lane, LaneCommandPort, LaneError, LaneId, LaneQueryPort, LaneRepository,
-    ListLanesQuery, UpdateLaneCommand, validate_lane_description, validate_lane_name,
+    validate_lane_description, validate_lane_name, CreateLaneCommand, DeleteLaneCommand,
+    GetLaneQuery, InMemoryLaneRepository, InMemoryLaneService, Lane, LaneCommandPort, LaneError,
+    LaneId, LaneQueryPort, LaneRepository, ListLanesQuery, UpdateLaneCommand,
 };
 
 // =====================================================================

@@ -32,7 +32,7 @@ use crate::proto as pb;
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// 兼容配置结构 (per FR-7: 保留供 migration 兼容，不再作为产品路径)
-/// 
+///
 /// ⚠️ 旧版 fail-open 降级规格 (SANDBOX-001 v0.2 subprocess) 已废弃。
 /// 生产环境 **fail-closed**: sandboxd 不可用 → BLOCK，不降级。
 /// 此结构仅保留字段以便配置文件反序列化不破坏。
@@ -76,12 +76,12 @@ impl FallbackSpec {
 }
 
 /// failover 执行结果 (per FR-7: 生产执行阻断，不降级到未验证 subprocess)
-/// 
+///
 /// 生产执行阻断语义 (per DD-SANDBOX-002 v0.1.2 FR-7 fail-closed):
 /// - sandboxd gRPC 连接/健康检查失败 → BLOCK (不降级)
 /// - CreateSession 失败（策略不满足、资源不足、audit 不可用） → BLOCK
 /// - RunCommand 失败 → BLOCK
-/// 
+///
 /// ⚠️ 旧版 fail-open 降级路径 (SANDBOX-001 v0.2 subprocess) 已废弃，
 /// 仅保留配置结构供 migration 兼容，不再作为产品路径。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -267,116 +267,114 @@ impl SandboxdClient {
     }
 
     /// 完整生命周期 + fail-closed 安全阻断 (per FR-7)
-        ///
-        /// 生产执行阻断语义 (per DD-SANDBOX-002 v0.1.2 FR-7 fail-closed):
-        /// - sandboxd gRPC 连接/健康检查失败 → BLOCK (不降级)
-        /// - CreateSession 失败（策略不满足、资源不足、audit 不可用） → BLOCK
-        /// - RunCommand 失败 → BLOCK
-        /// 
-        /// ⚠️ 旧版 fail-open 降级路径 (SANDBOX-001 v0.2 subprocess) 已废弃，
-        /// 仅保留 FallbackSpec 配置结构供 migration 兼容，不再作为产品路径。
-        pub async fn run_with_failover(
-            &self,
-            cmd: &CommandSpec,
-            _fallback: &FallbackSpec,
-            timeout_sec: u32,
-        ) -> FailoverRun {
-            // FR-7 触发条件 1: gRPC 连接失败 → BLOCK
-            let mut client = match self.connect().await {
-                Ok(c) => c,
-                Err(e) => {
-                    tracing::error!(
-                        "sandboxd unavailable ({e}), BLOCK (fail-closed: no fallback)"
-                    );
-                    return FailoverRun::blocked(format!("sandboxd connect failed: {e}"));
-                }
-            };
-            // CreateSession (默认 policy) → 失败 BLOCK
-            let session_id = match client
-                .create_session(pb::CreateSessionRequest {
-                    client_id: "sandboxd-client".to_string(),
-                    task_id: String::new(),
-                    parent_session_id: String::new(),
-                    policy: Some((&SessionSpec::default()).into()),
-                    timeout_sec,
-                })
-                .await
-                .map(|resp| resp.into_inner())
-            {
-                Ok(resp) => {
-                    let status = pb::create_session_response::Status::try_from(resp.status)
-                        .unwrap_or(pb::create_session_response::Status::Failed);
-                    if status == pb::create_session_response::Status::Ready {
-                        match Uuid::parse_str(&resp.session_id) {
-                            Ok(id) => id,
-                            Err(e) => {
-                                return FailoverRun::blocked(format!("session ID parse failed: {e}"));
-                            }
-                        }
-                    } else {
-                        return FailoverRun::blocked(format!("CreateSession failed: {}", resp.error));
-                    }
-                }
-                Err(e) => {
-                    return FailoverRun::blocked(format!("CreateSession RPC failed: {e}"));
-                }
-            };
-            // RunCommand → 失败 BLOCK
-            let result = match client
-                .run_command(pb::RunCommandRequest {
-                    session_id: session_id.to_string(),
-                    command: Some(pb::CommandSpec {
-                        cmd: cmd.cmd.clone(),
-                        env: cmd.env.clone(),
-                        cwd: cmd.cwd.clone(),
-                        capture_output: cmd.capture_output,
-                    }),
-                    timeout_sec,
-                })
-                .await
-                .map(|resp| resp.into_inner())
-            {
-                Ok(resp) => RunResult {
-                    returncode: resp.returncode,
-                    stdout: resp.stdout,
-                    stderr: resp.stderr,
-                    latency_ms: resp.latency_ms,
-                    hit_violations: resp.hit_violations,
-                },
-                Err(e) => {
-                    return FailoverRun::blocked(format!("RunCommand RPC failed: {e}"));
-                }
-            };
-            // DestroySession (best-effort)
-            let _ = client
-                .destroy_session(pb::DestroySessionRequest {
-                    session_id: session_id.to_string(),
-                    reason: "client lifecycle end".to_string(),
-                })
-                .await;
-            FailoverRun::success(result)
-        }
-
-        /// 兼容旧版降级路径 (per FR-7: 仅供 migration 兼容，产品路径不再使用)
-            /// 
-            /// ⚠️ 生产环境 **fail-closed**: 此方法不应被调用。
-            /// 保留仅为配置结构反序列化兼容。
-            async fn run_fallback(
-                &self,
-                _cmd: &CommandSpec,
-                _fallback: &FallbackSpec,
-                _timeout_sec: u32,
-                reason: String,
-            ) -> FailoverRun {
-                tracing::error!(
-                    "run_fallback called in production (should not happen), reason: {}",
-                    reason
-                );
-                FailoverRun::blocked(format!("fallback disabled (fail-closed): {reason}"))
+    ///
+    /// 生产执行阻断语义 (per DD-SANDBOX-002 v0.1.2 FR-7 fail-closed):
+    /// - sandboxd gRPC 连接/健康检查失败 → BLOCK (不降级)
+    /// - CreateSession 失败（策略不满足、资源不足、audit 不可用） → BLOCK
+    /// - RunCommand 失败 → BLOCK
+    ///
+    /// ⚠️ 旧版 fail-open 降级路径 (SANDBOX-001 v0.2 subprocess) 已废弃，
+    /// 仅保留 FallbackSpec 配置结构供 migration 兼容，不再作为产品路径。
+    pub async fn run_with_failover(
+        &self,
+        cmd: &CommandSpec,
+        _fallback: &FallbackSpec,
+        timeout_sec: u32,
+    ) -> FailoverRun {
+        // FR-7 触发条件 1: gRPC 连接失败 → BLOCK
+        let mut client = match self.connect().await {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::error!("sandboxd unavailable ({e}), BLOCK (fail-closed: no fallback)");
+                return FailoverRun::blocked(format!("sandboxd connect failed: {e}"));
             }
-        }
+        };
+        // CreateSession (默认 policy) → 失败 BLOCK
+        let session_id = match client
+            .create_session(pb::CreateSessionRequest {
+                client_id: "sandboxd-client".to_string(),
+                task_id: String::new(),
+                parent_session_id: String::new(),
+                policy: Some((&SessionSpec::default()).into()),
+                timeout_sec,
+            })
+            .await
+            .map(|resp| resp.into_inner())
+        {
+            Ok(resp) => {
+                let status = pb::create_session_response::Status::try_from(resp.status)
+                    .unwrap_or(pb::create_session_response::Status::Failed);
+                if status == pb::create_session_response::Status::Ready {
+                    match Uuid::parse_str(&resp.session_id) {
+                        Ok(id) => id,
+                        Err(e) => {
+                            return FailoverRun::blocked(format!("session ID parse failed: {e}"));
+                        }
+                    }
+                } else {
+                    return FailoverRun::blocked(format!("CreateSession failed: {}", resp.error));
+                }
+            }
+            Err(e) => {
+                return FailoverRun::blocked(format!("CreateSession RPC failed: {e}"));
+            }
+        };
+        // RunCommand → 失败 BLOCK
+        let result = match client
+            .run_command(pb::RunCommandRequest {
+                session_id: session_id.to_string(),
+                command: Some(pb::CommandSpec {
+                    cmd: cmd.cmd.clone(),
+                    env: cmd.env.clone(),
+                    cwd: cmd.cwd.clone(),
+                    capture_output: cmd.capture_output,
+                }),
+                timeout_sec,
+            })
+            .await
+            .map(|resp| resp.into_inner())
+        {
+            Ok(resp) => RunResult {
+                returncode: resp.returncode,
+                stdout: resp.stdout,
+                stderr: resp.stderr,
+                latency_ms: resp.latency_ms,
+                hit_violations: resp.hit_violations,
+            },
+            Err(e) => {
+                return FailoverRun::blocked(format!("RunCommand RPC failed: {e}"));
+            }
+        };
+        // DestroySession (best-effort)
+        let _ = client
+            .destroy_session(pb::DestroySessionRequest {
+                session_id: session_id.to_string(),
+                reason: "client lifecycle end".to_string(),
+            })
+            .await;
+        FailoverRun::success(result)
+    }
 
-        /// tonic 生成 client 类型别名
+    /// 兼容旧版降级路径 (per FR-7: 仅供 migration 兼容，产品路径不再使用)
+    ///
+    /// ⚠️ 生产环境 **fail-closed**: 此方法不应被调用。
+    /// 保留仅为配置结构反序列化兼容。
+    async fn run_fallback(
+        &self,
+        _cmd: &CommandSpec,
+        _fallback: &FallbackSpec,
+        _timeout_sec: u32,
+        reason: String,
+    ) -> FailoverRun {
+        tracing::error!(
+            "run_fallback called in production (should not happen), reason: {}",
+            reason
+        );
+        FailoverRun::blocked(format!("fallback disabled (fail-closed): {reason}"))
+    }
+}
+
+/// tonic 生成 client 类型别名
 pub type SandboxServiceClient = pb::sandbox_service_client::SandboxServiceClient<Channel>;
 
 #[cfg(test)]

@@ -76,11 +76,12 @@ MERGE (member_lookup)-[:READS]->(authorization)
 
 use chrono::{DateTime, Utc};
 use domain_project::project_owner::{
-    PROJECT_OWNER_API_VERSION_V1, ProjectOwnerAuthorizationQueryV1, ProjectOwnerCurrentnessPort,
+    ProjectOwnerAuthorizationQueryV1, ProjectOwnerCurrentnessPort,
     ProjectOwnerCurrentnessReceiptV1, ProjectOwnerMemberCursorV1, ProjectOwnerMemberListQueryV1,
     ProjectOwnerMemberLookupQueryV1, ProjectOwnerMemberLookupResultV1, ProjectOwnerMemberPageV1,
     ProjectOwnerMemberSummaryV1, ProjectOwnerPortError, ProjectOwnerProjectListQueryV1,
     ProjectOwnerProjectPageV1, ProjectOwnerProjectSummaryV1, ProjectOwnerRoleV1,
+    PROJECT_OWNER_API_VERSION_V1,
 };
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -516,7 +517,7 @@ fn positive_u64(value: i64) -> Result<u64, ProjectOwnerPortError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProjectOwnerPortError, require_bootstrap_ready};
+    use super::{require_bootstrap_ready, ProjectOwnerPortError};
 
     #[test]
     fn missing_or_pending_bootstrap_is_not_a_verified_empty_owner() {

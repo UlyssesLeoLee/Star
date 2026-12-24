@@ -2564,17 +2564,17 @@ pub mod queue;
 // W12 第一阶段 (WBS 7.13): capability profile 固定 (name/version/digest,
 // digest 不匹配 fail closed) + 插件生命周期状态机 (安装/升级/卸载/drain,
 // 热卸载 = 先停新准入再 drain)。纯逻辑 + 测试, 插件不加载进主进程。
-pub mod capability_profile;
-pub mod plugin_lifecycle;
-/// Stage-aware dynamic tool gating and deferred tool loading.
-pub mod tool_gating;
 /// Interactive one-time approval tokens and shadow checkpoint rollback guard.
 pub mod approval_checkpoint;
-/// Swarm file-ownership lease lock, independent verifier verdict, and oscillation circuit breaker.
-pub mod swarm_governance;
-/// Two-tier smart context compaction and tenant-isolated transcript archive.
-pub mod transcript_archive;
-/// Trusted Star Host Broker pairing and single-use RuntimeOperationGrantV1 anti-replay registry.
-pub mod host_broker;
+pub mod capability_profile;
 /// Real Git shadow snapshot capture and verification executor.
 pub mod git_snapshot;
+/// Trusted Star Host Broker pairing and single-use RuntimeOperationGrantV1 anti-replay registry.
+pub mod host_broker;
+pub mod plugin_lifecycle;
+/// Swarm file-ownership lease lock, independent verifier verdict, and oscillation circuit breaker.
+pub mod swarm_governance;
+/// Stage-aware dynamic tool gating and deferred tool loading.
+pub mod tool_gating;
+/// Two-tier smart context compaction and tenant-isolated transcript archive.
+pub mod transcript_archive;

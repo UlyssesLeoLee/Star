@@ -71,10 +71,7 @@ impl DiffAnnotationState {
 
     /// 注册一个 agent run (per AnnotationRegistry::register_agent_run)
     pub fn register_agent_run(&self, agent_run_id: Uuid) {
-        let mut reg = self
-            .registry
-            .write()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut reg = self.registry.write().unwrap_or_else(|e| e.into_inner());
         reg.register_agent_run(agent_run_id);
     }
 }

@@ -399,11 +399,7 @@ impl ApprovalCheckpointStore {
     }
 
     /// Returns a tenant-scoped snapshot of a [`ShadowCheckpoint`], if it exists.
-    pub fn get_checkpoint(
-        &self,
-        tenant_id: Uuid,
-        checkpoint_id: Uuid,
-    ) -> Option<ShadowCheckpoint> {
+    pub fn get_checkpoint(&self, tenant_id: Uuid, checkpoint_id: Uuid) -> Option<ShadowCheckpoint> {
         let guard = self.state.read().unwrap_or_else(|e| e.into_inner());
         guard
             .checkpoints
@@ -642,7 +638,12 @@ mod tests {
             .mark_rolled_back(tenant_b, cp.checkpoint_id)
             .expect_err("wrong tenant cannot roll back checkpoint");
         assert!(cross_err.contains("tenant mismatch"));
-        assert!(!store.get_checkpoint(tenant_a, cp.checkpoint_id).unwrap().rolled_back);
+        assert!(
+            !store
+                .get_checkpoint(tenant_a, cp.checkpoint_id)
+                .unwrap()
+                .rolled_back
+        );
 
         // Owning tenant rollback succeeds.
         let rolled = store

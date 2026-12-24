@@ -763,25 +763,21 @@ mod tests {
     fn project_owner_query_rejects_nil_subjects_and_out_of_range_limit() {
         let tenant_id = Uuid::new_v4();
         let project_id = Uuid::new_v4();
-        assert!(
-            ProjectOwnerAuthorizationQueryV1::new(
-                Uuid::nil(),
-                tenant_id,
-                project_id,
-                ProjectOwnerCapabilityV1::ProjectRead,
-            )
-            .is_err()
-        );
+        assert!(ProjectOwnerAuthorizationQueryV1::new(
+            Uuid::nil(),
+            tenant_id,
+            project_id,
+            ProjectOwnerCapabilityV1::ProjectRead,
+        )
+        .is_err());
         assert!(ProjectOwnerProjectListQueryV1::new(Uuid::new_v4(), tenant_id, None, 0,).is_err());
-        assert!(
-            ProjectOwnerProjectListQueryV1::new(
-                Uuid::new_v4(),
-                tenant_id,
-                None,
-                PROJECT_OWNER_MAX_PAGE_SIZE_V1 + 1,
-            )
-            .is_err()
-        );
+        assert!(ProjectOwnerProjectListQueryV1::new(
+            Uuid::new_v4(),
+            tenant_id,
+            None,
+            PROJECT_OWNER_MAX_PAGE_SIZE_V1 + 1,
+        )
+        .is_err());
     }
 
     #[test]
@@ -852,19 +848,17 @@ mod tests {
             ProjectOwnerMemberListQueryV1::new(cross_tenant, Some(cursor), 10),
             Err(ProjectOwnerPortError::StaleCursor),
         );
-        assert!(
-            ProjectOwnerMemberListQueryV1::new(
-                query(
-                    authorization.actor_id(),
-                    authorization.tenant_id(),
-                    authorization.project_id(),
-                    ProjectOwnerCapabilityV1::ProjectWrite,
-                ),
-                None,
-                10,
-            )
-            .is_err()
-        );
+        assert!(ProjectOwnerMemberListQueryV1::new(
+            query(
+                authorization.actor_id(),
+                authorization.tenant_id(),
+                authorization.project_id(),
+                ProjectOwnerCapabilityV1::ProjectWrite,
+            ),
+            None,
+            10,
+        )
+        .is_err());
         assert!(ProjectOwnerMemberListQueryV1::new(authorization, None, 0,).is_err());
         assert!(ProjectOwnerMemberListQueryV1::new(
             authorization,
@@ -872,14 +866,12 @@ mod tests {
             PROJECT_OWNER_MAX_PAGE_SIZE_V1,
         )
         .is_ok());
-        assert!(
-            ProjectOwnerMemberListQueryV1::new(
-                authorization,
-                None,
-                PROJECT_OWNER_MAX_PAGE_SIZE_V1 + 1,
-            )
-            .is_err()
-        );
+        assert!(ProjectOwnerMemberListQueryV1::new(
+            authorization,
+            None,
+            PROJECT_OWNER_MAX_PAGE_SIZE_V1 + 1,
+        )
+        .is_err());
     }
 
     #[test]
