@@ -575,3 +575,30 @@
 | **N19** | **全栈测试脚本完善与 >=95% UT/IT/ST/E2E 覆盖率门禁** | `lane/n19-coverage-95-suite` (`9cfab9cf`) | **P0** | 集成 `@vitest/coverage-v8` 与统一测试编排脚本（`test:coverage:ut` / `test:coverage:it` / `test:coverage` / `test:e2e:regression` / `cargo llvm-cov` 门禁），补齐未覆盖分支/边界用例使核心域/API/安全/运营/回归模块覆盖率均 **>= 95%**，全量 Playwright E2E 通过 | 1.5 | 已完成 |
 | **N20** | **回归测试专用项目（严格隔离 + `/qa` 独立管理台）** | `lane/n20-regression-project` (`4495f0f2`) | **P0** | 建立独立测试专案 `prj-regression-qa`（`ws-regression-qa` 隔离夹具边界 + `/api/regression-project/*` Fail-Closed API + `/qa` 5 页签管理台：覆盖率门禁总览/UT-IT-ST-E2E 用例台账/执行流水与报告/隔离夹具控制/回归缺陷联动），注册导航与三语 i18n，测试覆盖率 >= 95% | 1.5 | 已完成 |
 | **N21** | **超级管理员 `lidian727@gmail.com` 专属运营后台 `/ops`** | `lane/n21-super-admin-ops` (`5c9c91a8`) | **P0** | 强化 `/api/ops/super-admin` 与前端 `hasSuperAdminAccess`（严格校验签发 JWT + `platform_operator` 或 OIDC 可信 `lidian727@gmail.com`，拒绝未登录与普通 `tenant_admin`/其他用户 `403`）；升级 `/ops` 去除占位“未接入”标签，实装租户配额/启停治理、超级管理员/Operator 授权防自锁保护、平台控制开关、App 灰度/回滚与回归门禁联动审计，修复 `UserMenu` 真实身份展示；测试覆盖率 >= 95% | 1.5 | 已完成 |
+
+### 2026-12-23 Phase Q1–Q5 WBS 规划（工程与流程改善：门禁可信化、冒烟测试关口、分层治理，保持全量产品范围）
+
+- **触发来源：** 工程与流程层面批评后的改善方案（用户已批准，范围不缩减）；新增要求：CI/CD 必须具备冒烟测试脚本环节。
+- **原则：** 先让门禁可信（Q1），再加严门禁（Q3/Q4）。所有改动走 PR → `dev` → Release PR → `main`。
+
+| WBS 编号 | 阶段 / 任务 | 优先级 | 交付物与验收标准（AC） | 预估工数(人日) | 当前状态 |
+|---|---|---|---|---|---|
+| **Q1.1** | 修绿 CI baseline（报告结构、`serde_json` 安全公告等） | P0 | `CI gate (required)` 与 `License (cargo-deny)` 在 PR 上通过 | 1.0 | 进行中 |
+| **Q1.2** | PR 治理：CODEOWNERS、PR 模板、`.github/required-checks.json` | P0 | 文件合入并生效 | 0.5 | 进行中 |
+| **Q1.3** | OAuth 合成监控（飞书/豆包/谷歌 `redirect_uri` 探测） | P0 | 每小时探测，配置偏差能告警（防 20029） | 0.5 | 进行中 |
+| **Q1.4** | 冒烟套件 `scripts/smoke/`（SM-01~SM-08）+ S1 构建冒烟 / S2 部署后冒烟 | P0 | PR 与 Preview 部署后自动执行，输出 JSON/JUnit | 1.5 | 进行中 |
+| **Q1.5** | 生产发布：S3 预发布冒烟 + S4 发布后冒烟，失败自动 rollback | P0 | 冒烟失败不 promote / 自动回滚演练通过 | 1.0 | 进行中 |
+| **Q1.6** | 关闭 `main` 管理员 bypass，Merge Queue | P0 | 需要 CI 连续变绿后由用户确认执行 | 0.2 | 待执行 |
+| **Q2.1** | crate 分 5 层 + `tier`/`owner` 元数据 + 架构层检查进 CI | P1 | 0 处反向依赖 | 3.0 | 未开始 |
+| **Q2.2** | 拆分巨型文件（前端 22 个 >50KB、Rust 56 个 >60KB，先做前 6 个） | P1 | 单文件 < 40KB，行为测试不回退 | 5.0 | 未开始 |
+| **Q2.3** | 契约优先：utoipa + openapi-typescript + zod + 契约 diff 门禁 | P1 | 51 个 API 路由全部有 schema | 4.0 | 未开始 |
+| **Q3.1** | 分层覆盖率门槛（UT/IT 单独统计）+ Rust `cargo llvm-cov` | P1 | UT core ≥ 85%、IT core ≥ 75% | 5.0 | 未开始 |
+| **Q3.2** | E2E-real 夜跑（测试账号 + 低成本模型 + 本地 runtime） | P1 | 连续 7 天绿 | 3.0 | 未开始 |
+| **Q3.3** | Mutation（cargo-mutants/Stryker）+ schemathesis 契约属性测试 | P2 | 报告进入 `/qa` | 3.0 | 未开始 |
+| **Q4.1** | CI 分级 L0–L4 + 受影响范围检测 | P1 | L1 中位耗时 < 10min | 3.0 | 未开始 |
+| **Q4.2** | OpenTelemetry 全链路 + 错误码目录 + SLO | P1 | trace 贯穿 UI → API → runtime | 4.0 | 未开始 |
+| **Q4.3** | 热更新 canary/beta/stable 灰度 + 自动回滚 | P1 | 回滚演练通过 | 3.0 | 未开始 |
+| **Q4.4** | S5 安装包与热更新冒烟（Windows runner，SM-09/10） | P1 | 每次 tag 自动执行 | 2.0 | 未开始 |
+| **Q5.1** | 文档三级分类（spec / reference / archive）+ 文档 lint | P2 | 权威文档均有 owner、last-verified | 3.0 | 未开始 |
+| **Q5.2** | TODO 规范 `TODO(owner, WBS-ID)` + 债务看板 | P2 | 150 → < 30 | 3.0 | 未开始 |
+| **Q5.3** | DORA 与质量看板接入 `/ops`、`/qa` | P2 | 每周自动报告 | 2.0 | 未开始 |

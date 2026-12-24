@@ -1,0 +1,24 @@
+# WBS Q1.2 — code owners. Single maintainer today; areas are listed separately so
+# reviewers/agents can be assigned per area later without restructuring.
+*                       @UlyssesLeoLee
+
+# CI/CD, release and branch governance
+/.github/               @UlyssesLeoLee
+/scripts/ci/            @UlyssesLeoLee
+/scripts/smoke/         @UlyssesLeoLee
+/scripts/*.ps1          @UlyssesLeoLee
+
+# Rust core / runtime
+/crates/                @UlyssesLeoLee
+/Cargo.toml             @UlyssesLeoLee
+/Cargo.lock             @UlyssesLeoLee
+/deny.toml              @UlyssesLeoLee
+
+# Frontend / edge API / auth
+/frontend/              @UlyssesLeoLee
+/frontend/src/app/api/  @UlyssesLeoLee
+/vercel-auth-api/       @UlyssesLeoLee
+
+# Authoritative docs
+/docs/WBS.md            @UlyssesLeoLee
+/AGENTS.md              @UlyssesLeoLee

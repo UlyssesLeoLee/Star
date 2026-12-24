@@ -67,7 +67,6 @@ pub fn write_ref(repo: &Path, full_ref: &str, sha: &str) -> Result<()> {
     Ok(())
 }
 
-
 /// List all branch names (refs/heads/*) in a bare repository.
 pub fn list_branches(repo: &Path) -> Result<Vec<String>> {
     let heads = repo.join("refs").join("heads");
@@ -118,7 +117,9 @@ fn list_branches_nested(base: &Path, heads_root: &Path) -> Result<Vec<String>> {
 pub fn validate_branch_name(name: &str) -> Result<&str> {
     let trimmed = name.trim();
     if trimmed.is_empty() || trimmed.len() > 200 {
-        return Err(StarGitError::Http("branch name must be 1..=200 chars".to_string()));
+        return Err(StarGitError::Http(
+            "branch name must be 1..=200 chars".to_string(),
+        ));
     }
     if trimmed.starts_with('-')
         || trimmed.starts_with('/')
@@ -128,9 +129,15 @@ pub fn validate_branch_name(name: &str) -> Result<&str> {
         || trimmed.contains("..")
         || trimmed.contains("//")
         || trimmed.contains("@{")
-        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\'))
+        || trimmed.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+        })
     {
-        return Err(StarGitError::Http(format!("invalid branch name: {trimmed}")));
+        return Err(StarGitError::Http(format!(
+            "invalid branch name: {trimmed}"
+        )));
     }
     Ok(trimmed)
 }
@@ -184,7 +191,11 @@ pub fn checkout_branch(workdir: &Path, branch_name: &str, create: bool) -> Resul
 pub fn delete_branch(repo_or_workdir: &Path, branch_name: &str, force: bool) -> Result<()> {
     let valid_branch = validate_branch_name(branch_name)?;
     let flag = if force { "-D" } else { "-d" };
-    run_git_checked(repo_or_workdir, &["branch", flag, "--", valid_branch], &format!("git branch {flag}"))
+    run_git_checked(
+        repo_or_workdir,
+        &["branch", flag, "--", valid_branch],
+        &format!("git branch {flag}"),
+    )
 }
 
 #[cfg(test)]
@@ -209,11 +220,15 @@ mod tests {
     }
 
     fn lay_bare_with_head(dir: &Path, head_target: &str) {
-        std::fs::write(dir.join("HEAD"), format!("ref: {head_target}
-")).unwrap();
+        std::fs::write(
+            dir.join("HEAD"),
+            format!(
+                "ref: {head_target}
+"
+            ),
+        )
+        .unwrap();
     }
-
-
 
     #[test]
     fn read_head_returns_symbolic_target() {
@@ -222,8 +237,6 @@ mod tests {
         let got = read_head(&dir).unwrap();
         assert_eq!(got, "refs/heads/main");
     }
-
-
 
     #[test]
     fn read_head_rejects_detached() {
@@ -238,8 +251,6 @@ mod tests {
         assert!(msg.contains("HEAD is detached"), "got: {msg}");
     }
 
-
-
     #[test]
     fn read_ref_resolves_short_name() {
         let dir = unique_temp("refs-short");
@@ -249,8 +260,6 @@ mod tests {
         let got = read_ref(&dir, "main").unwrap();
         assert_eq!(got.as_deref(), Some(sha));
     }
-
-
 
     #[test]
     fn read_ref_passes_through_full_name() {
@@ -262,8 +271,6 @@ mod tests {
         assert_eq!(got.as_deref(), Some(sha));
     }
 
-
-
     #[test]
     fn read_ref_missing_returns_none() {
         let dir = unique_temp("refs-missing");
@@ -271,8 +278,6 @@ mod tests {
         let got = read_ref(&dir, "nope").unwrap();
         assert!(got.is_none());
     }
-
-
 
     #[test]
     fn write_ref_rejects_non_refs_prefix() {
@@ -282,8 +287,6 @@ mod tests {
         let msg = format!("{err}");
         assert!(msg.contains("not a ref"), "got: {msg}");
     }
-
-
 
     #[test]
     fn write_ref_creates_nested_dirs() {
@@ -296,20 +299,20 @@ mod tests {
         assert_eq!(got.as_deref(), Some(sha));
     }
 
-
-
     #[test]
     fn list_branches_single() {
         let dir = unique_temp("list-single");
         lay_bare_with_head(&dir, "refs/heads/main");
         std::fs::create_dir_all(dir.join("refs").join("heads")).unwrap();
-        std::fs::write(dir.join("refs").join("heads").join("main"), "abc123
-").unwrap();
+        std::fs::write(
+            dir.join("refs").join("heads").join("main"),
+            "abc123
+",
+        )
+        .unwrap();
         let branches = list_branches(&dir).unwrap();
         assert_eq!(branches, vec!["main"]);
     }
-
-
 
     #[test]
     fn list_branches_multiple() {
@@ -317,18 +320,28 @@ mod tests {
         lay_bare_with_head(&dir, "refs/heads/main");
         let heads = dir.join("refs").join("heads");
         std::fs::create_dir_all(&heads).unwrap();
-        std::fs::write(heads.join("main"), "abc123
-").unwrap();
-        std::fs::write(heads.join("develop"), "def456
-").unwrap();
+        std::fs::write(
+            heads.join("main"),
+            "abc123
+",
+        )
+        .unwrap();
+        std::fs::write(
+            heads.join("develop"),
+            "def456
+",
+        )
+        .unwrap();
         std::fs::create_dir_all(heads.join("feature")).unwrap();
-        std::fs::write(heads.join("feature").join("xyz"), "ghi789
-").unwrap();
+        std::fs::write(
+            heads.join("feature").join("xyz"),
+            "ghi789
+",
+        )
+        .unwrap();
         let branches = list_branches(&dir).unwrap();
         assert_eq!(branches, vec!["develop", "feature/xyz", "main"]);
-    
-
-}
+    }
 
     #[test]
     fn validate_branch_name_rejects_flags_and_traversal() {
@@ -337,7 +350,10 @@ mod tests {
         assert!(validate_branch_name("feat@{1}").is_err());
         assert!(validate_branch_name("feat/new.lock").is_err());
         assert!(validate_branch_name("feat with space").is_err());
-        assert_eq!(validate_branch_name("feature/star-123").unwrap(), "feature/star-123");
+        assert_eq!(
+            validate_branch_name("feature/star-123").unwrap(),
+            "feature/star-123"
+        );
     }
 
     #[test]
@@ -345,11 +361,18 @@ mod tests {
         let dir = unique_temp("git-branch-lifecycle");
         let init = crate::subprocess::run_capture("git", &["init"], Some(&dir)).unwrap();
         assert!(init.status.success());
-        crate::subprocess::run_capture("git", &["config", "user.email", "test@star.local"], Some(&dir)).unwrap();
-        crate::subprocess::run_capture("git", &["config", "user.name", "Star Test"], Some(&dir)).unwrap();
+        crate::subprocess::run_capture(
+            "git",
+            &["config", "user.email", "test@star.local"],
+            Some(&dir),
+        )
+        .unwrap();
+        crate::subprocess::run_capture("git", &["config", "user.name", "Star Test"], Some(&dir))
+            .unwrap();
         std::fs::write(dir.join("README.md"), "hello\n").unwrap();
         crate::subprocess::run_capture("git", &["add", "README.md"], Some(&dir)).unwrap();
-        let commit = crate::subprocess::run_capture("git", &["commit", "-m", "init"], Some(&dir)).unwrap();
+        let commit =
+            crate::subprocess::run_capture("git", &["commit", "-m", "init"], Some(&dir)).unwrap();
         assert!(commit.status.success());
         let initial = crate::subprocess::run_capture(
             "git",
@@ -370,5 +393,4 @@ mod tests {
         checkout_branch(&dir, &initial_branch, false).unwrap();
         delete_branch(&dir, "feature/test-branch", false).unwrap();
     }
-
 }

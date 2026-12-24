@@ -724,7 +724,11 @@ impl AgentLoopBoundary for ProjectManagementLoopBoundary {
         if hook_decision.is_terminal() {
             return hook_decision;
         }
-        let prefix = if outcome.success && matches!(req.tool.as_str(), "read_file" | "grep" | "grep_search" | "list_files") {
+        let prefix = if outcome.success
+            && matches!(
+                req.tool.as_str(),
+                "read_file" | "grep" | "grep_search" | "list_files"
+            ) {
             "readonly:"
         } else {
             ""
@@ -807,7 +811,9 @@ impl TokenAccounting {
 
     /// 剩余可用 Token 预算
     pub fn remaining_tokens(&self, policy: &TokenBudgetPolicy) -> u64 {
-        policy.max_session_tokens.saturating_sub(self.total_tokens())
+        policy
+            .max_session_tokens
+            .saturating_sub(self.total_tokens())
     }
 
     /// 是否仍在预算范围内
@@ -817,7 +823,11 @@ impl TokenAccounting {
     }
 
     /// 根据剩余预算比例与任务复杂度推荐模型档位（避免低价值步骤浪费高价推理 Token）。
-    pub fn recommend_tier(&self, policy: &TokenBudgetPolicy, needs_deep_reasoning: bool) -> ModelTier {
+    pub fn recommend_tier(
+        &self,
+        policy: &TokenBudgetPolicy,
+        needs_deep_reasoning: bool,
+    ) -> ModelTier {
         if policy.max_session_tokens == 0 {
             return ModelTier::Fast;
         }
@@ -840,7 +850,11 @@ pub fn deduplicate_tool_outputs(context: &mut InternalContext, max_chars: usize)
         if msg.role != InternalRole::Tool {
             continue;
         }
-        let key = format!("{}:{}", msg.tool.as_deref().unwrap_or(""), msg.content.trim());
+        let key = format!(
+            "{}:{}",
+            msg.tool.as_deref().unwrap_or(""),
+            msg.content.trim()
+        );
         if !seen.insert(key) {
             msg.content = format!(
                 "[deduplicated tool output: {}]",
@@ -862,7 +876,10 @@ pub fn deduplicate_tool_outputs(context: &mut InternalContext, max_chars: usize)
                 .into_iter()
                 .rev()
                 .collect();
-            msg.content = format!("{head}\n...[distilled {} chars]...\n{tail}", count - max_chars);
+            msg.content = format!(
+                "{head}\n...[distilled {} chars]...\n{tail}",
+                count - max_chars
+            );
             optimized += 1;
         }
     }
@@ -1745,7 +1762,11 @@ mod tests {
         let before_tokens = estimate_context_tokens(&ctx);
         let outcome = compact_internal_context(ctx, &policy);
 
-        assert!(outcome.audit.starts_with("compacted"), "got {}", outcome.audit);
+        assert!(
+            outcome.audit.starts_with("compacted"),
+            "got {}",
+            outcome.audit
+        );
         assert!(outcome.context.token_estimate < before_tokens);
         // Anchor + 1 summary + 4 recent = 6 messages
         assert_eq!(outcome.context.messages.len(), 6);
@@ -1766,7 +1787,10 @@ mod tests {
             estimated_usd: 0.4,
         };
         assert!(low_usage.within_budget(&policy));
-        assert_eq!(low_usage.recommend_tier(&policy, true), ModelTier::Reasoning);
+        assert_eq!(
+            low_usage.recommend_tier(&policy, true),
+            ModelTier::Reasoning
+        );
 
         let high_usage = TokenAccounting {
             input_tokens: 175_000,

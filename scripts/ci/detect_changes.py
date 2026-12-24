@@ -75,6 +75,7 @@ PATTERNS: dict[str, tuple[str, ...]] = {
         "frontend/*",
         ".github/workflows/ci.yml",
         "scripts/ci/*",
+        "scripts/smoke/*",
     ),
     "desktop": (
         "crates/star-desktop/*",

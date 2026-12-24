@@ -200,7 +200,12 @@ impl CoordinatorInner {
         self.base_instant + Duration::from_millis(now_ms)
     }
 
-    fn sync_world_lifecycle(&mut self, agent_id: AgentId, new_state: LifecycleStateEnum, now: Instant) {
+    fn sync_world_lifecycle(
+        &mut self,
+        agent_id: AgentId,
+        new_state: LifecycleStateEnum,
+        now: Instant,
+    ) {
         if let Some(lc) = self.world.get_lifecycle_mut(agent_id) {
             lc.current = new_state;
             lc.last_active = now;
@@ -580,7 +585,11 @@ mod tests {
         // Admit 12 agents at t=0: enters stable window, still Lightweight.
         for _ in 0..12 {
             let outcome = coord
-                .spawn_and_admit(AgentIdentity::new(tenant, AgentType::SA01), AgentState::new(), 0)
+                .spawn_and_admit(
+                    AgentIdentity::new(tenant, AgentType::SA01),
+                    AgentState::new(),
+                    0,
+                )
                 .unwrap();
             assert_eq!(outcome.mode, RuntimeMode::Lightweight);
         }
@@ -612,20 +621,41 @@ mod tests {
         let tenant_b = TenantId::new();
 
         coord
-            .spawn_and_admit(AgentIdentity::new(tenant_a, AgentType::SA02), AgentState::new(), 10)
+            .spawn_and_admit(
+                AgentIdentity::new(tenant_a, AgentType::SA02),
+                AgentState::new(),
+                10,
+            )
             .unwrap();
         coord
-            .spawn_and_admit(AgentIdentity::new(tenant_a, AgentType::SA02), AgentState::new(), 10)
+            .spawn_and_admit(
+                AgentIdentity::new(tenant_a, AgentType::SA02),
+                AgentState::new(),
+                10,
+            )
             .unwrap();
 
         let err = coord
-            .spawn_and_admit(AgentIdentity::new(tenant_a, AgentType::SA02), AgentState::new(), 10)
+            .spawn_and_admit(
+                AgentIdentity::new(tenant_a, AgentType::SA02),
+                AgentState::new(),
+                10,
+            )
             .unwrap_err();
-        assert_eq!(err, CoordinatorError::RateLimited { tenant_id: tenant_a });
+        assert_eq!(
+            err,
+            CoordinatorError::RateLimited {
+                tenant_id: tenant_a
+            }
+        );
 
         // Tenant B has an independent bucket.
         coord
-            .spawn_and_admit(AgentIdentity::new(tenant_b, AgentType::SA02), AgentState::new(), 10)
+            .spawn_and_admit(
+                AgentIdentity::new(tenant_b, AgentType::SA02),
+                AgentState::new(),
+                10,
+            )
             .unwrap();
 
         // 2) Backpressure test (max_queue_size = 1, Reject policy)
@@ -636,17 +666,24 @@ mod tests {
             RuntimeCoordinator::new(CoordinatorConfig::from_runtime(bp_runtime)).unwrap();
 
         bp_coord
-            .spawn_and_admit(AgentIdentity::new(tenant_a, AgentType::SA01), AgentState::new(), 0)
+            .spawn_and_admit(
+                AgentIdentity::new(tenant_a, AgentType::SA01),
+                AgentState::new(),
+                0,
+            )
             .unwrap();
         let bp_err = bp_coord
-            .spawn_and_admit(AgentIdentity::new(tenant_a, AgentType::SA01), AgentState::new(), 0)
+            .spawn_and_admit(
+                AgentIdentity::new(tenant_a, AgentType::SA01),
+                AgentState::new(),
+                0,
+            )
             .unwrap_err();
         assert_eq!(
             bp_err,
-            CoordinatorError::Backpressure(EnqueueOutcome::Rejected(BackpressureError::QueueFull {
-                current: 1,
-                max: 1,
-            }))
+            CoordinatorError::Backpressure(EnqueueOutcome::Rejected(
+                BackpressureError::QueueFull { current: 1, max: 1 }
+            ))
         );
     }
 
@@ -657,7 +694,11 @@ mod tests {
         let tenant_b = TenantId::new();
 
         let admit = coord
-            .spawn_and_admit(AgentIdentity::new(tenant_a, AgentType::SA06), AgentState::new(), 0)
+            .spawn_and_admit(
+                AgentIdentity::new(tenant_a, AgentType::SA06),
+                AgentState::new(),
+                0,
+            )
             .unwrap();
         let tick_summary = coord.step_tick(100).unwrap();
         assert_eq!(tick_summary.scheduled_count, 1);

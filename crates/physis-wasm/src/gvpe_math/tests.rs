@@ -954,14 +954,10 @@ fn slerp_short_arc_sign_invariant() {
     let nb = Quat::new(-b.x, -b.y, -b.z, -b.w);
     let s1 = Quat::slerp(a, b, 0.4);
     let s2 = Quat::slerp(a, nb, 0.4);
-    let same = (s1.x - s2.x).abs()
-        + (s1.y - s2.y).abs()
-        + (s1.z - s2.z).abs()
-        + (s1.w - s2.w).abs();
-    let flipped = (s1.x + s2.x).abs()
-        + (s1.y + s2.y).abs()
-        + (s1.z + s2.z).abs()
-        + (s1.w + s2.w).abs();
+    let same =
+        (s1.x - s2.x).abs() + (s1.y - s2.y).abs() + (s1.z - s2.z).abs() + (s1.w - s2.w).abs();
+    let flipped =
+        (s1.x + s2.x).abs() + (s1.y + s2.y).abs() + (s1.z + s2.z).abs() + (s1.w + s2.w).abs();
     assert!(same.min(flipped) < 1e-5, "短弧选择应消除符号歧义");
 }
 

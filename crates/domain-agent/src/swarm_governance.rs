@@ -184,7 +184,10 @@ pub struct SwarmFileLeaseHook {
 
 impl SwarmFileLeaseHook {
     /// Creates a new [`SwarmFileLeaseHook`] bound to a shared lease registry and worker ID.
-    pub fn new(registry: std::sync::Arc<SwarmFileLeaseRegistry>, worker_id: impl Into<String>) -> Self {
+    pub fn new(
+        registry: std::sync::Arc<SwarmFileLeaseRegistry>,
+        worker_id: impl Into<String>,
+    ) -> Self {
         Self {
             registry,
             worker_id: worker_id.into(),
@@ -196,7 +199,12 @@ impl SwarmFileLeaseHook {
         crate::is_delete_tool_name(&lower)
             || matches!(
                 lower.as_str(),
-                "edit_file" | "write_file" | "patch" | "apply_patch" | "create_file" | "rename_file"
+                "edit_file"
+                    | "write_file"
+                    | "patch"
+                    | "apply_patch"
+                    | "create_file"
+                    | "rename_file"
             )
     }
 }
@@ -219,7 +227,10 @@ impl crate::policy_hooks::PolicyHook for SwarmFileLeaseHook {
         {
             Ok(()) => crate::policy_hooks::PolicyDecision::Allow,
             Err(err) => crate::policy_hooks::PolicyDecision::Deny {
-                reason: format!("swarm file lease violation for worker '{}': {err}", self.worker_id),
+                reason: format!(
+                    "swarm file lease violation for worker '{}': {err}",
+                    self.worker_id
+                ),
             },
         }
     }
@@ -457,11 +468,21 @@ mod tests {
         let tenant_b = Uuid::new_v4();
 
         registry
-            .acquire_lease(tenant_a, "worker-a", vec!["src/auth.rs".to_string()], 60_000)
+            .acquire_lease(
+                tenant_a,
+                "worker-a",
+                vec!["src/auth.rs".to_string()],
+                60_000,
+            )
             .expect("tenant A lease should succeed");
 
         registry
-            .acquire_lease(tenant_b, "worker-b", vec!["src/auth.rs".to_string()], 60_000)
+            .acquire_lease(
+                tenant_b,
+                "worker-b",
+                vec!["src/auth.rs".to_string()],
+                60_000,
+            )
             .expect("tenant B lease for same prefix must succeed");
 
         assert!(registry

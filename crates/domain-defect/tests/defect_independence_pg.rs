@@ -28,9 +28,10 @@ use sqlx::PgPool;
 use star_context::ActorContext;
 use uuid::Uuid;
 
-
 fn actor(tenant: Uuid, user: Uuid, project: Uuid, role: &str) -> ActorContext {
-    ActorContext::new(user, tenant).with_role(role).with_project(project)
+    ActorContext::new(user, tenant)
+        .with_role(role)
+        .with_project(project)
 }
 
 fn create_cmd(tenant: Uuid, project: Uuid, reporter: Uuid) -> CreateDefectCommand {
@@ -58,7 +59,11 @@ fn create_cmd(tenant: Uuid, project: Uuid, reporter: Uuid) -> CreateDefectComman
     }
 }
 
-fn move_cmd(target: DefectStatus, fix_version: &str, fixer: Option<Uuid>) -> TransitionDefectCommand {
+fn move_cmd(
+    target: DefectStatus,
+    fix_version: &str,
+    fixer: Option<Uuid>,
+) -> TransitionDefectCommand {
     TransitionDefectCommand {
         idempotency_key: None,
         target_status: target,
@@ -128,15 +133,27 @@ async fn fixer_cannot_self_verify_but_peer_can() {
         .await
         .unwrap();
     let _ = svc
-        .transition_status(d.id, move_cmd(DefectStatus::Confirmed, version, None), &fixer)
+        .transition_status(
+            d.id,
+            move_cmd(DefectStatus::Confirmed, version, None),
+            &fixer,
+        )
         .await
         .unwrap();
     let _ = svc
-        .transition_status(d.id, move_cmd(DefectStatus::InProgress, version, None), &fixer)
+        .transition_status(
+            d.id,
+            move_cmd(DefectStatus::InProgress, version, None),
+            &fixer,
+        )
         .await
         .unwrap();
     let _ = svc
-        .transition_status(d.id, move_cmd(DefectStatus::PendingVerify, version, None), &fixer)
+        .transition_status(
+            d.id,
+            move_cmd(DefectStatus::PendingVerify, version, None),
+            &fixer,
+        )
         .await
         .unwrap();
 
@@ -301,10 +318,11 @@ async fn concurrent_verification_closes_once() {
     assert_eq!(status, "closed");
     assert_eq!(after, before + 1, "close increments lifecycle_version once");
 
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM defect.verifications WHERE defect_id=$1")
-        .bind(d.id.as_uuid())
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM defect.verifications WHERE defect_id=$1")
+            .bind(d.id.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(count, 1);
 }

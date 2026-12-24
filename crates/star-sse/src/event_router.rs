@@ -76,11 +76,7 @@ impl EventRouter {
         let g = self.inner.read().await;
         if let Some(last_seq) = Self::parse_event_seq(last_event_id) {
             let start = g.events.partition_point(|(seq, _)| *seq <= last_seq);
-            let out = g
-                .events
-                .range(start..)
-                .map(|(_, e)| e.clone())
-                .collect();
+            let out = g.events.range(start..).map(|(_, e)| e.clone()).collect();
             return Ok(out);
         }
         let out: Vec<Event> = g

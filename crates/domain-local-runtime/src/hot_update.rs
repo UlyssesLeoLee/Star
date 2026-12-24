@@ -209,10 +209,16 @@ impl HotUpdateCoordinator {
     }
 
     /// Validates `manifest` and transitions `Idle`/`Checking`/`Available` to `Available` if newer.
-    pub fn evaluate_manifest(&mut self, manifest: &HotUpdateManifest) -> Result<bool, HotUpdateError> {
+    pub fn evaluate_manifest(
+        &mut self,
+        manifest: &HotUpdateManifest,
+    ) -> Result<bool, HotUpdateError> {
         validate_manifest(manifest)?;
 
-        let is_newer = match (parse_semver(&self.current_version), parse_semver(&manifest.version)) {
+        let is_newer = match (
+            parse_semver(&self.current_version),
+            parse_semver(&manifest.version),
+        ) {
             (Some(current_ver), Some(manifest_ver)) => manifest_ver > current_ver,
             _ => manifest.version != self.current_version,
         };
@@ -527,8 +533,14 @@ fn validate_staging_path(path_str: &str) -> Result<(), HotUpdateError> {
     }
     let p = Path::new(path_str);
     if p.is_absolute()
-        || p.components()
-            .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
+        || path_str.starts_with('/')
+        || path_str.starts_with('\\')
+        || p.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
         || path_str.split(['/', '\\']).any(|seg| seg == "..")
     {
         return Err(HotUpdateError::InvalidStagingPath(format!(
@@ -548,7 +560,12 @@ mod tests {
     fn inv_hu_01_defers_while_runtime_tasks_active_and_auto_promotes_on_drain() {
         let mut coord = HotUpdateCoordinator::new("0.1.0");
         let staged = coord
-            .stage_update("0.2.0", SAMPLE_SHA, ".star-update-staging/star-0.2.0.exe", 2)
+            .stage_update(
+                "0.2.0",
+                SAMPLE_SHA,
+                ".star-update-staging/star-0.2.0.exe",
+                2,
+            )
             .unwrap();
         assert!(matches!(
             staged.state,
@@ -614,7 +631,9 @@ mod tests {
         coord
             .stage_update("0.2.0", SAMPLE_SHA, "staging/star.exe", 0)
             .unwrap();
-        coord.begin_apply(0, false, Some("staging/star.bak".into())).unwrap();
+        coord
+            .begin_apply(0, false, Some("staging/star.bak".into()))
+            .unwrap();
         let rb = coord.rollback("health probe failed").unwrap();
         assert_eq!(rb.current_version, "0.1.0");
         assert!(matches!(rb.state, HotUpdateState::RolledBack { .. }));
@@ -791,7 +810,15 @@ mod tests {
             );
         }
 
-        for bad_ver in ["", "0.2.0 beta", "0.2.0\n", "../0.2.0", "0.2..0", ".0.2.0", "0.2.0."] {
+        for bad_ver in [
+            "",
+            "0.2.0 beta",
+            "0.2.0\n",
+            "../0.2.0",
+            "0.2..0",
+            ".0.2.0",
+            "0.2.0.",
+        ] {
             let mut bad_ver_manifest = sample_manifest("0.2.0");
             bad_ver_manifest.version = bad_ver.to_string();
             assert!(

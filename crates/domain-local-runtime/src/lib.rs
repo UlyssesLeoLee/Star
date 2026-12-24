@@ -1656,10 +1656,10 @@ pub mod process_supervisor;
 // - spawn_macos:   #[cfg(target_os = "macos")]   setpgid (tokio process_group)
 // - spawn_windows: #[cfg(target_os = "windows")] Job Object + CREATE_NEW_PROCESS_GROUP (win32job)
 // - kill:          跨平台 kill_tree (Unix nix killpg, Windows Job::terminate)
+pub mod cli_runner;
+pub mod hot_update;
 pub mod kill;
 pub mod spawn_linux;
 pub mod spawn_macos;
 pub mod spawn_windows;
-pub mod cli_runner;
-pub mod hot_update;
 pub mod task_execution;

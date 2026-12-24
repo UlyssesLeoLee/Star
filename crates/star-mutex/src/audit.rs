@@ -110,10 +110,7 @@ impl LockAuditLogger {
 
     /// 测用: 记录数.
     pub fn len(&self) -> usize {
-        self.records
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .len()
+        self.records.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 
     /// 测用: 是否空.

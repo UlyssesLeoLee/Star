@@ -304,7 +304,10 @@ mod tests {
         let guard = TempDirGuard::new("git-snapshot");
         run_git(&guard.path, &["init"]);
         run_git(&guard.path, &["config", "user.name", "Star Test"]);
-        run_git(&guard.path, &["config", "user.email", "star-test@example.com"]);
+        run_git(
+            &guard.path,
+            &["config", "user.email", "star-test@example.com"],
+        );
         fs::write(guard.path.join("README.md"), "initial\n").expect("write README");
         run_git(&guard.path, &["add", "README.md"]);
         run_git(&guard.path, &["commit", "-m", "init"]);
@@ -328,7 +331,9 @@ mod tests {
         assert_ne!(dirty_oid, head_oid);
         assert!(is_valid_sha(&dirty_oid));
         assert!(GitShadowExecutor::verify_shadow_ref(&repo.path, &dirty_oid).unwrap());
-        assert!(!GitShadowExecutor::verify_shadow_ref(&repo.path, "refs/heads/does-not-exist").unwrap());
+        assert!(
+            !GitShadowExecutor::verify_shadow_ref(&repo.path, "refs/heads/does-not-exist").unwrap()
+        );
     }
 
     #[test]
@@ -349,10 +354,7 @@ mod tests {
             Err(GitSnapshotError::InvalidPath(_))
         ));
         assert!(matches!(
-            GitShadowExecutor::capture_shadow_ref(
-                &repo.path.join("does-not-exist-subdir"),
-                "lbl"
-            ),
+            GitShadowExecutor::capture_shadow_ref(&repo.path.join("does-not-exist-subdir"), "lbl"),
             Err(GitSnapshotError::InvalidPath(_))
         ));
         assert!(matches!(

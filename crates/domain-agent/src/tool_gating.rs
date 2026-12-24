@@ -267,13 +267,14 @@ impl StageToolGate {
         tool_name: &str,
         explicitly_expanded: &[String],
     ) -> bool {
-        self.catalog.iter().find(|t| t.name == tool_name).is_some_and(
-            |tool| {
+        self.catalog
+            .iter()
+            .find(|t| t.name == tool_name)
+            .is_some_and(|tool| {
                 let can_expand = !(stage.is_read_only() && tool.destructive);
                 tool.allowed_stages.contains(&stage)
                     || (can_expand && explicitly_expanded.iter().any(|name| name == tool_name))
-            },
-        )
+            })
     }
 
     /// Renders the deferred tool index as a `<deferred_tools>...</deferred_tools>`
@@ -307,14 +308,21 @@ mod tests {
             .iter()
             .map(|t| t.name.as_str())
             .collect();
-        assert_eq!(discovery_names, vec!["read_file", "grep_search", "list_files"]);
+        assert_eq!(
+            discovery_names,
+            vec!["read_file", "grep_search", "list_files"]
+        );
         assert!(discovery.active_tools.iter().all(|t| !t.destructive));
         assert!(!gate.is_tool_permitted(WorkflowStage::Discovery, "edit_file", &[]));
         assert!(!gate.is_tool_permitted(WorkflowStage::Discovery, "promote_deployment", &[]));
 
         // Adversarial check: destructive tools MUST NOT be expandable in read-only stages
         let malicious_expand = vec!["delete_file".to_string(), "promote_deployment".to_string()];
-        assert!(!gate.is_tool_permitted(WorkflowStage::Discovery, "delete_file", &malicious_expand));
+        assert!(!gate.is_tool_permitted(
+            WorkflowStage::Discovery,
+            "delete_file",
+            &malicious_expand
+        ));
         assert!(!gate.is_tool_permitted(
             WorkflowStage::Planning,
             "promote_deployment",

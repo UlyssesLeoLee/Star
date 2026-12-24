@@ -1,0 +1,156 @@
+# WBS Q1.4/Q1.5 — S2 post-deploy smoke + S3 gated promote + S4 immediate prod smoke.
+#
+# Trigger: the commit status Vercel posts when a deployment completes.
+#   dev  → Preview branch alias, level=deploy (S2). Failure blocks the Release PR
+#          because this job's check is listed in .github/required-checks.json for main.
+#   main → Production, level=prod (S3/S4):
+#          * STAR_PROMOTE_MODE=gated (repo variable) + VERCEL_TOKEN secret:
+#            Vercel "auto-assign production domains" must be OFF; the candidate
+#            deployment is smoked on its own URL and only then `vercel promote`d.
+#          * otherwise (default, auto-assign ON): production is smoked right after
+#            assignment; a *hard* failure triggers `vercel rollback` when
+#            VERCEL_TOKEN is configured and STAR_AUTO_ROLLBACK != 'false'.
+# Uses only the official Vercel automation-bypass header for protected previews.
+name: Deploy smoke (S2/S3/S4)
+
+on:
+  status:
+
+permissions:
+  contents: read
+  issues: write
+  statuses: write
+
+concurrency:
+  group: deploy-smoke-${{ github.event.sha }}
+  cancel-in-progress: true
+
+env:
+  STAR_PROD_URL: ${{ vars.STAR_PROD_URL || 'https://star-ca.vercel.app' }}
+  STAR_PREVIEW_DEV_URL: ${{ vars.STAR_PREVIEW_DEV_URL || 'https://star-git-dev-lidian727.vercel.app' }}
+  VERCEL_SCOPE: ${{ vars.VERCEL_SCOPE || 'lidian727' }}
+
+jobs:
+  smoke:
+    name: Deploy smoke
+    if: github.event.context == 'Vercel' && github.event.state == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve target
+        id: target
+        env:
+          BRANCHES: ${{ toJSON(github.event.branches.*.name) }}
+          TARGET_URL: ${{ github.event.target_url }}
+          PROMOTE_MODE: ${{ vars.STAR_PROMOTE_MODE }}
+          HAS_TOKEN: ${{ secrets.VERCEL_TOKEN != '' }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          branch=""
+          if echo "$BRANCHES" | grep -q '"main"'; then branch=main
+          elif echo "$BRANCHES" | grep -q '"dev"'; then branch=dev
+          fi
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          if [ -z "$branch" ]; then echo "not a dev/main deployment; skipping"; exit 0; fi
+          dpl_id="dpl_${TARGET_URL##*/}"
+          if [ "$branch" = dev ]; then
+            {
+              echo "deployment_id=$dpl_id"
+              echo "url=$STAR_PREVIEW_DEV_URL"
+              echo "level=deploy"
+            } >> "$GITHUB_OUTPUT"
+          elif [ "$PROMOTE_MODE" = gated ] && [ "$HAS_TOKEN" = true ]; then
+            host=$(curl -fsS -H "Authorization: Bearer $VERCEL_TOKEN" \
+              "https://api.vercel.com/v13/deployments/${dpl_id}?slug=${VERCEL_SCOPE}" | jq -r .url)
+            {
+              echo "deployment_id=$dpl_id"
+              echo "url=https://$host"
+              echo "level=prod"
+              echo "gated=true"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "deployment_id=$dpl_id"
+              echo "url=$STAR_PROD_URL"
+              echo "level=prod"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js
+        if: steps.target.outputs.branch != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Run smoke
+        id: smoke
+        if: steps.target.outputs.branch != ''
+        continue-on-error: true
+        env:
+          STAR_SMOKE_EXPECTED_SHA: ${{ github.event.sha }}
+          STAR_SMOKE_TOKEN: ${{ secrets.STAR_SMOKE_TOKEN }}
+          STAR_SMOKE_OAUTH_ALLOWED_HOSTS: ${{ vars.STAR_SMOKE_OAUTH_ALLOWED_HOSTS }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          node scripts/smoke/run.mjs --target "${{ steps.target.outputs.url }}" --level "${{ steps.target.outputs.level }}" \
+            --retries 3 --retry-delay-ms 30000 \
+            --json smoke-results/deploy.json --junit smoke-results/deploy.xml
+
+      - name: Upload smoke evidence
+        if: always() && steps.target.outputs.branch != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-deploy-${{ steps.target.outputs.branch }}
+          path: smoke-results/
+          if-no-files-found: ignore
+
+      - name: Publish commit status (Smoke / deploy)
+        if: always() && steps.target.outputs.branch != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ steps.smoke.outcome }}
+        run: |
+          state=success; desc="smoke passed on ${{ steps.target.outputs.url }}"
+          if [ "$OUTCOME" != success ]; then state=failure; desc="smoke failed on ${{ steps.target.outputs.url }}"; fi
+          gh api "repos/${{ github.repository }}/statuses/${{ github.event.sha }}" \
+            -f state="$state" -f context="Smoke / deploy" -f description="$desc" \
+            -f target_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Gated promote (S3)
+        if: steps.target.outputs.gated == 'true' && steps.smoke.outcome == 'success'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: npx --yes vercel@latest promote "${{ steps.target.outputs.deployment_id }}" --yes --token "$VERCEL_TOKEN" --scope "$VERCEL_SCOPE"
+
+      - name: Automatic rollback (S4)
+        if: >-
+          steps.target.outputs.branch == 'main' && steps.target.outputs.gated != 'true' &&
+          steps.smoke.outputs.hard_failed == 'true' && vars.STAR_AUTO_ROLLBACK != 'false'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::warning::hard smoke failure on production but VERCEL_TOKEN is not configured; manual rollback required"
+            exit 0
+          fi
+          npx --yes vercel@latest rollback --yes --token "$VERCEL_TOKEN" --scope "$VERCEL_SCOPE"
+
+      - name: Open or update smoke-failure issue
+        if: steps.smoke.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create smoke-failure --color B60205 --description "CI/CD smoke gate failure" --force -R "${{ github.repository }}"
+          title="Smoke failure: ${{ steps.target.outputs.branch }} deployment"
+          body="Smoke (${{ steps.target.outputs.level }}) failed for ${{ github.event.sha }} on ${{ steps.target.outputs.url }}. Hard failures: ${{ steps.smoke.outputs.hard_failed_ids }}. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          num=$(gh issue list -R "${{ github.repository }}" --label smoke-failure --state open --search "$title in:title" --json number -q '.[0].number')
+          if [ -n "$num" ]; then gh issue comment "$num" -R "${{ github.repository }}" --body "$body"
+          else gh issue create -R "${{ github.repository }}" --title "$title" --label smoke-failure --body "$body"; fi
+
+      - name: Fail job on smoke failure
+        if: steps.smoke.outcome == 'failure'
+        run: exit 1

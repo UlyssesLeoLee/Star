@@ -78,10 +78,10 @@ MERGE (write_fence_test)-[:TESTS]->(write_fence)
 //! 当前实现: PG 适配器 + InMemory 降级（生产未接入 defects.rs 路由前为 501）。
 
 use axum::{
-    Json,
     extract::{FromRequestParts, Path, Query, State},
-    http::{StatusCode, request::Parts},
+    http::{request::Parts, StatusCode},
     response::{IntoResponse, Response},
+    Json,
 };
 use domain_defect::{
     ActorContext, CreateDefectCommand, Defect, DefectCommandPort, DefectError, DefectId,
@@ -749,7 +749,7 @@ pub fn router_with_service_for_test(service: DefectService) -> axum::Router {
 #[cfg(test)]
 mod project_owner_error_tests {
     use super::{
-        ProjectOwnerPortError, map_project_owner_error, project_owner_write_fence_unavailable,
+        map_project_owner_error, project_owner_write_fence_unavailable, ProjectOwnerPortError,
     };
 
     #[test]

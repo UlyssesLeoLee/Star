@@ -31,7 +31,7 @@ MERGE (issueProjects)-[:USES_TYPE]->(claims)
 //! 估 3-4M tokens, 1-2 session 续
 
 use chrono::{DateTime, Duration, Utc};
-use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
+use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
@@ -152,10 +152,10 @@ fn normalize_pem(raw: String) -> String {
 impl JwtConfig {
     /// 从 env var 构造 (守门 #5 v2: 不打印 key 内容)
     pub fn from_env() -> Result<Self, JwtError> {
-        let private_key_pem = normalize_pem(
-            std::env::var("JWT_PRIVATE_KEY_PEM")
-                .map_err(|_| JwtError::Config("JWT_PRIVATE_KEY_PEM env var not set".to_string()))?,
-        );
+        let private_key_pem =
+            normalize_pem(std::env::var("JWT_PRIVATE_KEY_PEM").map_err(|_| {
+                JwtError::Config("JWT_PRIVATE_KEY_PEM env var not set".to_string())
+            })?);
         let public_key_pem = normalize_pem(
             std::env::var("JWT_PUBLIC_KEY_PEM")
                 .map_err(|_| JwtError::Config("JWT_PUBLIC_KEY_PEM env var not set".to_string()))?,

@@ -1,0 +1,88 @@
+# WBS Q1.3 + Q1.5 S4 — scheduled production smoke & OAuth synthetic monitor.
+# Every 15 minutes: full prod smoke (incl. SM-03 OAuth redirect_uri guard against
+# Feishu 20029). Two consecutive failures (one retry after 60s) open/update an
+# issue; hard failures roll back production when VERCEL_TOKEN is configured and
+# STAR_AUTO_ROLLBACK is not 'false'. External OAuth checks are never "hard".
+name: Production smoke & OAuth monitor (S4)
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Override target URL"
+        required: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: prod-monitor
+  cancel-in-progress: false
+
+env:
+  TARGET: ${{ inputs.target || vars.STAR_PROD_URL || 'https://star-ca.vercel.app' }}
+  VERCEL_SCOPE: ${{ vars.VERCEL_SCOPE || 'lidian727' }}
+
+jobs:
+  monitor:
+    name: Prod smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Run prod smoke
+        id: smoke
+        continue-on-error: true
+        env:
+          STAR_SMOKE_TOKEN: ${{ secrets.STAR_SMOKE_TOKEN }}
+          STAR_SMOKE_OAUTH_ALLOWED_HOSTS: ${{ vars.STAR_SMOKE_OAUTH_ALLOWED_HOSTS }}
+        run: |
+          node scripts/smoke/run.mjs --target "$TARGET" --level prod --retries 1 --retry-delay-ms 60000 \
+            --json smoke-results/prod.json --junit smoke-results/prod.xml
+
+      - name: Upload smoke evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-prod-${{ github.run_id }}
+          path: smoke-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Automatic rollback on hard failure
+        if: steps.smoke.outputs.hard_failed == 'true' && vars.STAR_AUTO_ROLLBACK != 'false' && github.event_name == 'schedule'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::warning::hard smoke failure on production but VERCEL_TOKEN is not configured; manual rollback required"
+            exit 0
+          fi
+          npx --yes vercel@latest rollback --yes --token "$VERCEL_TOKEN" --scope "$VERCEL_SCOPE"
+
+      - name: Open or update smoke-failure issue
+        if: steps.smoke.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create smoke-failure --color B60205 --description "CI/CD smoke gate failure" --force -R "${{ github.repository }}"
+          title="Smoke failure: production monitor"
+          body="Scheduled prod smoke failed on $TARGET. Hard failures: ${{ steps.smoke.outputs.hard_failed_ids }}. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          num=$(gh issue list -R "${{ github.repository }}" --label smoke-failure --state open --search "$title in:title" --json number -q '.[0].number')
+          if [ -n "$num" ]; then gh issue comment "$num" -R "${{ github.repository }}" --body "$body"
+          else gh issue create -R "${{ github.repository }}" --title "$title" --label smoke-failure --body "$body"; fi
+
+      - name: Fail job on smoke failure
+        if: steps.smoke.outcome == 'failure'
+        run: exit 1

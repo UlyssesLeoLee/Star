@@ -671,7 +671,10 @@ impl PolicyHook for DeleteGuardHook {
             || Self::shell_mentions_protected_path(&ctx.args)
         {
             return PolicyDecision::Deny {
-                reason: format!("protected or traversal path cannot be deleted: {}", ctx.path),
+                reason: format!(
+                    "protected or traversal path cannot be deleted: {}",
+                    ctx.path
+                ),
             };
         }
 

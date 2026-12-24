@@ -70,28 +70,28 @@
 //! @endcypher
 
 use axum::{
-    Json, Router,
     extract::{Path, Query, State},
     http::{
-        HeaderMap, StatusCode,
         header::{CACHE_CONTROL, VARY},
+        HeaderMap, StatusCode,
     },
     routing::{get, post},
+    Json, Router,
 };
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use chrono::{DateTime, Utc};
 use domain_hook::{
-    EVENT_SCHEMA_VERSION, HookDecision, HookEventEnvelope, HookPhase, HookScope,
-    RetentionLockState, evaluate as evaluate_hook,
+    evaluate as evaluate_hook, HookDecision, HookEventEnvelope, HookPhase, HookScope,
+    RetentionLockState, EVENT_SCHEMA_VERSION,
 };
 use domain_project::project_owner::{
-    PROJECT_OWNER_MAX_PAGE_SIZE_V1, ProjectOwnerAuthorizationQueryV1, ProjectOwnerCapabilityV1,
-    ProjectOwnerCurrentnessPort, ProjectOwnerCurrentnessReceiptV1, ProjectOwnerMemberCursorV1,
-    ProjectOwnerMemberListQueryV1, ProjectOwnerMemberLookupQueryV1, ProjectOwnerPortError,
-    ProjectOwnerProjectListQueryV1,
+    ProjectOwnerAuthorizationQueryV1, ProjectOwnerCapabilityV1, ProjectOwnerCurrentnessPort,
+    ProjectOwnerCurrentnessReceiptV1, ProjectOwnerMemberCursorV1, ProjectOwnerMemberListQueryV1,
+    ProjectOwnerMemberLookupQueryV1, ProjectOwnerPortError, ProjectOwnerProjectListQueryV1,
+    PROJECT_OWNER_MAX_PAGE_SIZE_V1,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgPool, Transaction};
 use std::{
@@ -101,10 +101,10 @@ use std::{
 use uuid::Uuid;
 
 use super::{
+    active_binding, require_scope, set_tenant, validate_actor, worktree_projection,
     AuthenticatedUser, GroupApiError, GroupApiState, WorktreeArchiveReadiness,
     WorktreeArchiveReadinessQuery, WorktreeGitLockObservation, WorktreeGitLockObserver,
-    WorktreeGitLockObserverError, WorktreeGitLockQuery, WorktreeIndexRow, active_binding,
-    require_scope, set_tenant, validate_actor, worktree_projection,
+    WorktreeGitLockObserverError, WorktreeGitLockQuery, WorktreeIndexRow,
 };
 use star_git_core::{checkout_branch, create_branch, list_branches, validate_branch_name};
 use star_pg_adapter::repository::project_owner::PgProjectOwnerRepository;
@@ -2935,17 +2935,15 @@ mod archive_gate_tests {
         ] {
             assert!(fact.payload.get(forbidden).is_none());
         }
-        assert!(
-            worktree_management_outbox_fact(
-                "set_archived",
-                Some(true),
-                worktree_id,
-                plan_id,
-                &before,
-                &before,
-            )
-            .is_none()
-        );
+        assert!(worktree_management_outbox_fact(
+            "set_archived",
+            Some(true),
+            worktree_id,
+            plan_id,
+            &before,
+            &before,
+        )
+        .is_none());
 
         let restored = worktree_management_outbox_fact(
             "set_archived",
@@ -2965,11 +2963,9 @@ mod archive_gate_tests {
         .expect("restore transition emits an owner-local fact");
         assert_eq!(restored.event_type, "worktree.restored");
         assert_eq!(restored.payload["transition"], "restore");
-        assert!(
-            !restored.payload["after"]["archived"]
-                .as_bool()
-                .unwrap_or(true)
-        );
+        assert!(!restored.payload["after"]["archived"]
+            .as_bool()
+            .unwrap_or(true));
     }
 
     #[test]
@@ -3022,17 +3018,15 @@ mod archive_gate_tests {
             archived: false,
             version: 1,
         };
-        assert!(
-            worktree_management_outbox_fact(
-                "assign_owner",
-                None,
-                Uuid::from_u128(4),
-                Uuid::from_u128(5),
-                &current,
-                &current,
-            )
-            .is_none()
-        );
+        assert!(worktree_management_outbox_fact(
+            "assign_owner",
+            None,
+            Uuid::from_u128(4),
+            Uuid::from_u128(5),
+            &current,
+            &current,
+        )
+        .is_none());
     }
 
     #[test]
@@ -3056,16 +3050,14 @@ mod archive_gate_tests {
             Some(true),
             &current,
         ));
-        assert!(
-            worktree_management_outbox_fact(
-                "set_archived",
-                Some(true),
-                Uuid::from_u128(4),
-                Uuid::from_u128(5),
-                &current,
-                &current,
-            )
-            .is_none()
-        );
+        assert!(worktree_management_outbox_fact(
+            "set_archived",
+            Some(true),
+            Uuid::from_u128(4),
+            Uuid::from_u128(5),
+            &current,
+            &current,
+        )
+        .is_none());
     }
 }

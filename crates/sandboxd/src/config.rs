@@ -129,7 +129,7 @@ pub struct ObservabilityConfig {
 }
 
 /// failover 段 (per FR-7: 保留供 migration 兼容，生产环境 fail-closed 不降级)
-/// 
+///
 /// ⚠️ 生产环境 **fail-closed**: sandboxd 不可用 → BLOCK，不降级到未验证 subprocess。
 /// 此配置仅保留字段以便配置文件反序列化不破坏 migration 兼容性。
 #[derive(Debug, Clone, Deserialize)]
