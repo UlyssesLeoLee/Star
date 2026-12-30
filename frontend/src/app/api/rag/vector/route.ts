@@ -24,6 +24,8 @@ interface InMemoryVectorItem {
 }
 
 const memoryVectorIndex = new Map<string, InMemoryVectorItem>();
+const MAX_MEMORY_VECTORS = 2000;
+const MAX_VECTOR_DIMENSION = 4096;
 
 function cosine(a: readonly number[], b: readonly number[]): number {
   const len = Math.min(a.length, b.length);
@@ -75,7 +77,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       : [];
     const dimension = typeof body.dimension === "number" ? body.dimension : embedding.length;
 
-    if (!workItemId || embedding.length < 16) {
+    if (!workItemId || embedding.length < 16 || embedding.length > MAX_VECTOR_DIMENSION) {
       return NextResponse.json({ error: "INVALID_EMBEDDING" }, { status: 400 });
     }
 
@@ -90,7 +92,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       embedding,
     });
 
-    memoryVectorIndex.set(`${tenantId}::${workItemId}`, {
+    const key = `${tenantId}::${workItemId}`;
+    if (!memoryVectorIndex.has(key) && memoryVectorIndex.size >= MAX_MEMORY_VECTORS) {
+      const oldest = memoryVectorIndex.keys().next().value;
+      if (oldest !== undefined) memoryVectorIndex.delete(oldest);
+    }
+    memoryVectorIndex.set(key, {
       workItemId,
       tenantId,
       projectId,
@@ -103,7 +110,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({
       ok: true,
-      storageMode: getVectorStorageMode(),
+      storageMode: "memory",
+      pgvectorConfigured: getVectorStorageMode() === "postgres_pgvector",
       pgvectorSqlStatements: statements.length,
     });
   }
@@ -115,7 +123,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const topK = typeof body.topK === "number" ? Math.max(1, Math.min(50, body.topK)) : 5;
     const projectId = typeof body.projectId === "string" ? body.projectId.trim() : undefined;
 
-    if (queryEmbedding.length < 16) {
+    if (queryEmbedding.length < 16 || queryEmbedding.length > MAX_VECTOR_DIMENSION) {
       return NextResponse.json({ error: "INVALID_QUERY_EMBEDDING" }, { status: 400 });
     }
 
@@ -141,7 +149,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({
       ok: true,
-      storageMode: getVectorStorageMode(),
+      storageMode: "memory",
+      pgvectorConfigured: getVectorStorageMode() === "postgres_pgvector",
       pgvectorSqlStatements: statements.length,
       matches,
     });

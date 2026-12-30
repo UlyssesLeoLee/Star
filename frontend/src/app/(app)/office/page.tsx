@@ -131,10 +131,11 @@ export default function OfficePage() {
     updateDocument(activeDoc.id, { linkedWorkItemId: wiId, projectId: targetProject.id });
     bindWorkItemToBranch({ workItemId: wiId });
     syncProjectToCanvas(targetProject.id);
+    const createdItem = useStore.getState().workItems.find((w) => w.id === wiId);
     useDeliveryStore.getState().recordDelivery({
       projectId: targetProject.id,
       workItemId: wiId,
-      workItemKey: wiId,
+      workItemKey: createdItem?.key ?? wiId,
       title: activeDoc.title,
       compileStatus: "pending",
       deployStatus: "not_deployed",
@@ -154,15 +155,23 @@ export default function OfficePage() {
     const session = getSession();
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (session?.token) headers.Authorization = `Bearer ${session.token}`;
-    const res = await fetch("/api/a2a/tasks", {
-      method: "POST",
-      credentials: "include",
-      headers,
-      body: JSON.stringify({
-        method: "tasks/send",
-        params,
-      }),
-    });
+    let res: Response;
+    try {
+      res = await fetch("/api/a2a/tasks", {
+        method: "POST",
+        credentials: "include",
+        headers,
+        body: JSON.stringify({
+          method: "tasks/send",
+          params,
+        }),
+      });
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "A2A 网络请求失败",
+      };
+    }
     const data = (await res.json().catch(() => null)) as {
       ok?: boolean;
       task?: A2aTaskRecord;

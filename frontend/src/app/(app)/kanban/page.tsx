@@ -389,17 +389,17 @@ export default function KanbanPage() {
   const handleServerTransition = async (
     workItemId: string,
     toStatus: WorkItem["status"],
-  ) => {
-    if (!groupApi || !serverMode || !serverItems) return;
+  ): Promise<boolean> => {
+    if (!groupApi || !serverMode || !serverItems) return false;
     if (!(UNIFIED_KANBAN_COLUMNS as readonly string[]).includes(toStatus)) {
       toast.error(
         "该列没有服务端状态语义 — 评审请走评审流程 (review 状态由服务端 review 流程驱动)",
       );
-      return;
+      return false;
     }
     const target = toStatus as UnifiedKanbanColumn;
     const item = serverItems.find((w) => w.id === workItemId);
-    if (!item) return;
+    if (!item) return false;
     // 乐观更新
     setServerItems((cur) =>
       cur
@@ -420,12 +420,13 @@ export default function KanbanPage() {
         selectedWorktreeId,
         item,
         target,
-        idempotencyKey || newIdempotencyKey(),
+        newIdempotencyKey(),
       );
       setServerItems((cur) =>
         cur ? cur.map((w) => (w.id === updated.id ? updated : w)) : null,
       );
       transitionWorkItem(updated.id, updated.column);
+      return true;
     } catch (error) {
       const unified = toUnifiedError(error);
       if (unified.isConflict()) {
@@ -437,6 +438,7 @@ export default function KanbanPage() {
       }
       // 失败回滚: 重新拉取服务端真源 (乐观更新作废)
       setServerRefreshKey((k) => k + 1);
+      return false;
     }
   };
 
@@ -453,7 +455,8 @@ export default function KanbanPage() {
     const fromStatus = item?.status;
 
     if (serverMode) {
-      await handleServerTransition(id, toStatus);
+      const ok = await handleServerTransition(id, toStatus);
+      if (!ok) return;
     } else {
       transitionWorkItem(id, toStatus);
     }
@@ -844,12 +847,12 @@ export default function KanbanPage() {
                 → Branch 进入隔离视图
               </span>
             )}
-            <a
-              href="/canvas/canvas-001"
+            <Link
+              href="/canvas"
               className="flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 font-semibold text-accent hover:bg-accent/20 transition-colors"
             >
               <PenTool size={11} /> 画布
-            </a>
+            </Link>
             <span className="flex items-center gap-1 text-ink-mute">
               <Users size={11} />
               <span className="flex -space-x-1">

@@ -385,29 +385,15 @@ export async function fetchLocalGitDiff(params?: {
   }
 }
 
-export const GITHUB_PAT_STORAGE_KEY = "star.github.pat.session.v1";
+// Keep GitHub PAT strictly in memory for the current page session (never plaintext localStorage/sessionStorage)
+let inMemoryGithubPat: string | null = null;
 
 export function getSavedGithubPat(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.sessionStorage.getItem(GITHUB_PAT_STORAGE_KEY);
-    return raw && raw.trim().length > 0 ? raw.trim() : null;
-  } catch {
-    return null;
-  }
+  return inMemoryGithubPat;
 }
 
 export function saveGithubPat(token: string | null): void {
-  if (typeof window === "undefined") return;
-  try {
-    if (!token || !token.trim()) {
-      window.sessionStorage.removeItem(GITHUB_PAT_STORAGE_KEY);
-    } else {
-      window.sessionStorage.setItem(GITHUB_PAT_STORAGE_KEY, token.trim());
-    }
-  } catch {
-    // Ignore storage failures
-  }
+  inMemoryGithubPat = token && token.trim().length > 0 ? token.trim() : null;
 }
 
 export async function fetchGithubAuthenticatedUser(

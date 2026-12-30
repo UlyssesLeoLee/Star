@@ -43,7 +43,7 @@ export default function DeliveryPage() {
   const buildReleasePackage = useDeliveryStore((s) => s.buildReleasePackage);
 
   const [filter, setFilter] = useState<DeliveryFilter>("all");
-  const [projectScope, setProjectScope] = useState<string>(() => selectedProjectId ?? "all");
+  const [projectScope, setProjectScope] = useState<string>(() => selectedProjectId || "all");
   const [deployEnv, setDeployEnv] = useState<DeployEnvironment>("production");
   const [customDeployUrl, setCustomDeployUrl] = useState<string>("");
   const [notice, setNotice] = useState<string | null>(null);

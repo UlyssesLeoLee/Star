@@ -130,8 +130,19 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const upstream = await fetch(targetUrl, {
       method: "GET",
       headers,
+      redirect: "manual",
       signal: controller.signal,
     });
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "UPSTREAM_REDIRECT_BLOCKED",
+          message: "上游模型列表接口返回重定向，出于防 SSRF 策略已阻断",
+        },
+        { status: 502 },
+      );
+    }
 
     const rawText = await upstream.text().catch(() => "");
     if (!upstream.ok) {

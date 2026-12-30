@@ -1034,6 +1034,7 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
         }}
         pendingRepo={pendingGithubRepo}
       />
+      <ContextMenu state={contextMenu.menu} onClose={contextMenu.closeMenu} />
     </div>
   );
 }

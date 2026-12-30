@@ -174,8 +174,8 @@ export function GithubBindModal({
 
       // Manual existing owner/repo fallback binding
       const slug = manualRepo.trim();
-      if (!slug.includes("/")) {
-        setError("仓库格式需为 owner/repo");
+      if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(slug) || slug.includes("..")) {
+        setError("仓库格式需为合法的 owner/repo（仅允许字母、数字、点、下划线和连字符）");
         return;
       }
       setGithubAccount({

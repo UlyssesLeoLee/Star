@@ -85,6 +85,7 @@ describe("vmioTaskCardRunner", () => {
 
     expect(report.vmioAvailable).toBe(true);
     expect(report.transport).toBe("vmio_direct");
+    expect(report.seatsReleased).toBe(2);
     expect(report.results).toHaveLength(2);
     expect(transitioned).toEqual(["wi-1", "wi-2"]);
     expect(calledMethods).toContain("vmio_create_set");

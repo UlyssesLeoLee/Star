@@ -141,10 +141,12 @@ export function SwarmOfficeCoEditPanel({ compact = false }: SwarmOfficeCoEditPan
     setRunning(true);
     try {
       const reg = await ensureOfficeNemaSidecar(activeDoc.id);
-      const prompt = coEditPrompt.trim() || activeDoc.title;
+      const freshDoc =
+        useOfficeStore.getState().documents.find((d) => d.id === activeDoc.id) ?? activeDoc;
+      const prompt = coEditPrompt.trim() || freshDoc.title;
       const contributions: string[] = [];
-      let nextCells = { ...activeDoc.cells };
-      let nextSlides = [...activeDoc.slides];
+      let nextCells = { ...freshDoc.cells };
+      let nextSlides = [...freshDoc.slides];
       const existingSlideTitles = new Set(nextSlides.map((s) => s.title));
 
       for (const memberId of selectedSwarmIds) {
@@ -190,17 +192,17 @@ export function SwarmOfficeCoEditPanel({ compact = false }: SwarmOfficeCoEditPan
         }
       }
 
-      if (activeDoc.kind === "writer" && contributions.length > 0) {
-        updateDocument(activeDoc.id, {
-          content: `${activeDoc.content}${contributions.join("")}`,
+      if (freshDoc.kind === "writer" && contributions.length > 0) {
+        updateDocument(freshDoc.id, {
+          content: `${freshDoc.content}${contributions.join("")}`,
         });
-      } else if (activeDoc.kind === "calc") {
-        updateDocument(activeDoc.id, { cells: nextCells });
-      } else if (activeDoc.kind === "deck") {
-        updateDocument(activeDoc.id, { slides: nextSlides });
+      } else if (freshDoc.kind === "calc") {
+        updateDocument(freshDoc.id, { cells: nextCells });
+      } else if (freshDoc.kind === "deck") {
+        updateDocument(freshDoc.id, { slides: nextSlides });
       }
-      setActiveDocId(activeDoc.id);
-      const targetProjectId = activeDoc.projectId ?? selectedProjectId ?? projects[0]?.id;
+      setActiveDocId(freshDoc.id);
+      const targetProjectId = freshDoc.projectId || selectedProjectId || projects[0]?.id;
       if (targetProjectId) {
         syncProjectToCanvas(targetProjectId);
       }
@@ -258,7 +260,7 @@ export function SwarmOfficeCoEditPanel({ compact = false }: SwarmOfficeCoEditPan
     const created = createDocument(
       kind,
       `${label} · ${new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`,
-      selectedProjectId ?? projects[0]?.id,
+      selectedProjectId || projects[0]?.id,
     );
     setSelectedDocId(created.id);
   };

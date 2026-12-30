@@ -278,7 +278,8 @@ export const useVectorRagStore = create<VectorRagStoreState>()(
       name: "star.vector_rag.v1",
       partialize: (s) => ({
         dimension: s.dimension,
-        assets: s.assets,
+        // Omit dense vector arrays from localStorage to prevent QuotaExceededError; recomputed lazily on search
+        assets: s.assets.map((a) => ({ ...a, vector: [] })),
       }),
     },
   ),
@@ -297,7 +298,7 @@ export function searchReusableCodeAssets(
   const scored: ReusableCodeMatch[] = [];
   for (const asset of state.assets) {
     const assetVec =
-      asset.dimension === dim
+      asset.dimension === dim && asset.vector.length === dim
         ? asset.vector
         : computeTextEmbedding(
             `${asset.title} ${asset.language} ${asset.filePath ?? ""} ${asset.tags.join(" ")} ${asset.snippet}`,

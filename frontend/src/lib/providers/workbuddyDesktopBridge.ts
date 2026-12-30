@@ -46,6 +46,16 @@ function normalizeEndpoint(raw: string): string {
   return raw.trim().replace(/\/+$/, "");
 }
 
+function isAllowedWorkbuddyEndpoint(raw: string): boolean {
+  try {
+    const u = new URL(normalizeEndpoint(raw));
+    if (u.protocol === "https:") return true;
+    return u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
+  } catch {
+    return false;
+  }
+}
+
 export function getSavedWorkbuddyDesktopEndpoint(): string | null {
   if (typeof window === "undefined") return null;
   try {
@@ -219,12 +229,17 @@ export async function probeWorkbuddyDesktop(options?: {
         options?.customEndpoint ? normalizeEndpoint(options.customEndpoint) : null,
         saved,
         ...WORKBUDDY_DESKTOP_CANDIDATE_ENDPOINTS,
-      ].filter((v): v is string => Boolean(v)),
+      ].filter((v): v is string => Boolean(v && isAllowedWorkbuddyEndpoint(v))),
     ),
   );
+  const explicitTarget = options?.customEndpoint ? normalizeEndpoint(options.customEndpoint) : saved;
 
+  // Never spray Bearer token across arbitrary candidate ports during discovery;
+  // only attach token to an explicitly confirmed/saved endpoint.
   const probeResults = await Promise.all(
-    candidates.map((ep) => probeSingleHttpEndpoint(ep, timeoutMs, token)),
+    candidates.map((ep) =>
+      probeSingleHttpEndpoint(ep, timeoutMs, ep === explicitTarget ? token : null),
+    ),
   );
   const hit = probeResults.find((r) => r.ok);
   if (hit) {

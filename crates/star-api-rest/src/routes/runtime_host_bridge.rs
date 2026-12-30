@@ -327,16 +327,19 @@ pub async fn chat_with_local_agent(
         )
     })?;
 
-    if let Some(mut stdin) = child.stdin.take() {
-        use tokio::io::AsyncWriteExt;
-        let _ = stdin.write_all(prompt.as_bytes()).await;
-        let _ = stdin.shutdown().await;
-        drop(stdin);
-    }
-
+    let stdin_handle = child.stdin.take();
+    let prompt_bytes = prompt.as_bytes().to_vec();
     let output = tokio::time::timeout(
         std::time::Duration::from_millis(timeout_ms),
-        child.wait_with_output(),
+        async {
+            if let Some(mut stdin) = stdin_handle {
+                use tokio::io::AsyncWriteExt;
+                let _ = stdin.write_all(&prompt_bytes).await;
+                let _ = stdin.shutdown().await;
+                drop(stdin);
+            }
+            child.wait_with_output().await
+        },
     )
     .await
     .map_err(|_| {
@@ -887,12 +890,25 @@ fn resolve_safe_git_cwd(raw_cwd: Option<&str>) -> Result<std::path::PathBuf, Res
             }
             Ok(canonical)
         }
-        None => std::env::current_dir().map_err(|err| {
-            RestError::internal(
-                format!("failed to resolve current directory: {err}"),
-                "pass an explicit cwd query parameter",
-            )
-        }),
+        None => {
+            let cur = std::env::current_dir().map_err(|err| {
+                RestError::internal(
+                    format!("failed to resolve current directory: {err}"),
+                    "pass an explicit cwd query parameter",
+                )
+            })?;
+            let canonical = std::fs::canonicalize(&cur).unwrap_or(cur);
+            if roots.iter().any(|root| canonical.starts_with(root)) {
+                Ok(canonical)
+            } else if let Some(first_root) = roots.first() {
+                Ok(first_root.clone())
+            } else {
+                Err(RestError::permission_denied(
+                    "current directory is outside allowed workspace roots (STAR_FILE_ROOTS)",
+                    "configure STAR_FILE_ROOTS or pass an explicit cwd query parameter",
+                ))
+            }
+        }
     }
 }
 

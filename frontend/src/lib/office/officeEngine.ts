@@ -67,10 +67,10 @@ function expandRange(startRef: string, endRef: string): string[] {
   const r1 = Number(m1[2]);
   const c2 = colToIndex(m2[1]);
   const r2 = Number(m2[2]);
-  const minC = Math.min(c1, c2);
-  const maxC = Math.max(c1, c2);
-  const minR = Math.min(r1, r2);
-  const maxR = Math.max(r1, r2);
+  const minC = Math.max(0, Math.min(c1, c2));
+  const maxC = Math.min(CALC_COLS.length - 1, Math.max(c1, c2));
+  const minR = Math.max(1, Math.min(r1, r2));
+  const maxR = Math.min(CALC_ROWS.length, Math.max(r1, r2));
   const refs: string[] = [];
   for (let r = minR; r <= maxR; r += 1) {
     for (let c = minC; c <= maxC; c += 1) {

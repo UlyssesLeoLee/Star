@@ -244,7 +244,11 @@ export async function triggerAgentOnStageMove(
   const now = new Date().toISOString();
 
   try {
-    const graph = buildWorkItemLangGraph(workItem);
+    const graph = buildWorkItemLangGraph(workItem, {
+      agentId: executor.id,
+      botId: executor.id,
+      botName: executor.name,
+    });
     const thread = await executeStarLangGraph({
       graph,
       source: "work_item",

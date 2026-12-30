@@ -14,14 +14,20 @@ export const dynamic = "force-dynamic";
 
 const a2aTasksByTenant = new Map<string, A2aTaskRecord[]>();
 const MAX_TASKS_PER_TENANT = 100;
+const MAX_TENANTS = 200;
 
-function getTenantTasks(tenantId: string): A2aTaskRecord[] {
+function getTenantTasks(tenantId: string, create = true): A2aTaskRecord[] {
   let list = a2aTasksByTenant.get(tenantId);
-  if (!list) {
+  if (!list && create) {
+    while (a2aTasksByTenant.size >= MAX_TENANTS) {
+      const oldest = a2aTasksByTenant.keys().next().value;
+      if (oldest === undefined) break;
+      a2aTasksByTenant.delete(oldest);
+    }
     list = [];
     a2aTasksByTenant.set(tenantId, list);
   }
-  return list;
+  return list ?? [];
 }
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
@@ -29,7 +35,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (!claims) return unauthorizedResponse();
   const tenantId = resolveCanonicalTenantId(claims);
   const taskId = req.nextUrl.searchParams.get("id")?.trim();
-  const list = getTenantTasks(tenantId);
+  const list = getTenantTasks(tenantId, false);
   if (taskId) {
     const found = list.find((t) => t.id === taskId);
     if (!found) {
@@ -127,6 +133,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const peerRes = await fetch(peerUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        redirect: "manual",
         body: JSON.stringify({
           jsonrpc: "2.0",
           id,
@@ -135,6 +142,19 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         }),
         signal: controller.signal,
       });
+      if (peerRes.status >= 300 && peerRes.status < 400) {
+        record.status = "failed";
+        record.updatedAt = new Date().toISOString();
+        record.history.push({
+          at: record.updatedAt,
+          status: "failed",
+          note: "外部 A2A Peer 返回重定向，出于防 SSRF 策略已阻断",
+        });
+        return NextResponse.json(
+          { ok: false, error: "PEER_REDIRECT_BLOCKED", task: record },
+          { status: 502 },
+        );
+      }
       if (!peerRes.ok) {
         record.status = "failed";
         record.updatedAt = new Date().toISOString();

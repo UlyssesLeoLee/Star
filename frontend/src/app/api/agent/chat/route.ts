@@ -356,7 +356,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       body.provider === "google-ai" ||
       (body.provider === "custom" && customProtocol === "gemini");
     const useAnthropicProtocol =
-      body.provider === "custom" && customProtocol === "anthropic";
+      body.provider === "claude" ||
+      (body.provider === "custom" && customProtocol === "anthropic");
 
     if (useGeminiProtocol) {
       const geminiBaseUrl = resolveGeminiBaseUrl(normalizedBaseUrl);

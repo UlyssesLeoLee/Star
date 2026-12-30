@@ -12,6 +12,8 @@ import {
 import { bindWorkItemToBranch } from "@/lib/agent/versionProjectBridge";
 import { triggerAgentOnStageMove } from "@/lib/agent/stageTriggerEngine";
 import { syncProjectToCanvas } from "@/lib/canvas/syncProjectCanvas";
+import { useDeliveryStore } from "@/lib/delivery/deliveryStore";
+import { useNavStore } from "@/lib/nav/navStore";
 import { parseStarActions } from "@/lib/runtime/localRuntimeAgentChat";
 import type { PendingGithubRepoSpec } from "@/components/git/GithubBindModal";
 
@@ -116,22 +118,34 @@ export async function executeStarChatActions(params: {
       );
       if (target) {
         const prevStatus = target.status;
-        storeState.transitionWorkItem(target.id, action.toStatus);
-        lastProjectId = target.project_id;
-        void triggerAgentOnStageMove({
-          workItem: { ...target, status: action.toStatus },
-          fromStatus: prevStatus,
-          toStatus: action.toStatus,
-          worktreeId: target.worktree_id,
-          branchName: target.branch_name ?? undefined,
-        });
-        actionNotes.push(`🚀 已将「${target.key}」流转至 \`${action.toStatus}\` 并触发自动化编排`);
+        if (prevStatus !== action.toStatus) {
+          storeState.transitionWorkItem(target.id, action.toStatus);
+          lastProjectId = target.project_id;
+          if (action.toStatus === "done" || action.toStatus === "review") {
+            useDeliveryStore.getState().recordDeliveryFromWorkItem(
+              { ...target, status: action.toStatus },
+              { branch: target.branch_name ?? undefined },
+            );
+          }
+          void triggerAgentOnStageMove({
+            workItem: { ...target, status: action.toStatus },
+            fromStatus: prevStatus,
+            toStatus: action.toStatus,
+            worktreeId: target.worktree_id,
+            branchName: target.branch_name ?? undefined,
+          });
+          actionNotes.push(`🚀 已将「${target.key}」流转至 \`${action.toStatus}\` 并触发自动化编排`);
+        }
       }
     } else if (action.type === "create_office_doc") {
+      const targetProjId =
+        lastProjectId ||
+        useNavStore.getState().selectedProjectId ||
+        useStore.getState().projects[0]?.id;
       const createdDoc = useOfficeStore
         .getState()
-        .createDocument(action.kind, action.title, lastProjectId);
-      if (action.content) {
+        .createDocument(action.kind, action.title, targetProjId);
+      if (action.content && action.kind === "writer") {
         useOfficeStore.getState().updateDocument(createdDoc.id, { content: action.content });
       }
       actionNotes.push(`📄 已生成 Office ${action.kind.toUpperCase()} 文档：**${createdDoc.title}**（可在 /office 打开）`);

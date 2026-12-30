@@ -87,12 +87,16 @@ export function WorkbuddyBindModal({ open, onClose, onBound }: WorkbuddyBindModa
     setStatusMessage(null);
     try {
       let tokenOk = true;
+      const isLocalLoopback =
+        cleanEndpoint.startsWith("http://127.0.0.1") ||
+        cleanEndpoint.startsWith("http://localhost");
       if (cleanToken) {
         tokenOk = await loginWorkbuddyToken({
           accountName: "WorkBuddy Desktop",
           workspaceName: "本机 WorkBuddy",
           accessToken: cleanToken,
-          baseUrl: cleanEndpoint,
+          // Server-side WorkBuddy route only accepts HTTPS; use canonical cloud URL when desktop endpoint is loopback
+          baseUrl: isLocalLoopback ? WORKBUDDY_DEFAULT_BASE_URL : cleanEndpoint,
         });
       }
       const probe = await detectAndSyncWorkbuddyDesktop({

@@ -157,8 +157,11 @@ export async function probeComputerUseStatus(
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) {
-      const direct = await probeDirectVmio();
-      if (direct) return direct;
+      // Never bypass runtime auth (401/403) by falling back to direct VMIO
+      if (res.status !== 401 && res.status !== 403) {
+        const direct = await probeDirectVmio();
+        if (direct) return direct;
+      }
       return {
         reachable: true,
         available: false,
@@ -258,7 +261,27 @@ export async function executeComputerUseAction(params: {
       };
     }
     return { ok: true, data: payload?.result?.output ?? payload?.result ?? payload };
-  } catch {
+  } catch (err) {
+    // Never replay mutating actions on timeout/abort — only fall back on connection failure
+    if (
+      err instanceof Error &&
+      (err.name === "TimeoutError" || err.name === "AbortError")
+    ) {
+      return {
+        ok: false,
+        error: "Computer Use 请求超时（为防止重复桌面输入，未自动重试）",
+        code: "TIMEOUT",
+      };
+    }
+    const normalizedTool = params.tool.startsWith("vmio_")
+      ? params.tool
+      : `vmio_${params.tool}`;
+    if (!ALLOWED_VMIO_TOOLS.has(normalizedTool)) {
+      return { ok: false, error: `工具不在白名单中: ${normalizedTool}`, code: "DENIED" };
+    }
+    if (!READ_ONLY_VMIO_TOOLS.has(normalizedTool) && !params.approvedByHuman) {
+      return { ok: false, error: "变更类桌面操作需要人工批准 (approvedByHuman=true)", code: "DENIED" };
+    }
     // Fallback to direct F:\MMK VMIO HTTP service (/call)
     const direct = (params.vmioDirectUrl ?? VMIO_DIRECT_DEFAULT_URL)
       .trim()

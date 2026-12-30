@@ -1083,6 +1083,7 @@ export async function executeStarLangGraph(
                   credentials: "include",
                   headers,
                   body: JSON.stringify(cloudBody),
+                  signal: AbortSignal.timeout(45_000),
                 });
                 if (cloudRes.ok) {
                   const data = (await cloudRes.json().catch(() => null)) as { reply?: string } | null;

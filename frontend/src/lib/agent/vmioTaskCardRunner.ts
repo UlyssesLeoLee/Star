@@ -157,7 +157,17 @@ export async function executeConcurrentTaskCardsWithVmio(params: {
     : "plan_only";
 
   const seatCreatedByTask = new Map<string, boolean>();
-  let seatsReleased = 0;
+  let report: VmioConcurrentRunReport = {
+    ok: false,
+    transport,
+    vmioAvailable: status.available,
+    vmioEndpoint: status.binaryPath ?? vmioDirectUrl,
+    batchCount: plan.batchPlan.metrics.batchCount,
+    parallelWindowCalls: plan.batchPlan.metrics.parallelWindowCalls,
+    serializedFocusCalls: plan.batchPlan.metrics.serializedFocusCalls,
+    seatsReleased: 0,
+    results: [],
+  };
 
   try {
     // 1. Allocate isolated VMIO virtual device seats in parallel when VMIO is reachable
@@ -247,7 +257,7 @@ export async function executeConcurrentTaskCardsWithVmio(params: {
       syncProjectToCanvas(pid);
     }
 
-    return {
+    report = {
       ok: results.some((r) => r.langGraphStatus !== "failed"),
       transport,
       vmioAvailable: status.available,
@@ -255,31 +265,31 @@ export async function executeConcurrentTaskCardsWithVmio(params: {
       batchCount: plan.batchPlan.metrics.batchCount,
       parallelWindowCalls: plan.batchPlan.metrics.parallelWindowCalls,
       serializedFocusCalls: plan.batchPlan.metrics.serializedFocusCalls,
-      seatsReleased,
+      seatsReleased: 0,
       results,
     };
   } finally {
     // 4. Guaranteed seat teardown so virtual mouse/keyboard sets never leak
     if (status.available) {
       const released = await Promise.allSettled(
-        plan.bindings.flatMap((b) =>
-          b.teardownCalls.map((call) =>
-            executeComputerUseAction({
-              endpointUrl,
-              vmioDirectUrl,
-              tool: call.tool,
-              arguments: call.arguments,
-              mode: b.seat.mode,
-              approvedByHuman: true,
-              workerId: b.seat.workerId,
-              timeoutMs: 8_000,
-            }),
-          ),
+        plan.bindings.map((b) =>
+          executeComputerUseAction({
+            endpointUrl,
+            vmioDirectUrl,
+            tool: "vmio_agent_release",
+            // Omit target so VMIO releases the caller identified by x-vmio-agent across any tenant
+            arguments: {},
+            mode: b.seat.mode,
+            approvedByHuman: true,
+            workerId: b.seat.workerId,
+            timeoutMs: 8_000,
+          }),
         ),
       );
-      seatsReleased = released.filter(
+      report.seatsReleased = released.filter(
         (r) => r.status === "fulfilled" && r.value.ok,
       ).length;
     }
   }
+  return report;
 }
