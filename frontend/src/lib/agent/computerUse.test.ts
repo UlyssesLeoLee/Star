@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  executeComputerUseAction,
+  switchComputerUse,
   evaluateComputerUseAction,
   previewComputerUseSeat,
   useComputerUseStore,
@@ -82,6 +84,39 @@ describe("computerUse safety gate", () => {
     expect(seat.mouseDevice).toBe(`${seat.seatName}-mouse`);
     expect(createCall.tool).toBe("vmio_create_set");
     expect(createCall.arguments.target_title).toBe("VS Code");
+  });
+
+  describe("against the local runtime", () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const answer = (status: number, body: unknown) => {
+      const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(body), { status }));
+      vi.stubGlobal("fetch", fetchMock);
+      return fetchMock;
+    };
+
+    it("sends the worker and returns what the tool returned", async () => {
+      const f = answer(200, { ok: true, result: { output: { elements: [1] } } });
+      const r = await executeComputerUseAction({
+        tool: "vmio_ui_tree", mode: "window", workerId: "w1", arguments: { agent: "star/t/w1", filter: "ok" },
+      });
+      expect(r).toEqual({ ok: true, data: { elements: [1] } });
+      expect(JSON.parse(String(f.mock.calls[0][1]?.body))).toMatchObject({ worker_id: "w1", arguments: { filter: "ok" } });
+      expect(String(f.mock.calls[0][1]?.body)).not.toContain("star/t/w1");
+    });
+
+    it("tells a conflict from a failure", async () => {
+      answer(409, { error: { message: "held by star/t/w2", source_kind: "claimed", retriable: true } });
+      const r = await executeComputerUseAction({ tool: "vmio_mouse_click", mode: "window" });
+      expect(r).toEqual({ ok: false, error: "held by star/t/w2", code: "claimed", retriable: true });
+    });
+
+    it("never claims to have stopped the desktop when it could not", async () => {
+      const f = answer(200, { ended: { released: ["star/t/w1"] } });
+      expect(await switchComputerUse("stop")).toEqual({ ok: true, ended: ["star/t/w1"] });
+      expect(f.mock.calls[0][0]).toBe("http://127.0.0.1:8081/api/v1/runtime/computer-use/stop");
+      answer(503, { error: { message: "service unreachable" } });
+      expect(await switchComputerUse("stop")).toEqual({ ok: false, ended: [], error: "service unreachable" });
+    });
   });
 
   it("emergencyStop disables policy immediately and records a kill-switch audit event", () => {

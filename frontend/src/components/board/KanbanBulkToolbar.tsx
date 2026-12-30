@@ -2,7 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bookmark, CheckSquare, Filter, Layers, Trash2, X } from "lucide-react";
+import { Bookmark, CheckSquare, Cpu, Filter, Layers, Trash2, X } from "lucide-react";
 import type { WorkItem, WorkItemStatus } from "@/types/ids";
 
 type WorkItemPriority = WorkItem["priority"];
@@ -28,6 +28,7 @@ export interface KanbanBulkToolbarProps {
   disabled?: boolean;
   onBulkTransition: (ids: string[], status: WorkItemStatus) => void | Promise<void>;
   onBulkPriority?: (ids: string[], priority: WorkItemPriority) => void;
+  onBulkVmioConcurrent?: (items: WorkItem[]) => void | Promise<void>;
 }
 
 function loadSavedViews(): SavedKanbanView[] {
@@ -60,7 +61,9 @@ export function KanbanBulkToolbar({
   disabled = false,
   onBulkTransition,
   onBulkPriority,
+  onBulkVmioConcurrent,
 }: KanbanBulkToolbarProps) {
+  const [vmioRunning, setVmioRunning] = useState(false);
   const [savedViews, setSavedViews] = useState<SavedKanbanView[]>(DEFAULT_VIEWS);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkStatus, setBulkStatus] = useState<WorkItemStatus>("in_progress");
@@ -291,6 +294,27 @@ export function KanbanBulkToolbar({
                   改优先级
                 </button>
               </>
+            )}
+            {onBulkVmioConcurrent && (
+              <button
+                type="button"
+                disabled={vmioRunning || disabled}
+                data-testid="kanban-vmio-concurrent-btn"
+                onClick={async () => {
+                  const chosen = visibleItems.filter((w) => activeSelected.includes(w.id));
+                  if (chosen.length === 0 || vmioRunning) return;
+                  setVmioRunning(true);
+                  try {
+                    await onBulkVmioConcurrent(chosen);
+                  } finally {
+                    setVmioRunning(false);
+                  }
+                }}
+                className="cursor-pointer inline-flex items-center gap-1 rounded border border-cyan-500/50 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-semibold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50"
+              >
+                <Cpu size={10} />
+                {vmioRunning ? "VMIO 并发中…" : `VMIO 并发执行 (${activeSelected.length})`}
+              </button>
             )}
           </div>
         )}

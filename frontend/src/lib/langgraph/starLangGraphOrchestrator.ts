@@ -34,7 +34,9 @@ import {
 } from "@/lib/agent/executionContract";
 import {
   evaluateComputerUseAction,
+  executeComputerUseAction,
   useComputerUseStore,
+  type ComputerUseResult,
 } from "@/lib/agent/computerUse";
 import { useLocalRuntimeAgentStore } from "@/lib/runtime/localRuntimeAgentStore";
 import { sendLocalRuntimeAgentChat } from "@/lib/runtime/localRuntimeAgentChat";
@@ -110,6 +112,10 @@ export interface StarLangGraphAdapters {
     endpointUrl?: string;
     cwd?: string;
   }) => Promise<{ ok: boolean; branch?: string; clean?: boolean; entryCount: number; error?: string }>;
+  /** Override desktop actions (DI / tests). */
+  computerUseExecutor?: (
+    params: Parameters<typeof executeComputerUseAction>[0],
+  ) => Promise<ComputerUseResult>;
   /** Real-time node status callback for Canvas / UI streaming highlight. */
   onNodeStatus?: (nodeId: string, status: LangGraphExecStatus) => void;
   /** Skip network call to /api/langgraph/[worktreeId] when running in pure unit tests. */
@@ -845,10 +851,20 @@ export async function executeStarLangGraph(
       note = `隔离工作区 ${branchName || worktreeId || "default"} 已就绪并同步统一画布`;
     } else if (adapter === "computer_use") {
       const cuTool = String(cfg.computerUseTool ?? "vmio_screenshot");
+      const cuArguments =
+        cfg.computerUseArguments && typeof cfg.computerUseArguments === "object" && !Array.isArray(cfg.computerUseArguments)
+          ? (cfg.computerUseArguments as Record<string, unknown>)
+          : {};
       const cuPolicy = useComputerUseStore.getState().policy;
+      // An approval counts for this node only, and only once: what a person
+      // approved elsewhere in the graph says nothing about this action.
+      const cuGateKey = `computer_use_approved:${currentNode.id}`;
+      const cuApproved = state[cuGateKey] === true;
+      const cuActions = Number(state.computer_use_actions ?? 0);
       const decision = evaluateComputerUseAction(cuPolicy, {
         tool: cuTool,
-        approvedByHuman: Boolean(state.human_approved),
+        approvedByHuman: cuApproved,
+        actionsExecutedSoFar: cuActions,
       });
       if (decision.status === "deny") {
         nodeExecStatus = "failed";
@@ -859,13 +875,53 @@ export async function executeStarLangGraph(
       } else if (decision.status === "needs_approval") {
         nodeExecStatus = "interrupted";
         finalStatus = "interrupted";
-        interruptGateKey = "human_approved";
+        interruptGateKey = cuGateKey;
         interruptReason = `Computer Use 工具 ${cuTool} 需要人工审批 (${decision.reason})`;
         state = { ...state, status: "interrupted" };
         note = interruptReason;
       } else {
-        state = { ...state, status: `computer_use:${cuTool}` };
-        note = `Computer Use 策略校验通过 (${cuTool})`;
+        state = { ...state, [cuGateKey]: false };
+        const run = adapters.computerUseExecutor ?? executeComputerUseAction;
+        const result = await run({
+          endpointUrl: useLocalRuntimeAgentStore.getState().config.endpointUrl,
+          tool: cuTool,
+          arguments: {
+            ...cuArguments,
+            // A repeated request must not act twice.
+            ...(cuTool === "vmio_sequence"
+              ? { idempotency_key: `${threadId}:${currentNode.id}:${checkpoints.length}` }
+              : {}),
+          },
+          mode: cuPolicy.mode,
+          targetTitle: cuPolicy.targetTitle || undefined,
+          approvedByHuman: decision.readOnly ? false : cuApproved || !cuPolicy.requireApprovalForActions,
+          workerId: threadId,
+        }).catch((err: unknown): ComputerUseResult => ({
+          ok: false,
+          error: err instanceof Error ? err.message : "本地 Runtime 连接失败",
+        }));
+        state = {
+          ...state,
+          computer_use_actions: cuActions + (decision.readOnly ? 0 : 1),
+        };
+        useComputerUseStore.getState().recordAction({
+          tool: cuTool,
+          mode: cuPolicy.mode,
+          target: cuPolicy.targetTitle || undefined,
+          outcome: result.ok ? "executed" : "failed",
+          detail: result.ok ? `LangGraph 节点「${currentNode.label}」` : (result.error ?? "未知错误"),
+        });
+        if (result.ok) {
+          // Screenshots and trees are far too large for the graph's state.
+          state = { ...state, status: `computer_use:${cuTool}` };
+          note = `Computer Use 已执行 (${cuTool})`;
+        } else {
+          nodeExecStatus = "failed";
+          finalStatus = "failed";
+          errorText = `Computer Use 执行失败${result.code ? ` [${result.code}]` : ""}：${result.error ?? "未知错误"}`;
+          state = { ...state, test_passed: false, status: "failed", last_error: errorText };
+          note = errorText;
+        }
       }
     } else if (adapter === "rag_retrieve_similar") {
       if (linkedWorkItem) {
@@ -1238,6 +1294,19 @@ export async function executeStarLangGraph(
     updatedAt: new Date().toISOString(),
     error: errorText,
   };
+
+  // Free the desktop claims and devices of a finished thread. A thread waiting
+  // for a person keeps its devices; its claims expire by themselves.
+  if (finalStatus !== "interrupted" && Number(state.computer_use_actions ?? 0) > 0) {
+    const run = adapters.computerUseExecutor ?? executeComputerUseAction;
+    await run({
+      endpointUrl: useLocalRuntimeAgentStore.getState().config.endpointUrl,
+      tool: "vmio_agent_release",
+      mode: useComputerUseStore.getState().policy.mode,
+      workerId: threadId,
+      timeoutMs: 10_000,
+    }).catch(() => undefined);
+  }
 
   const nextRevision = persistLangGraphSync(baseRecord, adapters.skipRemoteSync);
   const finalRecord: LangGraphThreadRecord = {

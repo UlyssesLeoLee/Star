@@ -79,6 +79,9 @@ import {
 import { resolveWorkItemVersionContext } from "@/lib/agent/versionProjectBridge";
 import { syncProjectToCanvas } from "@/lib/canvas/syncProjectCanvas";
 import { useDeliveryStore } from "@/lib/delivery/deliveryStore";
+import { executeConcurrentTaskCardsWithVmio } from "@/lib/agent/vmioTaskCardRunner";
+import { useComputerUseStore } from "@/lib/agent/computerUse";
+import { useLocalRuntimeAgentStore } from "@/lib/runtime/localRuntimeAgentStore";
 import { KanbanBoard } from "@/components/board/KanbanBoard";
 import { KanbanBulkToolbar } from "@/components/board/KanbanBulkToolbar";
 import { KanbanSwimlaneView } from "@/components/board/KanbanSwimlaneView";
@@ -1185,6 +1188,27 @@ export default function KanbanPage() {
                       toast.success(`已批量调整 ${ids.length} 张任务卡优先级`);
                     }
               }
+              onBulkVmioConcurrent={async (items) => {
+                const cuPolicy = useComputerUseStore.getState().policy;
+                const endpointUrl =
+                  useLocalRuntimeAgentStore.getState().config.endpointUrl ||
+                  "http://127.0.0.1:8081";
+                const report = await executeConcurrentTaskCardsWithVmio({
+                  items,
+                  mode: cuPolicy.mode,
+                  targetTitle: cuPolicy.targetTitle || undefined,
+                  endpointUrl,
+                  onTaskTransition: async (id, toStatus) => {
+                    await handleStageTransition(id, toStatus);
+                  },
+                });
+                const okCount = report.results.filter(
+                  (r) => r.langGraphStatus !== "failed",
+                ).length;
+                toast.success(
+                  `VMIO 并发执行完成：${okCount}/${report.results.length} 张任务卡 · 通道 ${report.transport} · 批次数 ${report.batchCount}`,
+                );
+              }}
             />
             <KanbanBoard
               board={serverMode ? (unifiedBoard ?? board) : board}

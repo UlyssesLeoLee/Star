@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Atomic Host Bridge endpoints extracted from outes/runtime.rs:
+//! Atomic Host Bridge endpoints extracted from routes/runtime.rs:
 //! - Local CLI Agent discovery & chat (list_local_agents, chat_with_local_agent)
 //! - VMIO Computer Use status & actions (get_computer_use_status, post_computer_use_action)
 //! - GitHub CLI (gh) repository & branch bridge (get_github_bridge_status, create_github_repo, create_github_branch)
@@ -8,6 +8,7 @@
 use axum::{extract::Query, http::HeaderMap, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::time::Instant;
 
 use crate::error::RestError;
 use super::runtime::{has_path_traversal, parse_uuid_header, HEADER_TENANT_ID, HEADER_USER_ID};
@@ -125,16 +126,17 @@ fn verify_runtime_bearer_jwt(token: &str) -> Result<(), RestError> {
             })?;
             jsonwebtoken::DecodingKey::from_rsa_pem(pem.as_bytes()).map_err(|_| {
                 RestError::unauthenticated("invalid JWT_PUBLIC_KEY_PEM configuration")
-            })?
+            })
         }
         jsonwebtoken::Algorithm::HS256 => {
             let secret = std::env::var("STAR_SESSION_SECRET").map_err(|_| {
                 RestError::unauthenticated("STAR_SESSION_SECRET not configured for HS256 verification")
             })?;
             jsonwebtoken::DecodingKey::from_secret(secret.as_bytes())
+                .map_err(|_| RestError::unauthenticated("invalid STAR_SESSION_SECRET configuration"))
         }
         _ => unreachable!(),
-    };
+    }?;
 
     let data = jsonwebtoken::decode::<RuntimeJwtClaims>(token, &decoding_key, &validation)
         .map_err(|_| RestError::unauthenticated("invalid or expired bearer JWT"))?;
@@ -292,6 +294,13 @@ pub async fn chat_with_local_agent(
         .stderr(std::process::Stdio::piped())
         .env("CI", "1")
         .env("NO_COLOR", "1")
+        // Who the agent is to VMIO, should it control the desktop: its claims
+        // and devices end with it, and the kill switch reaches it.
+        .env(
+            "VMIO_AGENT",
+            computer_use_agent(&headers, &format!("{agent_id}-{}", uuid::Uuid::new_v4().simple()))?,
+        )
+        .env("VMIO_AGENT_CLEANUP", "1")
         .kill_on_drop(true);
 
     // Propagate host proxy settings explicitly so CLI agents work reliably behind local proxies
@@ -363,40 +372,6 @@ pub async fn chat_with_local_agent(
     })))
 }
 
-const COMPUTER_USE_ALLOWED_TOOLS: &[&str] = &[
-    "vmio_create_device",
-    "vmio_create_set",
-    "vmio_delete_device",
-    "vmio_bind_window",
-    "vmio_activate_window",
-    "vmio_mouse_move",
-    "vmio_mouse_click",
-    "vmio_mouse_down",
-    "vmio_mouse_up",
-    "vmio_mouse_drag",
-    "vmio_mouse_scroll",
-    "vmio_key_press",
-    "vmio_key_down",
-    "vmio_key_up",
-    "vmio_keyboard_type",
-    "vmio_ui_tree",
-    "vmio_ui_action",
-    "vmio_screenshot",
-    "vmio_list_devices",
-    "vmio_list_windows",
-    "vmio_list_monitors",
-    "vmio_status",
-];
-
-const COMPUTER_USE_READ_ONLY_TOOLS: &[&str] = &[
-    "vmio_screenshot",
-    "vmio_ui_tree",
-    "vmio_list_devices",
-    "vmio_list_windows",
-    "vmio_list_monitors",
-    "vmio_status",
-];
-
 fn find_vmio_binary() -> Option<std::path::PathBuf> {
     if let Ok(explicit) = std::env::var("STAR_VMIO_BIN") {
         let p = std::path::PathBuf::from(explicit.trim());
@@ -411,12 +386,102 @@ fn find_vmio_binary() -> Option<std::path::PathBuf> {
 pub async fn get_computer_use_status(headers: HeaderMap) -> Result<Json<Value>, RestError> {
     ensure_runtime_host_guard(&headers)?;
     let bin = find_vmio_binary();
+    let running = match star_vmio::VmioClient::from_env(star_vmio::ROOT_AGENT) {
+        Ok(client) => client.is_running().await,
+        Err(_) => false,
+    };
     Ok(Json(json!({
-        "available": bin.is_some(),
+        "available": running || bin.is_some(),
+        "service_running": running,
+        "stopped": COMPUTER_USE_SWITCH.is_stopped(),
         "binary_path": bin.map(|p| p.to_string_lossy().to_string()),
         "supported_modes": ["window", "focus", "global"],
-        "allowlisted_tool_count": COMPUTER_USE_ALLOWED_TOOLS.len(),
+        "allowlisted_tool_count": star_vmio::allowed_tool_count(),
     })))
+}
+
+/// 本进程的 Computer Use 总开关: 急停后拒绝一切桌面动作, 直到显式恢复。
+static COMPUTER_USE_SWITCH: star_vmio::KillSwitch = star_vmio::KillSwitch::new();
+
+/// `star/<tenant>/<worker>`: 租户取自请求头, 调用方无法冒用其它租户。
+fn computer_use_agent(headers: &HeaderMap, worker: &str) -> Result<String, RestError> {
+    let tenant = parse_uuid_header(headers, HEADER_TENANT_ID)?.map_or_else(|| "local".to_string(), |t| t.to_string());
+    Ok(star_vmio::agent_name(&tenant, worker))
+}
+
+fn vmio_client(agent: String) -> Result<star_vmio::VmioClient, RestError> {
+    star_vmio::VmioClient::from_env(agent).map_err(map_vmio_error)
+}
+
+/// 保留 VMIO 的错误码与细节, 让调用方知道被谁占用、断言实际值是什么。
+fn map_vmio_error(err: star_vmio::VmioError) -> RestError {
+    use star_vmio::VmioError;
+    let conflict = err.is_conflict();
+    match &err {
+        VmioError::Unreachable(_) => RestError::service_unavailable(
+            format!("{err}; whether the action happened is unknown"),
+            "start the VMIO service (vmio.exe serve), then check the window before repeating the action",
+        ),
+        VmioError::Denied(_) => RestError::validation(err.to_string(), "use an allowlisted vmio_* tool and confirm actions (approved=true)"),
+        VmioError::Stopped => RestError {
+            code: "RUNTIME_CONFLICT".to_string(),
+            message: err.to_string(),
+            source_module: "star-vmio".to_string(),
+            source_kind: "Stopped".to_string(),
+            retriable: false,
+            hint: "POST /api/v1/runtime/computer-use/resume once it is safe".to_string(),
+        },
+        VmioError::Refused { code, message, details } => RestError {
+            // 被占用 / 已变化 = 409, 可重试; 断言或步骤失败 = 422。
+            code: if conflict { "RUNTIME_CONFLICT" } else { "RUNTIME_INVALID_STATE" }.to_string(),
+            message: message.clone(),
+            source_module: "star-vmio".to_string(),
+            source_kind: code.clone(),
+            retriable: conflict,
+            hint: if details.is_null() { "look at the window again before the next step".to_string() } else { details.to_string() },
+        },
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ComputerUseSwarmQuery {
+    /// 上次返回的 `next`; 只取其后的事件
+    pub since: Option<u64>,
+}
+
+/// `GET /api/v1/runtime/computer-use/swarm` — 本租户各代理的设备、占用、等待关系与协作事件
+pub async fn get_computer_use_swarm(
+    headers: HeaderMap,
+    Query(query): Query<ComputerUseSwarmQuery>,
+) -> Result<Json<Value>, RestError> {
+    ensure_runtime_host_guard(&headers)?;
+    let own = computer_use_agent(&headers, "x")?;
+    let tenant = own.trim_end_matches("/x");
+    // 以根身份查询, 查询本身不登记为一个代理。
+    let client = vmio_client(star_vmio::ROOT_AGENT.to_string())?;
+    let agents = client.call("vmio_agents", json!({ "under": tenant })).await.map_err(map_vmio_error)?;
+    let mut filter = json!({ "under": tenant });
+    if let Some(since) = query.since {
+        filter["since"] = json!(since);
+    }
+    let events = client.call("vmio_events", filter).await.map_err(map_vmio_error)?;
+    Ok(Json(json!({ "stopped": COMPUTER_USE_SWITCH.is_stopped(), "swarm": agents, "events": events })))
+}
+
+/// `POST /api/v1/runtime/computer-use/stop` — 全局急停: 立即中断 Star 名下全部桌面动作并释放占用与设备
+pub async fn stop_computer_use(headers: HeaderMap) -> Result<Json<Value>, RestError> {
+    ensure_runtime_host_guard(&headers)?;
+    let client = vmio_client(star_vmio::ROOT_AGENT.to_string())?;
+    // 即使服务不可达, 开关也已生效; 错误如实上报, 不假装已停下。
+    let ended = COMPUTER_USE_SWITCH.stop(&client).await.map_err(map_vmio_error)?;
+    Ok(Json(json!({ "ok": true, "stopped": true, "ended": ended })))
+}
+
+/// `POST /api/v1/runtime/computer-use/resume` — 解除急停
+pub async fn resume_computer_use(headers: HeaderMap) -> Result<Json<Value>, RestError> {
+    ensure_runtime_host_guard(&headers)?;
+    COMPUTER_USE_SWITCH.reset();
+    Ok(Json(json!({ "ok": true, "stopped": false })))
 }
 
 #[derive(Debug, Deserialize)]
@@ -429,6 +494,8 @@ pub struct ComputerUseActionRequest {
     pub target_title: Option<String>,
     #[serde(default)]
     pub approved: bool,
+    /// 哪个子代理在操作; 设备、占用与幂等键都归它所有
+    pub worker_id: Option<String>,
 }
 
 fn default_cu_mode() -> String {
@@ -442,12 +509,7 @@ pub async fn post_computer_use_action(
 ) -> Result<Json<Value>, RestError> {
     ensure_runtime_host_guard(&headers)?;
     let tool = req.tool.trim();
-    if !COMPUTER_USE_ALLOWED_TOOLS.contains(&tool) {
-        return Err(RestError::validation(
-            format!("disallowed computer-use tool: {tool}"),
-            "use an allowlisted vmio_* tool",
-        ));
-    }
+    let read_only = star_vmio::gate(tool, &req.arguments, req.approved).map_err(map_vmio_error)?;
     if !matches!(req.mode.as_str(), "window" | "focus" | "global") {
         return Err(RestError::validation(
             format!("invalid computer-use mode: {}", req.mode),
@@ -455,31 +517,36 @@ pub async fn post_computer_use_action(
         ));
     }
 
-    let is_read_only = COMPUTER_USE_READ_ONLY_TOOLS.contains(&tool);
-    if !is_read_only && !req.approved {
-        return Err(RestError::validation(
-            "mutating computer-use action requires explicit human approval (approved=true)",
-            "confirm the action before execution",
-        ));
+    let mut arguments = if req.arguments.is_null() { json!({}) } else { req.arguments };
+    // 审批针对请求里的 mode, 设备 (含步骤组里新建的) 不得悄悄用另一种。
+    star_vmio::settle_mode(tool, &mut arguments, &req.mode).map_err(map_vmio_error)?;
+    let Some(given) = arguments.as_object_mut() else {
+        return Err(RestError::validation("arguments must be an object", "pass the tool's arguments as a JSON object"));
+    };
+    if given.contains_key("agent") {
+        return Err(RestError::validation("arguments.agent is not accepted here", "name the sub-agent in worker_id"));
+    }
+    let title = req.target_title.as_deref().map(str::trim).filter(|t| !t.is_empty());
+    let takes_window = matches!(
+        tool,
+        "vmio_create_device" | "vmio_create_set" | "vmio_screenshot" | "vmio_ui_tree" | "vmio_activate_window" | "vmio_assert"
+    );
+    let names_window = ["target_hwnd", "target_title", "device"].iter().any(|k| given.contains_key(*k));
+    if let (Some(title), true, false) = (title, takes_window, names_window) {
+        given.insert("target_title".to_string(), json!(title));
     }
 
-    let bin = find_vmio_binary().ok_or_else(|| {
-        RestError::validation(
-            "vmio binary not found on PATH or F:\\MMK\\vmio-rs\\vmio.exe",
-            "install or build vmio.exe and configure PATH",
-        )
-    })?;
-
+    let agent = computer_use_agent(&headers, req.worker_id.as_deref().unwrap_or("default"))?;
+    let client = vmio_client(agent.clone())?;
+    let output = COMPUTER_USE_SWITCH.run(&client, tool, arguments, req.approved).await.map_err(map_vmio_error)?;
     Ok(Json(json!({
         "ok": true,
         "result": {
             "tool": tool,
             "mode": req.mode,
-            "read_only": is_read_only,
-            "binary_path": bin.to_string_lossy().to_string(),
-            "target_title": req.target_title,
-            "arguments_accepted": req.arguments.is_object(),
-            "note": "validated against allowlist and approval gate; dispatch via VMIO MCP server session",
+            "read_only": read_only,
+            "agent": agent,
+            "output": output,
         }
     })))
 }
@@ -923,5 +990,3 @@ pub async fn get_local_git_diff(
         "truncated": truncated,
     })))
 }
-
-/// `GET /api/v1/runtime/approvals` — 返回当前租户作用域下的审批票据与 Shadow Checkpoint 列表 (token 脱敏)

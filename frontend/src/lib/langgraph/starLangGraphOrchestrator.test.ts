@@ -238,6 +238,58 @@ describe("STAR Unified Internal LangGraph Orchestrator (Cross-Module Collaborati
     expect(run.error).toContain("computer_use_disabled");
   });
 
+  it("really runs an approved desktop action, once, and only with an approval of its own", async () => {
+    useComputerUseStore.setState({
+      policy: { enabled: true, mode: "window", targetTitle: "Editor", requireApprovalForActions: true, maxActionsPerRun: 5 },
+    });
+    const node = (config: Record<string, unknown>) =>
+      compileCanvasToLangGraph(
+        "c-live",
+        [
+          {
+            id: "n-live", canvas_id: "c-live", kind: "automation_node", x: 0, y: 0, width: 220, height: 82, rotation: 0, z_index: 1,
+            content: { text: "桌面操作", flow_kind: "agent", flow_config: { computerUse: true, ...config } },
+            locked: false, hidden: false, created_by: "u-1",
+            created_at: "2026-12-26T00:00:00Z", updated_at: "2026-12-26T00:00:00Z",
+          },
+        ],
+        [],
+      );
+    const calls: Array<{ tool: string; arguments?: Record<string, unknown>; approvedByHuman?: boolean; workerId?: string }> = [];
+    let answer: { ok: boolean; error?: string; code?: string } = { ok: true };
+    const adapters = {
+      skipRemoteSync: true,
+      computerUseExecutor: async (p: (typeof calls)[number]) => {
+        calls.push(p);
+        return p.tool === "vmio_agent_release" ? { ok: true } : answer;
+      },
+    };
+    const graph = node({ computerUseTool: "vmio_sequence", computerUseArguments: { steps: [] } });
+
+    // Approved for something else: still asks.
+    const waiting = await executeStarLangGraph({
+      graph, source: "canvas", canvasId: "c-live", adapters, initialStateOverrides: { human_approved: true },
+    });
+    expect(waiting.status).toBe("interrupted");
+    expect(calls).toHaveLength(0);
+
+    const done = await resumeStarLangGraphThread(waiting.threadId, { decision: "approve", approverId: "usr-human", adapters });
+    expect(done.thread?.status).toBe("completed");
+    expect(calls.map((c) => c.tool)).toEqual(["vmio_sequence", "vmio_agent_release"]);
+    expect(calls[0]).toMatchObject({ approvedByHuman: true, workerId: waiting.threadId });
+    expect(calls[0].arguments?.idempotency_key).toContain(waiting.threadId);
+    expect(done.thread?.state["computer_use_approved:n-live"]).toBe(false);
+    expect(useComputerUseStore.getState().history[0]?.outcome).toBe("executed");
+
+    // A failed assertion fails the node instead of passing silently.
+    answer = { ok: false, code: "step_failed", error: "step 2 of 2 failed" };
+    const again = await executeStarLangGraph({ graph, source: "canvas", canvasId: "c-live", adapters });
+    const failed = await resumeStarLangGraphThread(again.threadId, { decision: "approve", approverId: "usr-human", adapters });
+    expect(failed.thread?.status).toBe("failed");
+    expect(failed.thread?.error).toContain("[step_failed]");
+    expect(calls.at(-1)?.tool).toBe("vmio_agent_release");
+  });
+
   it("connects Unified Canvas flow runner human_gate directly into LangGraph runtime store & Inbox", async () => {
     const elements: CanvasElement[] = [
       {

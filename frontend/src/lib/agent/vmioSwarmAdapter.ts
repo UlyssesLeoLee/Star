@@ -13,6 +13,9 @@
 //         are serialized across batches to prevent focus-stealing / dropped keys.
 //       * Calls targeting the same device are ordered sequentially.
 //   - Enforces MCP tool allowlisting and tenant/worker ownership checks.
+//   - Names every worker (`star/<tenant>/<worker>`), so VMIO itself keeps
+//     workers apart: claims, device ownership, conflict reports, cleanup.
+//   - Builds `vmio_sequence` calls that claim, act and assert as one unit.
 
 export type VmioDeliveryMode = "window" | "focus" | "global";
 
@@ -40,7 +43,70 @@ export const ALLOWED_VMIO_TOOLS = new Set<string>([
   "vmio_list_monitors",
   "vmio_status",
   "vmio_parallel",
+  "vmio_claim",
+  "vmio_release",
+  "vmio_assert",
+  "vmio_sequence",
+  "vmio_agents",
+  "vmio_agent_release",
+  "vmio_events",
 ]);
+
+/** Tools about the desktop as a whole; VMIO rejects a `device` for them. */
+const DEVICELESS_VMIO_TOOLS = new Set<string>([
+  "vmio_list_devices",
+  "vmio_list_windows",
+  "vmio_list_monitors",
+  "vmio_status",
+  "vmio_activate_window",
+  "vmio_claim",
+  "vmio_release",
+  "vmio_sequence",
+  "vmio_agents",
+  "vmio_agent_release",
+  "vmio_events",
+  "vmio_create_device",
+  "vmio_create_set",
+]);
+
+/** Looking is about a window: the seat's own unless the call names another. */
+function takesSeatDevice(tool: string, args: Record<string, unknown>): boolean {
+  if (DEVICELESS_VMIO_TOOLS.has(tool) || "device" in args) return false;
+  const looks = tool === "vmio_ui_tree" || tool === "vmio_screenshot" || tool === "vmio_assert";
+  return !(looks && ("target_hwnd" in args || "target_title" in args || "monitor" in args));
+}
+
+/** What a worker reserves: a window, part of it, an element, the foreground, or any agreed name. */
+export type VmioResource =
+  | { target_hwnd: number; rect?: VmioRect }
+  | { target_title: string; rect?: VmioRect }
+  | { device: string; rect?: VmioRect }
+  | { ref: string }
+  | { foreground: true }
+  | { name: string };
+
+export interface VmioRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** One check of `vmio_assert`; `not` inverts it. */
+export interface VmioCheck {
+  that:
+    | "window_open"
+    | "window_closed"
+    | "title"
+    | "foreground"
+    | "element"
+    | "text"
+    | "unchanged"
+    | "claimed"
+    | "device_idle";
+  not?: boolean;
+  [condition: string]: unknown;
+}
 
 export interface VmioMcpCall {
   tool: string;
@@ -49,6 +115,8 @@ export interface VmioMcpCall {
 
 export interface VmioWorkerSeat {
   seatName: string;
+  /** Who the worker is to VMIO. */
+  agent: string;
   tenantId: string;
   workerId: string;
   mode: VmioDeliveryMode;
@@ -67,22 +135,21 @@ export interface VmioSwarmAction {
   arguments: Record<string, unknown>;
 }
 
+export interface VmioBatchCall {
+  tool: string;
+  agent: string;
+  device?: string;
+  arguments: Record<string, unknown>;
+}
+
 export interface VmioParallelBatch {
   batchIndex: number;
   modeSummary: "parallel_window" | "serialized_focus" | "mixed";
-  calls: Array<{
-    tool: string;
-    device: string;
-    arguments: Record<string, unknown>;
-  }>;
+  calls: VmioBatchCall[];
   mcpPayload: {
     tool: "vmio_parallel";
     arguments: {
-      calls: Array<{
-        tool: string;
-        device: string;
-        arguments: Record<string, unknown>;
-      }>;
+      calls: VmioBatchCall[];
     };
   };
 }
@@ -113,6 +180,17 @@ function sanitizeIdentifier(raw: string): string {
     .slice(0, 24);
 }
 
+/** One part of an agent name; mirrors `star_vmio::name_part`. */
+function agentNamePart(raw: string): string {
+  const clean = Array.from(raw.replace(/[\u0000-\u001f\u007f-\u009f/]/g, "-")).slice(0, 80).join("").trim();
+  return clean || "unnamed";
+}
+
+/** `star/<tenant>/<worker>`; unlike seat names never shortened, so never shared. */
+export function vmioAgentName(tenantId: string, workerId: string): string {
+  return `star/${agentNamePart(tenantId)}/${agentNamePart(workerId)}`;
+}
+
 function stripControlChars(raw: string): string {
   return raw.replace(/[\u0000-\u001f\u007f]/g, "").trim();
 }
@@ -135,9 +213,11 @@ export function buildWorkerSeatAllocation(params: {
   const seatName = `star-${tenantTag}-${safeWorker}`;
   const mode: VmioDeliveryMode = params.mode ?? "window";
 
+  const agent = vmioAgentName(params.tenantId, params.workerId);
   const args: Record<string, unknown> = {
     name: seatName,
     mode,
+    agent,
   };
   if (typeof params.targetHwnd === "number" && Number.isInteger(params.targetHwnd) && params.targetHwnd > 0) {
     args.target_hwnd = params.targetHwnd;
@@ -153,6 +233,7 @@ export function buildWorkerSeatAllocation(params: {
 
   const seat: VmioWorkerSeat = {
     seatName,
+    agent,
     tenantId: params.tenantId,
     workerId: params.workerId,
     mode,
@@ -173,14 +254,54 @@ export function buildWorkerSeatAllocation(params: {
 }
 
 /**
- * Generates `vmio_delete_device` teardown calls for a worker's virtual mouse
- * and keyboard so finished/failed swarm waves never leak OS threads.
+ * Ends a finished, failed or cancelled worker: whatever it is still doing
+ * stops, its claims are freed and its virtual mouse and keyboard deleted.
  */
 export function buildSeatTeardownCalls(seat: VmioWorkerSeat): VmioMcpCall[] {
-  return [
-    { tool: "vmio_delete_device", arguments: { device: seat.mouseDevice } },
-    { tool: "vmio_delete_device", arguments: { device: seat.keyboardDevice } },
-  ];
+  return [{ tool: "vmio_agent_release", arguments: { target: seat.agent } }];
+}
+
+/**
+ * Steps nobody may interrupt: claims `claim`, runs `steps` until one fails,
+ * proves the result with `checks`, then frees the claim. With the same
+ * `idempotencyKey` a retry returns the first result instead of acting again.
+ */
+export function buildWorkerSequence(params: {
+  seat: VmioWorkerSeat;
+  claim: readonly VmioResource[];
+  steps: readonly VmioMcpCall[];
+  checks: readonly VmioCheck[];
+  purpose?: string;
+  waitMs?: number;
+  checkTimeoutMs?: number;
+  idempotencyKey?: string;
+}): VmioMcpCall {
+  if (params.checks.length === 0) {
+    throw new Error("a desktop sequence needs at least one check that proves its result");
+  }
+  const forbidden = params.steps.find(
+    (s) => !ALLOWED_VMIO_TOOLS.has(s.tool) || s.tool === "vmio_sequence" || s.tool === "vmio_parallel",
+  );
+  if (forbidden) {
+    throw new Error(`tool not allowed in a desktop sequence: ${forbidden.tool}`);
+  }
+  return {
+    tool: "vmio_sequence",
+    arguments: {
+      agent: params.seat.agent,
+      ...(params.claim.length > 0 ? { claim: [...params.claim] } : {}),
+      wait_ms: params.waitMs ?? 30_000,
+      purpose: params.purpose ?? `worker ${params.seat.workerId}`,
+      ...(params.idempotencyKey ? { idempotency_key: params.idempotencyKey } : {}),
+      steps: [
+        ...params.steps,
+        {
+          tool: "vmio_assert",
+          arguments: { checks: [...params.checks], timeout_ms: params.checkTimeoutMs ?? 5_000 },
+        },
+      ],
+    },
+  };
 }
 
 /**
@@ -189,7 +310,8 @@ export function buildSeatTeardownCalls(seat: VmioWorkerSeat): VmioMcpCall[] {
  * Guarantees:
  * - Only allowlisted VMIO tools are emitted.
  * - Cross-tenant or unassigned worker actions are rejected explicitly.
- * - Same-device actions preserve ordering across separate batches.
+ * - A worker's actions keep their order across separate batches: typing never
+ *   starts before the click that chose the field.
  * - `focus` / `global` actions never collide on the single OS foreground focus
  *   within the same batch; `window` mode actions run fully in parallel.
  */
@@ -246,7 +368,10 @@ export function planVmioParallelBatches(
       normalizedTool === "vmio_list_windows" ||
       normalizedTool === "vmio_list_devices" ||
       normalizedTool === "vmio_list_monitors" ||
-      normalizedTool === "vmio_status";
+      normalizedTool === "vmio_status" ||
+      normalizedTool === "vmio_assert" ||
+      normalizedTool === "vmio_agents" ||
+      normalizedTool === "vmio_events";
 
     const needsFocusLock =
       !isReadOnlyUi && (seat.mode === "focus" || seat.mode === "global");
@@ -269,7 +394,7 @@ export function planVmioParallelBatches(
   let remaining = queue;
 
   while (remaining.length > 0) {
-    const usedDevices = new Set<string>();
+    const usedSeats = new Set<VmioWorkerSeat>();
     let focusLockTaken = false;
     let hasWindow = false;
     let hasFocus = false;
@@ -278,16 +403,16 @@ export function planVmioParallelBatches(
     const nextRemaining: QueuedAction[] = [];
 
     for (const item of remaining) {
-      if (usedDevices.has(item.device)) {
+      if (usedSeats.has(item.seat)) {
         nextRemaining.push(item);
         continue;
       }
+      usedSeats.add(item.seat);
       if (item.needsFocusLock && focusLockTaken) {
         nextRemaining.push(item);
         continue;
       }
 
-      usedDevices.add(item.device);
       if (item.needsFocusLock) {
         focusLockTaken = true;
         hasFocus = true;
@@ -297,7 +422,8 @@ export function planVmioParallelBatches(
 
       batchCalls.push({
         tool: item.tool,
-        device: item.device,
+        agent: item.seat.agent,
+        ...(takesSeatDevice(item.tool, item.arguments) ? { device: item.device } : {}),
         arguments: item.arguments,
       });
     }

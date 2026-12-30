@@ -36,7 +36,6 @@ export const WORKBUDDY_DESKTOP_CANDIDATE_ENDPOINTS: readonly string[] = [
   "http://127.0.0.1:11435/v1", // Local LLM daemon port
   "http://127.0.0.1:39090/v1", // WorkBuddy legacy port
   "http://127.0.0.1:28080/v1", // Local agent proxy port
-  "http://127.0.0.1:8765/v1", // Local desktop assistant HTTP port
   "http://localhost:18080/v1", // Localhost alias for 18080
 ];
 

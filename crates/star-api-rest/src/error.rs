@@ -53,6 +53,18 @@ impl RestError {
         }
     }
 
+    /// 已识别调用方, 但不允许此操作 (403)
+    pub fn permission_denied(message: impl Into<String>, hint: impl Into<String>) -> Self {
+        Self {
+            code: "POLICY_DENIED".to_string(),
+            message: message.into(),
+            source_module: "star-api-rest".to_string(),
+            source_kind: "Permission".to_string(),
+            retriable: false,
+            hint: hint.into(),
+        }
+    }
+
     /// 业务端点未实装 (P2 阶段 worker 子代理实装时移除)
     pub fn not_implemented(method: &str, path: &str) -> Self {
         Self {

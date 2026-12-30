@@ -343,6 +343,13 @@ impl NativeCliRunner {
             .env_remove("RUSTC_WRAPPER")
             .env_remove("LD_PRELOAD")
             .env_remove("DYLD_INSERT_LIBRARIES")
+            // Who the agent is to VMIO, should it control the desktop: its
+            // claims and devices end with it, and the kill switch reaches it.
+            .env(
+                "VMIO_AGENT",
+                format!("star/{}/{binary_name}-{}", req.tenant_id.0, uuid::Uuid::new_v4().simple()),
+            )
+            .env("VMIO_AGENT_CLEANUP", "1")
             .kill_on_drop(true);
 
         let started = Instant::now();

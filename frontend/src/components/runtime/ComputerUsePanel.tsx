@@ -7,6 +7,7 @@ import { AlertTriangle, Monitor, RefreshCw, ShieldCheck } from "lucide-react";
 import {
   previewComputerUseSeat,
   probeComputerUseStatus,
+  switchComputerUse,
   useComputerUseStore,
   type ComputerUseStatusResult,
 } from "@/lib/agent/computerUse";
@@ -70,6 +71,17 @@ export function ComputerUsePanel({ endpointUrl, onLog }: ComputerUsePanelProps) 
               onClick={() => {
                 emergencyStopCu("用户点击紧急急停按钮，立即阻断所有 VMIO 桌面输入");
                 onLog("warn", "computer-use", "已触发 Computer Use 紧急急停 (Kill Switch)");
+                void switchComputerUse("stop", endpointUrl).then((r) => {
+                  recordCuAction({
+                    tool: "vmio_agent_release",
+                    mode: cuPolicy.mode,
+                    outcome: r.ok ? "executed" : "failed",
+                    detail: r.ok
+                      ? `正在执行的桌面动作已停止（${r.ended.length} 个代理）`
+                      : `未能确认正在执行的动作已停止：${r.error}`,
+                  });
+                  if (!r.ok) onLog("error", "computer-use", `急停未送达本地 Runtime：${r.error}`);
+                });
               }}
               data-testid="computer-use-kill-switch-btn"
               className="cursor-pointer inline-flex items-center gap-1.5 rounded-lg border border-err/50 bg-err/15 px-3 py-1.5 text-xs font-bold text-err hover:bg-err/25"
@@ -91,7 +103,10 @@ export function ComputerUsePanel({ endpointUrl, onLog }: ComputerUsePanelProps) 
               <input
                 type="checkbox"
                 checked={cuPolicy.enabled}
-                onChange={(e) => updateCuPolicy({ enabled: e.target.checked })}
+                onChange={(e) => {
+                  updateCuPolicy({ enabled: e.target.checked });
+                  if (e.target.checked) void switchComputerUse("resume", endpointUrl);
+                }}
                 data-testid="computer-use-enable-toggle"
                 className="rounded border-line text-accent focus:ring-accent"
               />

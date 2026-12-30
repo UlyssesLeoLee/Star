@@ -7555,6 +7555,7 @@ dependencies = [
  "star-git-core",
  "star-memory",
  "star-pg-adapter",
+ "star-vmio",
  "star-webhook",
  "terminal-stack",
  "thiserror 2.0.21",
@@ -7983,6 +7984,21 @@ dependencies = [
  "async-trait",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "star-vmio"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum 0.8.9",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "star-dispatcher",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

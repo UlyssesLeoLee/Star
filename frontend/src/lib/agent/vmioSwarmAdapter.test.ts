@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   buildSeatTeardownCalls,
   buildWorkerSeatAllocation,
+  buildWorkerSequence,
   planVmioParallelBatches,
+  vmioAgentName,
 } from "./vmioSwarmAdapter";
 
 describe("vmioSwarmAdapter", () => {
@@ -24,14 +26,79 @@ describe("vmioSwarmAdapter", () => {
       arguments: {
         name: "star-tenant-a-worker-1",
         mode: "window",
+        agent: "star/tenant-alpha/worker-1",
         target_hwnd: 123456,
         monitor: 0,
       },
     });
 
-    const teardown = buildSeatTeardownCalls(seat);
-    expect(teardown).toHaveLength(2);
-    expect(teardown[0].tool).toBe("vmio_delete_device");
+    expect(buildSeatTeardownCalls(seat)).toEqual([
+      { tool: "vmio_agent_release", arguments: { target: "star/tenant-alpha/worker-1" } },
+    ]);
+  });
+
+  it("never gives two workers one identity, however similar their names", () => {
+    const names = [
+      ["tenant-alpha", "w"],
+      ["tenant-albert", "w"],
+      ["tenant-alpha", "W"],
+      ["tenant-alpha", "a-very-long-worker-name-number-1"],
+      ["tenant-alpha", "a-very-long-worker-name-number-2"],
+    ].map(([t, w]) => vmioAgentName(t, w));
+    expect(new Set(names).size).toBe(names.length);
+    expect(vmioAgentName("t1", "../t2/x")).toBe("star/t1/..-t2-x");
+  });
+
+  it("builds a sequence that claims, acts and proves its result", () => {
+    const { seat } = buildWorkerSeatAllocation({ tenantId: "t1", workerId: "w1", targetHwnd: 5 });
+    const call = buildWorkerSequence({
+      seat,
+      claim: [{ ref: "e1" }],
+      steps: [{ tool: "vmio_ui_action", arguments: { ref: "e1", action: "set_text", text: "a" } }],
+      checks: [{ that: "element", ref: "e1", value: "a" }],
+      idempotencyKey: "task-1",
+    });
+    expect(call.tool).toBe("vmio_sequence");
+    expect(call.arguments).toMatchObject({ agent: "star/t1/w1", claim: [{ ref: "e1" }], idempotency_key: "task-1" });
+    const steps = call.arguments.steps as Array<{ tool: string }>;
+    expect(steps.map((s) => s.tool)).toEqual(["vmio_ui_action", "vmio_assert"]);
+    expect(() => buildWorkerSequence({ seat, claim: [], steps: [], checks: [] })).toThrow(/check/);
+    expect(() =>
+      buildWorkerSequence({ seat, claim: [], steps: [{ tool: "exec_shell", arguments: {} }], checks: [{ that: "claimed" }] }),
+    ).toThrow(/not allowed/);
+  });
+
+  it("keeps a worker's click before its typing, and names no device where VMIO takes none", () => {
+    const { seat } = buildWorkerSeatAllocation({ tenantId: "t1", workerId: "w1", mode: "focus", targetHwnd: 5 });
+    const other = buildWorkerSeatAllocation({ tenantId: "t1", workerId: "w2", mode: "focus", targetHwnd: 6 }).seat;
+    const act = (workerId: string, deviceKind: "mouse" | "keyboard", tool: string) => ({
+      tenantId: "t1",
+      workerId,
+      deviceKind,
+      tool,
+      arguments: {},
+    });
+    const plan = planVmioParallelBatches(
+      [seat, other],
+      [
+        act("w1", "mouse", "vmio_mouse_click"),
+        act("w2", "mouse", "vmio_mouse_click"),
+        act("w2", "keyboard", "vmio_list_windows"),
+        act("w1", "keyboard", "vmio_keyboard_type"),
+      ],
+    );
+    const order = (agent: string) =>
+      plan.batches.flatMap((b) => b.calls.filter((c) => c.agent === agent).map((c) => `${b.batchIndex}:${c.tool}`));
+    for (const [agent, tools] of [
+      [seat.agent, ["vmio_mouse_click", "vmio_keyboard_type"]],
+      [other.agent, ["vmio_mouse_click", "vmio_list_windows"]],
+    ] as const) {
+      const steps = order(agent);
+      expect(steps.map((s) => s.slice(2))).toEqual(tools);
+      expect(Number(steps[0][0])).toBeLessThan(Number(steps[1][0]));
+    }
+    const listing = plan.batches.flatMap((b) => b.calls).find((c) => c.tool === "vmio_list_windows")!;
+    expect("device" in listing).toBe(false);
   });
 
   it("parallelizes window-mode devices and serializes focus-mode contention", () => {

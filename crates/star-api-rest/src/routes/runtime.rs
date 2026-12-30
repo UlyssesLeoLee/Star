@@ -191,6 +191,9 @@ pub fn router_with_state(state: Arc<RuntimeApiState>) -> Router {
         .route("/agents/chat", post(chat_with_local_agent))
         .route("/computer-use/status", get(get_computer_use_status))
         .route("/computer-use/action", post(post_computer_use_action))
+        .route("/computer-use/swarm", get(get_computer_use_swarm))
+        .route("/computer-use/stop", post(stop_computer_use))
+        .route("/computer-use/resume", post(resume_computer_use))
         .route("/github/status", get(get_github_bridge_status))
         .route("/github/repos", post(create_github_repo))
         .route("/github/branches", post(create_github_branch))
@@ -1036,6 +1039,8 @@ fn resolve_approval_actor(
 
 // Re-export extracted atomic host bridge handlers so existing callers stay unchanged.
 pub use super::runtime_host_bridge::*;
+
+/// `GET /api/v1/runtime/approvals` — 返回当前租户作用域下的审批票据与 Shadow Checkpoint 列表 (token 脱敏)
 pub async fn list_approvals(
     State(state): State<Arc<RuntimeApiState>>,
     headers: HeaderMap,

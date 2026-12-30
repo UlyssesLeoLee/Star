@@ -16,6 +16,10 @@ export const READ_ONLY_VMIO_TOOLS = new Set<string>([
   "vmio_list_monitors",
   "vmio_list_devices",
   "vmio_status",
+  "vmio_assert",
+  "vmio_agents",
+  "vmio_events",
+  "vmio_release",
 ]);
 
 export type ComputerUseGateDecision =
@@ -38,6 +42,16 @@ export interface ComputerUseStatusResult {
   supportedModes: VmioDeliveryMode[];
   allowlistedToolCount: number;
   error?: string;
+}
+
+export interface ComputerUseResult {
+  ok: boolean;
+  data?: unknown;
+  error?: string;
+  /** Why it was refused: `claimed`, `changed`, `assertion_failed`, `Stopped`, … */
+  code?: string;
+  /** Somebody was in the way and nothing was done: trying again later may work. */
+  retriable?: boolean;
 }
 
 export interface ComputerUseActionLog {
@@ -98,19 +112,53 @@ export function evaluateComputerUseAction(
   return { status: "allow", readOnly: false };
 }
 
+export const VMIO_DIRECT_DEFAULT_URL = "http://127.0.0.1:8765";
+
 /**
- * Probes real local Computer Use (VMIO) availability from `star-api-rest`.
+ * Probes real local Computer Use (VMIO) availability from `star-api-rest`,
+ * with direct fallback to F:\MMK VMIO Rust HTTP server (`http://127.0.0.1:8765/health`).
  */
 export async function probeComputerUseStatus(
   endpointUrl = "http://127.0.0.1:8081",
+  vmioDirectUrl = VMIO_DIRECT_DEFAULT_URL,
 ): Promise<ComputerUseStatusResult> {
   const baseUrl = endpointUrl.trim().replace(/\/+$/, "");
+  const probeDirectVmio = async (): Promise<ComputerUseStatusResult | null> => {
+    const direct = vmioDirectUrl.trim().replace(/\/+$/, "");
+    try {
+      const directRes = await fetch(`${direct}/health`, {
+        method: "GET",
+        signal: AbortSignal.timeout(2500),
+      });
+      if (!directRes.ok) return null;
+      const info = (await directRes.json().catch(() => null)) as {
+        ok?: boolean;
+        service?: string;
+        version?: string;
+      } | null;
+      if (info?.ok && info?.service === "vmio") {
+        return {
+          reachable: true,
+          available: true,
+          binaryPath: `${direct} (F:\\MMK VMIO v${info.version ?? "1.0.0"})`,
+          supportedModes: ["window", "focus", "global"],
+          allowlistedToolCount: ALLOWED_VMIO_TOOLS.size,
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
   try {
     const res = await fetch(`${baseUrl}/api/v1/runtime/computer-use/status`, {
       method: "GET",
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) {
+      const direct = await probeDirectVmio();
+      if (direct) return direct;
       return {
         reachable: true,
         available: false,
@@ -125,6 +173,10 @@ export async function probeComputerUseStatus(
       supported_modes?: VmioDeliveryMode[];
       allowlisted_tool_count?: number;
     };
+    if (!data.available) {
+      const direct = await probeDirectVmio();
+      if (direct) return direct;
+    }
     return {
       reachable: true,
       available: Boolean(data.available),
@@ -138,6 +190,8 @@ export async function probeComputerUseStatus(
           : ALLOWED_VMIO_TOOLS.size,
     };
   } catch (err) {
+    const direct = await probeDirectVmio();
+    if (direct) return direct;
     return {
       reachable: false,
       available: false,
@@ -149,44 +203,125 @@ export async function probeComputerUseStatus(
 }
 
 /**
- * Executes a policy-gated Computer Use action via the local Runtime backend.
+ * Executes a policy-gated Computer Use action via the local Runtime backend,
+ * falling back to direct F:\MMK VMIO HTTP (`POST /call`) when Runtime 8081 is offline.
  */
 export async function executeComputerUseAction(params: {
   endpointUrl?: string;
+  vmioDirectUrl?: string;
   tool: string;
   arguments?: Record<string, unknown>;
   mode: VmioDeliveryMode;
   targetTitle?: string;
   approvedByHuman?: boolean;
-}): Promise<{ ok: boolean; data?: unknown; error?: string }> {
+  /** Which sub-agent acts; it owns its devices and claims. */
+  workerId?: string;
+  timeoutMs?: number;
+}): Promise<ComputerUseResult> {
+  // The backend names agents itself, from the tenant and `worker_id`.
+  const { agent: _agent, ...toolArguments } = params.arguments ?? {};
   const baseUrl = (params.endpointUrl ?? "http://127.0.0.1:8081")
     .trim()
     .replace(/\/+$/, "");
-  const res = await fetch(`${baseUrl}/api/v1/runtime/computer-use/action`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      tool: params.tool,
-      arguments: params.arguments ?? {},
-      mode: params.mode,
-      target_title: params.targetTitle || undefined,
-      approved: Boolean(params.approvedByHuman),
-    }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  const payload = (await res.json().catch(() => null)) as
-    | { ok?: boolean; result?: unknown; error?: { message?: string }; message?: string }
-    | null;
-  if (!res.ok) {
-    return {
-      ok: false,
-      error:
-        payload?.error?.message ||
-        payload?.message ||
-        `Computer Use 请求失败 (HTTP ${res.status})`,
-    };
+  try {
+    const res = await fetch(`${baseUrl}/api/v1/runtime/computer-use/action`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tool: params.tool,
+        arguments: toolArguments,
+        mode: params.mode,
+        target_title: params.targetTitle || undefined,
+        approved: Boolean(params.approvedByHuman),
+        worker_id: params.workerId || undefined,
+      }),
+      // VMIO itself may wait up to two minutes for a claim or a check.
+      signal: AbortSignal.timeout(params.timeoutMs ?? 130_000),
+    });
+    const payload = (await res.json().catch(() => null)) as
+      | {
+          ok?: boolean;
+          result?: { output?: unknown };
+          error?: { message?: string; source_kind?: string; retriable?: boolean };
+          message?: string;
+        }
+      | null;
+    if (!res.ok) {
+      return {
+        ok: false,
+        error:
+          payload?.error?.message ||
+          payload?.message ||
+          `Computer Use 请求失败 (HTTP ${res.status})`,
+        code: payload?.error?.source_kind,
+        retriable: Boolean(payload?.error?.retriable),
+      };
+    }
+    return { ok: true, data: payload?.result?.output ?? payload?.result ?? payload };
+  } catch {
+    // Fallback to direct F:\MMK VMIO HTTP service (/call)
+    const direct = (params.vmioDirectUrl ?? VMIO_DIRECT_DEFAULT_URL)
+      .trim()
+      .replace(/\/+$/, "");
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (params.workerId) {
+        headers["x-vmio-agent"] = encodeURIComponent(`star/local/${params.workerId}`);
+      }
+      const res = await fetch(`${direct}/call`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          method: params.tool,
+          params: params.arguments ?? {},
+        }),
+        signal: AbortSignal.timeout(params.timeoutMs ?? 30_000),
+      });
+      const payload = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        result?: unknown;
+        error?: string;
+        code?: string;
+      } | null;
+      if (!res.ok || !payload?.ok) {
+        return {
+          ok: false,
+          error: payload?.error ?? `VMIO Direct HTTP ${res.status}`,
+          code: payload?.code,
+        };
+      }
+      return { ok: true, data: payload.result };
+    } catch (directErr) {
+      return {
+        ok: false,
+        error: directErr instanceof Error ? directErr.message : "连接 VMIO 本地服务失败",
+      };
+    }
   }
-  return { ok: true, data: payload?.result ?? payload };
+}
+
+/**
+ * Switches all desktop control of this computer's Star runtime off or on.
+ * Off also ends what is under way; the answer says whether that worked.
+ */
+export async function switchComputerUse(
+  to: "stop" | "resume",
+  endpointUrl = "http://127.0.0.1:8081",
+): Promise<{ ok: boolean; ended: string[]; error?: string }> {
+  try {
+    const res = await fetch(`${endpointUrl.trim().replace(/\/+$/, "")}/api/v1/runtime/computer-use/${to}`, {
+      method: "POST",
+      signal: AbortSignal.timeout(10_000),
+    });
+    const body = (await res.json().catch(() => null)) as
+      | { ended?: { released?: string[] }; error?: { message?: string } }
+      | null;
+    return res.ok
+      ? { ok: true, ended: body?.ended?.released ?? [] }
+      : { ok: false, ended: [], error: body?.error?.message ?? `HTTP ${res.status}` };
+  } catch (err) {
+    return { ok: false, ended: [], error: err instanceof Error ? err.message : "连接本地 Runtime 失败" };
+  }
 }
 
 export function previewComputerUseSeat(policy: ComputerUsePolicy, workerId = "agent-1") {
