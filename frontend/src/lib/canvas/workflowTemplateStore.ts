@@ -3,6 +3,10 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import {
+  createTenantScopedStorage,
+  registerTenantScopedStore,
+} from "@/lib/security/tenantScopedStorage";
 import type { CanvasConnector, CanvasElement } from "@/types/ids";
 
 export interface SavedCanvasWorkflowTemplate {
@@ -108,7 +112,15 @@ export const useWorkflowTemplateStore = create<WorkflowTemplateStoreState>()(
     }),
     {
       name: "star-canvas-workflow-templates-v1",
+      storage: createTenantScopedStorage(),
       partialize: (s) => ({ templates: s.templates }),
     },
   ),
 );
+
+registerTenantScopedStore({
+  resetToInitial: () => {
+    useWorkflowTemplateStore.setState({ templates: [] });
+  },
+  rehydrate: () => useWorkflowTemplateStore.persist.rehydrate(),
+});

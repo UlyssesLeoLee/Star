@@ -16,6 +16,10 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import {
+  createTenantScopedStorage,
+  registerTenantScopedStore,
+} from "@/lib/security/tenantScopedStorage";
 import type {
   AuditEvent,
   CanvasConnector,
@@ -219,10 +223,18 @@ export const useLangGraphRuntimeStore = create<LangGraphRuntimeStoreState>()(
     }),
     {
       name: "star-langgraph-runtime-v1",
+      storage: createTenantScopedStorage(),
       partialize: (s) => ({ threads: s.threads }),
     },
   ),
 );
+
+registerTenantScopedStore({
+  resetToInitial: () => {
+    useLangGraphRuntimeStore.setState({ threads: {} });
+  },
+  rehydrate: () => useLangGraphRuntimeStore.persist.rehydrate(),
+});
 
 function mapPriorityToRisk(priority: WorkItem["priority"]): RiskLevel {
   if (priority === "p0") return "high";

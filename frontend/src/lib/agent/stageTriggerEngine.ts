@@ -2,6 +2,10 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import {
+  createTenantScopedStorage,
+  registerTenantScopedStore,
+} from "@/lib/security/tenantScopedStorage";
 import type { WorkItem, WorkItemStatus } from "@/types/ids";
 import {
   buildWorkItemLangGraph,
@@ -109,6 +113,7 @@ export const useStageTriggerStore = create<StageTriggerStoreState>()(
     }),
     {
       name: "star.stage_triggers.v1",
+      storage: createTenantScopedStorage(),
       partialize: (s) => ({
         autoTriggerEnabled: s.autoTriggerEnabled,
         rules: s.rules,
@@ -117,6 +122,17 @@ export const useStageTriggerStore = create<StageTriggerStoreState>()(
     },
   ),
 );
+
+registerTenantScopedStore({
+  resetToInitial: () => {
+    useStageTriggerStore.setState({
+      autoTriggerEnabled: true,
+      rules: DEFAULT_STAGE_TRIGGER_RULES,
+      recentTriggers: [],
+    });
+  },
+  rehydrate: () => useStageTriggerStore.persist.rehydrate(),
+});
 
 /**
  * Resolves the best available Agent executor for a work item stage transition

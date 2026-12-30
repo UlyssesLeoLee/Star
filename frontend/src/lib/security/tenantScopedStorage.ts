@@ -64,23 +64,30 @@ const registeredStores = new Set<ResettablePersistStore>();
 let authListenerBound = false;
 let lastObservedScope: string | null = null;
 
+function syncRegisteredStoresOnScopeChange(): void {
+  const nextScope = resolveActiveStorageScope();
+  if (nextScope === lastObservedScope) return;
+  lastObservedScope = nextScope;
+  for (const s of registeredStores) {
+    s.resetToInitial();
+    void s.rehydrate();
+  }
+}
+
 /**
  * Registers a persisted Zustand store so that any login, logout, or account/tenant
- * switch immediately resets in-memory state and rehydrates from the new user's
- * isolated storage namespace.
+ * switch (in this tab OR another tab via storage event) immediately resets
+ * in-memory state and rehydrates from the new user's isolated storage namespace.
  */
 export function registerTenantScopedStore(store: ResettablePersistStore): () => void {
   registeredStores.add(store);
   if (typeof window !== "undefined" && !authListenerBound) {
     authListenerBound = true;
     lastObservedScope = resolveActiveStorageScope();
-    subscribeToAuthSessionChanges(() => {
-      const nextScope = resolveActiveStorageScope();
-      if (nextScope === lastObservedScope) return;
-      lastObservedScope = nextScope;
-      for (const s of registeredStores) {
-        s.resetToInitial();
-        void s.rehydrate();
+    subscribeToAuthSessionChanges(syncRegisteredStoresOnScopeChange);
+    window.addEventListener("storage", (ev: StorageEvent) => {
+      if (ev.key === null || ev.key === "star.auth.token" || ev.key === "star.auth.auto_login") {
+        syncRegisteredStoresOnScopeChange();
       }
     });
   }

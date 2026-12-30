@@ -241,7 +241,6 @@ export function setSessionToken(token: string, options: SetSessionOptions = {}):
 
 export function clearSession(): void {
   if (typeof window === "undefined") return;
-  const hadToken = window.localStorage.getItem(TOKEN_KEY) !== null;
   window.localStorage.removeItem(TOKEN_KEY);
   window.localStorage.removeItem(AUTO_LOGIN_KEY);
   try {
@@ -250,7 +249,12 @@ export function clearSession(): void {
     // Ignore
   }
   writeSessionCookie(null, false);
-  if (hadToken) dispatchSessionChanged();
+  // Best-effort expire any client-visible star_session cookie on logout
+  if (typeof document !== "undefined") {
+    const secure = window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `star_session=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
+  }
+  dispatchSessionChanged();
 }
 
 /** 后端同源调用 (next.config.js rewrites /api/v1/* → 本地 8081; Vercel 上后端不可达时 502, UI 优雅降级)。 */

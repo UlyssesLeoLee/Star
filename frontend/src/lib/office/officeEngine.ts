@@ -28,6 +28,8 @@ export interface OfficeDocument {
   cells: Record<string, string>;
   /** Slides for Deck */
   slides: OfficeSlide[];
+  /** Monotonic optimistic-concurrency version */
+  version?: number;
   updatedAt: string;
 }
 
@@ -337,6 +339,7 @@ export const useOfficeStore = create<OfficeStoreState>()(
                   },
                 ]
               : [],
+          version: 1,
           updatedAt: now,
         };
         set((s) => ({
@@ -351,7 +354,14 @@ export const useOfficeStore = create<OfficeStoreState>()(
       updateDocument: (id, patch) => {
         set((s) => ({
           documents: s.documents.map((d) =>
-            d.id === id ? { ...d, ...patch, updatedAt: new Date().toISOString() } : d,
+            d.id === id
+              ? {
+                  ...d,
+                  ...patch,
+                  version: (d.version ?? 1) + 1,
+                  updatedAt: new Date().toISOString(),
+                }
+              : d,
           ),
         }));
       },
@@ -364,6 +374,7 @@ export const useOfficeStore = create<OfficeStoreState>()(
               ? {
                   ...d,
                   cells: { ...d.cells, [key]: rawValue },
+                  version: (d.version ?? 1) + 1,
                   updatedAt: new Date().toISOString(),
                 }
               : d,

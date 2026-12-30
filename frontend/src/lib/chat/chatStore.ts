@@ -16,7 +16,11 @@ MERGE (self)-[:DEFINES]->(store)
 // =====================================================================
 
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
+import { persist } from "zustand/middleware";
+import {
+  createTenantScopedStorage,
+  registerTenantScopedStore,
+} from "@/lib/security/tenantScopedStorage";
 
 /** IM1.0 对齐 (per 2026-11-15 用户发令: chat 组件用 IM1.0 改造)
  *  MessageState: sent/delivered/read (IM1.0 im-core message::MessageState 子集)
@@ -636,11 +640,7 @@ export const useChatStore = create<ChatState>()(
     {
       name: "star-chat-store:v1",
       version: 1,
-      storage: createJSONStorage(() => (typeof window !== "undefined" ? localStorage : {
-        getItem: () => null,
-        setItem: () => {},
-        removeItem: () => {},
-      })),
+      storage: createTenantScopedStorage(),
       partialize: (s) => ({
         topics: s.topics,
         globalSessions: s.globalSessions,
@@ -655,3 +655,17 @@ export const useChatStore = create<ChatState>()(
     },
   ),
 );
+
+registerTenantScopedStore({
+  resetToInitial: () => {
+    useChatStore.setState({
+      topics: [],
+      globalSessions: [],
+      activeTopicId: null,
+      todosByTopic: {},
+      sharedFacts: [],
+      crossSessionMessages: [],
+    });
+  },
+  rehydrate: () => useChatStore.persist.rehydrate(),
+});

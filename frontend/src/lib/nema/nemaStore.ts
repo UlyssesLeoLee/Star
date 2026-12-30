@@ -57,6 +57,10 @@ MERGE (desc_builder)-[:USES_TYPE]->(task_view)
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
+  createTenantScopedStorage,
+  registerTenantScopedStore,
+} from "@/lib/security/tenantScopedStorage";
+import {
   nemaDocumentForSharedFile,
   taskViewFromDocument,
   taskViewFromStrictDocument,
@@ -518,6 +522,16 @@ export const useNemaStore = create<NemaState>()(
         return { action: "updated" as const, entry: updated };
       }),
     }),
-    { name: "star-nema-files" },
+    {
+      name: "star-nema-files",
+      storage: createTenantScopedStorage(),
+    },
   ),
 );
+
+registerTenantScopedStore({
+  resetToInitial: () => {
+    useNemaStore.setState({ nemaTasks: [] });
+  },
+  rehydrate: () => useNemaStore.persist.rehydrate(),
+});

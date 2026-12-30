@@ -4,6 +4,10 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
+  createTenantScopedStorage,
+  registerTenantScopedStore,
+} from "@/lib/security/tenantScopedStorage";
+import {
   ALLOWED_VMIO_TOOLS,
   buildWorkerSeatAllocation,
   type VmioDeliveryMode,
@@ -420,7 +424,18 @@ export const useComputerUseStore = create<ComputerUseStoreState>()(
     }),
     {
       name: "star-computer-use-v1",
+      storage: createTenantScopedStorage(),
       partialize: (s) => ({ policy: s.policy }),
     },
   ),
 );
+
+registerTenantScopedStore({
+  resetToInitial: () => {
+    useComputerUseStore.setState({
+      policy: DEFAULT_POLICY,
+      history: [],
+    });
+  },
+  rehydrate: () => useComputerUseStore.persist.rehydrate(),
+});

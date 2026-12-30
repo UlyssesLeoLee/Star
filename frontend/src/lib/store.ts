@@ -20,6 +20,10 @@ MERGE (self)-[:IMPORTS]->(agentSettings)
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import {
+  createTenantScopedStorage,
+  registerTenantScopedStore,
+} from "@/lib/security/tenantScopedStorage";
 import type {
   Worktree, WorktreeStatus,
   AgentSession, AgentStatus,
@@ -1826,7 +1830,7 @@ export const useStore = create<StoreState>()(
     (set, get) => initialState(set, get),
     {
       name: "star-store:v1",
-      storage: ssrSafeStorage,
+      storage: createTenantScopedStorage(),
       // Persist up to 500 canvasElements so user-created nodes & flow_config survive page reload (FR-BENCH-001/003)
       partialize: (state) => ({
         ...state,
@@ -2029,3 +2033,10 @@ export const useStore = create<StoreState>()(
 
 // 显式暴露 persist 工具 (供 Provider / 测试用)
 export const persistApi = typeof window !== "undefined" ? useStore.persist : null;
+
+registerTenantScopedStore({
+  resetToInitial: () => {
+    useStore.setState(initialState(useStore.setState, useStore.getState));
+  },
+  rehydrate: () => useStore.persist.rehydrate(),
+});

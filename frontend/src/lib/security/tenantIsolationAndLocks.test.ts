@@ -4,6 +4,8 @@ import { clearSession, setSessionToken } from "@/lib/auth";
 import { resolveActiveStorageScope } from "./tenantScopedStorage";
 import { TenantConcurrencyCoordinator } from "./concurrencyLock";
 import { useDeliveryStore } from "@/lib/delivery/deliveryStore";
+import { useOfficeStore } from "@/lib/office/officeEngine";
+import { useChatStore } from "@/lib/chat/chatStore";
 
 function makeFakeJwt(payload: Record<string, unknown>): string {
   const b64 = (obj: unknown) =>
@@ -133,5 +135,57 @@ describe("Multi-Tenant Auth, Storage Isolation & Concurrency Locks", () => {
     });
     expect(freshWrite.ok).toBe(true);
     if (freshWrite.ok) expect(freshWrite.nextVersion).toBe(3);
+
+    // Cross-tenant isolation: tenant-2 can independently lease doc-1 even if tenant-1 holds it
+    const leaseT1 = coord.acquireLease({
+      tenantId: "tenant-1",
+      resourceType: "office_doc",
+      resourceId: "doc-1",
+      actorId: "alice",
+      ttlMs: 10_000,
+      nowMs: now + 9_000,
+    });
+    expect(leaseT1.ok).toBe(true);
+    const leaseT2 = coord.acquireLease({
+      tenantId: "tenant-2",
+      resourceType: "office_doc",
+      resourceId: "doc-1",
+      actorId: "charlie",
+      ttlMs: 10_000,
+      nowMs: now + 9_500,
+    });
+    expect(leaseT2.ok).toBe(true);
+
+    // TTL expiration allows handover in tenant-1
+    const leaseAfterExpiry = coord.acquireLease({
+      tenantId: "tenant-1",
+      resourceType: "office_doc",
+      resourceId: "doc-1",
+      actorId: "bob",
+      ttlMs: 10_000,
+      nowMs: now + 20_000,
+    });
+    expect(leaseAfterExpiry.ok).toBe(true);
+  });
+
+  it("isolates Office documents (with monotonic version) and Chat store across tenant switches", () => {
+    const expSec = Math.floor(Date.now() / 1000) + 3600;
+    setSessionToken(
+      makeFakeJwt({ user_id: "user-alice", tenant_id: "tenant-alpha", exp: expSec }),
+    );
+    const doc = useOfficeStore.getState().createDocument("writer", "Alpha Spec");
+    expect(doc.version).toBe(1);
+    useOfficeStore.getState().updateDocument(doc.id, { content: "Updated by Alice" });
+    expect(useOfficeStore.getState().documents[0]?.version).toBe(2);
+
+    useChatStore.getState().publishSharedFact("topic-1", "alice", "Alpha secret architecture");
+    expect(useChatStore.getState().sharedFacts).toHaveLength(1);
+
+    // Switch to Bob in Tenant Beta -> Alice's Office docs and Chat shared facts are wiped from memory
+    setSessionToken(
+      makeFakeJwt({ user_id: "user-bob", tenant_id: "tenant-beta", exp: expSec }),
+    );
+    expect(useOfficeStore.getState().documents).toHaveLength(0);
+    expect(useChatStore.getState().sharedFacts).toHaveLength(0);
   });
 });

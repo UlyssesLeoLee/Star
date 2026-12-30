@@ -145,7 +145,42 @@ export function SwarmOfficeCoEditPanel({ compact = false }: SwarmOfficeCoEditPan
       return;
     }
     setRunning(true);
+    const sessionToken = getSession()?.token ?? null;
+    let leaseAcquired = false;
     try {
+      if (sessionToken) {
+        try {
+          const leaseRes = await fetch("/api/concurrency/leases", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${sessionToken}`,
+            },
+            body: JSON.stringify({
+              action: "acquire",
+              resourceType: "office_doc",
+              resourceId: activeDoc.id,
+              ttlMs: 30_000,
+            }),
+          });
+          if (leaseRes.status === 409) {
+            const conflict = (await leaseRes.json().catch(() => null)) as {
+              message?: string;
+              holderActorId?: string;
+            } | null;
+            toast.error(
+              conflict?.message ||
+                `文档正由 ${conflict?.holderActorId ?? "其他成员"} 独占编辑，请稍后重试`,
+            );
+            return;
+          }
+          if (leaseRes.ok) {
+            leaseAcquired = true;
+          }
+        } catch {
+          // Best-effort lease check when offline
+        }
+      }
       const reg = await ensureOfficeNemaSidecar(activeDoc.id);
       const freshDoc =
         useOfficeStore.getState().documents.find((d) => d.id === activeDoc.id) ?? activeDoc;
@@ -218,6 +253,20 @@ export function SwarmOfficeCoEditPanel({ compact = false }: SwarmOfficeCoEditPan
           : `蜂群 (${selectedSwarmIds.length} 个 Agent) 已共同编辑「${activeDoc.title}」`,
       );
     } finally {
+      if (leaseAcquired && sessionToken) {
+        void fetch("/api/concurrency/leases", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${sessionToken}`,
+          },
+          body: JSON.stringify({
+            action: "release",
+            resourceType: "office_doc",
+            resourceId: activeDoc.id,
+          }),
+        }).catch(() => {});
+      }
       setRunning(false);
     }
   };
