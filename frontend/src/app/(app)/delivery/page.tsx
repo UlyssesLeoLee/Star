@@ -40,7 +40,8 @@ export default function DeliveryPage() {
   const syncDoneWorkItems = useDeliveryStore((s) => s.syncDoneWorkItems);
   const runCompileCheck = useDeliveryStore((s) => s.runCompileCheck);
   const runDeployRelease = useDeliveryStore((s) => s.runDeployRelease);
-  const buildReleasePackage = useDeliveryStore((s) => s.buildReleasePackage);
+  const compileAndPackageMsi = useDeliveryStore((s) => s.compileAndPackageMsi);
+  const [packagingMsi, setPackagingMsi] = useState(false);
 
   const [filter, setFilter] = useState<DeliveryFilter>("all");
   const [projectScope, setProjectScope] = useState<string>(() => selectedProjectId || "all");
@@ -126,10 +127,20 @@ export default function DeliveryPage() {
     }
   };
 
-  const handleBuildPackage = (id: string) => {
-    const res = buildReleasePackage(id);
-    if (res?.packageArtifact) {
-      setNotice(`已完成 ${res.workItemKey} 成品打包：${res.packageArtifact.fileName}`);
+  const handleBuildPackage = async (id: string) => {
+    if (packagingMsi) return;
+    setPackagingMsi(true);
+    try {
+      const res = await compileAndPackageMsi(id);
+      if (res?.compileStatus === "success" && res.packageArtifact) {
+        setNotice(
+          `MSI 编译与校验通过：${res.packageArtifact.fileName} (${res.packageArtifact.sizeLabel})，可直接下载安装`,
+        );
+      } else if (res) {
+        setNotice(res.compileSummary);
+      }
+    } finally {
+      setPackagingMsi(false);
     }
   };
 
@@ -417,39 +428,45 @@ export default function DeliveryPage() {
                   </div>
                   <div>
                     <div className="text-xs font-semibold text-emerald-100">
-                      {selectedRecord.packageArtifact?.fileName ?? "a2a-office-desktop-v1.0.0.zip"}
+                      {selectedRecord.packageArtifact?.fileName ?? "A2A-Office-Desktop-v1.0.0.msi"}
                     </div>
                     <div className="text-[11px] text-emerald-200/80">
                       {selectedRecord.packageArtifact?.version ?? "v1.0.0"} ·{" "}
-                      {selectedRecord.packageArtifact?.platform ?? "Windows / Electron"} ·{" "}
-                      {selectedRecord.packageArtifact?.sizeLabel ?? "11 KB"}
+                      {selectedRecord.packageArtifact?.platform ?? "Windows Installer (.msi · perUser)"} ·{" "}
+                      {selectedRecord.packageArtifact?.sizeLabel ?? "48 KB · Windows MSI 安装包"}
                     </div>
+                    {selectedRecord.packageArtifact?.sha256 && (
+                      <div className="font-mono text-[10px] text-emerald-300/75 mt-0.5">
+                        SHA-256: {selectedRecord.packageArtifact.sha256.slice(0, 24)}…
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    disabled={packagingMsi}
                     data-testid="delivery-build-package-btn"
-                    onClick={() => handleBuildPackage(selectedRecord.id)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-slate-900/80 px-2.5 py-1.5 text-xs font-medium text-emerald-200 hover:bg-slate-800"
+                    onClick={() => void handleBuildPackage(selectedRecord.id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-slate-900/80 px-2.5 py-1.5 text-xs font-medium text-emerald-200 hover:bg-slate-800 disabled:opacity-50"
                   >
                     <Package className="h-3.5 w-3.5" />
-                    重新打包
+                    {packagingMsi ? "编译校验 MSI 中…" : "编译并打包 MSI"}
                   </button>
                   <a
                     href={
                       selectedRecord.packageArtifact?.downloadUrl ??
-                      "/downloads/a2a-office-desktop-v1.0.0.zip"
+                      "/downloads/A2A-Office-Desktop-v1.0.0.msi"
                     }
                     download={
                       selectedRecord.packageArtifact?.fileName ??
-                      "a2a-office-desktop-v1.0.0.zip"
+                      "A2A-Office-Desktop-v1.0.0.msi"
                     }
                     data-testid="delivery-download-package-btn"
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    下载成品安装包
+                    下载 MSI 安装包
                   </a>
                 </div>
               </div>

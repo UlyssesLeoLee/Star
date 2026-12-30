@@ -1,0 +1,14 @@
+{
+  "platform": "Windows Installer (.msi · perUser)",
+  "fileName": "A2A-Office-Desktop-v1.0.0.msi",
+  "sizeLabel": "48 KB · Windows MSI 安装包",
+  "builtAt": "2026-12-30T12:48:01.6996440Z",
+  "format": "msi",
+  "sha256": "3d4a8d64e24dc962c34528892b1ffec7b2c7c6292c009c2a00f65adc182809d9",
+  "sizeBytes": 49152,
+  "compiler": "WiX Toolset 5.0.2",
+  "testSummary": "node --test tests/officeCore.test.mjs: 3/3 passed",
+  "downloadUrl": "/downloads/A2A-Office-Desktop-v1.0.0.msi",
+  "version": "v1.0.0",
+  "compileDurationMs": 9068
+}

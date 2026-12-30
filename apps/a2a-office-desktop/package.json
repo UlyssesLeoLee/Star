@@ -5,7 +5,8 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test tests/officeCore.test.mjs"
+    "test": "node --test tests/officeCore.test.mjs",
+    "build:msi": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-msi.ps1"
   },
   "keywords": [
     "a2a",

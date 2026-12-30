@@ -194,7 +194,7 @@ export function WorkItemDeliveryEvidencePanel({ item }: WorkItemDeliveryEvidence
         <section className="bg-bg-card rounded-xl border border-emerald-500/35 p-3.5 flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs">
             <div className="font-semibold text-emerald-300">
-              交付产物与安装包 · {deliveryRecord?.packageArtifact?.fileName ?? "a2a-office-desktop-v1.0.0.zip"}
+              交付产物与安装包 · {deliveryRecord?.packageArtifact?.fileName ?? "A2A-Office-Desktop-v1.0.0.msi"}
             </div>
             <div className="text-[11px] text-ink-mute mt-0.5">
               {deliveryRecord
@@ -212,15 +212,15 @@ export function WorkItemDeliveryEvidencePanel({ item }: WorkItemDeliveryEvidence
             <a
               href={
                 deliveryRecord?.packageArtifact?.downloadUrl ??
-                "/downloads/a2a-office-desktop-v1.0.0.zip"
+                "/downloads/A2A-Office-Desktop-v1.0.0.msi"
               }
               download={
                 deliveryRecord?.packageArtifact?.fileName ??
-                "a2a-office-desktop-v1.0.0.zip"
+                "A2A-Office-Desktop-v1.0.0.msi"
               }
               className="rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400"
             >
-              下载成品安装包
+              下载 MSI 安装包
             </a>
           </div>
         </section>
