@@ -122,13 +122,19 @@ export function SwarmOfficeCoEditPanel({ compact = false }: SwarmOfficeCoEditPan
         ? selectedSwarmIds
         : ["writer-agent", "reviewer-agent"];
     const filePath = officeFilePathForDoc(doc.kind, doc.id, doc.title);
-    const entry = await registerSharedFile({
-      filePath,
-      title: `[Office · ${doc.kind.toUpperCase()}] ${doc.title}`,
-      editors,
-      purpose: "蜂群协同编辑 Office 文件并同步 STAR 任务",
-      method: "Swarm Co-Edit + A2A Office",
-    });
+    let entry = null;
+    try {
+      entry = await registerSharedFile({
+        filePath,
+        title: `[Office · ${doc.kind.toUpperCase()}] ${doc.title}`,
+        editors,
+        purpose: "蜂群协同编辑 Office 文件并同步 STAR 任务",
+        method: "Swarm Co-Edit + A2A Office",
+      });
+    } catch {
+      // Rust NEMA WASM interpreter may be unavailable in pure web mode; fall back gracefully
+      entry = null;
+    }
     return { doc, entry, editors, filePath };
   };
 
