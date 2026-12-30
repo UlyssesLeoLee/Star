@@ -89,7 +89,7 @@ export function MobileBottomNav() {
           aria-expanded={open}
           aria-controls="mobile-project-directory"
           onClick={() => setOpen((current) => !current)}
-          className="flex h-14 w-full items-center justify-center gap-2 text-xs font-medium text-ink-dim hover:text-ink focus:outline focus:outline-2 focus:outline-accent"
+          className="flex h-14 w-full cursor-pointer items-center justify-center gap-2 text-xs font-medium text-ink-dim transition-all hover:text-ink active:bg-bg-soft active:translate-y-px focus:outline focus:outline-2 focus:outline-accent"
         >
           <FolderTree size={18} aria-hidden="true" />
           <span>{t.sidebar.projectDirectoryTitle}</span>
@@ -132,7 +132,7 @@ export function MobileBottomNav() {
             type="button"
             data-testid="mobile-project-directory-close"
             onClick={() => setOpen(false)}
-            className="shrink-0 rounded border border-line px-3 py-2 text-xs text-ink-dim hover:text-ink focus:outline focus:outline-2 focus:outline-accent"
+            className="shrink-0 cursor-pointer rounded border border-line px-3 py-2 text-xs text-ink-dim transition-all hover:text-ink active:scale-[0.97] active:bg-bg-card focus:outline focus:outline-2 focus:outline-accent"
           >
             {t.sidebar.closeProjectDirectory}
           </button>

@@ -13,45 +13,46 @@ import {
   demoRunDirectoryPayloadIsValid,
 } from "./demoDirectory";
 
-describe("demoDirectory (演示目录独立存放)", () => {
-  it("payload 引用完整: 每个 lane 属于存在的 project, 每个 worktree 指向存在的 lane", () => {
+describe("demoDirectory (Physis 测试 mock 已清空)", () => {
+  it("默认返回空目录 payload 且结构合法", () => {
     const payload = demoRunDirectoryPayload();
     expect(demoRunDirectoryPayloadIsValid(payload)).toBe(true);
-    const projectIds = new Set(payload.projects.map((project) => project.id));
-    const laneIds = new Set(payload.lanes.map((lane) => lane.id));
-    for (const lane of payload.lanes) expect(projectIds.has(lane.project_id)).toBe(true);
-    for (const worktree of payload.worktrees) {
-      expect(projectIds.has(worktree.project_id)).toBe(true);
-      expect(worktree.lane_id).toBeDefined();
-      expect(laneIds.has(worktree.lane_id!)).toBe(true);
-    }
+    expect(payload.projects).toEqual([]);
+    expect(payload.lanes).toEqual([]);
+    expect(payload.worktrees).toEqual([]);
   });
 
-  it("每次返回新对象, 就地改写不影响后续注入 (演示数据不被污染)", () => {
+  it("每次返回新对象引用", () => {
     const first = demoRunDirectoryPayload();
     const second = demoRunDirectoryPayload();
     expect(first).not.toBe(second);
-    first.lanes[0].name = "mutated";
-    expect(demoRunDirectoryPayload().lanes[0].name).not.toBe("mutated");
   });
 
   it("数据来源标记与真实 API 来源分离", () => {
     expect(DEMO_RUN_DIRECTORY_SOURCE).toBe("demo-directory");
   });
 
-  it("非法 payload 被拒绝 (重复 id / 悬空引用)", () => {
-    const payload = demoRunDirectoryPayload();
-    expect(demoRunDirectoryPayloadIsValid(payload)).toBe(true);
+  it("非法 payload 被拒绝 (悬空引用)", () => {
     expect(demoRunDirectoryPayloadIsValid({ projects: [], lanes: [], worktrees: [] })).toBe(true);
-    expect(demoRunDirectoryPayloadIsValid({
-      projects: payload.projects,
-      lanes: payload.lanes,
-      worktrees: [{ ...payload.worktrees[0], lane_id: "00000000-0000-4000-8000-00000000dead" }],
-    })).toBe(false);
-    expect(demoRunDirectoryPayloadIsValid({
-      projects: [...payload.projects, { ...payload.projects[0] }],
-      lanes: payload.lanes,
-      worktrees: payload.worktrees,
-    })).toBe(false);
+    expect(
+      demoRunDirectoryPayloadIsValid({
+        projects: [],
+        lanes: [],
+        worktrees: [
+          {
+            id: "00000000-0000-4000-8000-0000000000f1",
+            tenant_id: "00000000-0000-4000-8000-0000000000d0",
+            project_id: "00000000-0000-4000-8000-00000000dead",
+            name: "orphan",
+            branch: "main",
+            base_branch: "main",
+            status: "active",
+            lock_version: 1,
+            last_event_at: "2026-12-26T00:00:00.000Z",
+            created_at: "2026-12-26T00:00:00.000Z",
+          },
+        ],
+      }),
+    ).toBe(false);
   });
 });

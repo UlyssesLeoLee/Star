@@ -21,6 +21,19 @@ describe("kanbanViews — Waterfall Flow naming & i18n view routing", () => {
     }
   });
 
+  it("places swimlane immediately next to burndown and resolves aliases", () => {
+    const burndownIdx = VIEW_TABS.indexOf("burndown");
+    const swimlaneIdx = VIEW_TABS.indexOf("swimlane");
+    expect(burndownIdx).toBeGreaterThanOrEqual(0);
+    expect(swimlaneIdx).toBe(burndownIdx + 1);
+    expect(parseViewTab("swimlane")).toBe("swimlane");
+    expect(parseViewTab("泳道")).toBe("swimlane");
+    expect(parseViewTab("lane")).toBe("swimlane");
+    expect(zhCN.kanban.views.swimlane).toBe("泳道");
+    expect(en.kanban.views.swimlane).toBe("Swimlane");
+    expect(ja.kanban.views.swimlane).toBe("スイムレーン");
+  });
+
   it("resolves canonical, localized, and legacy query aliases safely", () => {
     expect(parseViewTab("waterfall")).toBe("waterfall");
     expect(parseViewTab("瀑布式流程")).toBe("waterfall");

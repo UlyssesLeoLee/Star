@@ -18,12 +18,18 @@
 // =====================================================================
 
 import { useEffect, useState, useCallback, useRef } from "react";
+import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { OnboardingGuide } from "@/lib/onboarding/Guide";
 import { scanAllDetectors, isOnboardingCompleted, markOnboardingCompleted, markOnboardingSkipped } from "@/lib/onboarding/scanner";
 import { testKeyWithRetry } from "@/lib/onboarding/retry";
 import type { DetectedKey, OnboardingStage, TestResult } from "@/types/onboarding";
 import type { ApiKeyCreateRequest } from "@/mocks/schemas/cli";
+
+function isOnboardingSuppressedPath(pathname: string | null): boolean {
+  if (!pathname) return false;
+  return pathname.startsWith("/login") || pathname.startsWith("/settings");
+}
 
 interface CliProfileSummary {
   id: string;
@@ -41,12 +47,22 @@ export function OnboardingGuard({
   availableAgents,
   tenantId = "tenant-physis-corp",
 }: OnboardingGuardProps) {
+  const pathname = usePathname();
+  const suppressedRoute = isOnboardingSuppressedPath(pathname);
   // ---- 状态 ----
   const [open, setOpen] = useState(false);
   const [stage, setStage] = useState<OnboardingStage>("idle");
   const [detectedKeys, setDetectedKeys] = useState<DetectedKey[]>([]);
   const [testResults, setTestResults] = useState<Map<string, TestResult>>(new Map());
   const startedRef = useRef(false);
+
+  // Immediately close onboarding modal when navigating to /settings/api-keys,
+  // /settings/credentials, /settings/providers, or /login so it never blocks them.
+  useEffect(() => {
+    if (suppressedRoute && open) {
+      setOpen(false);
+    }
+  }, [open, suppressedRoute]);
 
   // ---- 0. agent 候选列表 (per ADR-0042 §1.1 步骤 3: 选 agent 关联) ----
   // 没显式传 availableAgents 时(e.g. 挂在 root layout, 拿不到某页面的 CliTab 状态),
@@ -70,6 +86,7 @@ export function OnboardingGuard({
 
   // ---- 1. mount 扫 ----
   useEffect(() => {
+    if (suppressedRoute) return;
     if (startedRef.current) return;
     startedRef.current = true;
     if (isOnboardingCompleted()) {
@@ -78,7 +95,7 @@ export function OnboardingGuard({
     }
     void runScan();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [suppressedRoute]);
 
   const runScan = useCallback(async () => {
     setStage("scanning");

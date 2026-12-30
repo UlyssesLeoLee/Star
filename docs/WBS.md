@@ -575,3 +575,52 @@
 | **N19** | **全栈测试脚本完善与 >=95% UT/IT/ST/E2E 覆盖率门禁** | `lane/n19-coverage-95-suite` (`9cfab9cf`) | **P0** | 集成 `@vitest/coverage-v8` 与统一测试编排脚本（`test:coverage:ut` / `test:coverage:it` / `test:coverage` / `test:e2e:regression` / `cargo llvm-cov` 门禁），补齐未覆盖分支/边界用例使核心域/API/安全/运营/回归模块覆盖率均 **>= 95%**，全量 Playwright E2E 通过 | 1.5 | 已完成 |
 | **N20** | **回归测试专用项目（严格隔离 + `/qa` 独立管理台）** | `lane/n20-regression-project` (`4495f0f2`) | **P0** | 建立独立测试专案 `prj-regression-qa`（`ws-regression-qa` 隔离夹具边界 + `/api/regression-project/*` Fail-Closed API + `/qa` 5 页签管理台：覆盖率门禁总览/UT-IT-ST-E2E 用例台账/执行流水与报告/隔离夹具控制/回归缺陷联动），注册导航与三语 i18n，测试覆盖率 >= 95% | 1.5 | 已完成 |
 | **N21** | **超级管理员 `lidian727@gmail.com` 专属运营后台 `/ops`** | `lane/n21-super-admin-ops` (`5c9c91a8`) | **P0** | 强化 `/api/ops/super-admin` 与前端 `hasSuperAdminAccess`（严格校验签发 JWT + `platform_operator` 或 OIDC 可信 `lidian727@gmail.com`，拒绝未登录与普通 `tenant_admin`/其他用户 `403`）；升级 `/ops` 去除占位“未接入”标签，实装租户配额/启停治理、超级管理员/Operator 授权防自锁保护、平台控制开关、App 灰度/回滚与回归门禁联动审计，修复 `UserMenu` 真实身份展示；测试覆盖率 >= 95% | 1.5 | 已完成 |
+
+### 2026-12-26 Phase N22（本轮架构收口、模块整合与生产落地基线）
+
+- **交付概览：** 在 `dev@bc59b4da` 之上完成 `STAR_UNIFIED` 契约治理内核、39 供应商加密 Vault、本地 CLI Agent 桥接与 Computer Use 策略门禁、独立 Git 专管模块、单一融合无限画布、双通道可操作收件箱、左侧导航 Branch 下级任务卡折叠树以及全站模块收口与 Mock 清理，并已部署至生产环境 `https://star-ca.vercel.app`。
+
+| WBS 编号 | 阶段 / 任务 | 优先级 | 交付物与验证证据 | 当前状态 |
+|---|---|---|---|---|
+| **N22.1** | 契约编译与治理内核 + 蜂群并行治理 + VMIO 适配 | P0 | `domain-validation::contract`（18/18）、`executionContract.ts`（4/4）、`swarmGovernance.ts`（14/14）、`vmioSwarmAdapter.ts`（3/3） | 已完成 |
+| **N22.2** | 双模式登录自愈、39 供应商加密 Vault 与本地 Runtime 桥接（含 Computer Use） | P0 | `backendTarget`、`customProviderVault`、`localRuntimeAgentChat`、`computerUse`（9/9）、`githubBridge`（5/5）；**遗留项**：本地 Windows `rustc` 缓存异常导致 `star-api-rest.exe` 尚未重新编译纳入最新 5 个端点（见 N26.1） | 部分完成（前端/测试已上线，本地二进制待重编） |
+| **N22.3** | 单一融合无限画布、双通道收件箱、左侧 Branch 任务卡折叠树与模块收口 | P0 | 去除 10 割裂画布页签、修复 6 类节点渲染与只读/状态同步缺陷（24/24）、修复 `/inbox` 双通道与 7 分类操作（55/55）、左侧 Branch Level-5 可折叠任务卡（20/20）、收口设置/评审+QA/运维与导航去重（91/91） | 已完成（已上线 `https://star-ca.vercel.app`） |
+
+---
+
+### 2026-12-26 Phase N23–N27 WBS 规划（对标 Miro + Jira + Multica + Orca 全面加强路线图）
+
+- **定位目标：** 以「低认知负荷 + 契约驱动 + 确定性验证」为核心护城河，在 **视觉画布与低代码编排（Miro + ComfyUI）**、**项目规划与交付治理（Jira）**、**多智能体蜂群自治（Multica）**、**本地运行时与开发闭环（Orca）** 及 **云/地多端真持久化底座** 五大维度补齐差距并形成代际优势。
+
+| WBS 编号 | 阶段 / 任务 | 对标维度 | 优先级 | 核心交付物与验收标准（AC） | 预估工数(人日) | 当前状态 |
+|---|---|---|---|---|---|---|
+| **N23** | **单一无限画布深度强化（Miro 协作 + ComfyUI 级低代码执行）** | **Miro + ComfyUI** | **P0** | 在单一画布内达成多端口类型化编排、真实流式执行、持久化与全平台实时联动 | **6.0** | **PARTIAL（核心交付已落盘验证）** |
+| N23.1 | 多端口类型化节点契约与全量节点配置编辑器（`if-else` / `switch` / `for-loop` / `merge` / `http` / `code` / `wait` / `ipa-skill` / `human_gate` + `flow_config` 读写 + 4步标准流水线模板） | ComfyUI / n8n | P0 | 已交付 `flowNodeRegistry.ts`（12 节点多端口注册表）、`CanvasView.tsx` 类型化多端口渲染、`UnifiedCanvasStudioPanels.tsx` 节点参数编辑器与模板插入（`CanvasView.test.tsx` + `UnifiedCanvasStudioPanels.test.tsx` 通过）；命名模板持久化库待接入数据库 | 2.0 | 部分完成（UI/注册表/单测已通） |
+| N23.2 | 画布真实流式执行引擎与断点回放（替代静态预检） | ComfyUI / Harness | P0 | 已交付 `executeUnifiedCanvasFlow`（真实 `if-else` 求值、有界 `wait`、授权 Runtime Agent 真实调用、逐节点状态回调、失败诚实阻断、`startFromElementId` 断点续跑；`unifiedFlowRunner.test.ts` 5/5 通过） | 2.0 | 已完成（前端执行与单测通过） |
+| N23.3 | Miro 级高级画布交互与持久化（`canvasElements` 落盘、框选多选、对齐辅助线、Frame 幻灯片模式、连线删改与多人实时光标） | Miro | P1 | 已交付本地模式连线删除（`deleteCanvasConnector` + 右键菜单）；Marquee 框选、对齐辅助线、Frame 演示与服务端持久化待后续迭代 | 1.0 | 部分完成（连线删除已交付） |
+| N23.4 | 全平台 Digital Thread 双向增量联动 | Miro + Jira | P0 | 已升级 `syncProjectCanvas.ts`：增量原地更新、hash 稳定 ID、自动清理过期 `project->task` 冗余连线、新增 `agent->task` 连线、移除自动伪造 4 节点（改为用户显式插入模板）；`syncProjectCanvas.test.ts` 通过 | 1.0 | 已完成 |
+| **N24** | **企业级项目规划、检索与代码级交付治理** | **Jira** | **P0/P1** | 补齐高效检索、批量治理、迭代度量与任务卡内嵌代码交付证据 | **5.5** | **PARTIAL（N24.1/N24.3 已交付）** |
+| N24.1 | 全局 `Cmd+K` 命令面板、结构化查询语言（STAR-QL）与任务卡批量编辑 | Jira (JQL) | P0 | 已交付 `starQl.ts`（`project:/status:/assignee:/priority:/branch:` 组合查询，`starQl.test.ts` 2/2）与全局 `GlobalCommandPalette.tsx`（挂载于 `AppShell.tsx`，`Cmd+K`/`Ctrl+K` 跨项目/分支/任务/仓库/Bot/路由检索）；批量编辑与保存视图待后续迭代 | 1.5 | 部分完成（Cmd+K + STAR-QL 已上线） |
+| N24.2 | Sprint 燃尽图 / 累积流图（CFD）、WIP 在制品上限与任务阻塞依赖链 | Jira Agile | P1 | `/kanban` 与 `/sprint` 共享同一筛选模型；展示真实燃尽/CFD 图表、列 WIP 预警与 `blocks / blocked_by` 环检测及关键路径高亮（`AC-BENCH-06`） | 1.5 | OPEN |
+| N24.3 | 任务卡内嵌代码 Diff、提交历史、CI 验证证据包与字段级变更审计 | Jira + GitHub | P0 | 已交付 `WorkItemDeliveryEvidencePanel.tsx` 并挂载于 `/work-item/[id]`（关联仓库/分支/PR、风险分级 DoD 清单、状态快捷流转与一键派发自治 Agent） | 1.5 | 部分完成（详情面板与 DoD 已上线） |
+| N24.4 | 风险分级验收门禁（DoD 模板）与 SLA 超时自动升级至 `/inbox` | Jira Governance | P1 | DoD 清单与禁止自批门禁已集成于 `WorkItemDeliveryEvidencePanel` + `issueToPrPipeline`；SLA 超时定时升级任务待服务端调度接入 | 1.0 | 部分完成 |
+| **N25** | **多智能体蜂群自治工单闭环与可观测指挥台** | **Multica** | **P0** | 打通「指派给 Agent → 编码测试 → 提 PR → 交叉评审 → 人工合并」端到端自治闭环 | **6.0** | **PARTIAL（N25.1/N25.2 核心交付）** |
+| N25.1 | Issue-to-PR 端到端自治流水线（Autonomous Agent Ticket Loop） | Multica | P0 | 已交付 `issueToPrPipeline.ts`（自动创建隔离 Worktree/分支、同步统一画布、调用本地 Runtime Agent、强制止步于 `review` 人工评审门禁且绝不自批 `done`，失败诚实置 `blocked`；`issueToPrPipeline.test.ts` 2/2 通过） | 2.0 | 已完成（前端编排与门禁单测通过） |
+| N25.2 | 蜂群实时指挥台（Swarm Live Cockpit：并发状态、文件租约锁、流式日志、预算熔断与一键接管） | Multica | P0 | 已交付 `SwarmLiveCockpit.tsx` 并挂载于 `/agents`（展示活跃 Bot、资源租约锁、未裁决冲突告警、一键暂停/恢复与快捷定位画布） | 1.5 | 已完成（指挥台已上线） |
+| N25.3 | 跨 Agent 协作路由（A2A Handoff：规划/编码/审查/验证分角色协同） | Multica | P1 | Orchestrator 按任务复杂度拆分并路由给不同本地 CLI（如 Claude 编码 + Codex 审查），严禁同一 Agent 自审自批（`AC-BENCH-11`） | 1.5 | OPEN |
+| N25.4 | 经验证知识库（Verified KCS Memory）生命周期与按需注入 | Multica / KCS | P1 | 仅将经人工/测试验证的 ADR、排错模式与约束写入版本化知识库，按任务域自动去重注入并隔离过期/跨租户知识（`AC-BENCH-12`） | 1.0 | OPEN |
+| **N26** | **本地宿主机运行时、交互式 PTY 与可视化 Git / Computer Use 闭环** | **Orca** | **P0** | 消除本地运行阻塞，打造稳定、流式、可视化的本地开发与桌面控制体验 | **5.5** | **PARTIAL（源码/CI/UI 均已交付，待 CI 触发制品）** |
+| N26.1 | CI 自动构建签名发布 `star-api-rest.exe` 与一键热更新闭环 | Orca | P0 | 已交付 `.github/workflows/release-local-backend.yml`（`windows-latest` 构建 `star-api-rest-windows-x86_64.exe` + SHA-256 `manifest.json` 并发布 Artifact/Release）；待 push 后在 GitHub Actions 触发首轮制品构建（本机 Windows `rustc` 存在缓存崩溃外部阻塞） | 1.0 | 部分完成（Workflow 已就绪，待 CI 运行） |
+| N26.2 | 本地 CLI Agent 桥接加固（宿主机代理继承、stdin 显式关闭、非交互环境与有界超时） | Orca | P0 | 已更新 `crates/star-api-rest/src/routes/runtime.rs` `chat_with_local_agent`（显式透传 `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY`、`CI=1`/`NO_COLOR=1`、`drop(stdin)` 避免挂起）；全双工 PTY/SSE 流式传输留后续升级 | 2.0 | 部分完成（代理透传与挂起修复已入码） |
+| N26.3 | 可视化本地 Git 工作区操作台（Status / Diff 预览 + 仓库/分支桥接） | Orca / Git | P1 | 已新增 `GET /api/v1/runtime/git/status` 与 `/api/v1/runtime/git/diff`（路径安全校验 + 64 KiB 上限）、`fetchLocalGitStatus`/`fetchLocalGitDiff`（`githubBridge.test.ts` 4/4）并在 `/git` 分支面板挂载「本地工作区状态与 Diff」实时视图 | 1.5 | 部分完成（只读 Status/Diff 已上线） |
+| N26.4 | Computer Use 全局紧急急停（Kill Switch）与审计记录 | Orca / VMIO | P1 | 已交付 `useComputerUseStore.emergencyStop()`（立即关闭 `policy.enabled` 并写入 `vmio_kill_switch` 审计日志，`computerUse.test.ts` 7/7）与 `/local-runtime` Computer Use 选项卡红色「紧急急停」按钮；实时画面流待 VMIO 二进制流接口 | 1.0 | 部分完成（Kill Switch 与审计已上线） |
+| **N27** | **多端云地持久化底座、实时事件总线与效能度量** | **Platform** | **P0/P1** | 彻底消除内存态与 4KB Cookie 限制，建立实时推送与可量化认知负荷度量 | **4.5** | **PARTIAL（RLS 迁移脚本已交付）** |
+| N27.1 | Neon / PostgreSQL 全量落盘与 `FORCE RLS`（`/api/inbox`、加密凭据 Vault DDL） | Platform | P0 | 已交付幂等迁移脚本 `db/migrations/2026-12-26-inbox-and-vault.sql`（`star_inbox_items` + `star_encrypted_provider_vault`，均启用 `ENABLE/FORCE ROW LEVEL SECURITY`）；待连接目标 Neon/PostgreSQL 执行迁移并切换 API 读写层 | 2.0 | 部分完成（DDL 已就绪，待目标库应用） |
+| N27.2 | 全站实时事件总线（Transactional Outbox + SSE 推送至 Inbox/Kanban/Canvas/Sidebar） | Platform | P1 | 任务状态变化、Agent 事件、PR/CI Webhook 2 秒内推送刷新前端视图，幂等消费不重复 | 1.5 | OPEN |
+| N27.3 | 认知负荷与工程效能基线仪表盘（DORA + 上下文 Token 效率 + 交互步数实测） | Platform | P1 | 记录并对比优化前后 Agent 上下文 Token 降幅（目标 >=30%）、重复规则降幅（>=50%）、P50/P95/P99 延迟与任务首轮通过率 | 1.0 | OPEN |
+
+- **推荐并行推进波次（每波 3 条零文件冲突 Worktree Lane）：**
+  1. **Wave A（立即可破局 · 5.0 人日）**：`N26.1`（CI 发行最新本地 `star-api-rest.exe`） + `N26.2`（PTY 流式 Agent 桥接解决超时） + `N23.1`（统一画布多端口与节点配置面板）。
+  2. **Wave B（核心竞争力闭环 · 5.5 人日）**：`N23.2`（画布真实流式执行） + `N25.1`（Issue-to-PR 自治流水线） + `N27.1`（Neon/PG 全量真持久化与跨设备加密凭据库）。
+  3. **Wave C（效率与可视化跃升 · 5.5 人日）**：`N24.1`（`Cmd+K` + STAR-QL + 批量编辑） + `N24.3`（任务卡内嵌代码 Diff & 证据包） + `N26.3`（本地 Git 可视化 Diff/Commit/Graph）。
+  4. **Wave D（蜂群规模化与度量收口 · 6.0 人日）**：`N25.2`（蜂群实时指挥台） + `N23.3`/`N23.4`（Miro 高级交互与全平台双向联动） + `N26.4`/`N27.2`/`N27.3`（Computer Use 画面回放、实时总线与认知负荷实测）。

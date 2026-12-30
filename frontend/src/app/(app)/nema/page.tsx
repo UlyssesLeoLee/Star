@@ -85,6 +85,7 @@ import {
 import { useStore as useMainStore } from "@/lib/store";
 import { StatusNotice } from "@/components/status/StatusNotice";
 import { LocalFolderBrowser } from "@/components/nema/LocalFolderBrowser";
+import { SwarmOfficeCoEditPanel } from "@/components/office/SwarmOfficeCoEditPanel";
 import MonacoEditor from "@/components/editor/MonacoEditor";
 import { useIdeKernel } from "@/hooks/useIdeKernel";
 
@@ -540,6 +541,8 @@ export default function NemaPage() {
         </div>
 
         {/* 当前文件: .nema 规约 + 生成代码 */}
+        <SwarmOfficeCoEditPanel />
+
         <div className="text-xs font-semibold text-ink-dim">当前文件：bfs.rs</div>
         <div className="grid grid-cols-2 gap-3">
           {/* .nema 规约 */}

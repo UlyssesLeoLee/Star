@@ -31,6 +31,7 @@ MERGE (self)-[:LINKS_TO]->(chatStore)
 import { useRouter } from "next/navigation";
 import { clsx } from "clsx";
 import { StatusPill } from "@/components/StatusPill";
+import { TaskStatusLamp } from "./TaskStatusLamp";
 import { Flag, User, Network, FileText, MessageSquare } from "lucide-react";
 import type { WorkItem, Identity } from "@/types/ids";
 import { useTranslation } from "@/lib/i18n";
@@ -147,9 +148,10 @@ export function KanbanCard({
         isDragging && "opacity-50 ring-2 ring-[var(--cel-cyan)] shadow-[0_0_15px_rgba(0,240,255,0.4)]",
       )}
     >
-      {/* Row 1: key + priority + story_points (jira 风格顶行) */}
+      {/* Row 1: Agent-style LED status lamp + key + priority + story_points */}
       <div style={{ transform: "translateZ(2px)" }} className="flex items-center justify-between mb-1.5">
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
+          <TaskStatusLamp status={workItem.status} workItemId={workItem.id} size="md" />
           <span className="font-mono text-[10px] text-ink-mute font-normal">//</span>
           <span className="font-mono text-xs text-info font-bold tracking-tight">
             {workItem.key}

@@ -186,4 +186,79 @@ describe("CanvasView 输入/输出端点 (per WBS §23.35)", () => {
     expect(useStore.getState().canvasConnectors.length).toBe(before);
     expect(screen.queryByTestId("canvas-port-drag-preview")).toBeNull();
   });
+
+  it("I. 统一画布全类型节点（低代码流程/Runtime Agent/GitHub 嵌入/带文本图形）均正常渲染且具备端口", () => {
+    const unifiedEls: CanvasElement[] = [
+      {
+        id: "flow-1",
+        canvas_id: "canvas-001",
+        kind: "automation_node",
+        x: 0,
+        y: 0,
+        width: 220,
+        height: 82,
+        rotation: 0,
+        z_index: 1,
+        content: { text: "触发器 · 新任务", subtitle: "TRIGGER", flow_kind: "trigger" },
+        locked: false,
+        hidden: false,
+        created_by: "usr-001",
+        created_at: "2026-12-26T00:00:00Z",
+        updated_at: "2026-12-26T00:00:00Z",
+      },
+      {
+        id: "bot-1",
+        canvas_id: "canvas-001",
+        kind: "agent_cursor",
+        x: 260,
+        y: 0,
+        width: 200,
+        height: 70,
+        rotation: 0,
+        z_index: 1,
+        content: { text: "Claude Code Bot", subtitle: "claude-code · active" },
+        locked: false,
+        hidden: false,
+        created_by: "usr-001",
+        created_at: "2026-12-26T00:00:00Z",
+        updated_at: "2026-12-26T00:00:00Z",
+      },
+      {
+        id: "gh-1",
+        canvas_id: "canvas-001",
+        kind: "embed",
+        x: 500,
+        y: 0,
+        width: 260,
+        height: 90,
+        rotation: 0,
+        z_index: 1,
+        content: {
+          embed_url: "https://github.com/UlyssesLeoLee/a2a-office",
+          repo_full_name: "UlyssesLeoLee/a2a-office",
+          text: "GitHub: UlyssesLeoLee/a2a-office\n分支: main, feat/a2a-docs",
+        },
+        locked: false,
+        hidden: false,
+        created_by: "usr-001",
+        created_at: "2026-12-26T00:00:00Z",
+        updated_at: "2026-12-26T00:00:00Z",
+      },
+    ];
+    renderWithI18n(
+      <CanvasView
+        canvas={baseCanvas}
+        elements={unifiedEls}
+        connectors={[]}
+        flowExecutionState={{ "flow-1": "passed" }}
+        onCreateElement={() => undefined}
+      />,
+    );
+    expect(screen.getByText("触发器 · 新任务")).toBeTruthy();
+    expect(screen.getByText("Claude Code Bot")).toBeTruthy();
+    expect(screen.getByText("GitHub: UlyssesLeoLee/a2a-office")).toBeTruthy();
+    expect(screen.getByTestId("canvas-port-flow-1-output")).toBeTruthy();
+    expect(screen.getByTestId("canvas-port-bot-1-input")).toBeTruthy();
+    expect(screen.getByTestId("canvas-port-gh-1-input")).toBeTruthy();
+  });
 });

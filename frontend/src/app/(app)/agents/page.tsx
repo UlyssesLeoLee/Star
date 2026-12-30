@@ -37,9 +37,13 @@
 // =====================================================================
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { PageHeader, Stat, SectionTitle } from "@/components/PageHeader";
+import { AgentWorkspaceNav } from "@/components/agent-view/AgentWorkspaceNav";
+import { SwarmLiveCockpit } from "@/components/agent-view/SwarmLiveCockpit";
 import { StatusPill } from "@/components/StatusPill";
-import { Bot, Info, RefreshCw } from "lucide-react";
+import { Bot, Info, RefreshCw, Trash2, Server, Pause, Play } from "lucide-react";
+import { useLocalRuntimeAgentStore } from "@/lib/runtime/localRuntimeAgentStore";
 import {
   listAgents,
   listArgoCli,
@@ -123,6 +127,11 @@ function noticeStateForError(err: unknown): NoticeState {
 
 export default function AgentsPage() {
   const { t, tx } = useTranslation();
+
+  // ── 本地 Runtime 桥接自定义 Bot ─────────────────────────────────
+  const customBots = useLocalRuntimeAgentStore((s) => s.customBots);
+  const toggleCustomBotStatus = useLocalRuntimeAgentStore((s) => s.toggleCustomBotStatus);
+  const removeCustomBot = useLocalRuntimeAgentStore((s) => s.removeCustomBot);
 
   // ── 真实运行时 agent 花名册 ──────────────────────────────────────
   const [rows, setRows] = useState<AgentCenterRow[]>([]);
@@ -282,6 +291,7 @@ export default function AgentsPage() {
         subtitle="Tactical Agent Command // S-Class Runtime & Autonomous Agents (战术机关与自律代理人)"
         icon={<Bot className="text-[var(--cel-cyan, var(--accent-DEFAULT))]" size={22} />}
         count={`${active} active`}
+        actions={<AgentWorkspaceNav />}
       />
 
       {/* KPI Stats Deck (3渲2 触觉物理卡片, 真实运行时行驱动) */}
@@ -304,6 +314,81 @@ export default function AgentsPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* LEFT COLUMN: Agent Sessions Table & Protocols (7 Cols) */}
         <div className="lg:col-span-7 space-y-6">
+          {/* 本地 Runtime 桥接自定义 Bot 管理 */}
+          <div className="card" data-testid="agents-custom-bots-card">
+            <SectionTitle
+              action={
+                <Link
+                  href="/local-runtime"
+                  className="inline-flex items-center gap-1 rounded border border-line bg-bg-soft px-2 py-1 text-[11px] font-semibold text-accent hover:border-accent"
+                >
+                  <Server size={11} /> 管理 Runtime / 添加 Bot →
+                </Link>
+              }
+            >
+              自定义 Bot（本地 Runtime 桥接）
+            </SectionTitle>
+            {customBots.length === 0 ? (
+              <p className="py-3 text-xs text-ink-mute">
+                暂无由本地 Agent 创建的自定义 Bot。前往{" "}
+                <Link href="/local-runtime" className="text-accent underline">
+                  本地 Runtime
+                </Link>{" "}
+                扫描本机 Claude Code / Codex / Gemini 等 Agent 后点击「+ 创建 Bot」。
+              </p>
+            ) : (
+              <div className="space-y-2 pt-1">
+                {customBots.map((bot) => (
+                  <div
+                    key={bot.id}
+                    data-testid={`custom-bot-row-${bot.id}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-bg-soft/40 px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <Bot size={13} className="text-accent shrink-0" />
+                        <span className="font-bold text-ink">{bot.name}</span>
+                        <span className="rounded bg-bg-card px-1.5 py-0.5 text-[10px] text-ink-dim border border-line/60">
+                          {bot.role}
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                            bot.status === "active"
+                              ? "bg-ok/10 text-ok border border-ok/30"
+                              : "bg-warn/10 text-warn border border-warn/30"
+                          }`}
+                        >
+                          {bot.status === "active" ? "运行中" : "已暂停"}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 font-mono text-[10px] text-ink-mute truncate">
+                        桥接: {bot.agentName} ({bot.commandOrUrl})
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleCustomBotStatus(bot.id)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded border border-line px-2 py-1 text-[10px] hover:border-accent"
+                      >
+                        {bot.status === "active" ? <Pause size={10} /> : <Play size={10} />}
+                        {bot.status === "active" ? "暂停" : "启用"}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`删除 Bot ${bot.name}`}
+                        onClick={() => removeCustomBot(bot.id)}
+                        className="cursor-pointer rounded p-1 text-ink-mute hover:text-err"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* Agent Sessions Table — 真实运行时数据 (per 2026-11-17 清 mock) */}
           <div className="card">
             <SectionTitle
@@ -628,6 +713,9 @@ export default function AgentsPage() {
               )}
             </div>
           </div>
+        </div>
+        <div className="mt-4">
+          <SwarmLiveCockpit />
         </div>
       </div>
     </div>

@@ -39,6 +39,20 @@ export interface LangGraphNodeConfig {
   description?: string;
   subgraphId?: string;
   subgraph?: LangGraphDefinition;
+  /** Optional typed adapter tag connecting LangGraph nodes to STAR subsystems. */
+  adapter?:
+    | "compile_contract"
+    | "prepare_worktree"
+    | "rag_retrieve_similar"
+    | "agent_execute"
+    | "computer_use"
+    | "git_status"
+    | "verify_gate"
+    | "finalize_delivery"
+    | "wait"
+    | "canvas_node";
+  /** Optional raw canvas flow_config preserved during Canvas -> LangGraph compilation. */
+  flowConfig?: Record<string, unknown>;
 }
 
 export interface LangGraphNode {

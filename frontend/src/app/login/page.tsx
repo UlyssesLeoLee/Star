@@ -12,10 +12,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { authApi, clearSession, getSession, setSessionToken } from "@/lib/auth";
-import { getBackendTarget } from "@/lib/backendTarget";
+import {
+  getBackendTarget,
+  quotePowerShellSingle,
+  triggerLocalBackendProtocol,
+} from "@/lib/backendTarget";
 import { BackendTargetCard } from "@/components/settings/BackendTargetCard";
 import { ChinaProviderLoginSection } from "@/components/auth/ChinaProviderLoginSection";
+import { useProviderStore } from "@/lib/providers/providerStore";
 import type { GoogleCredentialResponse } from "@/types/google-gsi";
+
+const SETUP_LOCAL_DB_SCRIPT_URL = "https://star-ca.vercel.app/scripts/setup-local-db.ps1";
 
 const RETENTION_OPTIONS = [
   { days: 7, label: "7 天" },
@@ -43,6 +50,8 @@ export default function LoginPage() {
   const [scriptReady, setScriptReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showLocalDbRepair, setShowLocalDbRepair] = useState(false);
+  const [dbRepairCopied, setDbRepairCopied] = useState(false);
   const [autoLogin, setAutoLogin] = useState(false);
   const [retentionDays, setRetentionDays] = useState<number>(7);
   const [nextPath, setNextPath] = useState("/inbox");
@@ -101,6 +110,9 @@ export default function LoginPage() {
             setError("Star 会话绑定失败，请重试。");
             return;
           }
+          if (oauthComplete === "workbuddy") {
+            void useProviderStore.getState().syncWorkbuddySession();
+          }
           router.replace(resolvedNext);
         })
         .catch(() => {
@@ -144,14 +156,25 @@ export default function LoginPage() {
       }
       setBusy(true);
       setError(null);
+      setShowLocalDbRepair(false);
       const target = getBackendTarget();
       const result = await authApi.loginWithGoogleIdToken(response.credential);
       if (!result.body) {
         setBusy(false);
         if (result.error === "NETWORK_UNREACHABLE" && target.mode === "local") {
+          setShowLocalDbRepair(true);
           setError(`无法连接本地后端 (${target.localOrigin})，请确认本地后端已启动或切换回云端后端。`);
         } else if (result.error === "GOOGLE_AUTH_NOT_CONFIGURED") {
           setError("目标后端未配置 GOOGLE_CLIENT_ID，请更新配置并重启本地后端。");
+        } else if (result.error === "GOOGLE_AUTH_UNAVAILABLE") {
+          if (target.mode === "local") {
+            setShowLocalDbRepair(true);
+            setError("本地数据库尚未就绪（常见原因：Docker Desktop 或 star-local-postgres 未启动，或表迁移未完成）。请点击下方一键部署/修复脚本。");
+          } else {
+            setError("Google 认证服务暂时不可用（后端未能完成 Google 校验或数据库查询），请稍后重试，或使用下方豆包 / WorkBuddy 登录。");
+          }
+        } else if (result.error === "JWT_SIGNING_UNAVAILABLE") {
+          setError("认证服务签发配置异常，请联系管理员检查 JWT 密钥配置。");
         } else {
           setError(`登录失败：${result.error ?? `HTTP_${result.status}`}`);
         }
@@ -219,7 +242,18 @@ export default function LoginPage() {
 
       <div className="relative z-10 w-full max-w-md rounded-2xl border border-line bg-bg-card shadow-2xl overflow-hidden">
         <section className="p-5 sm:p-8 flex flex-col justify-center space-y-5">
-          <h1 className="text-xl font-bold text-ink">登录账户</h1>
+          <div className="flex items-center gap-3">
+            <div
+              aria-hidden="true"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-white font-bold text-sm shadow-sm"
+            >
+              S
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-xl font-bold tracking-tight text-ink">登录账户</h1>
+              <p className="text-[11px] text-ink-mute truncate">STAR · 选择接入模式并继续</p>
+            </div>
+          </div>
 
           {expiredNotice && (
             <div
@@ -304,6 +338,52 @@ export default function LoginPage() {
             <p role="alert" className="text-xs text-center text-err">
               {error}
             </p>
+          )}
+          {showLocalDbRepair && (
+            <div
+              data-testid="login-local-db-repair"
+              className="rounded-xl border border-warn/40 bg-warn/10 p-3 space-y-2 text-xs"
+            >
+              <div className="font-semibold text-warn">一键部署 / 修复本地数据库与配套表</div>
+              <p className="text-[11px] text-ink-dim leading-relaxed">
+                该脚本会自动启动 Docker Desktop、创建/拉起 <code className="font-mono">star-local-postgres</code> 容器、执行全部 <code className="font-mono">db/migrations/*.sql</code> 迁移并重连本地后端。
+              </p>
+              <code className="block break-all rounded bg-bg px-2 py-1.5 font-mono text-[10px] text-ink-dim">
+                {`irm ${quotePowerShellSingle(SETUP_LOCAL_DB_SCRIPT_URL)} | iex`}
+              </code>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="login-local-db-copy-cmd"
+                  onClick={() => {
+                    const cmd = `irm ${quotePowerShellSingle(SETUP_LOCAL_DB_SCRIPT_URL)} | iex`;
+                    void navigator.clipboard?.writeText(cmd).then(() => {
+                      setDbRepairCopied(true);
+                      window.setTimeout(() => setDbRepairCopied(false), 2000);
+                    });
+                  }}
+                  className="rounded-lg bg-accent px-3 py-1.5 text-[11px] font-semibold text-white hover:opacity-90"
+                >
+                  {dbRepairCopied ? "已复制命令" : "复制一键部署/修复命令"}
+                </button>
+                <a
+                  href="/scripts/setup-local-db.ps1"
+                  download="setup-local-db.ps1"
+                  data-testid="login-local-db-download"
+                  className="rounded-lg border border-line bg-bg-card px-3 py-1.5 text-[11px] text-ink hover:border-accent"
+                >
+                  下载脚本 (.ps1)
+                </a>
+                <button
+                  type="button"
+                  data-testid="login-local-db-wake"
+                  onClick={() => triggerLocalBackendProtocol("start")}
+                  className="rounded-lg border border-line bg-bg-card px-3 py-1.5 text-[11px] text-ink hover:border-accent"
+                >
+                  尝试唤醒本地服务
+                </button>
+              </div>
+            </div>
           )}
         </section>
       </div>

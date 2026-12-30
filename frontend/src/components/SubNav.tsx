@@ -125,8 +125,8 @@ export function SubNav({
                 aria-current={isActive ? "page" : undefined}
                 className={clsx(
                   // 高度 36px = h-9, padding-left 16px = pl-4
-                  "relative flex items-center justify-between h-9 pl-4 pr-3",
-                  "text-label uppercase tracking-wider transition-colors",
+                  "relative flex cursor-pointer items-center justify-between h-9 pl-4 pr-3",
+                  "text-label uppercase tracking-wider transition-all active:translate-y-px active:bg-bg-soft/60",
                   "border-l-2",
                   isActive
                     ? // active 用域色 (per 2026-09-02 16:13 JST)

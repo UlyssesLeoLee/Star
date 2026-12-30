@@ -24,7 +24,73 @@ import {
 const MOBILE_UA =
   /Android|iPhone|iPad|iPod|Mobile Safari|Windows Phone|BlackBerry|Opera Mini|Kindle/i;
 
-export function proxy(req: NextRequest) {
+function decodeBase64UrlBytes(input: string): Uint8Array {
+  const padded = input.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (input.length % 4)) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function verifyEdgeSessionJwt(
+  rawJwt: string | undefined,
+  nowMs = Date.now(),
+): Promise<boolean> {
+  if (!rawJwt || rawJwt.length > 8192) return false;
+  const parts = rawJwt.split(".");
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return false;
+  try {
+    const header = JSON.parse(
+      new TextDecoder().decode(decodeBase64UrlBytes(parts[0])),
+    ) as { alg?: string };
+    if (header.alg !== "HS256" && header.alg !== "RS256") return false;
+
+    const payload = JSON.parse(
+      new TextDecoder().decode(decodeBase64UrlBytes(parts[1])),
+    ) as {
+      exp?: number;
+      nbf?: number;
+      sub?: string;
+      user_id?: string;
+    };
+    if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) return false;
+    if (payload.exp * 1000 <= nowMs) return false;
+    if (typeof payload.nbf === "number" && payload.nbf * 1000 > nowMs + 30_000) return false;
+    if (!(payload.user_id || payload.sub)) return false;
+
+    // Cryptographically verify HS256 JWT signature at the Edge using Web Crypto SubtleCrypto
+    if (header.alg === "HS256" && typeof crypto !== "undefined" && crypto.subtle) {
+      const secret = process.env.STAR_SESSION_SECRET?.trim();
+      if (secret) {
+        const key = await crypto.subtle.importKey(
+          "raw",
+          new TextEncoder().encode(secret),
+          { name: "HMAC", hash: "SHA-256" },
+          false,
+          ["verify"],
+        );
+        const sigBytes = decodeBase64UrlBytes(parts[2]);
+        const valid = await crypto.subtle.verify(
+          "HMAC",
+          key,
+          sigBytes.buffer as ArrayBuffer,
+          new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
+        );
+        if (!valid) return false;
+      } else if (process.env.NODE_ENV === "production") {
+        return false;
+      }
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function proxy(req: NextRequest) {
   const ua = req.headers.get("user-agent") ?? "";
   const flutterUrl = process.env.STAR_FLUTTER_WEB_URL;
   const forceWeb = req.nextUrl.searchParams.get("web") === "1";
@@ -39,7 +105,11 @@ export function proxy(req: NextRequest) {
   }
 
   const pathname = req.nextUrl.pathname;
-  const authed = hasValidSessionExp(req.cookies.get(SESSION_EXP_COOKIE)?.value);
+  const sessionCookie = req.cookies.get("star_session")?.value?.trim();
+  // If HttpOnly star_session is present, cryptographically verify it (cannot be bypassed by client-writable star_auth_exp).
+  const authed = sessionCookie
+    ? await verifyEdgeSessionJwt(sessionCookie)
+    : hasValidSessionExp(req.cookies.get(SESSION_EXP_COOKIE)?.value);
 
   if (pathname === "/") {
     const dest = req.nextUrl.clone();
@@ -58,13 +128,16 @@ export function proxy(req: NextRequest) {
     const nextTarget = `${pathname}${req.nextUrl.search}`;
     loginUrl.search = "";
     loginUrl.searchParams.set("next", nextTarget);
-    if (req.cookies.has(SESSION_EXP_COOKIE)) {
+    if (req.cookies.has(SESSION_EXP_COOKIE) || Boolean(sessionCookie)) {
       loginUrl.searchParams.set("reason", "expired");
     }
     return NextResponse.redirect(loginUrl, 307);
   }
 
-  return NextResponse.next();
+  const res = NextResponse.next();
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  res.headers.set("X-Frame-Options", "DENY");
+  return res;
 }
 
 export const config = {

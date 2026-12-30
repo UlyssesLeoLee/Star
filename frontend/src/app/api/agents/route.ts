@@ -17,13 +17,28 @@ MERGE (self)-[:PROXIES]->(backend)
 //  本路由保留给未来消费方, 不再提供 mock 兜底。)
 // =====================================================================
 
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import {
+  extractVerifiedActorClaims,
+  unauthorizedResponse,
+} from "@/app/api/inbox/_store";
 
 const BACKEND_ORIGIN = process.env.STAR_API_BACKEND_ORIGIN ?? "http://127.0.0.1:8081";
 
-export async function GET() {
+export async function GET(req?: NextRequest) {
+  const claims = req ? extractVerifiedActorClaims(req) : null;
+  if (!claims) {
+    return unauthorizedResponse();
+  }
+  const tenantId = claims.tenantId || `personal:${claims.actorId}`;
   try {
-    const res = await fetch(`${BACKEND_ORIGIN}/api/v1/agents`, { cache: "no-store" });
+    const res = await fetch(`${BACKEND_ORIGIN}/api/v1/agents`, {
+      cache: "no-store",
+      headers: {
+        "x-star-tenant-id": tenantId,
+        "x-star-user-id": claims.actorId,
+      },
+    });
     const text = await res.text();
     return new NextResponse(text, {
       status: res.status,

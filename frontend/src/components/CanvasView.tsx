@@ -68,12 +68,14 @@ import { useMemo, useState, useRef, useEffect, useCallback } from "react";
 import { useStore } from "@/lib/store";
 import { useCollaborationCoordinator } from "@/lib/exclusion/collaborationCoordinator";
 import { StatusPill } from "./StatusPill";
+import { getTaskStatusLampMeta } from "./board/TaskStatusLamp";
 import { MousePointer2, Hand, Plus, Trash2, ZoomIn, ZoomOut, Maximize2, StickyNote, Type, Square, Frame, Brush, Minus, MessageSquare, Eraser, Undo2, Redo2, Layers, Eye, EyeOff, Lock, Unlock, ArrowUp, ArrowDown, KanbanSquare, LocateFixed } from "lucide-react";
 import { useTranslation } from "@/lib/i18n";
 import { ContextMenu, type ContextMenuItem } from "./context-menu/ContextMenu";
 import { useContextMenu } from "./context-menu/useContextMenu";
 import { uiLangOf, type UiLang } from "./context-menu/messages";
 import { CANVAS_VIEWBOX, clientToWorld, clientDeltaToWorld, clientToSvg, svgToWorld, worldToSvg, type RectLike } from "@/lib/canvas/coords";
+import { getFlowNodeMeta } from "@/lib/canvas/flowNodeRegistry";
 
 /** 右键菜单文案 (三语, 不碰共享 dictionary; 按 useTranslation().language 取值) */
 interface CanvasMenuLabels {
@@ -181,6 +183,14 @@ interface CanvasViewProps {
   onElementPositionChange?: (position: { elementId: string; x: number; y: number; expectedVersion: number }) => Promise<void>;
   onSelectionChange?: (elementIds: string[]) => void;
   onDeleteElements?: (elementIds: string[]) => Promise<void>;
+  /** Update element content patch (double-click inline editing & inspector edits). */
+  onUpdateElementContent?: (elementId: string, patch: Partial<CanvasElement["content"]>) => void;
+  /** Enable local Zustand store controls (undo/redo, layer order/lock/visibility) even when onCreateElement is provided. */
+  localStoreMode?: boolean;
+  /** Prevent port-drag from writing into local Zustand store (e.g. in server-authoritative Group mode). */
+  disableLocalConnectorWrite?: boolean;
+  /** Live execution highlight state for ComfyUI/low-code flow nodes on the unified canvas. */
+  flowExecutionState?: Record<string, "idle" | "running" | "passed" | "failed">;
   /**
    * 新增元素回调 (per 2026-10-01 OOB: 恢复丢失的画笔/创建功能).
    * - element 字段按 CanvasElement 形状 (id/created_at/created_by 由后端生成)
@@ -223,7 +233,8 @@ const SHAPE_SVG_PATH: Record<ShapeKind, string> = {
 };
 
 export function CanvasView(props: CanvasViewProps) {
-  const { canvas, elements, connectors, highlightElementId, readOnly = false, groupWorkItems, groupWorktrees, onOpenWorkItem, onViewportChange, onElementPositionChange, onSelectionChange, onDeleteElements, onCreateElement } = props;
+  const { canvas, elements, connectors, highlightElementId, readOnly = false, groupWorkItems, groupWorktrees, onOpenWorkItem, onViewportChange, onElementPositionChange, onSelectionChange, onDeleteElements, onCreateElement, onUpdateElementContent, localStoreMode, disableLocalConnectorWrite = false, flowExecutionState } = props;
+  const isLocalStoreMode = localStoreMode ?? (onCreateElement === undefined);
   const { t, language } = useTranslation();
   const lang = uiLangOf(language);
   const L = CANVAS_MENU_LABELS[lang];
@@ -262,7 +273,7 @@ export function CanvasView(props: CanvasViewProps) {
 
   /** 图层操作: 上移/下移/显隐/锁定 (store 模式 replaceCanvasElements) */
   const moveLayer = useCallback((id: string, dir: 1 | -1) => {
-    if (onCreateElement !== undefined) return;
+    if (!isLocalStoreMode) return;
     pushUndoSnapshot();
     const els = [...elements].sort((a, b) => a.z_index - b.z_index);
     const idx = els.findIndex((e) => e.id === id);
@@ -272,19 +283,19 @@ export function CanvasView(props: CanvasViewProps) {
     els[idx] = { ...els[idx], z_index: els[target].z_index };
     els[target] = { ...els[target], z_index: zi };
     useStore.getState().replaceCanvasElements(els);
-  }, [elements, onCreateElement, pushUndoSnapshot]);
+  }, [elements, isLocalStoreMode, pushUndoSnapshot]);
 
   const toggleLayerVisible = useCallback((id: string) => {
-    if (onCreateElement !== undefined) return;
+    if (!isLocalStoreMode) return;
     const els = elements.map((e) => (e.id === id ? { ...e, hidden: !e.hidden } : e));
     useStore.getState().replaceCanvasElements(els);
-  }, [elements, onCreateElement]);
+  }, [elements, isLocalStoreMode]);
 
   const toggleLayerLock = useCallback((id: string) => {
-    if (onCreateElement !== undefined) return;
+    if (!isLocalStoreMode) return;
     const els = elements.map((e) => (e.id === id ? { ...e, locked: !e.locked } : e));
     useStore.getState().replaceCanvasElements(els);
-  }, [elements, onCreateElement]);
+  }, [elements, isLocalStoreMode]);
   // 双击编辑 (per W3.4): 编辑中的 text/sticky element id
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
@@ -323,6 +334,7 @@ export function CanvasView(props: CanvasViewProps) {
   const moveCanvasElement = useStore((s) => s.moveCanvasElement);
   const deleteCanvasElement = useStore((s) => s.deleteCanvasElement);
   const addCanvasConnector = useStore((s) => s.addCanvasConnector);
+  const deleteCanvasConnector = useStore((s) => s.deleteCanvasConnector);
   const addCanvasElement = useStore((s) => s.addCanvasElement);
   const replaceCanvasElements = useStore((s) => s.replaceCanvasElements);
   const availableWorkItems = groupWorkItems ?? storeWorkItems;
@@ -373,7 +385,7 @@ export function CanvasView(props: CanvasViewProps) {
     const drag = portDragRef.current;
     portDragRef.current = null;
     setPortDrag(null);
-    if (!drag || drag.fromElementId === toElementId) return;
+    if (readOnly || disableLocalConnectorWrite || !drag || drag.fromElementId === toElementId) return;
     e.stopPropagation();
     e.preventDefault();
     addCanvasConnector({
@@ -390,7 +402,7 @@ export function CanvasView(props: CanvasViewProps) {
       color: "var(--cel-cyan, var(--color-primary))",
       width: 2,
     });
-  }, [addCanvasConnector, canvas.id]);
+  }, [addCanvasConnector, canvas.id, disableLocalConnectorWrite, readOnly]);
 
   /** 取消拖线 (SVG 空白处 mouseup) */
   const cancelPortDrag = useCallback(() => {
@@ -683,8 +695,17 @@ export function CanvasView(props: CanvasViewProps) {
   }, [selected, editingId, readOnly, tool]);
 
   const onElementDoubleClick = (el: CanvasElementView) => {
-    // 双击编辑 text/sticky (per WBS-BACKEND-SUPPORT-001 W3.4)
-    if ((el.kind === "text" || el.kind === "sticky_note") && !readOnly && !el.locked) {
+    // 双击编辑 text/sticky/shape/automation_node (per WBS-BACKEND-SUPPORT-001 W3.4)
+    const canInlineEdit = Boolean(onUpdateElementContent) || isLocalStoreMode;
+    if (
+      canInlineEdit &&
+      (el.kind === "text" ||
+        el.kind === "sticky_note" ||
+        el.kind === "shape" ||
+        (el.kind === "automation_node" && !el.content.automation_id)) &&
+      !readOnly &&
+      !el.locked
+    ) {
       setEditingId(el.id);
       setEditingText(el.content.text ?? "");
       return;
@@ -883,9 +904,9 @@ export function CanvasView(props: CanvasViewProps) {
 
   /** z_index 调整 (store 模式, 复用 replaceCanvasElements) */
   const setZIndex = useCallback((id: string, z: number) => {
-    if (onCreateElement !== undefined) return;
+    if (!isLocalStoreMode) return;
     replaceCanvasElements(elements.map((el) => (el.id === id ? { ...el, z_index: z } : el)));
-  }, [onCreateElement, elements, replaceCanvasElements]);
+  }, [isLocalStoreMode, elements, replaceCanvasElements]);
 
   const bringToFront = useCallback((id: string) => {
     const maxZ = elements.reduce((m, e) => Math.max(m, e.z_index), 0);
@@ -900,11 +921,11 @@ export function CanvasView(props: CanvasViewProps) {
   }, [elements, pushUndoSnapshot, setZIndex]);
 
   const bringSelectionToFront = useCallback((ids: string[]) => {
-    if (onCreateElement !== undefined) return;
+    if (!isLocalStoreMode) return;
     let maxZ = elements.reduce((m, e) => Math.max(m, e.z_index), 0);
     pushUndoSnapshot();
     replaceCanvasElements(elements.map((el) => (ids.includes(el.id) ? { ...el, z_index: ++maxZ } : el)));
-  }, [onCreateElement, elements, pushUndoSnapshot, replaceCanvasElements]);
+  }, [isLocalStoreMode, elements, pushUndoSnapshot, replaceCanvasElements]);
 
   /** 此处缩放重置: 光标下的世界点保持不动, zoom → 1 */
   const resetZoomAt = useCallback((client: { clientX: number; clientY: number }) => {
@@ -919,7 +940,7 @@ export function CanvasView(props: CanvasViewProps) {
   const openElementMenu = useCallback((e: React.MouseEvent, el: CanvasElementView) => {
     e.preventDefault();
     e.stopPropagation();
-    const storeMode = onCreateElement === undefined;
+    const storeMode = isLocalStoreMode;
     const isMulti = selected.length > 1 && selected.includes(el.id);
     if (!isMulti) setSelected([el.id]);
 
@@ -990,26 +1011,43 @@ export function CanvasView(props: CanvasViewProps) {
     openMenu(e, items);
   }, [L, readOnly, onCreateElement, shapeKind, resetZoomAt, createElementAtWorld, svgPointFromClient, openMenu]);
 
-  /** 连接线情景菜单: store 无 deleteCanvasConnector / 改色路径 → 诚实 disabled */
-  const openConnectorMenu = useCallback((e: React.MouseEvent) => {
+  /** 连接线情景菜单: 本地模式支持直接删除连接线，Group 服务端模式诚实 disabled */
+  const openConnectorMenu = useCallback((e: React.MouseEvent, connectorId: string) => {
     e.preventDefault();
     e.stopPropagation();
+    const canDeleteLocal = isLocalStoreMode && !readOnly && !disableLocalConnectorWrite;
     const items: ContextMenuItem[] = [
-      { id: "delete-connector", label: L.deleteConnector, danger: true, disabled: true, disabledReason: L.connectorMenuPending },
+      {
+        id: "delete-connector",
+        label: L.deleteConnector,
+        danger: true,
+        disabled: !canDeleteLocal,
+        disabledReason: canDeleteLocal ? undefined : L.connectorMenuPending,
+        onSelect: () => {
+          if (canDeleteLocal) deleteCanvasConnector(connectorId);
+        },
+      },
       { id: "connector-color", label: L.connectorColor, disabled: true, disabledReason: L.connectorMenuPending },
     ];
     openMenu(e, items);
-  }, [L, openMenu]);
+  }, [L, deleteCanvasConnector, disableLocalConnectorWrite, isLocalStoreMode, openMenu, readOnly]);
 
   // =====================================================================
-  // 输入/输出端点渲染 (per WBS §23.35)
-  // 节点类元素: 左=输入端点, 右=输出端点; 选中或已有连接时可见;
-  // 输出端点 mousedown 开始拖线, 输入端点 mouseup 落点创建连接。
+  // 输入/输出端点渲染 (per WBS §23.35 + N23.1 多端口类型化节点)
   // =====================================================================
   const renderPortHandles = (el: CanvasElementView, w: number, h: number) => {
     const connected = connectors.some((c) => c.from_element_id === el.id || c.to_element_id === el.id);
     const visible = selected.includes(el.id) || hoveredElementId === el.id || connected;
     const portR = 5 / viewport.zoom;
+
+    const flowMeta = el.kind === "automation_node" ? getFlowNodeMeta(el.content.flow_kind) : null;
+    const inputPorts = flowMeta
+      ? flowMeta.inputs
+      : [{ id: "input", label: "In", color: "var(--cel-cyan, var(--color-primary))" }];
+    const outputPorts = flowMeta
+      ? flowMeta.outputs
+      : [{ id: "output", label: "Out", color: "var(--cel-cyan, var(--color-primary))" }];
+
     return (
       <g
         data-testid={`canvas-ports-${el.id}`}
@@ -1017,26 +1055,46 @@ export function CanvasView(props: CanvasViewProps) {
         onMouseEnter={() => setHoveredElementId(el.id)}
         onMouseLeave={() => setHoveredElementId((current) => (current === el.id ? null : current))}
       >
-        {/* 输入端点 (左) */}
-        <circle
-          data-testid={`canvas-port-${el.id}-input`}
-          cx={0} cy={h / 2} r={portR}
-          fill="var(--cel-surface-card, var(--color-surface-2))"
-          stroke="var(--cel-cyan, var(--color-primary))"
-          strokeWidth={1.5}
-          style={{ cursor: "crosshair" }}
-          onMouseUp={(e) => finishPortDrag(el.id, e)}
-        />
-        {/* 输出端点 (右) */}
-        <circle
-          data-testid={`canvas-port-${el.id}-output`}
-          cx={w} cy={h / 2} r={portR}
-          fill="var(--cel-surface-card, var(--color-surface-2))"
-          stroke="var(--cel-cyan, var(--color-primary))"
-          strokeWidth={1.5}
-          style={{ cursor: "crosshair" }}
-          onMouseDown={(e) => startPortDrag(el.id, e)}
-        />
+        {inputPorts.map((port, idx) => {
+          const cy = inputPorts.length <= 1 ? h / 2 : (h * (idx + 1)) / (inputPorts.length + 1);
+          const testId = idx === 0 ? `canvas-port-${el.id}-input` : `canvas-port-${el.id}-${port.id}`;
+          return (
+            <circle
+              key={`in-${port.id}`}
+              data-testid={testId}
+              cx={0}
+              cy={cy}
+              r={portR}
+              fill="var(--cel-surface-card, var(--color-surface-2))"
+              stroke={port.color}
+              strokeWidth={1.5}
+              style={{ cursor: "crosshair" }}
+              onMouseUp={(e) => finishPortDrag(el.id, e)}
+            >
+              <title>{port.label}</title>
+            </circle>
+          );
+        })}
+        {outputPorts.map((port, idx) => {
+          const cy = outputPorts.length <= 1 ? h / 2 : (h * (idx + 1)) / (outputPorts.length + 1);
+          const testId = idx === 0 ? `canvas-port-${el.id}-output` : `canvas-port-${el.id}-${port.id}`;
+          return (
+            <circle
+              key={`out-${port.id}`}
+              data-testid={testId}
+              cx={w}
+              cy={cy}
+              r={portR}
+              fill="var(--cel-surface-card, var(--color-surface-2))"
+              stroke={port.color}
+              strokeWidth={1.5}
+              style={{ cursor: "crosshair" }}
+              onMouseDown={(e) => startPortDrag(el.id, e)}
+            >
+              <title>{port.label}</title>
+            </circle>
+          );
+        })}
       </g>
     );
   };
@@ -1061,7 +1119,7 @@ export function CanvasView(props: CanvasViewProps) {
         const bw = (el.content.brush_size ?? 4) * viewport.zoom;
         const bc = el.content.brush_color ?? "var(--cel-text-primary, var(--color-text))";
         return (
-          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)} onDoubleClick={() => onElementDoubleClick(el)}>
+          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)}>
             <rect width={w} height={h} fill="transparent" />
             <path
               d={pathData}
@@ -1080,24 +1138,26 @@ export function CanvasView(props: CanvasViewProps) {
       case "sticky_note": {
         const color = el.content.color || STICKY_PALETTE[0];
         return (
-          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)} onDoubleClick={() => onElementDoubleClick(el)}>
-            <rect width={w} height={h} fill={color} stroke={stroke} strokeWidth={strokeWidth} rx={4} />
-            <foreignObject x={6} y={6} width={w - 12} height={h - 12}>
-          <div style={{ fontSize: 11 * viewport.zoom, color: "var(--cel-surface-stage, var(--color-surface))", lineHeight: 1.3, fontFamily: "system-ui", wordBreak: "break-word", overflow: "hidden" }}>
-            {el.content.text}
-          </div>
+          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)}>
+            <rect width={w} height={h} fill={color} stroke={stroke} strokeWidth={strokeWidth} rx={6} />
+            <foreignObject x={6} y={6} width={Math.max(0, w - 12)} height={Math.max(0, h - 12)}>
+              <div style={{ fontSize: 11 * viewport.zoom, color: "#111827", lineHeight: 1.35, fontFamily: "system-ui", wordBreak: "break-word", overflow: "hidden" }}>
+                {el.content.text || "双击输入便签内容"}
+              </div>
             </foreignObject>
+            {renderPortHandles(el, w, h)}
           </g>
         );
       }
       case "text": {
         return (
-          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)} onDoubleClick={() => onElementDoubleClick(el)}>
+          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)}>
             <foreignObject width={w} height={h}>
-          <div style={{ fontSize: 12 * viewport.zoom, color: "var(--cel-text-primary, var(--color-text))", lineHeight: 1.4, fontFamily: "system-ui" }}>
-            {el.content.text}
-          </div>
+              <div style={{ fontSize: 12 * viewport.zoom, color: "var(--cel-text-primary, var(--color-text))", lineHeight: 1.4, fontFamily: "system-ui" }}>
+                {el.content.text || "双击输入文字"}
+              </div>
             </foreignObject>
+            {renderPortHandles(el, w, h)}
           </g>
         );
       }
@@ -1106,20 +1166,37 @@ export function CanvasView(props: CanvasViewProps) {
           ? el.entity_ref.ref_type === "work_item" ? el.entity_ref.ref_id : undefined
           : el.content.work_item_id;
         const wi = availableWorkItems.find((w) => w.id === workItemId);
-        if (!wi) return null;
+        const cardKey = wi?.key ?? "TASK";
+        const cardTitle = wi?.title ?? el.content.text ?? "未关联任务卡";
+        const cardStatus = wi?.status ?? "todo";
+        const lamp = getTaskStatusLampMeta(cardStatus);
+        const lampR = 4 * viewport.zoom;
+        const lampCx = 14 * viewport.zoom;
+        const lampCy = 13 * viewport.zoom;
         return (
-          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)} onDoubleClick={() => onElementDoubleClick(el)}>
-            <rect width={w} height={h} fill="var(--cel-surface-card, var(--color-surface-2))" stroke={stroke} strokeWidth={strokeWidth} rx={4} />
-            <text x={8} y={16 * viewport.zoom} fontSize={10 * viewport.zoom} fill="var(--cel-text-secondary, color-mix(in srgb, var(--color-text) 70%, transparent))" fontFamily="ui-monospace, monospace">
-          {wi.key}
+          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)}>
+            <rect width={w} height={h} fill="var(--cel-surface-card, var(--color-surface-2))" stroke={isSelected ? stroke : lamp.color} strokeWidth={isSelected ? 2 : 1.25} rx={8} />
+            <rect width={4} height={h} fill={lamp.color} rx={2} />
+            {/* Agent-style LED status lamp */}
+            {lamp.pulse && (
+              <circle cx={lampCx} cy={lampCy} r={lampR * 1.75} fill={lamp.color} opacity={0.28}>
+                <animate attributeName="r" values={`${lampR * 1.15};${lampR * 1.9};${lampR * 1.15}`} dur="1.8s" repeatCount="indefinite" />
+                <animate attributeName="opacity" values="0.38;0.1;0.38" dur="1.8s" repeatCount="indefinite" />
+              </circle>
+            )}
+            <circle cx={lampCx} cy={lampCy} r={lampR} fill={lamp.color} stroke="rgba(255,255,255,0.45)" strokeWidth={0.75 * viewport.zoom}>
+              <title>{`状态灯：${lamp.label}`}</title>
+            </circle>
+            <text x={24 * viewport.zoom} y={16 * viewport.zoom} fontSize={10 * viewport.zoom} fill={lamp.color} fontFamily="ui-monospace, monospace" fontWeight={600}>
+              {cardKey}
             </text>
-            <foreignObject x={8} y={20 * viewport.zoom} width={w - 16} height={h - 30 * viewport.zoom}>
-          <div style={{ fontSize: 11 * viewport.zoom, color: "var(--cel-text-primary, var(--color-text))", lineHeight: 1.3, fontFamily: "system-ui", overflow: "hidden" }}>
-            {wi.title}
-          </div>
+            <foreignObject x={12} y={20 * viewport.zoom} width={Math.max(0, w - 20)} height={Math.max(0, h - 42 * viewport.zoom)}>
+              <div style={{ fontSize: 11 * viewport.zoom, color: "var(--cel-text-primary, var(--color-text))", lineHeight: 1.3, fontFamily: "system-ui", overflow: "hidden" }}>
+                {cardTitle}
+              </div>
             </foreignObject>
-            <g transform={`translate(8, ${h - 24 * viewport.zoom})`}>
-          <StatusPill value={wi.status} size="xs" />
+            <g transform={`translate(12, ${Math.max(4, h - 22 * viewport.zoom)})`}>
+              <StatusPill value={cardStatus} size="xs" />
             </g>
             {renderPortHandles(el, w, h)}
           </g>
@@ -1130,18 +1207,20 @@ export function CanvasView(props: CanvasViewProps) {
           ? el.entity_ref.ref_type === "worktree" ? el.entity_ref.ref_id : undefined
           : el.content.worktree_id;
         const wt = availableWorktrees.find((w) => w.id === worktreeId);
-        if (!wt) return null;
+        const branchLabel = wt?.branch ?? el.content.branch_name ?? el.content.text ?? "branch";
+        const wtSub = wt ? "worktree" : "git branch";
+        const wtStatus = wt?.status ?? "active";
         return (
-          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)} onDoubleClick={() => onElementDoubleClick(el)}>
-            <rect width={w} height={h} fill="var(--cel-surface-card, var(--color-surface-2))" stroke={stroke} strokeWidth={strokeWidth} rx={20} />
-            <text x={12 * viewport.zoom} y={18 * viewport.zoom} fontSize={10 * viewport.zoom} fill="var(--cel-text-secondary, color-mix(in srgb, var(--color-text) 70%, transparent))" fontFamily="ui-monospace, monospace">
-          worktree
+          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)}>
+            <rect width={w} height={h} fill="var(--cel-surface-card, var(--color-surface-2))" stroke={isSelected ? stroke : "#0ea5e9"} strokeWidth={isSelected ? 2 : 1.25} rx={16} />
+            <text x={12 * viewport.zoom} y={18 * viewport.zoom} fontSize={9.5 * viewport.zoom} fill="#38bdf8" fontFamily="ui-monospace, monospace">
+              ⎇ {wtSub}
             </text>
-            <text x={12 * viewport.zoom} y={34 * viewport.zoom} fontSize={12 * viewport.zoom} fill="var(--cel-text-primary, var(--color-text))" fontFamily="ui-monospace, monospace">
-          {wt.branch}
+            <text x={12 * viewport.zoom} y={36 * viewport.zoom} fontSize={11.5 * viewport.zoom} fill="var(--cel-text-primary, var(--color-text))" fontFamily="ui-monospace, monospace" fontWeight={600}>
+              {branchLabel.length > 26 ? `${branchLabel.slice(0, 25)}…` : branchLabel}
             </text>
-            <g transform={`translate(${w - 90 * viewport.zoom}, ${h - 22 * viewport.zoom})`}>
-          <StatusPill value={wt.status} size="xs" />
+            <g transform={`translate(${Math.max(10, w - 88 * viewport.zoom)}, ${Math.max(6, h - 22 * viewport.zoom)})`}>
+              <StatusPill value={wtStatus} size="xs" />
             </g>
             {renderPortHandles(el, w, h)}
           </g>
@@ -1149,7 +1228,25 @@ export function CanvasView(props: CanvasViewProps) {
       }
       case "agent_cursor": {
         const ag = agentSessions.find((a) => a.id === el.content.agent_session_id);
-        if (!ag) return null;
+        if (!ag) {
+          // Local Runtime Bot / standalone Agent node on unified canvas
+          const accent = el.content.color || "#f97316";
+          const agentLabel = el.content.text || "Agent 节点";
+          const agentSub = el.content.subtitle || "Runtime Bot · 就绪";
+          return (
+            <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)}>
+              <rect width={w} height={h} fill="var(--cel-surface-card, var(--color-surface-2))" stroke={isSelected ? stroke : accent} strokeWidth={isSelected ? 2 : 1.5} rx={10} />
+              <circle cx={16 * viewport.zoom} cy={h / 2} r={5 * viewport.zoom} fill="#22c55e" />
+              <text x={28 * viewport.zoom} y={24 * viewport.zoom} fontSize={11 * viewport.zoom} fill="var(--cel-text-primary, var(--color-text))" fontFamily="system-ui" fontWeight={600}>
+                {agentLabel.length > 22 ? `${agentLabel.slice(0, 21)}…` : agentLabel}
+              </text>
+              <text x={28 * viewport.zoom} y={42 * viewport.zoom} fontSize={9.5 * viewport.zoom} fill="var(--cel-text-secondary, color-mix(in srgb, var(--color-text) 70%, transparent))" fontFamily="ui-monospace, monospace">
+                {agentSub.length > 26 ? `${agentSub.slice(0, 25)}…` : agentSub}
+              </text>
+              {renderPortHandles(el, w, h)}
+            </g>
+          );
+        }
         // 像素风机器人 (per 2026-09-06 12:34 JST 用户发令)
         // 32x32 内部 pixel grid, 用 SVG <rect> 绘制保证缩放清晰
         // 状态色码: running/active → LED 绿, paused/awaiting → LED 黄, failed/cancelled → LED 红 + 报警底色
@@ -1209,22 +1306,22 @@ export function CanvasView(props: CanvasViewProps) {
         const spriteRectX = gridOriginX;
         const spriteRectY = gridOriginY;
         return (
-          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)} onDoubleClick={() => onElementDoubleClick(el)}>
+          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)}>
             {isAlert && <rect x={0} y={0} width={w} height={h} fill="#ff475722" rx={6} />}
             {/* 阴影 */}
             <ellipse cx={w / 2} cy={h - 4} rx={w / 2 - 6} ry={3} fill="rgba(0,0,0,0.25)" />
             {/* 像素精灵 */}
             <g transform={`translate(${spriteRectX}, ${spriteRectY}) scale(${cellSize})`} shapeRendering="crispEdges">
-          {sprite.map((row, y) =>
-            row.map((cell, x) => {
-              const c = colorFor(cell);
-              return c ? <rect key={`px-${x}-${y}`} x={x} y={y} width={1} height={1} fill={c} /> : null;
-            }),
-          )}
+              {sprite.map((row, y) =>
+                row.map((cell, x) => {
+                  const c = colorFor(cell);
+                  return c ? <rect key={`px-${x}-${y}`} x={x} y={y} width={1} height={1} fill={c} /> : null;
+                }),
+              )}
             </g>
             {/* name label */}
             <text x={w / 2} y={h - Math.max(8, cellSize * 2)} textAnchor="middle" fontSize={Math.max(8, cellSize * 1.2)} fill="var(--cel-text-primary, var(--color-text))" fontFamily="ui-monospace, monospace" style={{ paintOrder: "stroke", stroke: "var(--cel-surface-stage, var(--color-surface))", strokeWidth: 2 }}>
-          {ag.name}
+              {ag.name}
             </text>
             {renderPortHandles(el, w, h)}
           </g>
@@ -1232,17 +1329,47 @@ export function CanvasView(props: CanvasViewProps) {
       }
       case "automation_node": {
         const au = automationRules.find((a) => a.id === el.content.automation_id);
-        if (!au) return null;
+        const flowKind = el.content.flow_kind ?? (au ? "trigger" : "agent");
+        const flowStatus = flowExecutionState?.[el.id] ?? el.content.flow_status ?? "idle";
+        const FLOW_COLOR: Record<string, string> = {
+          trigger: "#84cc16",
+          agent: "#a855f7",
+          "if-else": "#f59e0b",
+          switch: "#ec4899",
+          "for-loop": "#8b5cf6",
+          merge: "#0ea5e9",
+          code: "#10b981",
+          http: "#3b82f6",
+          wait: "#94a3b8",
+          verify: "#06b6d4",
+          ship: "#22c55e",
+          "ipa-skill": "#14b8a6",
+        };
+        const headerColor = el.content.color || FLOW_COLOR[flowKind] || "#a855f7";
+        const statusDotColor =
+          flowStatus === "passed"
+            ? "#22c55e"
+            : flowStatus === "failed"
+              ? "#ef4444"
+              : flowStatus === "running"
+                ? "#f59e0b"
+                : "#64748b";
+        const title = au?.name ?? el.content.text ?? "低代码节点";
+        const subtitle = el.content.subtitle ?? flowKind.toUpperCase();
+        const headerH = Math.min(22 * viewport.zoom, h * 0.36);
         return (
-          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)} onDoubleClick={() => onElementDoubleClick(el)}>
-            <polygon points={`${w / 2},0 ${w},${h / 3} ${w},${(2 * h) / 3} ${w / 2},${h} 0,${(2 * h) / 3} 0,${h / 3}`} fill="#d2992222" stroke={stroke} strokeWidth={strokeWidth} />
-            <text x={w / 2} y={h / 2 - 4} textAnchor="middle" fontSize={10 * viewport.zoom} fill="#d29922" fontFamily="ui-monospace, monospace">
-          rule
+          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)}>
+            <rect width={w} height={h} fill="var(--cel-surface-card, var(--color-surface-2))" stroke={isSelected ? stroke : headerColor} strokeWidth={isSelected ? 2 : 1.4} rx={8} />
+            <rect width={w} height={headerH} fill={headerColor} fillOpacity={0.16} rx={8} />
+            <line x1={0} y1={headerH} x2={w} y2={headerH} stroke={headerColor} strokeOpacity={0.35} strokeWidth={1} />
+            <circle cx={10 * viewport.zoom} cy={headerH / 2} r={3.5 * viewport.zoom} fill={statusDotColor} />
+            <text x={19 * viewport.zoom} y={headerH * 0.68} fontSize={9 * viewport.zoom} fill={headerColor} fontFamily="ui-monospace, monospace" fontWeight={700}>
+              {subtitle.length > 22 ? `${subtitle.slice(0, 21)}…` : subtitle}
             </text>
-            <foreignObject x={8} y={h / 2 - 2} width={w - 16} height={h / 2}>
-          <div style={{ fontSize: 10 * viewport.zoom, color: "var(--cel-text-primary, var(--color-text))", lineHeight: 1.2, fontFamily: "system-ui", textAlign: "center", overflow: "hidden" }}>
-            {au.name}
-          </div>
+            <foreignObject x={10} y={headerH + 4} width={Math.max(0, w - 20)} height={Math.max(0, h - headerH - 8)}>
+              <div style={{ fontSize: 11 * viewport.zoom, color: "var(--cel-text-primary, var(--color-text))", lineHeight: 1.3, fontFamily: "system-ui", overflow: "hidden", fontWeight: 500 }}>
+                {title}
+              </div>
             </foreignObject>
             {renderPortHandles(el, w, h)}
           </g>
@@ -1253,42 +1380,80 @@ export function CanvasView(props: CanvasViewProps) {
           <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)}>
             <circle cx={w / 2} cy={h / 2} r={Math.min(w, h) / 2} fill="rgba(121, 192, 255, 0.2)" stroke={stroke} strokeWidth={strokeWidth} />
             <text x={w / 2} y={h / 2 + 4} textAnchor="middle" fontSize={10 * viewport.zoom} fill="var(--cel-cyan, var(--color-primary))" fontFamily="ui-monospace, monospace">
-          💬
+              💬
             </text>
             {renderPortHandles(el, w, h)}
           </g>
         );
       }
       case "shape": {
-        // Miro 级形状库 (per WBS-BACKEND-SUPPORT-001 W3.1): shape_kind 决定几何
+        // Miro 级形状库 (per WBS-BACKEND-SUPPORT-001 W3.1): shape_kind 决定几何 + 文本与端口渲染
         const sk = el.content.shape_kind ?? "rect";
+        const shapeStroke = isSelected ? stroke : (el.content.color || stroke);
+        const hasTint = Boolean(el.content.color);
+        const shapeFill = hasTint ? el.content.color! : "var(--cel-surface-card, var(--color-surface-2))";
+        const shapeFillOpacity = hasTint ? 0.14 : 1;
         const renderShape = () => {
           switch (sk) {
             case "circle":
-              return <ellipse cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2} fill="var(--cel-surface-card, var(--color-surface-2))" stroke={stroke} strokeWidth={strokeWidth} />;
+              return <ellipse cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2} fill={shapeFill} fillOpacity={shapeFillOpacity} stroke={shapeStroke} strokeWidth={strokeWidth} />;
             case "diamond":
-              return <polygon points={`${w / 2},0 ${w},${h / 2} ${w / 2},${h} 0,${h / 2}`} fill="var(--cel-surface-card, var(--color-surface-2))" stroke={stroke} strokeWidth={strokeWidth} />;
+              return <polygon points={`${w / 2},0 ${w},${h / 2} ${w / 2},${h} 0,${h / 2}`} fill={shapeFill} fillOpacity={shapeFillOpacity} stroke={shapeStroke} strokeWidth={strokeWidth} />;
             case "triangle":
-              return <polygon points={`${w / 2},0 ${w},${h} 0,${h}`} fill="var(--cel-surface-card, var(--color-surface-2))" stroke={stroke} strokeWidth={strokeWidth} />;
+              return <polygon points={`${w / 2},0 ${w},${h} 0,${h}`} fill={shapeFill} fillOpacity={shapeFillOpacity} stroke={shapeStroke} strokeWidth={strokeWidth} />;
             case "rounded":
-              return <rect width={w} height={h} fill="var(--cel-surface-card, var(--color-surface-2))" stroke={stroke} strokeWidth={strokeWidth} rx={Math.min(w, h) * 0.25} />;
+              return <rect width={w} height={h} fill={shapeFill} fillOpacity={shapeFillOpacity} stroke={shapeStroke} strokeWidth={strokeWidth} rx={Math.min(14, Math.min(w, h) * 0.25)} />;
             case "rect":
             default:
-              return <rect width={w} height={h} fill="var(--cel-surface-card, var(--color-surface-2))" stroke={stroke} strokeWidth={strokeWidth} rx={2} />;
+              return <rect width={w} height={h} fill={shapeFill} fillOpacity={shapeFillOpacity} stroke={shapeStroke} strokeWidth={strokeWidth} rx={4} />;
           }
         };
         return (
-          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`}>
+          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }}>
             {renderShape()}
+            {el.content.text && (
+              <foreignObject x={10} y={8} width={Math.max(0, w - 20)} height={Math.max(0, h - 16)}>
+                <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", fontSize: 12 * viewport.zoom, fontWeight: 600, color: "var(--cel-text-primary, var(--color-text))", lineHeight: 1.3, fontFamily: "system-ui", overflow: "hidden" }}>
+                  {el.content.text}
+                </div>
+              </foreignObject>
+            )}
+            {renderPortHandles(el, w, h)}
+          </g>
+        );
+      }
+      case "embed": {
+        const embedColor = el.content.color || "#0ea5e9";
+        const lines = (el.content.text || el.content.repo_full_name || el.content.embed_url || "GitHub / 嵌入卡片").split("\n");
+        const header = lines[0] ?? "GitHub";
+        const sub = lines.slice(1).join(" · ") || el.content.embed_url || "";
+        return (
+          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)}>
+            <rect width={w} height={h} fill="var(--cel-surface-card, var(--color-surface-2))" stroke={isSelected ? stroke : embedColor} strokeWidth={isSelected ? 2 : 1.4} rx={8} />
+            <rect width={w} height={Math.min(20 * viewport.zoom, h * 0.34)} fill={embedColor} fillOpacity={0.16} rx={8} />
+            <text x={10} y={14 * viewport.zoom} fontSize={9.5 * viewport.zoom} fill={embedColor} fontFamily="ui-monospace, monospace" fontWeight={700}>
+              GITHUB / REPO
+            </text>
+            <foreignObject x={10} y={22 * viewport.zoom} width={Math.max(0, w - 20)} height={Math.max(0, h - 26 * viewport.zoom)}>
+              <div style={{ fontSize: 11 * viewport.zoom, color: "var(--cel-text-primary, var(--color-text))", lineHeight: 1.35, fontFamily: "ui-monospace, monospace", overflow: "hidden" }}>
+                <div style={{ fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{header}</div>
+                {sub && (
+                  <div style={{ fontSize: 9.5 * viewport.zoom, opacity: 0.78, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {sub}
+                  </div>
+                )}
+              </div>
+            </foreignObject>
+            {renderPortHandles(el, w, h)}
           </g>
         );
       }
       case "image":
-      case "embed":
       default:
         return (
           <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`}>
             <rect width={w} height={h} fill="var(--cel-ink, var(--color-border))" stroke={stroke} strokeWidth={strokeWidth} rx={4} />
+            {renderPortHandles(el, w, h)}
           </g>
         );
     }
@@ -1360,7 +1525,7 @@ export function CanvasView(props: CanvasViewProps) {
     const midScreenX = (fx_s + tx_s) / 2;
     const midScreenY = (fy_s + ty_s) / 2;
     return (
-      <g key={c.id} onContextMenu={(e) => openConnectorMenu(e)} data-testid={`canvas-connector-${c.id}`}>
+      <g key={c.id} onContextMenu={(e) => openConnectorMenu(e, c.id)} data-testid={`canvas-connector-${c.id}`}>
         {/* 加宽透明命中区 (右键好点中细线) */}
         <path
           d={screenPath}
@@ -1554,7 +1719,7 @@ export function CanvasView(props: CanvasViewProps) {
           <KanbanSquare size={14} />
           <span>看板 ({availableWorkItems.length})</span>
         </button>
-        {onCreateElement === undefined && !readOnly && (
+        {isLocalStoreMode && !readOnly && (
           <>
             <div className="w-px h-5 bg-line" />
             <button
@@ -1620,13 +1785,13 @@ export function CanvasView(props: CanvasViewProps) {
               onKeyDown={(e) => {
                 if (e.key === "Escape") { setEditingId(null); return; }
                 if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                  // 提交编辑: 通过 onElementPositionChange 之外的通道 — 简化: 本地 store 更新
                   const el = elements.find((x) => x.id === editingId);
-                  if (el && onCreateElement === undefined && !readOnly) {
-                    // preview store 模式: 直接改 store canvasElements 里该元素 content
-                    import("@/lib/store").then(({ useStore }) => {
+                  if (el && !readOnly) {
+                    if (onUpdateElementContent) {
+                      onUpdateElementContent(editingId, { text: editingText });
+                    } else if (onCreateElement === undefined) {
                       useStore.getState().replaceCanvasElementContent?.(editingId, { text: editingText });
-                    });
+                    }
                   }
                   setEditingId(null);
                 }
@@ -1769,7 +1934,7 @@ export function CanvasView(props: CanvasViewProps) {
                       {el.kind}{el.entity_ref ? ` · ${el.id.slice(0, 10)}` : ""}
                     </span>
                   </button>
-                  {onCreateElement === undefined && (
+                  {isLocalStoreMode && (
                     <>
                       <button type="button" onClick={() => moveLayer(el.id, -1)} title="上移一层" className="p-0.5 rounded hover:bg-bg-soft text-ink-mute hover:text-accent" data-testid={`canvas-layer-up-${el.id}`}>
                         <ArrowUp size={10} />

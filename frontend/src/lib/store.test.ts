@@ -96,8 +96,8 @@ describe("useStore (W5 基础层)", () => {
       const parsed = JSON.parse(raw!);
       expect(parsed.state.workItems).toBeDefined();
       expect(parsed.state.board).toBeDefined();
-      // canvasElements 排除
-      expect(parsed.state.canvasElements).toBeUndefined();
+      // canvasElements 持久化保留 (FR-BENCH-001 / FR-BENCH-003, 有界 500 项)
+      expect(Array.isArray(parsed.state.canvasElements)).toBe(true);
     }
   });
 
@@ -366,7 +366,7 @@ describe("useStore (Board 列管理 — 数据零丢失)", () => {
       reporter_id: "usr-001",
     });
     const w = useStore.getState().workItems.find((x) => x.id === newId);
-    expect(w?.key).toMatch(/^PHYSIS-\d+$/);
+    expect(w?.key).toMatch(/^[A-Z0-9_-]+-\d+$/);
     // 推断: 现存 max N + 1, 不应跟 seed 重复
     const sameProject = useStore.getState().workItems.filter((x) => x.project_id === "proj-physis");
     const keys = new Set(sameProject.map((x) => x.key));

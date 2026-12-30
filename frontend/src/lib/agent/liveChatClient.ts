@@ -8,7 +8,8 @@ export type LiveChatProvider =
   | "workbuddy"
   | "google-ai"
   | "codex"
-  | "claude";
+  | "claude"
+  | "custom";
 
 export interface LiveChatMessage {
   role: "user" | "assistant" | "system";
@@ -17,6 +18,8 @@ export interface LiveChatMessage {
 
 export interface LiveChatRequest {
   provider: LiveChatProvider;
+  /** Required when provider === "custom"; selects the key from the user's encrypted vault cookie. */
+  customProviderId?: string;
   model?: string;
   messages: LiveChatMessage[];
   stage?: WorkflowStage;

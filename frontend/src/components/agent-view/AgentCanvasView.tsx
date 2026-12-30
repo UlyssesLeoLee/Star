@@ -27,7 +27,7 @@ MERGE (agentCanvasView)-[:CALLS]->(agentKindDisplayLabel)
 // =====================================================================
 
 import type {
-  AgentSession, Worktree, WorkItem, AgentStatus, WorkItemStatus,
+  AgentSession, Worktree, WorkItem, AgentStatus, WorkItemStatus, WorkItemPriority,
 } from "@/types/ids";
 import { agentKindDisplayLabel } from "@/lib/agent/types";
 import type {
@@ -36,10 +36,15 @@ import type {
 } from "@/lib/agent-view/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StatusPill } from "@/components/StatusPill";
+import {
+  mapWorkItemStatusToOrdinary,
+  TaskReadinessBadge,
+} from "@/components/board/TaskReadinessBadge";
 import { useStore } from "@/lib/store";
 import {
   Hand, MousePointer2, ZoomIn, ZoomOut, Maximize2, GitBranch,
   StickyNote, Type, Square, Brush, Plus, Trash2, Eraser,
+  X, ChevronDown, ChevronRight, ExternalLink, ListTodo,
 } from "lucide-react";
 import { useTranslation } from "@/lib/i18n";
 
@@ -72,6 +77,8 @@ export function AgentCanvasView({
 }: AgentCanvasViewProps) {
   const { t } = useTranslation();
   const workItems = useStore((s) => s.workItems);
+  const transitionWorkItem = useStore((s) => s.transitionWorkItem);
+  const updateWorkItemField = useStore((s) => s.updateWorkItemField);
   const workItemById = useMemo(
     () => new Map(workItems.map((w) => [w.id, w] as const)),
     [workItems],
@@ -123,7 +130,44 @@ export function AgentCanvasView({
   };
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+
+  const selectedNode = useMemo(
+    () => canvas.nodes.find((n) => n.id === selectedNodeId) ?? null,
+    [canvas.nodes, selectedNodeId],
+  );
+
+  const selectedAgentTasks = useMemo(() => {
+    if (!selectedNode) return [];
+    if (selectedNode.ref.kind === "work_item") {
+      const target = workItemById.get(selectedNode.ref.workItemId);
+      return target ? [target] : [];
+    }
+    if (selectedNode.ref.kind !== "agent") return [];
+    const targetAgentId = selectedNode.ref.agentId;
+    const canvasWorkItemIds = new Set(
+      canvas.nodes
+        .filter((n): n is AgentCanvasNode & { ref: { kind: "work_item"; workItemId: string } } => n.ref.kind === "work_item")
+        .map((n) => n.ref.workItemId),
+    );
+    return workItems.filter(
+      (wi) =>
+        wi.assignee_id === targetAgentId ||
+        (worktree && targetAgentId === agent.id && wi.worktree_id === worktree.id) ||
+        (targetAgentId === agent.id && canvasWorkItemIds.has(wi.id)),
+    );
+  }, [agent.id, canvas.nodes, selectedNode, workItemById, workItems, worktree]);
+
+  useEffect(() => {
+    if (!selectedNode) {
+      setExpandedTaskId(null);
+      return;
+    }
+    if (selectedNode.ref.kind === "work_item") {
+      setExpandedTaskId(selectedNode.ref.workItemId);
+    }
+  }, [selectedNode]);
 
   const dragState = useRef<{
     type: "pan" | "annotation" | null;
@@ -150,7 +194,10 @@ export function AgentCanvasView({
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (e.key === "v" || e.key === "V") setTool("select");
+      if (e.key === "Escape") {
+        setSelectedNodeId(null);
+        setExpandedTaskId(null);
+      } else if (e.key === "v" || e.key === "V") setTool("select");
       else if (e.key === "h" || e.key === "H") setTool("pan");
       else if (e.key === "+" || e.key === "=") {
         setViewport((v) => ({ ...v, zoom: Math.min(4, v.zoom * 1.2) }));
@@ -390,7 +437,11 @@ export function AgentCanvasView({
 
   const onNodeClick = (e: React.MouseEvent, nodeId: string) => {
     e.stopPropagation();
-    if (tool === "pan") return;
+    const target = canvas.nodes.find((n) => n.id === nodeId);
+    // Always allow selecting agent or task nodes to inspect/control tasks even in default pan mode
+    if (tool === "pan" && target?.ref.kind !== "agent" && target?.ref.kind !== "work_item") {
+      return;
+    }
     setSelectedNodeId(nodeId);
   };
 
@@ -1122,6 +1173,189 @@ export function AgentCanvasView({
         {/* nodes (auto-laid, 只读派生 — 不可拖动, 不可删, 不可编辑) */}
         {canvas.nodes.map(renderNode)}
       </svg>
+
+      {/* Selected agent / task floating panel with inline task card controls */}
+      {selectedNode && (selectedNode.ref.kind === "agent" || selectedNode.ref.kind === "work_item") && (
+        <aside
+          data-testid="agent-canvas-task-panel"
+          aria-label="选中智能体负责的任务"
+          className="absolute top-3 right-3 z-30 w-80 max-w-[calc(100%-1.5rem)] max-h-[calc(100%-10.5rem)] flex flex-col rounded-xl border-2 border-black bg-[var(--cel-surface-card,var(--color-surface-2))] shadow-2xl overflow-hidden text-xs"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-line bg-bg-soft/80 px-3 py-2.5">
+            <div className="min-w-0 flex items-center gap-2">
+              <ListTodo size={14} className="shrink-0 text-accent" />
+              <div className="min-w-0">
+                <div className="truncate font-bold text-ink">
+                  {selectedNode.ref.kind === "agent"
+                    ? `${selectedNode.ref.agentId === agent.id ? agentKindDisplayLabel(agent.agent_kind) : selectedNode.ref.agentId} · 负责任务`
+                    : "任务详情与控制"}
+                </div>
+                <div className="truncate font-mono text-[10px] text-ink-mute">
+                  {selectedNode.ref.kind === "agent"
+                    ? `${selectedNode.ref.agentId} · ${selectedAgentTasks.length} 项任务`
+                    : selectedNode.ref.workItemId}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="关闭任务面板"
+              data-testid="agent-canvas-task-panel-close"
+              onClick={() => {
+                setSelectedNodeId(null);
+                setExpandedTaskId(null);
+              }}
+              className="rounded p-1 text-ink-mute hover:bg-bg hover:text-ink"
+            >
+              <X size={13} />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+            {selectedAgentTasks.length === 0 ? (
+              <div
+                data-testid="agent-canvas-task-empty"
+                className="rounded-lg border border-dashed border-line bg-bg/50 px-3 py-6 text-center text-[11px] text-ink-mute"
+              >
+                当前智能体暂无关联任务
+              </div>
+            ) : (
+              selectedAgentTasks.map((wi) => {
+                const isExpanded = expandedTaskId === wi.id;
+                return (
+                  <div
+                    key={wi.id}
+                    data-testid={`agent-canvas-task-item-${wi.id}`}
+                    className={`rounded-lg border transition-colors ${
+                      isExpanded
+                        ? "border-accent bg-bg"
+                        : "border-line bg-bg-card hover:border-accent/60"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      data-testid={`agent-canvas-task-toggle-${wi.id}`}
+                      aria-expanded={isExpanded}
+                      onClick={() => setExpandedTaskId(isExpanded ? null : wi.id)}
+                      className="w-full flex items-start gap-2 px-2.5 py-2 text-left"
+                    >
+                      <span className="mt-0.5 shrink-0 text-ink-mute">
+                        {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      </span>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] text-ink-mute">{wi.key}</span>
+                          <div className="flex items-center gap-1">
+                            <TaskReadinessBadge status={mapWorkItemStatusToOrdinary(wi.status)} />
+                            <StatusPill value={wi.status as WorkItemStatus} size="xs" translateAs="workItem" />
+                          </div>
+                        </div>
+                        <div className="truncate font-semibold text-ink">{wi.title}</div>
+                      </div>
+                    </button>
+
+                    {isExpanded && (
+                      <div
+                        data-testid={`agent-canvas-task-card-${wi.id}`}
+                        className="border-t border-line/70 px-3 py-2.5 space-y-2.5 bg-bg-soft/40"
+                      >
+                        {wi.description ? (
+                          <p className="text-[11px] text-ink-dim leading-relaxed line-clamp-3">
+                            {wi.description}
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-ink-mute italic">暂无任务描述</p>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <label className="space-y-1">
+                            <span className="block text-[10px] text-ink-mute">状态控制</span>
+                            <select
+                              aria-label={`更新任务 ${wi.key} 状态`}
+                              data-testid={`agent-canvas-task-status-${wi.id}`}
+                              value={wi.status}
+                              onChange={(e) =>
+                                transitionWorkItem(wi.id, e.target.value as WorkItemStatus)
+                              }
+                              className="w-full rounded border border-line bg-bg-card px-2 py-1 text-[11px] text-ink"
+                            >
+                              <option value="todo">待办 (todo)</option>
+                              <option value="in_progress">进行中 (in_progress)</option>
+                              <option value="review">待评审 (review)</option>
+                              <option value="blocked">已阻塞 (blocked)</option>
+                              <option value="done">已完成 (done)</option>
+                              <option value="wontfix">不处理 (wontfix)</option>
+                            </select>
+                          </label>
+
+                          <label className="space-y-1">
+                            <span className="block text-[10px] text-ink-mute">优先级</span>
+                            <select
+                              aria-label={`更新任务 ${wi.key} 优先级`}
+                              data-testid={`agent-canvas-task-priority-${wi.id}`}
+                              value={wi.priority}
+                              onChange={(e) =>
+                                updateWorkItemField(
+                                  wi.id,
+                                  "priority",
+                                  e.target.value as WorkItemPriority,
+                                )
+                              }
+                              className="w-full rounded border border-line bg-bg-card px-2 py-1 text-[11px] text-ink"
+                            >
+                              <option value="p0">P0 (紧急)</option>
+                              <option value="p1">P1 (高)</option>
+                              <option value="p2">P2 (中)</option>
+                              <option value="p3">P3 (低)</option>
+                            </select>
+                          </label>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            data-testid={`agent-canvas-task-start-${wi.id}`}
+                            onClick={() => transitionWorkItem(wi.id, "in_progress")}
+                            className="rounded border border-accent/40 bg-accent/10 px-2 py-1 text-[10px] font-semibold text-accent hover:bg-accent/20"
+                          >
+                            开始执行
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`agent-canvas-task-review-${wi.id}`}
+                            onClick={() => transitionWorkItem(wi.id, "review")}
+                            className="rounded border border-line bg-bg-card px-2 py-1 text-[10px] text-ink hover:border-accent"
+                          >
+                            提交评审
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`agent-canvas-task-done-${wi.id}`}
+                            onClick={() => transitionWorkItem(wi.id, "done")}
+                            className="rounded border border-ok/40 bg-ok/10 px-2 py-1 text-[10px] font-semibold text-ok hover:bg-ok/20"
+                          >
+                            标记完成
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-end pt-1 border-t border-line/60">
+                          <a
+                            href={`/work-item?selected=${encodeURIComponent(wi.id)}`}
+                            data-testid={`agent-canvas-task-open-full-${wi.id}`}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline"
+                          >
+                            打开完整任务卡 <ExternalLink size={11} />
+                          </a>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </aside>
+      )}
 
       {/* Canvas overview */}
       <div

@@ -247,7 +247,7 @@ export function AppHeader() {
                         setCollapseMenuOpen(false);
                         openMatrix();
                       }}
-                      className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--cel-text-primary,var(--color-text))] hover:bg-[var(--cel-surface-sub,var(--color-surface))]"
+                      className="w-full cursor-pointer flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--cel-text-primary,var(--color-text))] transition-all hover:bg-[var(--cel-surface-sub,var(--color-surface))] active:scale-[0.98]"
                     >
                       <Plus size={14} />
                       <span>{t.appHeader.addMoreTabs}</span>
@@ -257,7 +257,7 @@ export function AppHeader() {
                       data-testid="settings-gear"
                       onClick={() => setCollapseMenuOpen(false)}
                       className={clsx(
-                        "w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold hover:bg-[var(--cel-surface-sub,var(--color-surface))]",
+                        "w-full cursor-pointer flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold transition-all hover:bg-[var(--cel-surface-sub,var(--color-surface))] active:scale-[0.98]",
                         pathname.startsWith("/settings")
                           ? "text-[var(--cel-gold,var(--color-accent))]"
                           : "text-[var(--cel-text-primary,var(--color-text))]",
@@ -400,7 +400,7 @@ function CollapsedHeaderNavItem({
         data-active={active ? "true" : "false"}
         onClick={onNavigate}
         className={clsx(
-          "flex-1 flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors",
+          "flex-1 cursor-pointer flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold transition-all active:scale-[0.98]",
           active
             ? clsx(cs.bg, cs.text, "font-bold")
             : "text-[var(--cel-text-primary,var(--color-text))] hover:bg-[var(--cel-surface-sub,var(--color-surface))]",

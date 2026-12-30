@@ -20,9 +20,33 @@
 // 已知缺口 (per 守门 #11 缺标比错标安全):
 // - 真实 PR CI 跨 9 spec 9/9 pass 实证 留 P3 (per 守门 #1 v25 + #6 v2 advisory)
 
+import crypto from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 
 const ACTOR_SESSION_ID = 'session-2026-09-07-001';
+const DEFAULT_UAT_MOCK_SECRET = 'star-uat-mock-session-secret-v1-deterministic';
+
+function mintUatJwt(): string {
+  const secret = process.env.STAR_SESSION_SECRET?.trim() || DEFAULT_UAT_MOCK_SECRET;
+  const now = Math.floor(Date.now() / 1000);
+  const b64u = (obj: Record<string, unknown>) =>
+    Buffer.from(JSON.stringify(obj)).toString('base64url');
+  const header = b64u({ alg: 'HS256', typ: 'JWT' });
+  const payload = b64u({
+    sub: ACTOR_SESSION_ID,
+    user_id: ACTOR_SESSION_ID,
+    tenant_id: 'uat-coverage-tenant',
+    email: 'uat@star.local',
+    role: 'admin',
+    roles: ['tenant_admin', 'user'],
+    auth_provider: 'doubao-work',
+    iat: now,
+    exp: now + 3600,
+  });
+  const sig = crypto.createHmac('sha256', secret).update(`${header}.${payload}`).digest('base64url');
+  return `${header}.${payload}.${sig}`;
+}
+
 const COVERAGE_TARGETS = {
   '404 路径': 9,        // 3 incidents + 4 mcp tools + 2 tsc err
   '交互类': 5,           // 5 类交互预期
@@ -33,7 +57,30 @@ const COVERAGE_TARGETS = {
 const TOTAL_PATHS = COVERAGE_TARGETS['404 路径'] + COVERAGE_TARGETS['交互类'] + COVERAGE_TARGETS['协作类'] + COVERAGE_TARGETS['meta assertion'];
 
 test.describe('100% 覆盖 meta assertion (per 守门 #11 + 9/7 16:15 JST)', () => {
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async ({ page, baseURL }) => {
+    const resolvedBase = baseURL || process.env.BASE_URL || 'http://localhost:3119';
+    const origin = new URL(resolvedBase);
+    const jwt = mintUatJwt();
+    await page.context().addCookies([
+      {
+        name: 'star_session',
+        value: jwt,
+        domain: origin.hostname,
+        path: '/',
+        httpOnly: true,
+        secure: origin.protocol === 'https:',
+        sameSite: 'Lax',
+      },
+      {
+        name: 'star_auth_exp',
+        value: String(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        domain: origin.hostname,
+        path: '/',
+        httpOnly: false,
+        secure: origin.protocol === 'https:',
+        sameSite: 'Lax',
+      },
+    ]);
     await page.goto('/projects');
   });
 

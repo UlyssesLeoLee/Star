@@ -782,6 +782,7 @@ export const ja: Dictionary = {
       timeline: "タイムライン",
       calendar: "カレンダー",
       burndown: "バーンダウン",
+      swimlane: "スイムレーン",
     },
     waterfallAriaLabel: "ウォーターフォールフロー",
     waterfallNoLinkOption: "ウォーターフォールフロー：連携なし",

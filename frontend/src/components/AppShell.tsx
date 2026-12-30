@@ -25,6 +25,7 @@ import { Columns2, LayoutPanelTop, Maximize2, Minimize2, X } from "lucide-react"
 import { AppHeader } from "./AppHeader";
 import { RightChatRail } from "./chat/RightChatRail";
 import { HotUpdateBanner } from "./HotUpdateBanner";
+import { GlobalCommandPalette } from "./nav/GlobalCommandPalette";
 import { usePhysisSpatialStore } from "@/lib/theme/physisSpatialStore";
 
 // 仅在 physis 主题激活时按需加载 Three.js 3D 场景与 HUD，避免将 ~600KB+ three.js 打入所有页面首屏包
@@ -185,6 +186,7 @@ export function AppShell({ children, fullBleed = false, wide = false }: AppShell
         </main>
       </div>
       <HotUpdateBanner />
+      <GlobalCommandPalette />
       {/* 全局右侧聊天栏: 与 AppHeader 同级 (per 2026-11-15 用户发令: 顶端在前不被遮蔽 —
           fixed z-40 > header z-30; 之前挂在 z-10 容器内被 header 盖住) */}
       <RightChatRail />

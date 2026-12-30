@@ -9,15 +9,20 @@ MERGE (self)-[:DEFINES]->(r)
 // WBS-BACKEND-SUPPORT-001 W1 (2026-11-14): 缺后端功能补全 — 与 MSW mock 同数据源
 
 import { NextRequest, NextResponse } from "next/server";
-import { MOCK_API_KEYS } from "@/mocks/data/cli";
 import { isApiKey } from "@/mocks/schemas/cli";
+import { extractVerifiedActorClaims, unauthorizedResponse } from "@/app/api/inbox/_store";
 
-export async function GET() {
-  return NextResponse.json(MOCK_API_KEYS);
+// Clean initial state: no hardcoded MOCK_API_KEYS returned; fail-closed verified auth.
+export async function GET(req?: NextRequest) {
+  const claims = req ? extractVerifiedActorClaims(req) : null;
+  if (!claims) return unauthorizedResponse();
+  return NextResponse.json([]);
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json();
+  const claims = extractVerifiedActorClaims(req);
+  if (!claims) return unauthorizedResponse();
+  const body = await req.json().catch(() => null);
   if (!isApiKey(body)) return NextResponse.json({ error: "INVALID_API_KEY" }, { status: 400 });
   return NextResponse.json(body, { status: 201 });
 }

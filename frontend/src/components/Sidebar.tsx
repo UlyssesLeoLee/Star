@@ -80,7 +80,7 @@ export function Sidebar() {
           href="/worktree"
           aria-label={t.ariaLabels.starHome}
           data-testid="sidebar-brand"
-          className="group flex min-w-0 items-center gap-2.5 focus-visible:outline focus-visible:outline-accent [perspective:700px]"
+          className="group flex min-w-0 cursor-pointer items-center gap-2.5 transition-transform active:translate-y-0.5 focus-visible:outline focus-visible:outline-accent [perspective:700px]"
         >
           <img
             src="/sidebar-icon.png"

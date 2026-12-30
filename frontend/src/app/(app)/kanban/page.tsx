@@ -66,12 +66,23 @@ import {
   FileCode2,
   PenTool,
   Plus,
+  Bot,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { useStore } from "@/lib/store";
 import { getSession } from "@/lib/auth";
 import { useNavStore } from "@/lib/nav/navStore";
+import {
+  triggerAgentOnStageMove,
+  useStageTriggerStore,
+} from "@/lib/agent/stageTriggerEngine";
+import { resolveWorkItemVersionContext } from "@/lib/agent/versionProjectBridge";
+import { syncProjectToCanvas } from "@/lib/canvas/syncProjectCanvas";
+import { useDeliveryStore } from "@/lib/delivery/deliveryStore";
 import { KanbanBoard } from "@/components/board/KanbanBoard";
+import { KanbanBulkToolbar } from "@/components/board/KanbanBulkToolbar";
+import { KanbanSwimlaneView } from "@/components/board/KanbanSwimlaneView";
+import { filterWorkItemsByStarQl } from "@/lib/search/starQl";
 import { SprintBoardView } from "@/components/sprint/SprintBoardView";
 import {
   KanbanFilters,
@@ -83,6 +94,8 @@ import {
   type WorkItemDrawerMode,
 } from "@/components/board/WorkItemDetailDrawer";
 import { IdeFileWorkspace } from "@/components/ide/IdeFileWorkspace";
+import { SwarmOfficeCoEditPanel } from "@/components/office/SwarmOfficeCoEditPanel";
+import { useOfficeStore } from "@/lib/office/officeEngine";
 import { CalendarView } from "@/components/calendar/CalendarView";
 import { localDateKey } from "@/components/calendar/events";
 import { GanttView } from "@/components/gantt/GanttView";
@@ -185,7 +198,8 @@ export default function KanbanPage() {
   const [serverRefreshKey, setServerRefreshKey] = useState(0);
   const serverMode =
     hostConnected && runDirectory.client !== null && selectedWorktreeId !== "";
-  const createDisabled = unauthorized || !hostConnected || !serverMode;
+  const hasAuthenticatedSession = Boolean(getSession());
+  const createDisabled = unauthorized || (!serverMode && !hasAuthenticatedSession);
 
   const newIdempotencyKey = () =>
     `kanban-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -332,6 +346,40 @@ export default function KanbanPage() {
       }
       return;
     }
+    const targetProjId = projectId || projects[0]?.id;
+    if (!targetProjId) {
+      setCreateFailure({
+        reason: "未找到可用项目",
+        hint: "请先在「项目」页创建一个项目后再开卡。",
+        link: "/projects",
+      });
+      return;
+    }
+    const targetProj = projects.find((p) => p.id === targetProjId);
+    const createdId = useStore.getState().addWorkItem({
+      tenant_id: targetProj?.tenant_id ?? getSession()?.payload.tenant_id ?? "default",
+      project_id: targetProjId,
+      title,
+      description: draftFile && draftFile !== "无" ? `关联文件: ${draftFile}` : "",
+      kind: "task",
+      status: "todo",
+      priority: "p2",
+      reporter_id: identities[0]?.id ?? "usr-001",
+      worktree_id: selectedWorktreeId || undefined,
+      branch_name: selectedBranch || undefined,
+      ipa_skill_ids: draftIpaFlow ? [draftIpaFlow] : undefined,
+      labels: draftIpaFlow ? ["ipa"] : [],
+      localOnly: true,
+    });
+    syncProjectToCanvas(targetProjId);
+    setDraftTitle("");
+    setDraftIpaFlow("ipa-s05-002 ソースコード作成");
+    setDraftWorkflow("");
+    setDraftFile("");
+    setDraftPoints("3");
+    if (createdId) {
+      toast.success("任务卡已创建并同步至无限画布");
+    }
   };
 
   // 服务端移动 (kanban/sprint 同一 moveUnifiedWorkItem 写入路径; 乐观更新 + 失败回滚 + 冲突反馈)
@@ -389,6 +437,53 @@ export default function KanbanPage() {
     }
   };
 
+  const autoTriggerEnabled = useStageTriggerStore((s) => s.autoTriggerEnabled);
+  const setAutoTriggerEnabled = useStageTriggerStore((s) => s.setAutoTriggerEnabled);
+  const stageTriggerRules = useStageTriggerStore((s) => s.rules);
+  const toggleStageTriggerRule = useStageTriggerStore((s) => s.toggleRule);
+  const recentStageTriggers = useStageTriggerStore((s) => s.recentTriggers);
+  const [triggerMenuOpen, setTriggerMenuOpen] = useState(false);
+
+  const handleStageTransition = async (id: string, toStatus: WorkItem["status"]) => {
+    const sourceItems = serverMode ? (serverBoardItems ?? []) : workItems;
+    const item = sourceItems.find((w) => w.id === id);
+    const fromStatus = item?.status;
+
+    if (serverMode) {
+      await handleServerTransition(id, toStatus);
+    } else {
+      transitionWorkItem(id, toStatus);
+    }
+
+    if (item && fromStatus && fromStatus !== toStatus) {
+      const versionCtx = resolveWorkItemVersionContext(item, {
+        worktreeId: selectedWorktreeId,
+        branchName: selectedBranch,
+      });
+      syncProjectToCanvas(versionCtx.projectId);
+      if (toStatus === "done" || toStatus === "review") {
+        useDeliveryStore.getState().recordDeliveryFromWorkItem(
+          { ...item, status: toStatus },
+          {
+            branch: versionCtx.branchName ?? undefined,
+          },
+        );
+      }
+      const result = await triggerAgentOnStageMove({
+        workItem: { ...item, status: toStatus },
+        fromStatus,
+        toStatus,
+        worktreeId: versionCtx.worktreeId,
+        branchName: versionCtx.branchName,
+      });
+      if (result.triggered && result.executor) {
+        toast.success(
+          `已自动触发 ${result.executor.name} 处理「${item.key || item.title}」`,
+        );
+      }
+    }
+  };
+
   // 列内创建 Drawer + 列操作 (per 2026-11-15 用户发令: 每列创建按钮/移动列/增减列 — 沿用原有 kanban 功能)
   const [drawerMode, setDrawerMode] = useState<WorkItemDrawerMode | null>(null);
   const addBoardColumn = useStore((s) => s.addBoardColumn);
@@ -406,6 +501,7 @@ export default function KanbanPage() {
     assignee_id: "all",
     priority: "all",
   });
+  const [starQlQuery, setStarQlQuery] = useState("");
 
   // 深链 ?view= + ?work_item= (client-only 解析; 不用 useSearchParams — dev 下与页面级
   // Suspense 组合会产生双份 DOM 渲染)
@@ -440,6 +536,7 @@ export default function KanbanPage() {
   const identities = useStore((s) => s.identities);
   const board = useStore((s) => s.board);
   const transitionWorkItem = useStore((s) => s.transitionWorkItem);
+  const updateWorkItemField = useStore((s) => s.updateWorkItemField);
   const projects = useStore((s) => s.projects);
   const selectedProjectId = useNavStore((s) => s.selectedProjectId);
   const projectId = selectedProjectId || projects[0]?.id || "";
@@ -499,8 +596,13 @@ export default function KanbanPage() {
     laneWorktreeIds,
   ]);
   const filteredBoardWorkItems = useMemo(
-    () => applyBoardFilters(boardWorkItems, boardFilter),
-    [boardWorkItems, boardFilter],
+    () =>
+      filterWorkItemsByStarQl(
+        applyBoardFilters(boardWorkItems, boardFilter),
+        starQlQuery,
+        projects,
+      ),
+    [boardWorkItems, boardFilter, starQlQuery, projects],
   );
 
   // ---- nema 文件即任务 (真实 store) ----
@@ -612,8 +714,13 @@ export default function KanbanPage() {
     [serverBoardItems, selectedBranch],
   );
   const filteredServerBoardItems = useMemo(
-    () => applyBoardFilters(branchScopedServerItems, boardFilter),
-    [branchScopedServerItems, boardFilter],
+    () =>
+      filterWorkItemsByStarQl(
+        applyBoardFilters(branchScopedServerItems, boardFilter),
+        starQlQuery,
+        projects,
+      ),
+    [branchScopedServerItems, boardFilter, starQlQuery, projects],
   );
 
   return (
@@ -925,6 +1032,94 @@ export default function KanbanPage() {
               )}
             </span>
           ))}
+
+          {/* Multica-style 流程触发 Agent 自动处理开关与规则 */}
+          <div className="relative ml-auto">
+            <button
+              type="button"
+              data-testid="kanban-stage-trigger-toggle"
+              onClick={() => setTriggerMenuOpen((v) => !v)}
+              className={clsx(
+                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer",
+                autoTriggerEnabled
+                  ? "border-accent/50 bg-accent/10 text-accent"
+                  : "border-line bg-bg-card text-ink-mute hover:text-ink",
+              )}
+              title="挪动任务卡到指定流程列时自动触发 Agent 处理"
+            >
+              <Bot size={12} />
+              <span>Agent 自动流转: {autoTriggerEnabled ? "开" : "关"}</span>
+              <ChevronDown size={11} />
+            </button>
+            {triggerMenuOpen && (
+              <div
+                data-testid="kanban-stage-trigger-popover"
+                className="absolute right-0 top-full z-40 mt-1.5 w-80 rounded-xl border border-line bg-bg-card p-3 shadow-xl space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-line pb-2">
+                  <div>
+                    <div className="text-xs font-semibold text-ink">流程触发 Agent 自动化</div>
+                    <div className="text-[10px] text-ink-mute">
+                      挪动任务卡到目标列时自动启动 LangGraph 并派发 Agent
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="kanban-stage-trigger-master-switch"
+                    onClick={() => setAutoTriggerEnabled(!autoTriggerEnabled)}
+                    className={clsx(
+                      "rounded-md border px-2 py-0.5 text-[10px] font-semibold cursor-pointer",
+                      autoTriggerEnabled
+                        ? "border-ok/40 bg-ok/15 text-ok"
+                        : "border-line bg-bg-soft text-ink-mute",
+                    )}
+                  >
+                    {autoTriggerEnabled ? "已开启" : "已暂停"}
+                  </button>
+                </div>
+                <div className="space-y-1.5">
+                  {Object.values(stageTriggerRules).map((rule) => (
+                    <label
+                      key={rule.targetStatus}
+                      className="flex items-start gap-2 rounded-lg border border-line/70 bg-bg-soft/40 px-2.5 py-1.5 cursor-pointer hover:border-accent/40"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={rule.enabled}
+                        disabled={!autoTriggerEnabled}
+                        onChange={() => toggleStageTriggerRule(rule.targetStatus)}
+                        className="mt-0.5 rounded border-line text-accent focus:ring-accent"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] font-medium text-ink">{rule.label}</div>
+                        <div className="text-[10px] text-ink-mute leading-tight">{rule.description}</div>
+                      </div>
+                    </label>
+                  ))}
+                </div>
+                {recentStageTriggers.length > 0 && (
+                  <div className="border-t border-line pt-2 space-y-1">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-ink-mute">
+                      最近触发 ({recentStageTriggers.length})
+                    </div>
+                    <div className="max-h-28 overflow-y-auto space-y-1">
+                      {recentStageTriggers.slice(0, 4).map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="flex items-center justify-between gap-2 text-[10px] text-ink-dim"
+                        >
+                          <span className="truncate">
+                            {entry.workItemKey || entry.workItemTitle} → {entry.toStatus}
+                          </span>
+                          <span className="shrink-0 font-mono text-accent">{entry.agentName}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* ============ 视图内容 = 原有真实功能 ============ */}
@@ -967,17 +1162,37 @@ export default function KanbanPage() {
                   : filteredBoardWorkItems.length
               }
             />
+            <KanbanBulkToolbar
+              query={starQlQuery}
+              onQueryChange={setStarQlQuery}
+              visibleItems={
+                serverMode ? filteredServerBoardItems : filteredBoardWorkItems
+              }
+              disabled={unauthorized}
+              onBulkTransition={async (ids, nextStatus) => {
+                for (const id of ids) {
+                  await handleStageTransition(id, nextStatus);
+                }
+                toast.success(`已批量更新 ${ids.length} 张任务卡状态`);
+              }}
+              onBulkPriority={
+                serverMode
+                  ? undefined
+                  : (ids, priority) => {
+                      for (const id of ids) {
+                        updateWorkItemField(id, "priority", priority);
+                      }
+                      toast.success(`已批量调整 ${ids.length} 张任务卡优先级`);
+                    }
+              }
+            />
             <KanbanBoard
               board={serverMode ? (unifiedBoard ?? board) : board}
               workItems={
                 serverMode ? filteredServerBoardItems : filteredBoardWorkItems
               }
               identities={identities}
-              onTransition={
-                serverMode
-                  ? (id, to) => void handleServerTransition(id, to)
-                  : transitionWorkItem
-              }
+              onTransition={(id, to) => void handleStageTransition(id, to)}
               onWorkItemClick={(wi) =>
                 setDrawerMode({ kind: "view", workItemId: wi.id })
               }
@@ -1062,13 +1277,24 @@ export default function KanbanPage() {
             <div className="mb-4" data-testid="kanban-ide-workspace">
               <IdeFileWorkspace
                 probeKernel
-                files={nemaTasks.map((task) => ({
-                  id: task.id,
-                  filePath: task.filePath,
-                  editors: task.editors,
-                  workItemId: task.workItemId,
-                }))}
+                files={[
+                  ...nemaTasks.map((task) => ({
+                    id: task.id,
+                    filePath: task.filePath,
+                    editors: task.editors,
+                    workItemId: task.workItemId,
+                  })),
+                  ...useOfficeStore.getState().documents.map((doc) => ({
+                    id: `office-${doc.id}`,
+                    filePath: `office/${doc.title.replace(/[^\w\u4e00-\u9fa5-]+/g, "-")}.${doc.kind === "calc" ? "csv" : doc.kind === "deck" ? "deck.json" : "md"}`,
+                    editors: ["writer-agent", "reviewer-agent"],
+                    workItemId: doc.linkedWorkItemId,
+                  })),
+                ]}
               />
+            </div>
+            <div className="mb-4">
+              <SwarmOfficeCoEditPanel compact />
             </div>
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-bold text-ink">
@@ -1180,6 +1406,47 @@ export default function KanbanPage() {
                 </p>
               )}
             </ChartFrame>
+          </section>
+        )}
+        {activeView === "swimlane" && (
+          <section
+            data-testid="kanban-swimlane-view"
+            className="bg-bg-card rounded-xl border border-line shadow-soft p-4 space-y-3"
+          >
+            <KanbanFilters
+              value={boardFilter}
+              onChange={setBoardFilter}
+              assignees={identities}
+              total={
+                serverMode ? serverBoardItems.length : boardWorkItems.length
+              }
+              shown={
+                serverMode
+                  ? filteredServerBoardItems.length
+                  : filteredBoardWorkItems.length
+              }
+            />
+            <KanbanSwimlaneView
+              board={serverMode ? (unifiedBoard ?? board) : board}
+              workItems={
+                serverMode ? filteredServerBoardItems : filteredBoardWorkItems
+              }
+              identities={identities}
+              onTransition={(id, to) => void handleStageTransition(id, to)}
+              onWorkItemClick={(wi) =>
+                setDrawerMode({ kind: "view", workItemId: wi.id })
+              }
+              onRequestNewWorkItem={
+                !serverMode || selectedWorktreeId
+                  ? (status) =>
+                      setDrawerMode({
+                        kind: "new",
+                        defaultStatus: status,
+                        targetLabel: status.replace(/_/g, " "),
+                      })
+                  : undefined
+              }
+            />
           </section>
         )}
       </main>

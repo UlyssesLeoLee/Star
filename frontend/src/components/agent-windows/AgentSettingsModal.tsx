@@ -51,7 +51,13 @@ import {
 } from "lucide-react";
 import type { CliTab } from "./WindowsTabBar";
 import type { ApiKey, ApiKeyCreateRequest } from "@/mocks/schemas/cli";
-import { agentKindDisplayLabel } from "@/lib/agent/types";
+import {
+  agentKindDisplayLabel,
+  CREDENTIAL_PROVIDER_MAP,
+  inferProviderProtocol,
+  type CredentialKind,
+} from "@/lib/agent/types";
+import { useProviderStore } from "@/lib/providers/providerStore";
 
 // ---- types ----
 export interface AgentSettingsModalProps {
@@ -87,7 +93,7 @@ const PROVIDER_DEFAULT_ENV: Partial<Record<Provider, string>> = {
   openai:    "OPENAI_API_KEY",
   claude:    "ANTHROPIC_API_KEY",
   gemini:    "GOOGLE_API_KEY",
-  minimax:   "minimax_API_KEY",
+  minimax:   "MINIMAX_API_KEY",
   anthropic: "ANTHROPIC_API_KEY",
   openclaw:  "OPENCLAW_API_KEY",
   hermes:    "HERMES_API_KEY",
@@ -153,6 +159,28 @@ export function AgentSettingsModal({ open, onClose, tab, tenantId = "tenant-phys
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(`add api-key failed: ${res.status} ${JSON.stringify(body)}`);
+      }
+      // Keep the active LLM provider store & encrypted HttpOnly vault in sync so agent modal keys take effect immediately in chat
+      const meta = CREDENTIAL_PROVIDER_MAP[key.provider as CredentialKind];
+      const protocol = inferProviderProtocol(key.provider);
+      const baseUrl = meta?.baseUrlHint ?? "";
+      const fallbackModels = (meta?.defaultModels ?? []).map((id) => ({ id, name: id }));
+      const created = useProviderStore.getState().addProvider({
+        name: key.label || meta?.label || key.provider,
+        protocol,
+        baseUrl,
+        authMode: key.mode === "encrypted_rust" ? "api_key" : "env_var",
+        ...(key.mode === "encrypted_rust" && key.secret
+          ? { apiKey: key.secret }
+          : { envVarName: key.envVarName }),
+        models: fallbackModels,
+      });
+      if (key.mode === "encrypted_rust" && key.secret && baseUrl) {
+        await useProviderStore.getState().updateCustomProviderVault(created.id, {
+          baseUrl,
+          protocol,
+          apiKey: key.secret,
+        });
       }
       return res.json();
     },

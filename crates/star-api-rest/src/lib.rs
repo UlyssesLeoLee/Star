@@ -134,7 +134,8 @@ pub fn build_router() -> Router {
                 .nest("/ide", routes::ide::router())
                 .nest("/im", routes::im::router())
                 .nest("/notifications", routes::notifications::router())
-                .nest("/comments", routes::notifications::comments_router()),
+                .nest("/comments", routes::notifications::comments_router())
+                .nest("/user/settings", routes::user_settings::router()),
         );
 
     Router::new()
@@ -175,6 +176,7 @@ pub fn build_supplemental_routers() -> Router {
         .nest("/api/v1/im", routes::im::router())
         .nest("/api/v1/notifications", routes::notifications::router())
         .nest("/api/v1/comments", routes::notifications::comments_router())
+        .nest("/api/v1/user/settings", routes::user_settings::router())
         // ── 缺陷域 (per G-15)：独立 router 自带 JWT 验签 middleware，
         // 不能并入 legacy mirror（那里只有 auth_layer_stub）。
         .nest("/api/v1", routes::defects::router())
@@ -266,10 +268,21 @@ fn is_allowed_loopback_origin(origin: &str) -> bool {
     }
 }
 
-fn is_allowed_cors_origin(origin: &str) -> bool {
-    origin == "https://star-ca.vercel.app"
-        || (origin.starts_with("https://star-") && origin.ends_with(".vercel.app"))
-        || is_allowed_loopback_origin(origin)
+pub(crate) fn is_allowed_cors_origin(origin: &str) -> bool {
+    if origin == "https://star-ca.vercel.app" || is_allowed_loopback_origin(origin) {
+        return true;
+    }
+    if let Ok(extra) = std::env::var("STAR_ALLOWED_ORIGINS") {
+        if extra
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .any(|allowed| allowed == origin)
+        {
+            return true;
+        }
+    }
+    false
 }
 
 async fn local_cors_middleware(
@@ -309,7 +322,9 @@ async fn local_cors_middleware(
             );
             headers.insert(
                 header::ACCESS_CONTROL_ALLOW_HEADERS,
-                HeaderValue::from_static("Authorization, Content-Type, Accept"),
+                HeaderValue::from_static(
+                    "Authorization, Content-Type, Accept, x-star-tenant-id, x-star-user-id",
+                ),
             );
             headers.insert(
                 header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
@@ -326,6 +341,14 @@ async fn local_cors_middleware(
                 HeaderValue::from_static("Origin, Access-Control-Request-Private-Network"),
             );
         }
+    }
+    {
+        let headers = resp.headers_mut();
+        headers.insert(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        );
+        headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     }
     resp
 }
@@ -492,7 +515,8 @@ pub fn build_router_with_oauth(oauth_state: auth::oauth::OAuth2State) -> Router 
                 .nest("/ide", routes::ide::router())
                 .nest("/im", routes::im::router())
                 .nest("/notifications", routes::notifications::router())
-                .nest("/comments", routes::notifications::comments_router()),
+                .nest("/comments", routes::notifications::comments_router())
+                .nest("/user/settings", routes::user_settings::router()),
         );
     Router::new()
         .route("/api/v1/health", get(routes::health))

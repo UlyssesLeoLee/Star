@@ -1,0 +1,21 @@
+{
+  "name": "a2a-office-desktop",
+  "version": "1.0.0",
+  "description": "STAR A2A Office Desktop App (Writer, Calc, Deck + A2A Protocol Server & WorkBuddy hy4.1 flash bridge)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/officeCore.test.mjs"
+  },
+  "keywords": [
+    "a2a",
+    "office",
+    "electron",
+    "star",
+    "workbuddy"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^33.2.0"
+  }
+}

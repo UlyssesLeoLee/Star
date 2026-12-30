@@ -357,6 +357,13 @@ const [open, setOpen] = useState(false);
   const agentSettings = useChatStore((s) => s.agentSettings);
   const setAgentSettings = useChatStore((s) => s.setAgentSettings);
   const dynamicModels = useAvailableModels(open);
+  useEffect(() => {
+    const liveModels = dynamicModels.filter((m) => m.source !== "builtin");
+    if (liveModels.length === 0) return;
+    if (!liveModels.some((m) => m.id === agentSettings.model)) {
+      setAgentSettings({ model: liveModels[0].id });
+    }
+  }, [dynamicModels, agentSettings.model, setAgentSettings]);
   const modelOptions = (() => {
     const seen = new Set<string>();
     const list: { id: string; label: string }[] = [];

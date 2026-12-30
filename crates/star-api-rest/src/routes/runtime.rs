@@ -187,6 +187,15 @@ pub fn router_with_state(state: Arc<RuntimeApiState>) -> Router {
         .route("/hot-update/apply", post(apply_hot_update))
         .route("/hot-update/rollback", post(rollback_hot_update))
         .route("/host/capabilities", get(get_host_capabilities))
+        .route("/agents", get(list_local_agents))
+        .route("/agents/chat", post(chat_with_local_agent))
+        .route("/computer-use/status", get(get_computer_use_status))
+        .route("/computer-use/action", post(post_computer_use_action))
+        .route("/github/status", get(get_github_bridge_status))
+        .route("/github/repos", post(create_github_repo))
+        .route("/github/branches", post(create_github_branch))
+        .route("/git/status", get(get_local_git_status))
+        .route("/git/diff", get(get_local_git_diff))
         .route("/cli/exec", post(exec_native_cli))
         .route("/approvals", get(list_approvals).post(post_approval_action))
         .route("/{runtime_id}/heartbeat", post(heartbeat))
@@ -199,15 +208,15 @@ pub fn router_with_state(state: Arc<RuntimeApiState>) -> Router {
 // helpers
 // ---------------------------------------------------------------------
 
-const HEADER_TENANT_ID: &str = "x-star-tenant-id";
-const HEADER_USER_ID: &str = "x-star-user-id";
+pub(super) const HEADER_TENANT_ID: &str = "x-star-tenant-id";
+pub(super) const HEADER_USER_ID: &str = "x-star-user-id";
 
 /// 未知 runtime_id → RUNTIME_NOT_FOUND (404)
 fn runtime_not_found(runtime_id: Uuid) -> RestError {
     RuntimeError::NotFound(format!("runtime:{runtime_id}")).into()
 }
 
-fn parse_uuid_header(headers: &HeaderMap, name: &str) -> Result<Option<Uuid>, RestError> {
+pub(super) fn parse_uuid_header(headers: &HeaderMap, name: &str) -> Result<Option<Uuid>, RestError> {
     let Some(raw) = headers.get(name) else {
         return Ok(None);
     };
@@ -981,7 +990,7 @@ pub async fn exec_native_cli(
     }))))
 }
 
-fn has_path_traversal(raw_path: &str) -> bool {
+pub(super) fn has_path_traversal(raw_path: &str) -> bool {
     if raw_path.contains('\0') {
         return true;
     }
@@ -1024,7 +1033,9 @@ fn resolve_approval_actor(
     resolve_actor_context(headers, target_tenant, body_user_id)
 }
 
-/// `GET /api/v1/runtime/approvals` — 返回当前租户作用域下的审批票据与 Shadow Checkpoint 列表 (token 脱敏)
+
+// Re-export extracted atomic host bridge handlers so existing callers stay unchanged.
+pub use super::runtime_host_bridge::*;
 pub async fn list_approvals(
     State(state): State<Arc<RuntimeApiState>>,
     headers: HeaderMap,

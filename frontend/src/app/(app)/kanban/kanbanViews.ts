@@ -14,6 +14,7 @@ export const VIEW_TABS = [
   "timeline",
   "calendar",
   "burndown",
+  "swimlane",
 ] as const;
 
 export type ViewTab = (typeof VIEW_TABS)[number];
@@ -37,6 +38,11 @@ const VIEW_TAB_ALIASES: Record<string, ViewTab> = {
   "日历": "calendar",
   burndown: "burndown",
   "燃尽图": "burndown",
+  swimlane: "swimlane",
+  lane: "swimlane",
+  "泳道": "swimlane",
+  Swimlane: "swimlane",
+  "スイムレーン": "swimlane",
 };
 
 export function parseViewTab(value: string | null): ViewTab | null {

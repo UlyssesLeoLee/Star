@@ -78,12 +78,15 @@ describe("SettingsPage query tab routing", () => {
     expect(screen.getByTestId("settings-nav-plugins").className).toContain("text-accent");
   });
 
-  it("maps ?tab=providers to the ProvidersSettingsPanel", async () => {
-    window.history.replaceState({}, "", "/settings?tab=providers");
-    render(<SettingsPage />);
-    await waitFor(() => {
-      expect(screen.getByTestId("settings-providers-panel")).toBeInTheDocument();
-    });
-    expect(screen.getByTestId("settings-nav-providers").className).toContain("text-accent");
+  it("maps ?tab=providers, ?tab=apikeys, and ?tab=credentials to the ProvidersSettingsPanel", async () => {
+    for (const tab of ["providers", "apikeys", "credentials"]) {
+      window.history.replaceState({}, "", `/settings?tab=${tab}`);
+      const { unmount } = render(<SettingsPage />);
+      await waitFor(() => {
+        expect(screen.getByTestId("settings-providers-panel")).toBeInTheDocument();
+      });
+      expect(screen.getByTestId("settings-nav-providers").className).toContain("text-accent");
+      unmount();
+    }
   });
 });

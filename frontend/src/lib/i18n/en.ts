@@ -781,6 +781,7 @@ export const en: Dictionary = {
       timeline: "Timeline",
       calendar: "Calendar",
       burndown: "Burndown",
+      swimlane: "Swimlane",
     },
     waterfallAriaLabel: "Waterfall Flow",
     waterfallNoLinkOption: "Waterfall Flow: Unlinked",

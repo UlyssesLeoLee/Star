@@ -196,22 +196,6 @@ vi.mock("@/components/canvas/CanvasScopeSelector", () => ({
   CanvasScopeSelector: () => <div data-testid="scope-selector-mock" />,
 }));
 
-vi.mock("@/components/agent-view/AgentViewPage", () => ({
-  AgentViewPage: () => <div data-testid="agent-page-mock" />,
-}));
-
-vi.mock("@/components/agent-workflow/WorkflowBuilder", () => ({
-  WorkflowBuilder: () => <div data-testid="workflow-builder-mock" />,
-}));
-
-vi.mock("@/app/(app)/agent-relationships/view/RelationshipView", () => ({
-  RelationshipView: () => <div data-testid="relationship-view-mock" />,
-}));
-
-vi.mock("../components/GitCanvas", () => ({
-  GitCanvas: () => <div data-testid="git-canvas-mock" />,
-}));
-
 import CanvasDetailPage from "./page";
 
 function renderPage() {
@@ -326,11 +310,19 @@ describe("/canvas/[id] — local 模式降级", () => {
     mocks.loadRejects = null;
   });
 
-  it("无 group 会话 → store 通道 + 「本地画布 — 未连接服务端」标注", async () => {
+  it("无 group 会话 → store 通道 + 「本地画布 — 未连接服务端」标注 + 单一融合画布无多类型页签", async () => {
     renderPage();
     await waitFor(() => expect(mocks.lastCanvasViewProps).not.toBeNull());
     expect(screen.getByTestId("canvas-local-mode-badge").textContent).toContain("本地画布");
     expect(mocks.lastCanvasViewProps?.readOnly).toBe(false);
     expect(typeof mocks.lastCanvasViewProps?.onCreateElement).toBe("function");
+    // 确认已彻底移除割裂的多画布页签条
+    expect(screen.queryByTestId("canvas-merged-tabs")).toBeNull();
+    // 确认统一工具栏与节点库/检查器浮层在同一画布界面内可用
+    expect(screen.getByTestId("unified-canvas-bar")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("unified-toggle-palette"));
+    expect(screen.getByTestId("unified-node-palette")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("unified-toggle-inspector"));
+    expect(screen.getByTestId("unified-canvas-inspector")).toBeTruthy();
   });
 });

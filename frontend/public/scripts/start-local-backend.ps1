@@ -72,8 +72,71 @@ Write-Host ''
 
 if ($Background -and (Test-BackendHealth -Url $HealthUrl -TimeoutSec 2)) {
     $existingPid = if (Test-Path -LiteralPath $PidFile) { (Get-Content -LiteralPath $PidFile -ErrorAction SilentlyContinue | Select-Object -First 1) } else { 'unknown' }
-    Write-Host "Star local backend is already running and healthy at http://${BindHost}:${Port} (PID: $existingPid)" -ForegroundColor Green
-    exit 0
+    $staleReason = $null
+
+    $existingProc = $null
+    if ($existingPid -match '^\d+$') {
+        $existingProc = Get-Process -Id ([int]$existingPid) -ErrorAction SilentlyContinue
+    }
+    if (-not $existingProc) {
+        $existingProc = Get-Process -Name 'star-api-rest' -ErrorAction SilentlyContinue | Select-Object -First 1
+    }
+
+    if ($existingProc) {
+        $procStartUtc = $existingProc.StartTime.ToUniversalTime()
+
+        # Check if .env.local was updated after the running process started (e.g. DB port migration)
+        $envLocalPath = Join-Path $RepoRoot '.env.local'
+        if (Test-Path -LiteralPath $envLocalPath -PathType Leaf) {
+            $envWriteUtc = (Get-Item -LiteralPath $envLocalPath).LastWriteTimeUtc
+            if ($envWriteUtc -gt $procStartUtc.AddSeconds(2)) {
+                $staleReason = '.env.local was modified after the backend started'
+            }
+        }
+
+        # Check managed PostgreSQL container port binding and start time
+        $ManagedPgComposeCheck = Join-Path $RepoRoot 'postgres\docker-compose.yml'
+        if (-not $staleReason -and (Test-Path -LiteralPath $ManagedPgComposeCheck)) {
+            $DockerCheck = Get-Command docker -ErrorAction SilentlyContinue
+            if ($DockerCheck) {
+                $pgContainerCheck = 'star-local-postgres'
+                $pgCredCheck = Join-Path $RepoRoot 'postgres\credentials.env'
+                if (Test-Path -LiteralPath $pgCredCheck) {
+                    foreach ($line in Get-Content -LiteralPath $pgCredCheck -ErrorAction SilentlyContinue) {
+                        if ($line -match '^\s*CONTAINER_NAME=(.+)$') { $pgContainerCheck = $Matches[1].Trim() }
+                    }
+                }
+                if ($pgContainerCheck -match '^[A-Za-z0-9_.-]+$') {
+                    $PrevEapCheck = $ErrorActionPreference
+                    $ErrorActionPreference = 'Continue'
+                    & $DockerCheck.Source info *> $null
+                    if ($LASTEXITCODE -eq 0) {
+                        $pgPortBind = (& $DockerCheck.Source port $pgContainerCheck '5432/tcp' 2>$null | Out-String).Trim()
+                        if ([string]::IsNullOrWhiteSpace($pgPortBind)) {
+                            Write-Host "WARN: Managed PostgreSQL container '$pgContainerCheck' has no host port binding (possible port conflict)." -ForegroundColor Yellow
+                            Write-Host '      Run setup-local-db.ps1 to automatically migrate to a free dedicated port.' -ForegroundColor Yellow
+                        }
+                        $pgStartedRaw = (& $DockerCheck.Source inspect -f '{{.State.StartedAt}}' $pgContainerCheck 2>$null | Select-Object -First 1)
+                        if ($pgStartedRaw) {
+                            try {
+                                $pgStartedUtc = [DateTimeOffset]::Parse($pgStartedRaw).UtcDateTime
+                                if ($pgStartedUtc -gt $procStartUtc.AddSeconds(2)) {
+                                    $staleReason = "PostgreSQL container '$pgContainerCheck' restarted after the backend started"
+                                }
+                            } catch {}
+                        }
+                    }
+                    $ErrorActionPreference = $PrevEapCheck
+                }
+            }
+        }
+    }
+
+    if (-not $staleReason) {
+        Write-Host "Star local backend is already running and healthy at http://${BindHost}:${Port} (PID: $existingPid)" -ForegroundColor Green
+        exit 0
+    }
+    Write-Host "Restarting stale local backend (PID: $existingPid): $staleReason" -ForegroundColor Yellow
 }
 
 if ($Pull) {

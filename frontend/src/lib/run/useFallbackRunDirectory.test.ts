@@ -32,30 +32,16 @@ afterEach(() => {
   useStore.setState(emptyDirectory);
 });
 
-describe("useFallbackRunDirectory", () => {
-  it("store 为空时从独立演示模块注入 Project/Lane/Worktree 层级 (无网络请求)", async () => {
+describe("useFallbackRunDirectory (Physis mock removed)", () => {
+  it("store 为空时不注入 Physis 等演示数据，保持干净初始态", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
     renderHook(() => useFallbackRunDirectory());
-    await waitFor(() => {
-      expect(useStore.getState().projects.length).toBe(demoPayload.projects.length);
-    });
-    expect(useStore.getState().lanes.length).toBe(demoPayload.lanes.length);
-    expect(useStore.getState().worktrees.length).toBe(demoPayload.worktrees.length);
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it("已有数据时不覆盖 (不重复注入)", async () => {
-    useStore.setState({
-      projects: demoPayload.projects,
-      lanes: demoPayload.lanes,
-      worktrees: demoPayload.worktrees,
-    });
-    const snapshot = demoRunDirectoryPayload().worktrees[0].name;
-    renderHook(() => useFallbackRunDirectory());
     await new Promise((r) => setTimeout(r, 30));
-    expect(useStore.getState().projects.length).toBe(demoPayload.projects.length);
-    expect(useStore.getState().worktrees[0].name).toBe(snapshot);
+    expect(useStore.getState().projects.length).toBe(0);
+    expect(useStore.getState().lanes.length).toBe(0);
+    expect(useStore.getState().worktrees.length).toBe(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("real-mode 开启时绝不注入演示数据", async () => {
@@ -63,14 +49,6 @@ describe("useFallbackRunDirectory", () => {
     renderHook(() => useFallbackRunDirectory());
     await new Promise((r) => setTimeout(r, 30));
     expect(useStore.getState().projects.length).toBe(0);
-    expect(useStore.getState().lanes.length).toBe(0);
-    expect(useStore.getState().worktrees.length).toBe(0);
-  });
-
-  it("部分集合已有数据时视为已有真实数据, 不注入演示数据", async () => {
-    useStore.setState({ projects: demoPayload.projects, lanes: [], worktrees: [] });
-    renderHook(() => useFallbackRunDirectory());
-    await new Promise((r) => setTimeout(r, 30));
     expect(useStore.getState().lanes.length).toBe(0);
     expect(useStore.getState().worktrees.length).toBe(0);
   });

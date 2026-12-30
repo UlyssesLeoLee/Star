@@ -21,17 +21,100 @@ export interface BackendTargetConfig {
 }
 
 export const DEFAULT_LOCAL_BACKEND_ORIGIN = "http://127.0.0.1:8081";
+export const EXPECTED_LOCAL_BACKEND_VERSION =
+  (typeof process !== "undefined" &&
+    process.env.NEXT_PUBLIC_LOCAL_BACKEND_MIN_VERSION?.trim()) ||
+  "0.1.0";
 const STORAGE_KEY = "star.backend.target.v1";
 const TARGET_CHANGED_EVENT = "star.backend.target.changed";
 
+/**
+ * Compares two semantic version strings (e.g. "0.1.0", "v0.2.1-beta.1").
+ * Returns -1 if a < b, 0 if equal, 1 if a > b.
+ */
+export function compareSemver(a: string, b: string): number {
+  const parse = (raw: string): [number, number, number] => {
+    const cleaned = raw.trim().replace(/^v/i, "").split(/[-+]/)[0] ?? "";
+    const parts = cleaned.split(".").map((p) => {
+      const n = Number.parseInt(p, 10);
+      return Number.isFinite(n) && n >= 0 ? n : 0;
+    });
+    return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0];
+  };
+  const [a0, a1, a2] = parse(a);
+  const [b0, b1, b2] = parse(b);
+  if (a0 !== b0) return a0 < b0 ? -1 : 1;
+  if (a1 !== b1) return a1 < b1 ? -1 : 1;
+  if (a2 !== b2) return a2 < b2 ? -1 : 1;
+  return 0;
+}
+
+/**
+ * Returns true when the reported local backend version is strictly older
+ * than the expected minimum version.
+ */
+export function isLocalBackendOutdated(
+  currentVersion?: string | null,
+  expectedVersion: string = EXPECTED_LOCAL_BACKEND_VERSION,
+): boolean {
+  if (!currentVersion || !currentVersion.trim()) return false;
+  if (!expectedVersion || !expectedVersion.trim()) return false;
+  return compareSemver(currentVersion, expectedVersion) < 0;
+}
+
+/**
+ * Attempts to wake or update an already-deployed local backend via the
+ * registered `star-local://` custom protocol handler without navigating away.
+ */
+export function triggerLocalBackendProtocol(action: "start" | "update"): boolean {
+  if (typeof window === "undefined") return false;
+  if (action !== "start" && action !== "update") return false;
+  const uri = `star-local://${action}`;
+  try {
+    const iframe = document.createElement("iframe");
+    iframe.style.display = "none";
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.src = uri;
+    document.body?.appendChild(iframe);
+    window.setTimeout(() => {
+      try {
+        iframe.remove();
+      } catch {
+        // Ignore cleanup errors
+      }
+    }, 1500);
+    return true;
+  } catch {
+    try {
+      window.location.href = uri;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
 export function normalizeInstallPath(raw?: string | null): string | undefined {
   if (!raw) return undefined;
-  const trimmed = raw.trim().replace(/["'\r\n\0]/g, "");
+  const trimmed = raw
+    .trim()
+    .replace(/["'`$;|&<>{}()\r\n\0]/g, "");
   if (!trimmed) return undefined;
+  // Reject UNC network paths and parent-directory traversal
+  if (trimmed.startsWith("\\\\") || /(^|[\\/])\.\.([\\/]|$)/.test(trimmed)) {
+    return undefined;
+  }
   if (/^[A-Za-z]:\\?$/.test(trimmed)) {
     return `${trimmed[0].toUpperCase()}:\\StarBackend`;
   }
   return trimmed.replace(/[\\/]+$/, "");
+}
+
+/**
+ * Safely quotes a literal value for Windows PowerShell single-quoted strings.
+ */
+export function quotePowerShellSingle(value: string): string {
+  return `'${value.replace(/[\r\n\0]/g, "").replace(/'/g, "''")}'`;
 }
 
 export function buildInstallPathFromDrive(driveLetter: string): string {
@@ -133,6 +216,8 @@ export interface BackendProbeResult {
   latencyMs: number;
   origin: string;
   installRoot?: string;
+  version?: string;
+  outdated?: boolean;
   error?: string;
 }
 
@@ -163,10 +248,18 @@ export async function probeBackendHealth(
           : undefined,
     });
     let installRoot: string | undefined;
+    let version: string | undefined;
     if (origin && res.ok) {
       try {
-        const body = (await res.json()) as { install_root?: string | null };
+        const body = (await res.json()) as {
+          install_root?: string | null;
+          version?: string | null;
+        };
         installRoot = normalizeInstallPath(body?.install_root);
+        version =
+          typeof body?.version === "string" && body.version.trim()
+            ? body.version.trim()
+            : undefined;
         if (installRoot && installRoot !== target.installPath) {
           setBackendTarget({
             mode: target.mode,
@@ -178,12 +271,15 @@ export async function probeBackendHealth(
         // Non-JSON health response is fine
       }
     }
+    const outdated = origin ? isLocalBackendOutdated(version) : false;
     return {
       reachable: res.status > 0 && res.status < 502,
       status: res.status,
       latencyMs: Date.now() - started,
       origin: origin || "cloud (same-origin)",
       installRoot,
+      version,
+      outdated,
     };
   } catch (err) {
     return {

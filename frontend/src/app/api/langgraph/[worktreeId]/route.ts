@@ -1,15 +1,41 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getLangGraphServerRecord, putLangGraphServerRecord } from "../_store";
 import type { LangGraphDefinition, LangGraphState } from "@/lib/langgraph/langGraphModel";
+import {
+  extractVerifiedActorClaims,
+  hasOpsAdminRole,
+  unauthorizedResponse,
+} from "@/app/api/inbox/_store";
+import { recordSecurityAuditEvent } from "@/lib/security/securityAuditLog";
 
 export const dynamic = "force-dynamic";
 
+const MAX_LANGGRAPH_PAYLOAD_BYTES = 512 * 1024;
+
+export function isSafeWorktreeId(id: string): boolean {
+  return (
+    id.length > 0 &&
+    id.length <= 128 &&
+    !id.includes("..") &&
+    !/[\0\r\n]/.test(id) &&
+    /^[A-Za-z0-9._:@/-]+$/.test(id)
+  );
+}
+
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ worktreeId: string }> },
 ) {
+  const claims = extractVerifiedActorClaims(req);
+  if (!claims) {
+    return unauthorizedResponse();
+  }
   const { worktreeId } = await context.params;
-  const record = getLangGraphServerRecord(worktreeId);
+  if (!isSafeWorktreeId(worktreeId)) {
+    return NextResponse.json({ error: "INVALID_WORKTREE_ID" }, { status: 400 });
+  }
+  const tenantId = claims.tenantId || `personal:${claims.actorId}`;
+  const record = getLangGraphServerRecord(worktreeId, tenantId);
   if (!record) {
     return NextResponse.json({ record: null }, { status: 200 });
   }
@@ -20,29 +46,96 @@ export async function PUT(
   req: NextRequest,
   context: { params: Promise<{ worktreeId: string }> },
 ) {
+  const claims = extractVerifiedActorClaims(req);
+  if (!claims) {
+    return unauthorizedResponse();
+  }
   const { worktreeId } = await context.params;
-  const body = (await req.json().catch(() => null)) as {
+  if (!isSafeWorktreeId(worktreeId)) {
+    return NextResponse.json({ error: "INVALID_WORKTREE_ID" }, { status: 400 });
+  }
+
+  const rawText = await req.text().catch(() => "");
+  if (!rawText || Buffer.byteLength(rawText, "utf8") > MAX_LANGGRAPH_PAYLOAD_BYTES) {
+    return NextResponse.json({ error: "INVALID_LANGGRAPH_PAYLOAD" }, { status: 400 });
+  }
+
+  let body: {
     baseVersion?: number;
     actorId?: string;
     graph?: LangGraphDefinition;
     stateOverrides?: LangGraphState;
     forceOverwrite?: boolean;
-  } | null;
-
-  if (!body || typeof body.baseVersion !== "number" || !body.graph) {
+  } | null = null;
+  try {
+    body = JSON.parse(rawText);
+  } catch {
     return NextResponse.json({ error: "INVALID_LANGGRAPH_PAYLOAD" }, { status: 400 });
   }
 
+  if (
+    !body ||
+    typeof body.baseVersion !== "number" ||
+    !body.graph ||
+    typeof body.graph !== "object" ||
+    !Array.isArray(body.graph.nodes) ||
+    !Array.isArray(body.graph.edges)
+  ) {
+    return NextResponse.json({ error: "INVALID_LANGGRAPH_PAYLOAD" }, { status: 400 });
+  }
+
+  const tenantId = claims.tenantId || `personal:${claims.actorId}`;
+  const existing = getLangGraphServerRecord(worktreeId, tenantId);
+  const wantsForce = Boolean(body.forceOverwrite);
+  if (
+    wantsForce &&
+    existing &&
+    existing.actorId !== claims.actorId &&
+    !hasOpsAdminRole(claims)
+  ) {
+    recordSecurityAuditEvent({
+      tenantId,
+      actorId: claims.actorId,
+      category: "authz",
+      action: "langgraph.force_overwrite_denied",
+      outcome: "deny",
+      resourceType: "langgraph_worktree",
+      resourceId: worktreeId,
+      metadata: { existingOwner: existing.actorId },
+    });
+    return NextResponse.json(
+      { error: "FORBIDDEN_FORCE_OVERWRITE", message: "Only the revision owner or a tenant admin may force overwrite." },
+      { status: 403 },
+    );
+  }
+
+  // Always bind actorId to verified JWT identity (prevent actor impersonation)
   const res = putLangGraphServerRecord(
     worktreeId,
     body.baseVersion,
     {
-      actorId: String(body.actorId || "anonymous"),
+      actorId: claims.actorId,
       graph: body.graph,
       stateOverrides: body.stateOverrides ?? {},
     },
-    Boolean(body.forceOverwrite),
+    wantsForce,
+    tenantId,
   );
+
+  recordSecurityAuditEvent({
+    tenantId,
+    actorId: claims.actorId,
+    category: "langgraph",
+    action: res.ok ? "langgraph.revision_committed" : "langgraph.revision_conflict",
+    outcome: res.ok ? "allow" : "deny",
+    resourceType: "langgraph_worktree",
+    resourceId: worktreeId,
+    metadata: {
+      baseVersion: body.baseVersion,
+      forceOverwrite: Boolean(body.forceOverwrite),
+      nextVersion: res.ok ? res.record.version : res.conflict.version,
+    },
+  });
 
   if (!res.ok) {
     return NextResponse.json({ conflict: res.conflict }, { status: 409 });

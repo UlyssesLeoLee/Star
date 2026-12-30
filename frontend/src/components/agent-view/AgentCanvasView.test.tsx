@@ -27,7 +27,7 @@ MERGE (self)-[:TESTS]->(agentCanvasView)
 // =====================================================================
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { AgentCanvasView } from "./AgentCanvasView";
 import { useStore } from "@/lib/store";
 import { I18nProvider } from "@/lib/i18n";
@@ -388,5 +388,40 @@ describe("AgentCanvasView 注释层 (per 2026-10-01 OOB 恢复无限画布画笔
       />,
     );
     expect(screen.getByTestId("agent-canvas-tool-eraser")).toBeTruthy();
+  });
+
+  it("L. 点击智能体节点打开负责的任务列表，展开任务卡并支持状态控制", () => {
+    const canvas2: AgentCanvasType = {
+      agentId: "ag-001",
+      nodes: [
+        { id: "n-agent-ag-001", kind: "agent", x: 0, y: 0, width: 220, height: 110, ref: { kind: "agent", agentId: "ag-001" } },
+      ],
+      connectors: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+      derivedAt: "2026-10-01T00:00:00Z",
+    };
+    renderWithI18n(
+      <AgentCanvasView
+        canvas={canvas2}
+        agent={baseAgent}
+        worktree={baseWorktree}
+      />,
+    );
+
+    // Clicking the agent node works immediately even in default pan mode
+    fireEvent.mouseDown(screen.getByTestId("agent-canvas-node-n-agent-ag-001"));
+    expect(screen.getByTestId("agent-canvas-task-panel")).toBeTruthy();
+    expect(screen.getByTestId("agent-canvas-task-item-test-wi-001")).toBeTruthy();
+
+    // Open inline task card inside the list
+    fireEvent.click(screen.getByTestId("agent-canvas-task-toggle-test-wi-001"));
+    expect(screen.getByTestId("agent-canvas-task-card-test-wi-001")).toBeTruthy();
+    expect(
+      screen.getByTestId("agent-canvas-task-open-full-test-wi-001").getAttribute("href"),
+    ).toBe("/work-item?selected=test-wi-001");
+
+    // Control status directly from the inline card
+    fireEvent.click(screen.getByTestId("agent-canvas-task-done-test-wi-001"));
+    expect(useStore.getState().workItems[0].status).toBe("done");
   });
 });

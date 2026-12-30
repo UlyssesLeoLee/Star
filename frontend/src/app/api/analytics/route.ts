@@ -4,11 +4,10 @@
 // Authenticated actor-scoped Harness & Token telemetry API (N9.1).
 
 import { NextRequest, NextResponse } from "next/server";
-import { extractRequestActorId } from "@/app/api/providers/_shared/accountSession";
+import { requireAuthenticatedRequest } from "@/lib/security/requestAuth";
 import {
   getTelemetrySummary,
   recordTelemetrySample,
-  unauthorizedResponse,
 } from "@/app/api/inbox/_store";
 
 const MAX_TELEMETRY_VALUE = 1e12;
@@ -27,12 +26,10 @@ function parseNonNegativeNumber(value: unknown, fallback = 0): number | null {
 }
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
-  const actorId = extractRequestActorId(req);
-  if (!actorId) {
-    return unauthorizedResponse();
-  }
+  const auth = requireAuthenticatedRequest(req);
+  if (!auth.ok) return auth.response;
 
-  const summary = getTelemetrySummary(actorId);
+  const summary = getTelemetrySummary(auth.ctx.actorId, auth.ctx.claims.tenantId);
   return NextResponse.json(summary, { status: 200 });
 }
 
@@ -48,10 +45,9 @@ interface AnalyticsPostBody {
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const actorId = extractRequestActorId(req);
-  if (!actorId) {
-    return unauthorizedResponse();
-  }
+  const auth = requireAuthenticatedRequest(req);
+  if (!auth.ok) return auth.response;
+  const { actorId, claims } = auth.ctx;
 
   let body: AnalyticsPostBody;
   try {
@@ -103,14 +99,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       ? body.sessionId.trim().slice(0, 128)
       : "default-session";
 
-  const recorded = recordTelemetrySample(actorId, {
-    sessionId,
-    totalTokens,
-    cachedTokens,
-    estimatedUsd,
-    compactionSavedTokens,
-    blockedDestructiveOps,
-  });
+  const recorded = recordTelemetrySample(
+    actorId,
+    {
+      sessionId,
+      totalTokens,
+      cachedTokens,
+      estimatedUsd,
+      compactionSavedTokens,
+      blockedDestructiveOps,
+    },
+    claims.tenantId,
+  );
 
   return NextResponse.json(recorded, { status: 201 });
 }

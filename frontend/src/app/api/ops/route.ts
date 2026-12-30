@@ -4,28 +4,24 @@
 // Authenticated Operations Health & RBAC-guarded Ops Mutation API with Audit Logging (N9.1).
 
 import { NextRequest, NextResponse } from "next/server";
-import { extractRequestActorId } from "@/app/api/providers/_shared/accountSession";
+import { requireAuthenticatedRequest } from "@/lib/security/requestAuth";
+import { recordSecurityAuditEvent } from "@/lib/security/securityAuditLog";
 import {
   ALLOWED_OPS_ACTIONS,
-  extractVerifiedActorClaims,
   getOpsHealthSummary,
-  hasOpsAdminRole,
   isAllowedOpsAction,
   listOpsAuditEvents,
   recordOpsAuditEvent,
-  unauthorizedResponse,
 } from "@/app/api/inbox/_store";
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
-  const actorId = extractRequestActorId(req);
-  if (!actorId) {
-    return unauthorizedResponse();
-  }
+  const auth = requireAuthenticatedRequest(req);
+  if (!auth.ok) return auth.response;
 
   return NextResponse.json(
     {
       health: getOpsHealthSummary(),
-      auditEvents: listOpsAuditEvents(actorId),
+      auditEvents: listOpsAuditEvents(auth.ctx.actorId, 50, auth.ctx.claims.tenantId),
     },
     { status: 200 },
   );
@@ -38,12 +34,20 @@ interface OpsPostBody {
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const claims = extractVerifiedActorClaims(req);
-  if (!claims) {
-    return unauthorizedResponse();
-  }
+  const auth = requireAuthenticatedRequest(req);
+  if (!auth.ok) return auth.response;
+  const { claims, tenantId, actorId, isAdmin } = auth.ctx;
 
-  if (!hasOpsAdminRole(claims)) {
+  if (!isAdmin) {
+    recordSecurityAuditEvent({
+      tenantId,
+      actorId,
+      category: "authz",
+      action: "ops.mutation_denied",
+      outcome: "deny",
+      resourceType: "ops",
+      resourceId: "admin_action",
+    });
     return NextResponse.json(
       {
         error: "FORBIDDEN",
@@ -86,6 +90,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     action: body.action,
     target,
     reason,
+  });
+
+  recordSecurityAuditEvent({
+    tenantId,
+    actorId,
+    category: "admin_ops",
+    action: `ops.${body.action}`,
+    outcome: "allow",
+    resourceType: "ops_target",
+    resourceId: target,
+    metadata: { reason: reason ?? null },
   });
 
   return NextResponse.json(

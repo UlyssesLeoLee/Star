@@ -1,5 +1,10 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getLangGraphServerRecord, subscribeLangGraphServerEvents } from "../../_store";
+import {
+  extractVerifiedActorClaims,
+  unauthorizedResponse,
+} from "@/app/api/inbox/_store";
+import { isSafeWorktreeId } from "../route";
 
 export const dynamic = "force-dynamic";
 
@@ -7,7 +12,15 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ worktreeId: string }> },
 ) {
+  const claims = extractVerifiedActorClaims(req);
+  if (!claims) {
+    return unauthorizedResponse();
+  }
   const { worktreeId } = await context.params;
+  if (!isSafeWorktreeId(worktreeId)) {
+    return NextResponse.json({ error: "INVALID_WORKTREE_ID" }, { status: 400 });
+  }
+  const tenantId = claims.tenantId || `personal:${claims.actorId}`;
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
@@ -18,14 +31,18 @@ export async function GET(
         );
       };
 
-      const initial = getLangGraphServerRecord(worktreeId);
+      const initial = getLangGraphServerRecord(worktreeId, tenantId);
       if (initial) {
         send("revision", initial);
       }
 
-      const unsubscribe = subscribeLangGraphServerEvents(worktreeId, (record) => {
-        send("revision", record);
-      });
+      const unsubscribe = subscribeLangGraphServerEvents(
+        worktreeId,
+        (record) => {
+          send("revision", record);
+        },
+        tenantId,
+      );
 
       const keepAlive = setInterval(() => {
         controller.enqueue(encoder.encode(": keepalive\n\n"));

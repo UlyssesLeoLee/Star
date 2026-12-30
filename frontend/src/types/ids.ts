@@ -848,6 +848,28 @@ export interface CanvasElement {
     shape_kind?: "rect" | "rounded" | "circle" | "diamond" | "triangle";
     /** Comment sticky marker (per W3.1 注释工具) */
     is_comment?: boolean;
+    /** Unified canvas metadata: ComfyUI/n8n flow node role, config, and live status */
+    flow_kind?:
+      | "trigger"
+      | "agent"
+      | "if-else"
+      | "switch"
+      | "for-loop"
+      | "merge"
+      | "code"
+      | "http"
+      | "wait"
+      | "verify"
+      | "human_gate"
+      | "ship"
+      | "ipa-skill";
+    flow_config?: Record<string, unknown>;
+    flow_status?: "idle" | "running" | "passed" | "failed";
+    subtitle?: string;
+    /** Unified canvas metadata: linked local runtime bot / GitHub repo / branch */
+    bot_id?: string;
+    repo_full_name?: string;
+    branch_name?: string;
   };
   locked: boolean;
   hidden: boolean;

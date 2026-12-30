@@ -9,6 +9,10 @@ import {
   type AccountPublicSession,
 } from "@/app/api/providers/_shared/accountSession";
 import { getSession } from "@/lib/auth";
+import {
+  probeWorkbuddyDesktop,
+  type WorkbuddyDesktopProbeResult,
+} from "@/lib/providers/workbuddyDesktopBridge";
 
 function getActiveStarUserId(): string | null {
   return typeof window !== "undefined" ? (getSession()?.payload.user_id ?? null) : null;
@@ -43,6 +47,17 @@ function buildProviderAuthHeaders(extra?: Record<string, string>): Record<string
     headers.Authorization = `Bearer ${starSession.token}`;
   }
   return headers;
+}
+
+/**
+ * Serializes mutating calls to `/api/providers/custom/key` so rapid consecutive
+ * add/update/remove operations never clobber each other's HttpOnly cookie snapshot.
+ */
+let vaultMutationQueue: Promise<unknown> = Promise.resolve();
+function enqueueVaultMutation<T>(task: () => Promise<T>): Promise<T> {
+  const run = vaultMutationQueue.then(task, task);
+  vaultMutationQueue = run.catch(() => {});
+  return run;
 }
 
 type DoubaoWorkModel = AccountProviderModel;
@@ -279,6 +294,14 @@ export interface ProviderStoreState {
   workbuddyAutoRefresh: boolean;
   workbuddyLoading: boolean;
   workbuddyError: string | null;
+  workbuddyDesktopStatus: {
+    detected: boolean;
+    authRequired?: boolean;
+    endpoint: string | null;
+    source: "desktop_http" | "local_runtime" | "none";
+    modelCount: number;
+    lastProbedAt: number | null;
+  };
 
   googleSession: AccountPublicSession;
   googleModels: ProviderModelEntry[];
@@ -291,6 +314,7 @@ export interface ProviderStoreState {
 
   activeOwnerUserId: string | null;
   sessionsHydrated: boolean;
+  customVaultRevision: number;
   providers: LlmProviderConfig[];
 
   ensureAccountSessionsHydrated: () => Promise<void>;
@@ -328,6 +352,11 @@ export interface ProviderStoreState {
   setWorkbuddyAutoRefresh: (enabled: boolean) => void;
   saveWorkbuddyApiKey: (opts: { apiKey: string; baseUrl?: string }) => Promise<boolean>;
   clearWorkbuddyApiKey: () => Promise<void>;
+  detectAndSyncWorkbuddyDesktop: (opts?: {
+    customEndpoint?: string;
+    apiKey?: string | null;
+    runtimeEndpointUrl?: string;
+  }) => Promise<WorkbuddyDesktopProbeResult>;
 
   syncGoogleSession: () => Promise<void>;
   refreshGoogleModels: (opts?: { silent?: boolean }) => Promise<void>;
@@ -339,6 +368,13 @@ export interface ProviderStoreState {
   clearGoogleApiKey: () => Promise<void>;
 
   addProvider: (input: AddProviderInput) => LlmProviderConfig;
+  updateCustomProviderVault: (
+    providerId: string,
+    opts: { baseUrl: string; protocol: ProviderProtocol; apiKey: string },
+  ) => Promise<{ ok: boolean; message?: string }>;
+  refreshCustomProviderModels: (
+    providerId: string,
+  ) => Promise<{ ok: boolean; count: number; message?: string }>;
   removeProvider: (providerId: string) => void;
   toggleProviderEnabled: (providerId: string) => void;
   addModelToProvider: (
@@ -422,7 +458,7 @@ export function selectAvailableModels(
         providerId: p.id,
         providerName: p.name,
         baseUrl: p.baseUrl,
-        source: p.builtin ? "builtin" : "custom",
+        source: p.builtin && p.authMode !== "api_key" ? "builtin" : "custom",
         capabilities: m.capabilities,
       });
     }
@@ -506,6 +542,9 @@ async function refreshAccountModelsImpl(
       [desc.syncSourceKey]: data.source ?? "account_catalog",
       [desc.loadingKey]: false,
     } as Partial<ProviderStoreState>);
+    if (desc.prefix === "workbuddy" && data.session.connected) {
+      void get().detectAndSyncWorkbuddyDesktop();
+    }
   } catch (err) {
     set({
       [desc.loadingKey]: false,
@@ -643,6 +682,9 @@ async function loginAccountTokenImpl(
     } as Partial<ProviderStoreState>);
     // Immediately probe live upstream /models in background so newly released models appear right away
     void refreshAccountModelsImpl(desc, set, get, { silent: true });
+    if (desc.prefix === "workbuddy") {
+      void get().detectAndSyncWorkbuddyDesktop();
+    }
     return true;
   } catch (err) {
     set({
@@ -733,6 +775,9 @@ async function saveAccountApiKeyImpl(
       [desc.syncSourceKey]: data.source ?? "account_catalog",
       [desc.loadingKey]: false,
     } as Partial<ProviderStoreState>);
+    if (desc.prefix === "workbuddy" && data.session.connected) {
+      void get().detectAndSyncWorkbuddyDesktop();
+    }
     return true;
   } catch (err) {
     set({
@@ -778,6 +823,14 @@ export const useProviderStore = create<ProviderStoreState>()(
       workbuddyAutoRefresh: true,
       workbuddyLoading: false,
       workbuddyError: null,
+      workbuddyDesktopStatus: {
+        detected: false,
+        authRequired: false,
+        endpoint: null,
+        source: "none",
+        modelCount: 0,
+        lastProbedAt: null,
+      },
 
       googleSession: EMPTY_ACCOUNT_SESSION,
       googleModels: [],
@@ -790,6 +843,7 @@ export const useProviderStore = create<ProviderStoreState>()(
 
       activeOwnerUserId: getActiveStarUserId(),
       sessionsHydrated: false,
+      customVaultRevision: 0,
       providers: BUILTIN_PROVIDERS,
 
       resetForUserSwitch: (nextUserId) => {
@@ -896,6 +950,107 @@ export const useProviderStore = create<ProviderStoreState>()(
       clearWorkbuddyApiKey: async () => {
         await saveAccountApiKeyImpl(WORKBUDDY_DESC, set, get, { clearApiKey: true });
       },
+      detectAndSyncWorkbuddyDesktop: async (opts) => {
+        const result = await probeWorkbuddyDesktop(opts);
+        const probedAt = Date.now();
+        if (result.detected && result.models.length > 0) {
+          importAccountModelsImpl(WORKBUDDY_DESC, set, get, result.models);
+          if (result.source === "desktop_http" && result.endpoint) {
+            const desktopId = "workbuddy-desktop";
+            const mappedModels: ProviderModelEntry[] = result.models.map((m) => ({
+              id: m.id,
+              name: m.name,
+              enabled: true,
+              contextWindow: m.contextWindow ?? 128_000,
+              capabilities: ["chat", "tools"],
+              description: "本机 WorkBuddy 桌面端自动对接模型",
+            }));
+            set((state) => {
+              const existingIdx = state.providers.findIndex((p) => p.id === desktopId);
+              const nextProvider: LlmProviderConfig = {
+                id: desktopId,
+                name: "WorkBuddy Desktop (本机已启动)",
+                protocol: "openai_compatible",
+                baseUrl: result.endpoint!,
+                authMode: "none",
+                enabled: true,
+                builtin: false,
+                createdAt: new Date(probedAt).toISOString(),
+                models: mappedModels,
+              };
+              const nextProviders =
+                existingIdx >= 0
+                  ? state.providers.map((p, i) => (i === existingIdx ? nextProvider : p))
+                  : [...state.providers, nextProvider];
+              return {
+                providers: nextProviders,
+                customVaultRevision: state.customVaultRevision + 1,
+                workbuddySyncSource: "desktop_auto_bridge",
+                workbuddyLastSyncedAt: probedAt,
+                workbuddyDesktopStatus: {
+                  detected: true,
+                  authRequired: Boolean(result.authRequired),
+                  endpoint: result.endpoint,
+                  source: result.source,
+                  modelCount: result.models.length,
+                  lastProbedAt: probedAt,
+                },
+              };
+            });
+          } else {
+            set({
+              workbuddySyncSource: "local_runtime_bridge",
+              workbuddyLastSyncedAt: probedAt,
+              workbuddyDesktopStatus: {
+                detected: true,
+                authRequired: Boolean(result.authRequired),
+                endpoint: result.endpoint,
+                source: result.source,
+                modelCount: result.models.length,
+                lastProbedAt: probedAt,
+              },
+            });
+          }
+          // Auto-bridge WorkBuddy Desktop into Local Runtime Agent Store
+          try {
+            const { useLocalRuntimeAgentStore } = await import(
+              "@/lib/runtime/localRuntimeAgentStore"
+            );
+            const rt = useLocalRuntimeAgentStore.getState();
+            rt.setDiscoveredState("workbuddy", {
+              status: "connected",
+              bridged: true,
+              path: result.endpoint ?? "workbuddy-desktop",
+              latencyMs: result.latencyMs,
+              lastCheckedAt: new Date(probedAt).toISOString(),
+            });
+            const hasBot = rt.customBots.some((b) => b.agentId === "workbuddy");
+            if (!hasBot) {
+              rt.addCustomBot({
+                name: "WorkBuddy Desktop",
+                role: "桌面端全模型协同助手",
+                agentId: "workbuddy",
+                agentName: "WorkBuddy Desktop",
+                protocol: "http_openai",
+                commandOrUrl: result.endpoint ?? "http://127.0.0.1:18080/v1",
+              });
+            }
+          } catch {
+            // Non-fatal if runtime store unavailable
+          }
+        } else {
+          set({
+            workbuddyDesktopStatus: {
+              detected: false,
+              endpoint: null,
+              source: "none",
+              modelCount: 0,
+              lastProbedAt: probedAt,
+            },
+          });
+        }
+        return result;
+      },
 
       syncGoogleSession: () => syncAccountSessionImpl(GOOGLE_DESC, set, get),
       refreshGoogleModels: (opts) => refreshAccountModelsImpl(GOOGLE_DESC, set, get, opts),
@@ -916,13 +1071,15 @@ export const useProviderStore = create<ProviderStoreState>()(
 
       addProvider: (input) => {
         const id = `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        const trimmedBaseUrl = input.baseUrl.trim();
+        const trimmedApiKey = input.authMode === "api_key" ? input.apiKey?.trim() : undefined;
         const created: LlmProviderConfig = {
           id,
           name: input.name.trim(),
           protocol: input.protocol,
-          baseUrl: input.baseUrl.trim(),
+          baseUrl: trimmedBaseUrl,
           authMode: input.authMode,
-          keyPreview: input.authMode === "api_key" ? maskSecret(input.apiKey) : undefined,
+          keyPreview: input.authMode === "api_key" ? maskSecret(trimmedApiKey) : undefined,
           envVarName: input.authMode === "env_var" ? input.envVarName?.trim() : undefined,
           enabled: true,
           builtin: false,
@@ -938,13 +1095,155 @@ export const useProviderStore = create<ProviderStoreState>()(
             .filter((m) => m.id.length > 0),
         };
         set((s) => ({ providers: [...s.providers, created] }));
+        if (trimmedApiKey && trimmedBaseUrl && typeof window !== "undefined" && typeof fetch === "function") {
+          void enqueueVaultMutation(() =>
+            fetch("/api/providers/custom/key", {
+              method: "POST",
+              credentials: "include",
+              headers: buildProviderAuthHeaders({ "Content-Type": "application/json" }),
+              body: JSON.stringify({
+                providerId: id,
+                baseUrl: trimmedBaseUrl,
+                protocol: input.protocol,
+                apiKey: trimmedApiKey,
+              }),
+            }),
+          )
+            .then((res) => {
+              if (res?.ok) {
+                set((s) => ({ customVaultRevision: s.customVaultRevision + 1 }));
+                void get().refreshCustomProviderModels(id);
+              }
+            })
+            .catch(() => {});
+        }
         return created;
+      },
+
+      updateCustomProviderVault: async (providerId, opts) => {
+        const trimmedBaseUrl = opts.baseUrl.trim();
+        const trimmedKey = opts.apiKey.trim();
+        if (!trimmedBaseUrl || !trimmedKey) {
+          return { ok: false, message: "Base URL 和 API Key 均不能为空" };
+        }
+        try {
+          const res = await enqueueVaultMutation(() =>
+            fetch("/api/providers/custom/key", {
+              method: "POST",
+              credentials: "include",
+              headers: buildProviderAuthHeaders({ "Content-Type": "application/json" }),
+              body: JSON.stringify({
+                providerId,
+                baseUrl: trimmedBaseUrl,
+                protocol: opts.protocol,
+                apiKey: trimmedKey,
+              }),
+            }),
+          );
+          const data = (await res.json().catch(() => null)) as
+            | { ok?: boolean; preview?: string; message?: string }
+            | null;
+          if (!res.ok) {
+            return { ok: false, message: data?.message ?? `保存失败 (${res.status})` };
+          }
+          set((s) => ({
+            customVaultRevision: s.customVaultRevision + 1,
+            providers: s.providers.map((p) =>
+              p.id === providerId
+                ? {
+                    ...p,
+                    baseUrl: trimmedBaseUrl.replace(/\/+$/, ""),
+                    authMode: "api_key",
+                    keyPreview: data?.preview ?? maskSecret(trimmedKey),
+                  }
+                : p,
+            ),
+          }));
+          void get().refreshCustomProviderModels(providerId);
+          return { ok: true };
+        } catch {
+          return { ok: false, message: "网络异常，未能保存加密密钥" };
+        }
+      },
+
+      refreshCustomProviderModels: async (providerId) => {
+        const target = get().providers.find((p) => p.id === providerId);
+        if (!target || typeof window === "undefined" || typeof fetch !== "function") {
+          return { ok: false, count: 0, message: "未找到目标提供商" };
+        }
+        try {
+          const res = await fetch("/api/providers/custom/models", {
+            method: "POST",
+            credentials: "include",
+            headers: buildProviderAuthHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify({
+              providerId,
+              protocol: target.protocol,
+              baseUrl: target.baseUrl,
+            }),
+          });
+          const data = (await res.json().catch(() => null)) as
+            | { ok?: boolean; models?: Array<{ id: string; name?: string }>; message?: string }
+            | null;
+          if (!res.ok || !data?.ok || !Array.isArray(data.models)) {
+            return { ok: false, count: 0, message: data?.message ?? `拉取模型列表失败 (${res.status})` };
+          }
+          if (data.models.length === 0) {
+            return { ok: true, count: 0 };
+          }
+          const fetchedModels = data.models;
+          set((s) => ({
+            providers: s.providers.map((p) => {
+              if (p.id !== providerId) return p;
+              const existingMap = new Map(p.models.map((m) => [m.id, m]));
+              const merged: ProviderModelEntry[] = fetchedModels.map((fm) => {
+                const prev = existingMap.get(fm.id);
+                return prev
+                  ? { ...prev, name: fm.name || prev.name }
+                  : {
+                      id: fm.id,
+                      name: (fm.name || fm.id).trim(),
+                      enabled: true,
+                      capabilities: ["chat"],
+                    };
+              });
+              for (const old of p.models) {
+                if (!fetchedModels.some((fm) => fm.id === old.id)) {
+                  merged.push(old);
+                }
+              }
+              return { ...p, models: merged };
+            }),
+          }));
+          return { ok: true, count: fetchedModels.length };
+        } catch {
+          return { ok: false, count: 0, message: "网络异常，无法拉取最新模型列表" };
+        }
       },
 
       removeProvider: (providerId) => {
         set((s) => ({
           providers: s.providers.filter((p) => p.builtin || p.id !== providerId),
         }));
+        if (
+          !providerId.startsWith("builtin-") &&
+          typeof window !== "undefined" &&
+          typeof fetch === "function"
+        ) {
+          void enqueueVaultMutation(() =>
+            fetch(`/api/providers/custom/key?providerId=${encodeURIComponent(providerId)}`, {
+              method: "DELETE",
+              credentials: "include",
+              headers: buildProviderAuthHeaders(),
+            }),
+          )
+            .then((res) => {
+              if (res?.ok) {
+                set((s) => ({ customVaultRevision: s.customVaultRevision + 1 }));
+              }
+            })
+            .catch(() => {});
+        }
       },
 
       toggleProviderEnabled: (providerId) => {

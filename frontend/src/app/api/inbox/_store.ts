@@ -129,10 +129,16 @@ function ensureActorBucket<T>(map: Map<string, T[]>, actorId: string): T[] {
   return bucket;
 }
 
+export function inboxScopeKey(tenantId: string | undefined, actorId: string): string {
+  const safeTenant = tenantId?.trim() || "default";
+  return `${safeTenant}::${actorId.trim()}`;
+}
+
 export function listInboxItems(
   actorId: string,
   filter: InboxFilter,
   limit: number,
+  tenantId?: string,
 ): {
   items: InboxItem[];
   total: number;
@@ -140,7 +146,7 @@ export function listInboxItems(
   filter: InboxFilter;
   limit: number;
 } {
-  const all = inboxByActor.get(actorId) ?? [];
+  const all = inboxByActor.get(inboxScopeKey(tenantId, actorId)) ?? [];
   const unreadCount = all.reduce((acc, item) => (item.read ? acc : acc + 1), 0);
 
   const filtered = all.filter((item) => {
@@ -167,9 +173,10 @@ export function createInboxItem(
     body: string;
     source?: string;
   },
+  tenantId?: string,
 ): { item: InboxItem; unreadCount: number } {
   const nowMs = Date.now();
-  const bucket = ensureActorBucket(inboxByActor, actorId);
+  const bucket = ensureActorBucket(inboxByActor, inboxScopeKey(tenantId, actorId));
   const item: InboxItem = {
     id: `inb_${crypto.randomUUID()}`,
     actorId,
@@ -194,8 +201,26 @@ export function createInboxItem(
 export function markInboxItemRead(
   actorId: string,
   itemId: string,
+  tenantId?: string,
 ): { found: true; item: InboxItem; unreadCount: number } | { found: false } {
-  const bucket = inboxByActor.get(actorId);
+  return setInboxItemReadState(actorId, itemId, true, tenantId);
+}
+
+export function markInboxItemUnread(
+  actorId: string,
+  itemId: string,
+  tenantId?: string,
+): { found: true; item: InboxItem; unreadCount: number } | { found: false } {
+  return setInboxItemReadState(actorId, itemId, false, tenantId);
+}
+
+function setInboxItemReadState(
+  actorId: string,
+  itemId: string,
+  read: boolean,
+  tenantId?: string,
+): { found: true; item: InboxItem; unreadCount: number } | { found: false } {
+  const bucket = inboxByActor.get(inboxScopeKey(tenantId, actorId));
   if (!bucket) {
     return { found: false };
   }
@@ -203,17 +228,38 @@ export function markInboxItemRead(
   if (index === -1) {
     return { found: false };
   }
-  const updated: InboxItem = { ...bucket[index], read: true };
+  const updated: InboxItem = { ...bucket[index], read };
   bucket[index] = updated;
   const unreadCount = bucket.reduce((acc, entry) => (entry.read ? acc : acc + 1), 0);
   return { found: true, item: updated, unreadCount };
 }
 
-export function markAllInboxItemsRead(actorId: string): {
+export function deleteInboxItem(
+  actorId: string,
+  itemId: string,
+  tenantId?: string,
+): { found: true; unreadCount: number } | { found: false } {
+  const bucket = inboxByActor.get(inboxScopeKey(tenantId, actorId));
+  if (!bucket) {
+    return { found: false };
+  }
+  const index = bucket.findIndex((item) => item.id === itemId);
+  if (index === -1) {
+    return { found: false };
+  }
+  bucket.splice(index, 1);
+  const unreadCount = bucket.reduce((acc, entry) => (entry.read ? acc : acc + 1), 0);
+  return { found: true, unreadCount };
+}
+
+export function markAllInboxItemsRead(
+  actorId: string,
+  tenantId?: string,
+): {
   updatedCount: number;
   unreadCount: number;
 } {
-  const bucket = inboxByActor.get(actorId);
+  const bucket = inboxByActor.get(inboxScopeKey(tenantId, actorId));
   if (!bucket) {
     return { updatedCount: 0, unreadCount: 0 };
   }
@@ -227,8 +273,8 @@ export function markAllInboxItemsRead(actorId: string): {
   return { updatedCount, unreadCount: 0 };
 }
 
-export function getTelemetrySummary(actorId: string): TelemetrySummary {
-  const samples = telemetryByActor.get(actorId) ?? [];
+export function getTelemetrySummary(actorId: string, tenantId?: string): TelemetrySummary {
+  const samples = telemetryByActor.get(inboxScopeKey(tenantId, actorId)) ?? [];
   let totalTokens = 0;
   let cachedTokens = 0;
   let estimatedUsd = 0;
@@ -276,9 +322,10 @@ export function recordTelemetrySample(
     compactionSavedTokens: number;
     blockedDestructiveOps: number;
   },
+  tenantId?: string,
 ): { sample: TelemetrySample; summary: TelemetrySummary } {
   const nowMs = Date.now();
-  const bucket = ensureActorBucket(telemetryByActor, actorId);
+  const bucket = ensureActorBucket(telemetryByActor, inboxScopeKey(tenantId, actorId));
   const sample: TelemetrySample = {
     id: `tel_${crypto.randomUUID()}`,
     actorId,
@@ -299,7 +346,7 @@ export function recordTelemetrySample(
 
   return {
     sample,
-    summary: getTelemetrySummary(actorId),
+    summary: getTelemetrySummary(actorId, tenantId),
   };
 }
 
@@ -316,7 +363,7 @@ export function recordOpsAuditEvent(
   },
 ): OpsAuditEvent {
   const nowMs = Date.now();
-  const bucket = ensureActorBucket(opsAuditByActor, claims.actorId);
+  const bucket = ensureActorBucket(opsAuditByActor, inboxScopeKey(claims.tenantId, claims.actorId));
   const event: OpsAuditEvent = {
     id: `ops_${crypto.randomUUID()}`,
     actorId: claims.actorId,
@@ -338,8 +385,12 @@ export function recordOpsAuditEvent(
   return event;
 }
 
-export function listOpsAuditEvents(actorId: string, limit = 50): OpsAuditEvent[] {
-  const bucket = opsAuditByActor.get(actorId) ?? [];
+export function listOpsAuditEvents(
+  actorId: string,
+  limit = 50,
+  tenantId?: string,
+): OpsAuditEvent[] {
+  const bucket = opsAuditByActor.get(inboxScopeKey(tenantId, actorId)) ?? [];
   return [...bucket].sort((a, b) => b.createdAtMs - a.createdAtMs).slice(0, limit);
 }
 

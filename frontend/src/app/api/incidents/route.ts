@@ -10,18 +10,28 @@ MERGE (self)-[:DEFINES]->(r)
 
 import { NextRequest, NextResponse } from "next/server";
 import {
+  extractVerifiedActorClaims,
+  unauthorizedResponse,
+} from "@/app/api/inbox/_store";
+import {
   SIMULATED_HEADERS,
   appendSimulatedIncident,
   listSimulatedIncidents,
 } from "./_shared";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!extractVerifiedActorClaims(req)) {
+    return unauthorizedResponse();
+  }
   return NextResponse.json(listSimulatedIncidents(), {
     headers: SIMULATED_HEADERS,
   });
 }
 
 export async function POST(req: NextRequest) {
+  if (!extractVerifiedActorClaims(req)) {
+    return unauthorizedResponse();
+  }
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const source = body.source;
   if (source !== "human_entry" && source !== "integration_webhook") {

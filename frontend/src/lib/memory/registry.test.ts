@@ -11,7 +11,7 @@ describe("UT-MU-09 注册表与页签 (FR-MU-001 / FR-MU-050)", () => {
     expect(module?.code).toBe("MEM");
     expect(module?.href).toBe("/memory");
     expect(module?.isCore).toBe(false);
-    expect(NAV_GROUPS["home-personal"]).toContain("memory");
+    expect(NAV_GROUPS["home-personal"]).toEqual(["inbox", "agents", "analytics", "prototype"]);
     expect(DEFAULT_SIDEBAR_ITEMS).toEqual([]);
   });
 

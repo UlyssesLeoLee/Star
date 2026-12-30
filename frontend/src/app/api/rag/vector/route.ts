@@ -1,0 +1,151 @@
+import { NextRequest, NextResponse } from "next/server";
+import {
+  extractVerifiedActorClaims,
+  unauthorizedResponse,
+} from "@/app/api/inbox/_store";
+import { resolveCanonicalTenantId } from "@/lib/security/requestAuth";
+import {
+  buildPgVectorSimilaritySearchStatements,
+  buildUpsertWorkItemVectorStatements,
+  getVectorStorageMode,
+} from "@/lib/server/pgVectorBridge";
+
+export const dynamic = "force-dynamic";
+
+interface InMemoryVectorItem {
+  workItemId: string;
+  tenantId: string;
+  projectId: string;
+  workItemKey: string;
+  title: string;
+  dimension: number;
+  embedding: number[];
+  updatedAt: string;
+}
+
+const memoryVectorIndex = new Map<string, InMemoryVectorItem>();
+
+function cosine(a: readonly number[], b: readonly number[]): number {
+  const len = Math.min(a.length, b.length);
+  if (len === 0) return 0;
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < len; i += 1) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  if (na === 0 || nb === 0) return 0;
+  return dot / (Math.sqrt(na) * Math.sqrt(nb));
+}
+
+export async function GET(req: NextRequest): Promise<NextResponse> {
+  const claims = extractVerifiedActorClaims(req);
+  if (!claims) return unauthorizedResponse();
+  const tenantId = resolveCanonicalTenantId(claims);
+  const items = Array.from(memoryVectorIndex.values()).filter(
+    (v) => v.tenantId === tenantId,
+  );
+  return NextResponse.json({
+    storageMode: getVectorStorageMode(),
+    engine: "pgvector",
+    indexedCount: items.length,
+    supportedDimensions: [64, 128, 256, 512, 1536],
+  });
+}
+
+export async function POST(req: NextRequest): Promise<NextResponse> {
+  const claims = extractVerifiedActorClaims(req);
+  if (!claims) return unauthorizedResponse();
+  const tenantId = resolveCanonicalTenantId(claims);
+
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body.action !== "string") {
+    return NextResponse.json({ error: "INVALID_VECTOR_REQUEST" }, { status: 400 });
+  }
+
+  if (body.action === "upsert_work_item") {
+    const workItemId = typeof body.workItemId === "string" ? body.workItemId.trim() : "";
+    const projectId = typeof body.projectId === "string" ? body.projectId.trim() : "";
+    const workItemKey = typeof body.workItemKey === "string" ? body.workItemKey.trim() : "";
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    const embedding = Array.isArray(body.embedding)
+      ? body.embedding.filter((x): x is number => typeof x === "number" && Number.isFinite(x))
+      : [];
+    const dimension = typeof body.dimension === "number" ? body.dimension : embedding.length;
+
+    if (!workItemId || embedding.length < 16) {
+      return NextResponse.json({ error: "INVALID_EMBEDDING" }, { status: 400 });
+    }
+
+    const statements = buildUpsertWorkItemVectorStatements({
+      tenantId,
+      actorId: claims.actorId,
+      workItemId,
+      projectId,
+      workItemKey,
+      title,
+      dimension,
+      embedding,
+    });
+
+    memoryVectorIndex.set(`${tenantId}::${workItemId}`, {
+      workItemId,
+      tenantId,
+      projectId,
+      workItemKey,
+      title,
+      dimension,
+      embedding,
+      updatedAt: new Date().toISOString(),
+    });
+
+    return NextResponse.json({
+      ok: true,
+      storageMode: getVectorStorageMode(),
+      pgvectorSqlStatements: statements.length,
+    });
+  }
+
+  if (body.action === "search_similar") {
+    const queryEmbedding = Array.isArray(body.queryEmbedding)
+      ? body.queryEmbedding.filter((x): x is number => typeof x === "number" && Number.isFinite(x))
+      : [];
+    const topK = typeof body.topK === "number" ? Math.max(1, Math.min(50, body.topK)) : 5;
+    const projectId = typeof body.projectId === "string" ? body.projectId.trim() : undefined;
+
+    if (queryEmbedding.length < 16) {
+      return NextResponse.json({ error: "INVALID_QUERY_EMBEDDING" }, { status: 400 });
+    }
+
+    const statements = buildPgVectorSimilaritySearchStatements({
+      tenantId,
+      actorId: claims.actorId,
+      queryEmbedding,
+      topK,
+      projectId,
+    });
+
+    const matches = Array.from(memoryVectorIndex.values())
+      .filter((v) => v.tenantId === tenantId && (!projectId || v.projectId === projectId))
+      .map((v) => ({
+        workItemId: v.workItemId,
+        workItemKey: v.workItemKey,
+        title: v.title,
+        dimension: v.dimension,
+        similarity: Number(cosine(queryEmbedding, v.embedding).toFixed(4)),
+      }))
+      .sort((a, b) => b.similarity - a.similarity)
+      .slice(0, topK);
+
+    return NextResponse.json({
+      ok: true,
+      storageMode: getVectorStorageMode(),
+      pgvectorSqlStatements: statements.length,
+      matches,
+    });
+  }
+
+  return NextResponse.json({ error: "UNKNOWN_VECTOR_ACTION" }, { status: 400 });
+}

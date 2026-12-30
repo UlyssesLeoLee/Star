@@ -672,6 +672,7 @@ export interface Dictionary {
       timeline: string;
       calendar: string;
       burndown: string;
+      swimlane: string;
     };
     waterfallAriaLabel: string;
     waterfallNoLinkOption: string;

@@ -26,6 +26,7 @@ import {
   CalendarDays,
 } from "lucide-react";
 import { useChatStore } from "@/lib/chat/chatStore";
+import { WorkItemDeliveryEvidencePanel } from "@/components/work-item/WorkItemDeliveryEvidencePanel";
 
 export default function WorkItemDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -148,6 +149,8 @@ export default function WorkItemDetailPage({ params }: { params: Promise<{ id: s
             </a>
           </div>
         )}
+        {/* 交付证据、DoD 门禁与 Agent 自治派发 (N24.3 / N24.4 / N25.1) */}
+        <WorkItemDeliveryEvidencePanel item={item} />
       </div>
     </div>
   );

@@ -12,6 +12,11 @@ import {
   unauthorizedResponse,
 } from "@/app/api/providers/_shared/apiHelpers";
 import { validateOutboundHttpsUrl } from "@/app/api/providers/_shared/urlGuard";
+import {
+  isValidCustomProviderId,
+  readCustomProviderVault,
+  type CustomVaultProtocol,
+} from "@/app/api/providers/_shared/customProviderVault";
 import { compileExclusivePrompt } from "@/lib/agent/settings";
 import {
   renderDeferredToolsBlock,
@@ -38,6 +43,7 @@ const VALID_PROVIDERS = new Set<LiveChatProvider>([
   "google-ai",
   "codex",
   "claude",
+  "custom",
 ]);
 
 const VALID_STAGES = new Set<WorkflowStage>([
@@ -185,7 +191,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json(
       {
         error: "INVALID_PROVIDER",
-        message: "provider 必须是 doubao-work、workbuddy、google-ai、codex 或 claude",
+        message: "provider 必须是 doubao-work、workbuddy、google-ai、codex、claude 或 custom",
       },
       { status: 400 },
     );
@@ -213,8 +219,33 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   let secret = "";
   let rawBaseUrl = "";
   let defaultModel = "";
+  let customProtocol: CustomVaultProtocol = "openai_compatible";
 
-  if (spec) {
+  if (body.provider === "custom") {
+    if (!isValidCustomProviderId(body.customProviderId)) {
+      return NextResponse.json(
+        { error: "INVALID_PROVIDER_ID", message: "customProviderId 缺失或格式无效" },
+        { status: 400 },
+      );
+    }
+    const actorId = extractRequestActorId(req);
+    const vault = readCustomProviderVault(req, actorId);
+    const entry = vault?.entries[body.customProviderId];
+    if (!entry || !entry.apiKey?.trim()) {
+      return NextResponse.json(
+        {
+          error: "MISSING_API_KEY",
+          message: "未找到该自定义提供商的已加密 API Key，请前往「设置 → 大模型提供商」重新填写并保存密钥",
+        },
+        { status: 400 },
+      );
+    }
+    displayName = "自定义模型提供商";
+    secret = entry.apiKey.trim();
+    rawBaseUrl = entry.baseUrl;
+    customProtocol = entry.protocol;
+    defaultModel = "";
+  } else if (spec) {
     displayName = spec.displayName;
     const record = readAccountSessionFromRequest(req, spec);
     if (!record) {
@@ -321,7 +352,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   };
 
   try {
-    if (body.provider === "google-ai") {
+    const useGeminiProtocol =
+      body.provider === "google-ai" ||
+      (body.provider === "custom" && customProtocol === "gemini");
+    const useAnthropicProtocol =
+      body.provider === "custom" && customProtocol === "anthropic";
+
+    if (useGeminiProtocol) {
       const geminiBaseUrl = resolveGeminiBaseUrl(normalizedBaseUrl);
       const endpoint = `${geminiBaseUrl}/models/${encodeURIComponent(model)}:generateContent`;
       const geminiContents = conversationMessages.map((msg) => ({
@@ -387,7 +424,71 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       });
     }
 
-    // OpenAI-compatible upstream for doubao-work, workbuddy, codex, and claude gateway
+    if (useAnthropicProtocol) {
+      const anthropicBase = normalizedBaseUrl.replace(/\/v1\/?$/i, "").replace(/\/+$/, "");
+      const endpoint = `${anthropicBase}/v1/messages`;
+      const anthropicMessages = conversationMessages.map((msg) => ({
+        role: msg.role === "assistant" ? "assistant" : "user",
+        content: msg.content,
+      }));
+      const upstreamRes = await fetch(endpoint, {
+        method: "POST",
+        redirect: "manual",
+        signal: AbortSignal.timeout(30_000),
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": secret,
+          "anthropic-version": "2023-06-01",
+        },
+        body: JSON.stringify({
+          model,
+          ...(combinedSystemPrompt ? { system: combinedSystemPrompt } : {}),
+          messages: anthropicMessages,
+          max_tokens: maxTokens,
+        }),
+      });
+
+      if (!upstreamRes.ok) {
+        const errJson = (await upstreamRes.json().catch(() => null)) as
+          | { error?: { message?: string }; message?: string }
+          | null;
+        const detail = redactSecret(
+          errJson?.error?.message || errJson?.message || "",
+          secret,
+        ).slice(0, 160);
+        return NextResponse.json(
+          {
+            error: "UPSTREAM_ERROR",
+            message: `${displayName} 上游请求失败 (${upstreamRes.status})${detail ? `: ${detail}` : ""}`,
+          },
+          { status: 502 },
+        );
+      }
+
+      const data = (await upstreamRes.json()) as {
+        content?: Array<{ type?: string; text?: string }>;
+        usage?: { input_tokens?: number; output_tokens?: number };
+      };
+      const reply = (data.content ?? [])
+        .filter((part) => part.type === "text" && typeof part.text === "string")
+        .map((part) => part.text ?? "")
+        .join("");
+      const promptTokens = data.usage?.input_tokens ?? 0;
+      const completionTokens = data.usage?.output_tokens ?? 0;
+      return buildFinalResponse(body.stream === true, {
+        reply,
+        provider: body.provider,
+        model,
+        usage: {
+          promptTokens,
+          completionTokens,
+          totalTokens: promptTokens + completionTokens,
+        } satisfies LiveChatUsage,
+        harness,
+      });
+    }
+
+    // OpenAI-compatible upstream for doubao-work, workbuddy, codex, claude gateway, and custom providers
     const endpoint = `${normalizedBaseUrl}/chat/completions`;
     const upstreamMessages: LiveChatMessage[] = [
       ...(combinedSystemPrompt
@@ -412,10 +513,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     });
 
     if (!upstreamRes.ok) {
+      const errJson = (await upstreamRes.json().catch(() => null)) as
+        | { error?: { message?: string } | string; message?: string }
+        | null;
+      const rawDetail =
+        (typeof errJson?.error === "string" ? errJson.error : errJson?.error?.message) ||
+        errJson?.message ||
+        "";
+      const detail = redactSecret(rawDetail, secret).slice(0, 160);
       return NextResponse.json(
         {
           error: "UPSTREAM_ERROR",
-          message: `${displayName} 上游请求失败 (${upstreamRes.status})`,
+          message: `${displayName} 上游请求失败 (${upstreamRes.status})${detail ? `: ${detail}` : ""}`,
         },
         { status: 502 },
       );

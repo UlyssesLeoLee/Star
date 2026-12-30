@@ -29,13 +29,18 @@ import { Loader2, Plus } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useNavStore } from "@/lib/nav/navStore";
 import { createCanvasLocal, resolveCanvasId } from "@/lib/canvas-entry";
+import { syncProjectToCanvas } from "@/lib/canvas/syncProjectCanvas";
+import { useFallbackRunDirectory } from "@/lib/run/useFallbackRunDirectory";
 
 export default function CanvasPage() {
+  useFallbackRunDirectory();
   const router = useRouter();
   const selectedWorktreeId = useNavStore((s) => s.selectedWorktreeId);
   const selectedLaneId = useNavStore((s) => s.selectedLaneId);
+  const selectedProjectId = useNavStore((s) => s.selectedProjectId);
   const worktrees = useStore((s) => s.worktrees);
   const lanes = useStore((s) => s.lanes);
+  const projects = useStore((s) => s.projects);
   const canvases = useStore((s) => s.canvases);
 
   // mounted 门闩: persist 上下文只在客户端水合后有值, SSR 首帧不渲染业务 UI
@@ -54,8 +59,35 @@ export default function CanvasPage() {
     : null;
 
   useEffect(() => {
-    if (target) router.replace(`/canvas/${target.id}`);
-  }, [target, router]);
+    if (!mounted) return;
+    if (target) {
+      if (target.ref_kind === "project" && target.ref_id) {
+        syncProjectToCanvas(target.ref_id);
+      }
+      router.replace(`/canvas/${target.id}`);
+      return;
+    }
+    // 若当前 Worktree / Lane 尚未绑定独立画布，则自动解析并同步所属项目的统一无限画布
+    const wtProjectId = selectedWorktreeId
+      ? worktrees.find((w) => w.id === selectedWorktreeId)?.project_id
+      : undefined;
+    const laneProjectId = selectedLaneId
+      ? lanes.find((l) => l.id === selectedLaneId)?.project_id
+      : undefined;
+    const fallbackProjectId =
+      wtProjectId ??
+      laneProjectId ??
+      (selectedProjectId && projects.some((p) => p.id === selectedProjectId)
+        ? selectedProjectId
+        : undefined) ??
+      projects[0]?.id;
+    if (fallbackProjectId) {
+      const synced = syncProjectToCanvas(fallbackProjectId);
+      if (synced.canvas) {
+        router.replace(`/canvas/${synced.canvas.id}`);
+      }
+    }
+  }, [mounted, target, selectedProjectId, selectedWorktreeId, selectedLaneId, worktrees, lanes, projects, router]);
 
   const handleCreate = () => {
     const s = useStore.getState();

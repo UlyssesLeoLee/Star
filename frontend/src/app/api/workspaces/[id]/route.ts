@@ -9,10 +9,12 @@ MERGE (self)-[:DEFINES]->(r)
 // WBS-BACKEND-SUPPORT-001 W1 (2026-11-14): 缺后端功能补全 — 与 MSW mock 同数据源
 
 import { NextRequest, NextResponse } from "next/server";
-import { MOCK_WORKSPACES } from "@/mocks/data/five-domain";
+import { extractVerifiedActorClaims, unauthorizedResponse } from "@/app/api/inbox/_store";
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+// Clean initial state: no hardcoded MOCK_WORKSPACES lookup; fail-closed auth.
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const claims = extractVerifiedActorClaims(req);
+  if (!claims) return unauthorizedResponse();
   const { id } = await params;
-  const found = MOCK_WORKSPACES.find((w) => w.id === id);
-  return found ? NextResponse.json(found) : NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  return NextResponse.json({ error: "NOT_FOUND", id }, { status: 404 });
 }

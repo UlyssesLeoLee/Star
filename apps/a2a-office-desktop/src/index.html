@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>A2A Office Desktop — Writer · Calc · Deck · A2A</title>
+    <style>
+      :root { color-scheme: dark; --bg: #090d16; --panel: #111827; --line: #233044; --ink: #e5edf8; --mute: #8fa3bf; --accent: #22d3ee; }
+      * { box-sizing: border-box; }
+      body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; height: 100vh; }
+      header { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+      .tabs { display: flex; gap: 8px; }
+      button { cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: #172033; color: var(--ink); padding: 6px 12px; font-size: 12px; }
+      button.active, button.primary { border-color: var(--accent); background: rgba(34, 211, 238, 0.16); color: #cffafe; }
+      main { flex: 1; overflow: auto; padding: 16px; }
+      .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; height: 100%; }
+      textarea, input { width: 100%; border-radius: 8px; border: 1px solid var(--line); background: #0c1322; color: var(--ink); padding: 10px; font-family: Consolas, monospace; font-size: 13px; }
+      .preview { border: 1px solid var(--line); border-radius: 8px; padding: 14px; background: #0c1322; overflow: auto; }
+      table { width: 100%; border-collapse: collapse; font-size: 12px; }
+      th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; }
+      th { background: #172033; color: var(--mute); }
+      td input { border: none; padding: 2px 4px; background: transparent; }
+      .hidden { display: none; }
+      .badge { font-size: 11px; color: #67e8f9; background: rgba(34, 211, 238, 0.12); padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(34, 211, 238, 0.35); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div style="display:flex;align-items:center;gap:12px;">
+        <strong>A2A Office Desktop</strong>
+        <span class="badge">A2A Server: http://127.0.0.1:19420</span>
+      </div>
+      <div class="tabs">
+        <button id="tab-writer" class="active">Writer 文档</button>
+        <button id="tab-calc">Calc 表格</button>
+        <button id="tab-deck">Deck 演示</button>
+        <button id="tab-a2a">A2A 协同 &amp; STAR</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="view-writer" class="grid-2">
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:12px;color:var(--mute);">Markdown 编辑器</span>
+            <button id="btn-save-md" class="primary">导出 .md</button>
+          </div>
+          <textarea id="writer-input" style="flex:1;resize:none;"># A2A 办公软件桌面版
+
+> 原生 Electron 桌面端 · 兼容 STAR A2A 协议与 WorkBuddy (hy-4.1-flash)
+
+## 核心模块
+- Writer：Markdown 编辑、实时预览与本地导出
+- Calc：公式引擎 (=SUM / =AVG / =ROUND / =IF) 与 CSV 导出
+- Deck：多页幻灯片与演示模式
+- A2A：内置 127.0.0.1:19420 Agent Card 与协同任务服务</textarea>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <span style="font-size:12px;color:var(--mute);">实时预览</span>
+          <div id="writer-preview" class="preview" style="flex:1;"></div>
+        </div>
+      </section>
+
+      <section id="view-calc" class="hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <span style="font-size:12px;color:var(--mute);">支持 =SUM(B2:B4), =AVG(...), =ROUND(..., 2), =IF(...)</span>
+          <button id="btn-export-csv" class="primary">导出 CSV</button>
+        </div>
+        <table id="calc-table"></table>
+      </section>
+
+      <section id="view-deck" class="hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <span id="deck-counter" style="font-size:12px;color:var(--mute);">Slide 1 / 2</span>
+          <div style="display:flex;gap:8px;">
+            <button id="deck-prev">上一页</button>
+            <button id="deck-next">下一页</button>
+          </div>
+        </div>
+        <div class="preview" id="deck-stage" style="min-height:260px;"></div>
+      </section>
+
+      <section id="view-a2a" class="hidden">
+        <div style="display:flex;gap:8px;margin-bottom:12px;">
+          <input id="a2a-prompt" placeholder="输入 A2A 协同任务指令，例如：生成 A2A 办公软件桌面版发布说明" />
+          <button id="a2a-run" class="primary" style="white-space:nowrap;">触发 A2A 协同</button>
+        </div>
+        <pre id="a2a-log" class="preview" style="min-height:240px;white-space:pre-wrap;"></pre>
+      </section>
+    </main>
+
+    <script src="./officeCore.js"></script>
+    <script src="./renderer.js"></script>
+  </body>
+</html>

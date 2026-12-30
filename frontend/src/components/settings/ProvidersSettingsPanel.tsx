@@ -475,6 +475,8 @@ export function ProvidersSettingsPanel() {
   const clearGoogleApiKey = useProviderStore((s) => s.clearGoogleApiKey);
 
   const addProvider = useProviderStore((s) => s.addProvider);
+  const updateCustomProviderVault = useProviderStore((s) => s.updateCustomProviderVault);
+  const refreshCustomProviderModels = useProviderStore((s) => s.refreshCustomProviderModels);
   const removeProvider = useProviderStore((s) => s.removeProvider);
   const toggleProviderEnabled = useProviderStore((s) => s.toggleProviderEnabled);
   const addModelToProvider = useProviderStore((s) => s.addModelToProvider);
@@ -514,8 +516,38 @@ export function ProvidersSettingsPanel() {
   // 测试已有供应商连接状态
   const [providerTestResults, setProviderTestResults] = useState<Record<string, TestResultState>>({});
   const [testingProviderId, setTestingProviderId] = useState<string | null>(null);
+  const [refreshingProviderId, setRefreshingProviderId] = useState<string | null>(null);
+
+  // 自定义供应商服务端加密密钥状态 & 就地更新
+  const [vaultStatus, setVaultStatus] = useState<Record<string, { hasKey: boolean; preview: string; baseUrl: string }>>({});
+  const [editingVaultId, setEditingVaultId] = useState<string | null>(null);
+  const [editVaultBaseUrl, setEditVaultBaseUrl] = useState("");
+  const [editVaultApiKey, setEditVaultApiKey] = useState("");
+  const [editVaultSaving, setEditVaultSaving] = useState(false);
+  const [editVaultMsg, setEditVaultMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [starGoogleSignedIn, setStarGoogleSignedIn] = useState(false);
+
+  const refreshCustomVaultStatus = async () => {
+    try {
+      const session = getSession();
+      const headers: Record<string, string> = {};
+      if (session?.token) headers.Authorization = `Bearer ${session.token}`;
+      const res = await fetch("/api/providers/custom/key", {
+        credentials: "include",
+        headers,
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        providers?: Record<string, { hasKey: boolean; preview: string; baseUrl: string }>;
+      };
+      if (data.providers) {
+        setVaultStatus(data.providers);
+      }
+    } catch {
+      // Ignore transient network errors when checking vault status
+    }
+  };
 
   useEffect(() => {
     const syncAuth = () => {
@@ -529,6 +561,7 @@ export function ProvidersSettingsPanel() {
     void syncDoubaoSession();
     void syncWorkbuddySession();
     void syncGoogleSession();
+    void refreshCustomVaultStatus();
   }, [syncDoubaoSession, syncWorkbuddySession, syncGoogleSession]);
 
   const handleTestNewProvider = async () => {
@@ -558,16 +591,19 @@ export function ProvidersSettingsPanel() {
     }
   };
 
-  const handleSaveNewProvider = (e: React.FormEvent) => {
+  const handleSaveNewProvider = async (e: React.FormEvent) => {
     e.preventDefault();
     const modelIds = newProvider.modelsText
       .split(/[,，\n]/)
       .map((s) => s.trim())
       .filter(Boolean);
-    if (!newProvider.name.trim() || !newProvider.baseUrl.trim() || modelIds.length === 0) {
+    if (!newProvider.name.trim() || !newProvider.baseUrl.trim()) {
       return;
     }
-    addProvider({
+    if (modelIds.length === 0 && !(newProvider.authMode === "api_key" && newProvider.apiKey.trim())) {
+      return;
+    }
+    const created = addProvider({
       name: newProvider.name,
       protocol: newProvider.protocol,
       baseUrl: newProvider.baseUrl,
@@ -576,6 +612,19 @@ export function ProvidersSettingsPanel() {
       envVarName: newProvider.envVarName,
       models: modelIds.map((id) => ({ id, name: id })),
     });
+    if (newProvider.authMode === "api_key" && newProvider.apiKey.trim()) {
+      const savedBaseUrl = newProvider.baseUrl.trim();
+      const savedProtocol = newProvider.protocol;
+      const savedKey = newProvider.apiKey.trim();
+      const res = await updateCustomProviderVault(created.id, {
+        baseUrl: savedBaseUrl,
+        protocol: savedProtocol,
+        apiKey: savedKey,
+      });
+      if (res.ok) {
+        void refreshCustomVaultStatus();
+      }
+    }
     setAddingProvider(false);
     setNewTestResult(null);
     setNewProvider({
@@ -589,6 +638,25 @@ export function ProvidersSettingsPanel() {
     });
   };
 
+  const handleSaveVaultEdit = async (providerId: string, protocol: ProviderProtocol) => {
+    setEditVaultSaving(true);
+    setEditVaultMsg(null);
+    const result = await updateCustomProviderVault(providerId, {
+      baseUrl: editVaultBaseUrl,
+      protocol,
+      apiKey: editVaultApiKey,
+    });
+    setEditVaultSaving(false);
+    if (result.ok) {
+      setEditVaultMsg({ ok: true, text: "已加密保存并更新" });
+      setEditVaultApiKey("");
+      await refreshCustomVaultStatus();
+      setEditingVaultId(null);
+    } else {
+      setEditVaultMsg({ ok: false, text: result.message ?? "保存失败" });
+    }
+  };
+
   const handleTestExistingProvider = async (
     providerId: string,
     baseUrl: string,
@@ -596,10 +664,15 @@ export function ProvidersSettingsPanel() {
   ) => {
     setTestingProviderId(providerId);
     try {
+      const session = getSession();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (session?.token) headers.Authorization = `Bearer ${session.token}`;
       const res = await fetch("/api/providers/test", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        headers,
         body: JSON.stringify({
+          providerId,
           protocol,
           baseUrl,
         }),
@@ -945,6 +1018,23 @@ export function ProvidersSettingsPanel() {
                           env:{p.envVarName}
                         </span>
                       )}
+                      {(vaultStatus[p.id]?.hasKey || (!p.builtin && p.authMode === "api_key")) && (
+                        vaultStatus[p.id]?.hasKey ? (
+                          <span
+                            data-testid={`provider-vault-ok-${p.id}`}
+                            className="rounded border border-ok/30 bg-ok/10 px-1.5 py-0.5 text-[10px] font-semibold text-ok"
+                          >
+                            ✓ 密钥已加密
+                          </span>
+                        ) : (
+                          <span
+                            data-testid={`provider-vault-missing-${p.id}`}
+                            className="rounded border border-warn/40 bg-warn/10 px-1.5 py-0.5 text-[10px] font-semibold text-warn"
+                          >
+                            ⚠ 未保存密钥
+                          </span>
+                        )
+                      )}
                     </div>
                     <div className="text-[10px] font-mono text-ink-mute mt-0.5 truncate">
                       {p.baseUrl}
@@ -952,6 +1042,52 @@ export function ProvidersSettingsPanel() {
                   </div>
 
                   <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid={`edit-provider-vault-${p.id}`}
+                      onClick={() => {
+                        if (editingVaultId === p.id) {
+                          setEditingVaultId(null);
+                          setEditVaultMsg(null);
+                        } else {
+                          setEditingVaultId(p.id);
+                          setEditVaultBaseUrl(p.baseUrl);
+                          setEditVaultApiKey("");
+                          setEditVaultMsg(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[10px] text-ink-dim hover:border-accent hover:text-ink cursor-pointer"
+                    >
+                      <KeyRound size={10} />
+                      {editingVaultId === p.id ? "收起" : vaultStatus[p.id]?.hasKey ? "更新密钥" : "配置密钥"}
+                    </button>
+                    {vaultStatus[p.id]?.hasKey && (
+                      <button
+                        type="button"
+                        data-testid={`refresh-provider-models-${p.id}`}
+                        disabled={refreshingProviderId === p.id}
+                        onClick={async () => {
+                          setRefreshingProviderId(p.id);
+                          const res = await refreshCustomProviderModels(p.id);
+                          setProviderTestResults((prev) => ({
+                            ...prev,
+                            [p.id]: {
+                              ok: res.ok,
+                              message: res.ok
+                                ? res.count > 0
+                                  ? `已同步 ${res.count} 个最新在线模型`
+                                  : "接口未返回额外模型，已保留现有模型"
+                                : res.message ?? "刷新模型列表失败",
+                            },
+                          }));
+                          setRefreshingProviderId(null);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[10px] text-ink-dim hover:border-accent hover:text-ink disabled:opacity-50 cursor-pointer"
+                      >
+                        <RefreshCw size={10} className={refreshingProviderId === p.id ? "animate-spin" : ""} />
+                        {refreshingProviderId === p.id ? "同步中" : "刷新模型"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() =>
@@ -975,7 +1111,23 @@ export function ProvidersSettingsPanel() {
                     {!p.builtin && (
                       <button
                         type="button"
-                        onClick={() => removeProvider(p.id)}
+                        onClick={() => {
+                          removeProvider(p.id);
+                          setVaultStatus((prev) => {
+                            const next = { ...prev };
+                            delete next[p.id];
+                            return next;
+                          });
+                          setProviderTestResults((prev) => {
+                            const next = { ...prev };
+                            delete next[p.id];
+                            return next;
+                          });
+                          if (editingVaultId === p.id) {
+                            setEditingVaultId(null);
+                            setEditVaultMsg(null);
+                          }
+                        }}
                         aria-label={`删除供应商 ${p.name}`}
                         data-testid={`remove-provider-${p.id}`}
                         className="rounded p-1 text-ink-mute hover:text-err"
@@ -985,6 +1137,63 @@ export function ProvidersSettingsPanel() {
                     )}
                   </div>
                 </div>
+
+                {editingVaultId === p.id && (
+                  <div
+                    data-testid={`provider-vault-editor-${p.id}`}
+                    className="rounded-lg border border-line bg-bg-soft/70 p-2.5 space-y-2"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={editVaultBaseUrl}
+                        onChange={(e) => setEditVaultBaseUrl(e.target.value)}
+                        placeholder="Base URL（如 https://coding.dashscope.aliyuncs.com/v1）"
+                        data-testid={`provider-vault-url-${p.id}`}
+                        className="rounded-lg border border-line bg-bg px-2.5 py-1 text-xs font-mono text-ink focus:border-accent focus:outline-none"
+                      />
+                      <input
+                        type="password"
+                        value={editVaultApiKey}
+                        onChange={(e) => setEditVaultApiKey(e.target.value)}
+                        placeholder="输入新的 API Key（如 sk-sp-...）"
+                        data-testid={`provider-vault-key-${p.id}`}
+                        className="rounded-lg border border-line bg-bg px-2.5 py-1 text-xs font-mono text-ink focus:border-accent focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={clsx(
+                          "text-[10px]",
+                          editVaultMsg?.ok ? "text-ok" : "text-warn",
+                        )}
+                      >
+                        {editVaultMsg?.text ?? "密钥仅加密保存于当前用户的 HttpOnly 安全 Cookie"}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingVaultId(null);
+                            setEditVaultMsg(null);
+                          }}
+                          className="rounded border border-line px-2 py-1 text-[10px] text-ink-dim hover:text-ink cursor-pointer"
+                        >
+                          取消
+                        </button>
+                        <button
+                          type="button"
+                          disabled={editVaultSaving || !editVaultBaseUrl.trim() || !editVaultApiKey.trim()}
+                          data-testid={`provider-vault-save-${p.id}`}
+                          onClick={() => void handleSaveVaultEdit(p.id, p.protocol)}
+                          className="rounded bg-accent px-2.5 py-1 text-[10px] font-semibold text-[#111827] hover:bg-accent-soft disabled:opacity-50 cursor-pointer"
+                        >
+                          {editVaultSaving ? "保存中…" : "加密保存"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {testResult && (
                   <div

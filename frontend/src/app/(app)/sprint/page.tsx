@@ -43,6 +43,7 @@ import { useStore } from "@/lib/store";
 import { useNavStore } from "@/lib/nav/navStore";
 import { StatusPill } from "@/components/StatusPill";
 import { PageHeader } from "@/components/PageHeader";
+import { BoardViewSwitcher } from "@/components/board/BoardViewSwitcher";
 import { SprintBoardView } from "@/components/sprint/SprintBoardView";
 import { Plus, Search, X, Flag, User, Hash, Tag, FileText, ListTree, List, Calendar, ChevronRight } from "lucide-react";
 import { clsx } from "clsx";
@@ -301,6 +302,7 @@ function IssuesPageInner() {
             subtitle={`${workItems.length} work-items — Sprint 视图为主, 配合 List 表格 + Tree 层级. 默认打开 Sprint.`}
             icon={<FileText className="text-accent" size={20} />}
             count={workItems.length}
+            actions={<BoardViewSwitcher />}
           />
 
           {/* 数据来源标识 (per P1: 服务端真源 / 本地模式 明确区分, 不冒充) */}

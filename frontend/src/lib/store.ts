@@ -383,6 +383,7 @@ interface StoreState {
   ) => void;
   deleteCanvasElement: (id: string) => void;
   addCanvasConnector: (connector: CanvasConnector) => void;
+  deleteCanvasConnector: (id: string) => void;
   setCanvasViewport: (canvasId: string, x: number, y: number, zoom: number) => void;
 
   // Agent Settings (per 2026-09-05 23:00 JST 拍板, Agent 设置 tab)
@@ -649,6 +650,8 @@ const initialState = (set: any, get?: any): StoreState => ({
     // key 推断: 同 project / kind 默认 "PHYSIS-N" 格式; 已存在 +1
     let newKey = input.key;
     if (!newKey) {
+      const targetProject = useStore.getState().projects.find((p) => p.id === input.project_id);
+      const prefix = (targetProject?.key?.trim().toUpperCase() || "TASK").replace(/[^A-Z0-9_-]/g, "");
       const sameProject = useStore.getState().workItems.filter(
         (w) => w.project_id === input.project_id,
       );
@@ -656,7 +659,7 @@ const initialState = (set: any, get?: any): StoreState => ({
         const m = /-(\d+)$/.exec(w.key);
         return m ? Math.max(acc, Number(m[1])) : acc;
       }, 0);
-      newKey = `PHYSIS-${maxN + 1}`;
+      newKey = `${prefix || "TASK"}-${maxN + 1}`;
     }
     set((s: StoreState) => {
       const newWi: WorkItem = {
@@ -1224,6 +1227,10 @@ const initialState = (set: any, get?: any): StoreState => ({
     })),
   addCanvasConnector: (connector) =>
     set((s: StoreState) => ({ canvasConnectors: [...s.canvasConnectors, connector] })),
+  deleteCanvasConnector: (id) =>
+    set((s: StoreState) => ({
+      canvasConnectors: s.canvasConnectors.filter((c) => c.id !== id),
+    })),
   setCanvasViewport: (canvasId, x, y, zoom) =>
     set((s: StoreState) => ({
       canvases: s.canvases.map((c) => c.id === canvasId ? { ...c, viewport: { x, y, zoom } } : c),
@@ -1820,19 +1827,63 @@ export const useStore = create<StoreState>()(
     {
       name: "star-store:v1",
       storage: ssrSafeStorage,
-      // 大字段 canvasElements 每次拖动都改,持久化会引发频繁 localStorage write
-      partialize: (state) => {
-        const { canvasElements, ...rest } = state;
-        return rest as StoreState;
-      },
-      // 清除历史 mock task 卡片及其本地 UI 引用；真实 Run 数据由后端查询加载。
-      version: 2,
+      // Persist up to 500 canvasElements so user-created nodes & flow_config survive page reload (FR-BENCH-001/003)
+      partialize: (state) => ({
+        ...state,
+        canvasElements: (state.canvasElements ?? []).slice(-500),
+      }),
+      // 清除历史 mock task 卡片与演示目录（Physis/StarGate 演示项目）及其本地 UI 引用。
+      version: 3,
       migrate: (persistedState, version) => {
-        if (version >= 2 || persistedState == null || typeof persistedState !== "object") {
+        if (persistedState == null || typeof persistedState !== "object") {
           return persistedState as StoreState;
         }
 
-        const stored = persistedState as Partial<StoreState>;
+        const LEGACY_DEMO_PROJECT_IDS = new Set([
+          "00000000-0000-4000-8000-0000000000d1",
+          "00000000-0000-4000-8000-0000000000d2",
+        ]);
+        const LEGACY_DEMO_PROJECT_KEYS = new Set(["PHYSIS-DEMO", "STARGATE-DEMO"]);
+        const LEGACY_DEMO_PROJECT_NAMES = new Set(["Physis 演示项目", "StarGate 演示项目"]);
+        const LEGACY_DEMO_LANE_IDS = new Set([
+          "00000000-0000-4000-8000-0000000000e1",
+          "00000000-0000-4000-8000-0000000000e2",
+          "00000000-0000-4000-8000-0000000000e3",
+        ]);
+        const LEGACY_DEMO_WORKTREE_IDS = new Set([
+          "00000000-0000-4000-8000-0000000000f1",
+          "00000000-0000-4000-8000-0000000000f2",
+          "00000000-0000-4000-8000-0000000000f3",
+        ]);
+
+        const stripDemo = (base: Partial<StoreState>): Partial<StoreState> => {
+          const isDemoProject = (p: Project) =>
+            LEGACY_DEMO_PROJECT_IDS.has(p.id) ||
+            LEGACY_DEMO_PROJECT_KEYS.has(p.key) ||
+            LEGACY_DEMO_PROJECT_NAMES.has(p.name);
+          const removedProjectIds = new Set(
+            (base.projects ?? []).filter(isDemoProject).map((p) => p.id),
+          );
+          return {
+            ...base,
+            projects: (base.projects ?? []).filter((p) => !isDemoProject(p)),
+            lanes: (base.lanes ?? []).filter(
+              (l) => !LEGACY_DEMO_LANE_IDS.has(l.id) && !removedProjectIds.has(l.project_id),
+            ),
+            worktrees: (base.worktrees ?? []).filter(
+              (w) =>
+                !LEGACY_DEMO_WORKTREE_IDS.has(w.id) &&
+                !LEGACY_DEMO_LANE_IDS.has(w.lane_id ?? "") &&
+                !removedProjectIds.has(w.project_id),
+            ),
+          };
+        };
+
+        if (version >= 2) {
+          return stripDemo(persistedState as Partial<StoreState>) as StoreState;
+        }
+
+        const stored = stripDemo(persistedState as Partial<StoreState>);
         const legacyTaskIds = new Set(
           Array.from({ length: 30 }, (_, index) => `wi-${String(index + 1).padStart(3, "0")}`),
         );
@@ -1930,6 +1981,46 @@ export const useStore = create<StoreState>()(
         }
         if (cur.refactorBoardConfigs == null || typeof cur.refactorBoardConfigs !== "object") {
           useStore.setState({ refactorBoardConfigs: {} });
+        }
+        // 清理老版本 localStorage 残留的 Physis / StarGate 演示项目及关联 Lane/Worktree
+        const LEGACY_DEMO_PROJECT_IDS = new Set([
+          "00000000-0000-4000-8000-0000000000d1",
+          "00000000-0000-4000-8000-0000000000d2",
+        ]);
+        const LEGACY_DEMO_PROJECT_KEYS = new Set(["PHYSIS-DEMO", "STARGATE-DEMO"]);
+        const LEGACY_DEMO_PROJECT_NAMES = new Set(["Physis 演示项目", "StarGate 演示项目"]);
+        const LEGACY_DEMO_LANE_IDS = new Set([
+          "00000000-0000-4000-8000-0000000000e1",
+          "00000000-0000-4000-8000-0000000000e2",
+          "00000000-0000-4000-8000-0000000000e3",
+        ]);
+        const LEGACY_DEMO_WORKTREE_IDS = new Set([
+          "00000000-0000-4000-8000-0000000000f1",
+          "00000000-0000-4000-8000-0000000000f2",
+          "00000000-0000-4000-8000-0000000000f3",
+        ]);
+        const isDemoProject = (p: Project) =>
+          LEGACY_DEMO_PROJECT_IDS.has(p.id) ||
+          LEGACY_DEMO_PROJECT_KEYS.has(p.key) ||
+          LEGACY_DEMO_PROJECT_NAMES.has(p.name);
+        const removedProjectIds = new Set(cur.projects.filter(isDemoProject).map((p) => p.id));
+        const hasLegacyDemo =
+          removedProjectIds.size > 0 ||
+          cur.lanes.some((l) => LEGACY_DEMO_LANE_IDS.has(l.id)) ||
+          cur.worktrees.some((w) => LEGACY_DEMO_WORKTREE_IDS.has(w.id));
+        if (hasLegacyDemo) {
+          useStore.setState({
+            projects: cur.projects.filter((p) => !isDemoProject(p)),
+            lanes: cur.lanes.filter(
+              (l) => !LEGACY_DEMO_LANE_IDS.has(l.id) && !removedProjectIds.has(l.project_id),
+            ),
+            worktrees: cur.worktrees.filter(
+              (w) =>
+                !LEGACY_DEMO_WORKTREE_IDS.has(w.id) &&
+                !LEGACY_DEMO_LANE_IDS.has(w.lane_id ?? "") &&
+                !removedProjectIds.has(w.project_id),
+            ),
+          });
         }
       },
     }

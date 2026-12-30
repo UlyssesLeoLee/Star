@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { MOCK_INCIDENTS } from "@/mocks/data/incidents";
 
 export const SIMULATED_HEADERS = {
   "X-Star-Data-Source": "simulated",
@@ -18,10 +17,8 @@ export type SimulatedIncidentRecord = Record<string, unknown> & {
   simulated: true;
 };
 
-const incidentStore: SimulatedIncidentRecord[] = MOCK_INCIDENTS.map((item) => ({
-  ...item,
-  simulated: true as const,
-}));
+// Clean initial state: do not seed with hardcoded MOCK_INCIDENTS.
+const incidentStore: SimulatedIncidentRecord[] = [];
 
 export function listSimulatedIncidents(): SimulatedIncidentRecord[] {
   return incidentStore;

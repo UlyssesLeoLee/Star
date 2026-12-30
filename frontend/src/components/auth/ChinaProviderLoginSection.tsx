@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   CheckCircle2,
   ChevronDown,
@@ -85,6 +85,10 @@ export function ChinaProviderLoginSection() {
   // Activates session hydration + focus/visibility/interval auto-refresh
   useAvailableModels(true);
 
+  useEffect(() => {
+    void useProviderStore.getState().detectAndSyncWorkbuddyDesktop();
+  }, []);
+
   const doubaoSession = useProviderStore((s) => s.doubaoSession);
   const doubaoModels = useProviderStore((s) => s.doubaoModels);
   const doubaoLastSyncedAt = useProviderStore((s) => s.doubaoLastSyncedAt);
@@ -105,6 +109,10 @@ export function ChinaProviderLoginSection() {
   const workbuddyAutoRefresh = useProviderStore((s) => s.workbuddyAutoRefresh);
   const workbuddyLoading = useProviderStore((s) => s.workbuddyLoading);
   const workbuddyError = useProviderStore((s) => s.workbuddyError);
+  const workbuddyDesktopStatus = useProviderStore((s) => s.workbuddyDesktopStatus);
+  const detectAndSyncWorkbuddyDesktop = useProviderStore(
+    (s) => s.detectAndSyncWorkbuddyDesktop,
+  );
   const loginWorkbuddyOAuth = useProviderStore((s) => s.loginWorkbuddyOAuth);
   const loginWorkbuddyToken = useProviderStore((s) => s.loginWorkbuddyToken);
   const refreshWorkbuddyModels = useProviderStore((s) => s.refreshWorkbuddyModels);
@@ -249,6 +257,31 @@ export function ChinaProviderLoginSection() {
             className="h-3.5 w-3.5 rounded border-line accent-accent"
           />
         </label>
+
+        {!isDoubao && (
+          <div className="rounded border border-line/80 bg-surface/60 px-2 py-1.5 text-[10px] space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-dim">
+                {workbuddyDesktopStatus.detected
+                  ? `已自动对接桌面端 (${workbuddyDesktopStatus.modelCount} 个模型)`
+                  : "桌面端 WorkBuddy 自动识别"}
+              </span>
+              <button
+                type="button"
+                data-testid="login-workbuddy-desktop-probe-btn"
+                onClick={() => void detectAndSyncWorkbuddyDesktop()}
+                className="text-accent hover:underline shrink-0"
+              >
+                重新探测
+              </button>
+            </div>
+            {workbuddyDesktopStatus.endpoint && (
+              <div className="font-mono text-[9px] text-ink-mute truncate">
+                {workbuddyDesktopStatus.endpoint}
+              </div>
+            )}
+          </div>
+        )}
 
         <form onSubmit={(e) => handleImportSubmit(provider, e)} className="flex gap-1.5">
           <input

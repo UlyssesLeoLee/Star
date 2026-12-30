@@ -50,33 +50,7 @@ function injectDemoDirectory(): void {
 }
 
 export function useFallbackRunDirectory(): void {
-  const projectCount = useStore((s) => s.projects.length);
-  const laneCount = useStore((s) => s.lanes.length);
-  const worktreeCount = useStore((s) => s.worktrees.length);
-
-  useEffect(() => {
-    if (projectCount > 0 || laneCount > 0 || worktreeCount > 0) return;
-    if (isRealMode()) return;
-
-    let cancelled = false;
-    const run = () => {
-      if (cancelled) return;
-      injectDemoDirectory();
-    };
-
-    // persist hydration 未完成时等它结束, 避免空判断竞态。
-    const persist = useStore.persist;
-    if (persist && typeof persist.hasHydrated === "function" && !persist.hasHydrated()) {
-      const unsub = persist.onFinishHydration(run);
-      void persist.rehydrate().catch(() => undefined);
-      return () => {
-        cancelled = true;
-        unsub();
-      };
-    }
-    run();
-    return () => {
-      cancelled = true;
-    };
-  }, [projectCount, laneCount, worktreeCount]);
+  // Physis demo directory mock injection removed so users start in a clean empty state.
+  // Real projects/lanes/worktrees come exclusively from user creation or authenticated APIs.
+  void injectDemoDirectory;
 }

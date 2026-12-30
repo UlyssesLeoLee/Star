@@ -487,4 +487,128 @@ describe("ProjectRunTree behavior and localization", () => {
     expect(screen.getByTestId("project-run-directory-fallback")).toBeInTheDocument();
     expect(screen.getByRole("tree")).toBeInTheDocument();
   });
+
+  it("renders task cards under a Branch and supports collapsing/expanding them in fallback tree", () => {
+    useStore.setState({
+      projects: [
+        {
+          id: projectId,
+          tenant_id: "10000000-0000-4000-8000-000000000001",
+          key: "A2A",
+          name: "A2A办公软件",
+          visibility: "private",
+          owner_id: "usr-1",
+          member_count: 1,
+          created_at: "2026-12-26T00:00:00.000Z",
+        },
+      ],
+      lanes: [
+        {
+          id: laneId,
+          tenant_id: "10000000-0000-4000-8000-000000000001",
+          project_id: projectId,
+          name: "lane-main",
+          created_at: "2026-12-26T00:00:00.000Z",
+        },
+      ],
+      worktrees: [
+        {
+          id: worktreeId,
+          tenant_id: "10000000-0000-4000-8000-000000000001",
+          project_id: projectId,
+          lane_id: laneId,
+          name: "wt-a2a",
+          branch: "feat/a2a-docs",
+          base_branch: "main",
+          status: "active",
+          local_runtime_id: "lr-1",
+          lock_version: 1,
+          last_event_at: "2026-12-26T00:00:00.000Z",
+          created_at: "2026-12-26T00:00:00.000Z",
+        },
+      ],
+      workItems: [
+        {
+          id: "wi-a2a-1",
+          tenant_id: "10000000-0000-4000-8000-000000000001",
+          project_id: projectId,
+          worktree_id: worktreeId,
+          branch_name: "feat/a2a-docs",
+          key: "A2A-1",
+          title: "要件定义书",
+          kind: "task",
+          status: "in_progress",
+          priority: "p1",
+          reporter_id: "usr-1",
+          labels: [],
+          created_at: "2026-12-26T00:00:00.000Z",
+          updated_at: "2026-12-26T00:00:00.000Z",
+        },
+      ],
+    });
+
+    renderTree("zh-CN");
+
+    // Branch tasks are visible by default when tasks exist
+    const taskLink = screen.getByTestId("project-run-task-wi-a2a-1");
+    expect(taskLink).toHaveAttribute("href", "/work-item/wi-a2a-1");
+    expect(taskLink).toHaveTextContent("A2A-1");
+    expect(taskLink).toHaveTextContent("要件定义书");
+
+    // Clicking branch toggle collapses tasks
+    const toggleBtn = screen.getByTestId(`project-run-branch-toggle-${worktreeId}`);
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("project-run-task-wi-a2a-1")).toBeNull();
+
+    // Clicking again re-expands tasks
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("project-run-task-wi-a2a-1")).toBeInTheDocument();
+  });
+
+  it("expands and collapses task cards under a Branch in authenticated tree", async () => {
+    installSession();
+    useStore.setState({
+      workItems: [
+        {
+          id: "wi-auth-1",
+          tenant_id: "10000000-0000-4000-8000-000000000001",
+          project_id: projectId,
+          worktree_id: worktreeId,
+          branch_name: "feat/core",
+          key: "CORE-1",
+          title: "核心接口契约",
+          kind: "task",
+          status: "review",
+          priority: "p1",
+          reporter_id: "usr-1",
+          labels: [],
+          created_at: "2026-12-26T00:00:00.000Z",
+          updated_at: "2026-12-26T00:00:00.000Z",
+        },
+      ],
+    });
+    renderTree("en");
+
+    fireEvent.click(await screen.findByRole("button", { name: `Expand Project ${projectId}` }));
+    fireEvent.click(await screen.findByRole("button", { name: "Expand core-runtime" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Expand wt-core-checkout" }));
+
+    const branchToggle = await screen.findByTestId(`project-run-branch-toggle-${worktreeId}`);
+    expect(branchToggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("project-run-task-wi-auth-1")).toBeNull();
+
+    fireEvent.click(branchToggle);
+    expect(branchToggle).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByTestId("project-run-task-wi-auth-1")).toHaveAttribute(
+      "href",
+      "/work-item/wi-auth-1",
+    );
+
+    fireEvent.click(branchToggle);
+    expect(branchToggle).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => expect(screen.queryByTestId("project-run-task-wi-auth-1")).toBeNull());
+  });
 });

@@ -50,6 +50,7 @@ import {
   Brain,
   MessageSquareText,
   ShieldCheck,
+  Rocket,
 } from "lucide-react";
 
 export type ModuleCategory =
@@ -295,6 +296,28 @@ export const ALL_MODULES: ModuleDefinition[] = [
     isCore: false,
   },
   {
+    id: "office",
+    label: "A2A Office",
+    code: "OFF",
+    href: "/office",
+    category: "agent",
+    categoryLabel: "Agent",
+    description: "STAR A2A Office 套件：文档 Writer / 公式表格 Calc / 演示 Deck + A2A 协同协议",
+    icon: FileText,
+    isCore: false,
+  },
+  {
+    id: "delivery",
+    label: "交付中心",
+    code: "DLV",
+    href: "/delivery",
+    category: "core",
+    categoryLabel: "Core Workspace",
+    description: "任务完成后的编译结果、检查门禁与线上部署产物呈现中心",
+    icon: Rocket,
+    isCore: true,
+  },
+  {
     id: "remote",
     label: "Remote Control",
     code: "M",
@@ -358,6 +381,16 @@ export const ALL_MODULES: ModuleDefinition[] = [
     category: "agent",
     categoryLabel: "Worktree / Agent",
     description: "Git Worktree 隔离分支工作流与状态机",
+    icon: GitBranch,
+  },
+  {
+    id: "git",
+    label: "Git 管理",
+    code: "GT",
+    href: "/git",
+    category: "integration",
+    categoryLabel: "Git / SCM",
+    description: "GitHub 仓库创建、分支管理、项目绑定与操作审计",
     icon: GitBranch,
   },
 
@@ -553,13 +586,13 @@ export type NavGroupId =
 export const NAV_GROUPS: Record<NavGroupId, string[]> = {
   // per 2026-11-14 artifact 设计: Branch 功能 tabs 在顶栏 (DEFAULT_HEADER_TABS),
   // 侧栏收敛为 项目列表(LANE树) + 全局组(收件箱/Agent中心/分析) + 管理(4子组)
-  "home-core": ["review", "settings"],
+  "home-core": ["settings"],
   // 全局组 (per artifact: 左栏底部 全局)
-  "home-personal": ["inbox", "agents", "analytics", "prototype", "memory"],
+  "home-personal": ["inbox", "agents", "analytics", "prototype"],
   // 项目与工作流类
-  project: ["projects", "issues", "worktree", "review"],
+  project: ["projects", "issues", "git", "worktree", "review", "delivery"],
   // 视图: 保留的子视图与专项看板
-  view: ["timeline", "backlog", "refactor", "prototype"],
+  view: ["timeline", "backlog", "refactor"],
   // 管理 → 组织
   "admin-org": ["team"],
   // 管理 → 集成
@@ -569,11 +602,9 @@ export const NAV_GROUPS: Record<NavGroupId, string[]> = {
   // 管理 → 开发者
   "admin-dev": [
     "workflow",
-    "agent-windows",
     "advanced-settings",
     "instructions",
     "developer-console",
-    "admin",
     "qa",
   ],
   // 仅承载用户钉选自定义 (per §1.2 交互原则 Pinned ≤3); 不再兜底未映射模块
@@ -614,12 +645,12 @@ export const MODULE_GROUPS: ModuleGroupDef[] = [
   },
   {
     id: "canvas",
-    tabs: ["canvas", "nema", "prototype"],
+    tabs: ["canvas", "nema", "office", "prototype"],
     defaultTab: "canvas",
   },
   {
     id: "execution",
-    tabs: ["workflow", "qa"],
+    tabs: ["workflow", "qa", "delivery"],
     defaultTab: "workflow",
   },
   {
@@ -653,6 +684,7 @@ export const MATRIX_SEARCH_KEYWORDS: Readonly<Record<string, readonly string[]>>
   projects: ["scm", "collaboration", "relation", "代码托管", "仓库", "协同", "关系"],
   kanban: ["planning", "board", "work-item", "waterfall", "瀑布", "规划", "需求"],
   canvas: ["agent-relationships", "development", "validation", "关系图", "拓扑", "画布"],
+  office: ["office", "writer", "calc", "deck", "a2a", "办公", "文档", "表格", "演示"],
   inbox: ["notification", "feedback", "audit", "context", "search", "通知", "反馈", "审计", "提及"],
   qa: ["regression", "v-model", "coverage", "fixture", "回归测试", "覆盖率", "门禁", "隔离"],
   settings: ["advanced-settings", "hooks", "skills", "mcp", "plugins", "api-keys", "cli-profiles", "developer-console", "webhooks", "identity", "permission", "tenant", "integration", "权限", "成员", "租户", "集成", "凭据"],

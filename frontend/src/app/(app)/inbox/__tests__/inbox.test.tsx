@@ -40,6 +40,7 @@ import { I18nProvider } from "@/lib/i18n";
 import { server } from "@/mocks/server";
 import type { Notification } from "@/types/notifications";
 import * as notificationsApi from "@/lib/notifications/notificationsApi";
+import { useStore } from "@/lib/store";
 
 function renderWithI18n(ui: ReactNode) {
   return render(<I18nProvider initialLanguage="zh-CN">{ui}</I18nProvider>);
@@ -121,23 +122,129 @@ const MOCK_FIXTURE_MARKERS = [/PR #44/, /n-00[1-9]/, /wt-context-cache/, /budget
 describe("inbox 真实通知 API", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    useStore.setState({
+      workItems: [],
+      pullRequests: [],
+      notifications: [],
+      auditEvents: [],
+      comments: [],
+    });
   });
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
   });
 
-  it("real-mode 未开启 → 诚实未接入态, 不渲染 mock 通知", async () => {
+  it("常规云端/本地模式（real-mode 未开启）→ 接入 /api/inbox 与真实工作区状态，不出现 mock 通知且 @我/审计可用", async () => {
+    server.use(
+      http.get("/api/inbox", () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: "inb-1",
+              actorId: "usr-1",
+              type: "mention",
+              title: "@我 请评审 A2A 架构文档",
+              body: "请确认接口契约章节",
+              source: "pr-review",
+              read: false,
+              createdAt: "2026-12-26T10:00:00.000Z",
+            },
+            {
+              id: "inb-2",
+              actorId: "usr-1",
+              type: "audit",
+              title: "策略审计：已拦截未授权写入",
+              body: "Harness 拦截高风险工具调用",
+              source: "harness",
+              read: false,
+              createdAt: "2026-12-26T09:00:00.000Z",
+            },
+          ],
+          total: 2,
+          unreadCount: 2,
+          filter: "all",
+          limit: 100,
+        }),
+      ),
+      http.post("/api/inbox", async ({ request }) => {
+        const body = (await request.json()) as { action?: string; id?: string };
+        if (body.action === "mark_all_read") {
+          return HttpResponse.json({ updatedCount: 2, unreadCount: 0 });
+        }
+        return HttpResponse.json({ item: { id: body.id, read: body.action === "mark_read" }, unreadCount: 1 });
+      }),
+    );
+
     renderWithI18n(<InboxPage />);
-    // 未接入 StatusNotice + 原因说明
-    expect(await screen.findByTestId("status-notice-disconnected")).toBeInTheDocument();
-    expect(screen.getByText(/未接入 — 真实通知服务不可用/)).toBeInTheDocument();
-    expect(screen.getByTestId("inbox-error-detail")).toHaveTextContent(/real-mode 未开启/);
-    // 不渲染列表, 不出现任何 mock 内容
-    expect(screen.queryByTestId("inbox-list")).toBeNull();
+    expect(await screen.findByTestId("inbox-item-inb-1")).toBeInTheDocument();
+    expect(screen.getByTestId("inbox-item-inb-2")).toBeInTheDocument();
+    expect(screen.getByTestId("inbox-unread-count")).toHaveTextContent("2");
+    expect(screen.getByTestId("inbox-category-mention")).toBeEnabled();
+    expect(screen.getByTestId("inbox-category-audit")).toBeEnabled();
+
+    // 按 @我 过滤
+    fireEvent.click(screen.getByTestId("inbox-category-mention"));
+    expect(screen.getByTestId("inbox-item-inb-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("inbox-item-inb-2")).toBeNull();
+
+    // 按 审计 过滤
+    fireEvent.click(screen.getByTestId("inbox-category-audit"));
+    expect(screen.getByTestId("inbox-item-inb-2")).toBeInTheDocument();
+    expect(screen.queryByTestId("inbox-item-inb-1")).toBeNull();
+
+    // 恢复全部并点击一键全部已读
+    fireEvent.click(screen.getByTestId("inbox-category-all"));
+    fireEvent.click(screen.getByTestId("inbox-mark-all-read"));
+    await waitFor(() => expect(screen.getByTestId("inbox-unread-count")).toHaveTextContent("0"));
+
+    // 绝不出现任何历史 mock 数据
     for (const marker of MOCK_FIXTURE_MARKERS) {
       expect(screen.queryByText(marker)).toBeNull();
     }
+  });
+
+  it("常规模式下工作区为空且 /api/inbox 未登录 → 展示诚实空态，无 real-mode 报错且无 mock 数据", async () => {
+    server.use(
+      http.get("/api/inbox", () => HttpResponse.json({ error: "UNAUTHORIZED" }, { status: 401 })),
+    );
+    renderWithI18n(<InboxPage />);
+    expect(await screen.findByTestId("status-notice-empty")).toBeInTheDocument();
+    expect(screen.queryByText(/real-mode 未开启/)).toBeNull();
+    for (const marker of MOCK_FIXTURE_MARKERS) {
+      expect(screen.queryByText(marker)).toBeNull();
+    }
+  });
+
+  it("常规模式下自动聚合工作区阻塞任务卡并支持在收件箱内一键解除阻塞", async () => {
+    server.use(
+      http.get("/api/inbox", () => HttpResponse.json({ items: [], total: 0, unreadCount: 0 })),
+    );
+    useStore.setState({
+      workItems: [
+        {
+          id: "wi-blk-1",
+          tenant_id: "ten-1",
+          project_id: "prj-1",
+          key: "A2A-9",
+          title: "接口鉴权阻塞确认",
+          description: "需要确认 OAuth Scope",
+          kind: "task",
+          status: "blocked",
+          priority: "p1",
+          reporter_id: "usr-1",
+          labels: [],
+          created_at: "2026-12-26T08:00:00.000Z",
+          updated_at: "2026-12-26T08:30:00.000Z",
+        },
+      ],
+    });
+    renderWithI18n(<InboxPage />);
+    expect(await screen.findByTestId("inbox-item-ws-task-wi-blk-1")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("inbox-task-unblock"));
+    await waitFor(() =>
+      expect(useStore.getState().workItems[0]?.status).toBe("in_progress"),
+    );
   });
 
   it("加载中态: 初始为 loading, 不预填 mock 数据", async () => {

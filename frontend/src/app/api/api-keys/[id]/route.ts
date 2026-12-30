@@ -9,8 +9,11 @@ MERGE (self)-[:DEFINES]->(r)
 // WBS-BACKEND-SUPPORT-001 W1 (2026-11-14): 缺后端功能补全 — 与 MSW mock 同数据源
 
 import { NextRequest, NextResponse } from "next/server";
+import { extractVerifiedActorClaims, unauthorizedResponse } from "@/app/api/inbox/_store";
 
-export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const claims = extractVerifiedActorClaims(req);
+  if (!claims) return unauthorizedResponse();
   const { id } = await params;
   return NextResponse.json({ id, deleted: true });
 }

@@ -10,7 +10,7 @@ MERGE (self)-[:DEFINES]->(exp)
 
 export const SESSION_EXP_COOKIE = "star_auth_exp";
 
-const PUBLIC_PREFIXES = ["/login", "/invitations", "/offline"] as const;
+const PUBLIC_PREFIXES = ["/login", "/invitations", "/offline", "/.well-known", "/downloads"] as const;
 
 export function isPublicAuthPath(pathname: string | null | undefined): boolean {
   if (!pathname) return false;

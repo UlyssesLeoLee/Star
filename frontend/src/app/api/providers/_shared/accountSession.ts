@@ -134,6 +134,14 @@ export const WORKBUDDY_DEFAULT_BASE_URL = "https://api.workbuddy.cn/v1";
 
 export const DEFAULT_WORKBUDDY_MODELS: AccountProviderModel[] = [
   {
+    id: "hy-4.1-flash",
+    name: "Hunyuan 4.1 Flash (hy4.1 flash)",
+    provider: "workbuddy",
+    contextWindow: 256_000,
+    capabilities: ["chat", "tools"],
+    description: "腾讯混元 4.1 Flash 高速模型（WorkBuddy 桌面端 / 云端直连）",
+  },
+  {
     id: "workbuddy-pro",
     name: "WorkBuddy Pro",
     provider: "workbuddy",
@@ -338,6 +346,7 @@ function maskApiKey(raw?: string): string | null {
 
 export interface VerifiedActorClaims {
   actorId: string;
+  tenantId?: string;
   roles: string[];
   platformOperator: boolean;
   email?: string;
@@ -347,6 +356,7 @@ export interface VerifiedActorClaims {
 }
 
 export function verifyJwtAndExtractClaims(rawJwt: string): VerifiedActorClaims | null {
+  if (!rawJwt || rawJwt.length > 8192) return null;
   const parts = rawJwt.split(".");
   if (parts.length !== 3) return null;
   const [headerB64, payloadB64, sigB64] = parts;
@@ -387,8 +397,11 @@ export function verifyJwtAndExtractClaims(rawJwt: string): VerifiedActorClaims |
 
     const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as {
       user_id?: string;
+      tenant_id?: string;
       sub?: string;
       exp?: number;
+      nbf?: number;
+      iat?: number;
       roles?: unknown;
       platform_operator?: unknown;
       email?: unknown;
@@ -396,10 +409,23 @@ export function verifyJwtAndExtractClaims(rawJwt: string): VerifiedActorClaims |
       auth_provider?: unknown;
       email_verified?: unknown;
     };
+    const nowMs = Date.now();
     if (
       typeof payload.exp !== "number" ||
       !Number.isFinite(payload.exp) ||
-      payload.exp * 1000 <= Date.now()
+      payload.exp * 1000 <= nowMs
+    ) {
+      return null;
+    }
+    if (
+      typeof payload.nbf === "number" &&
+      (!Number.isFinite(payload.nbf) || payload.nbf * 1000 > nowMs + 30_000)
+    ) {
+      return null;
+    }
+    if (
+      typeof payload.iat === "number" &&
+      (!Number.isFinite(payload.iat) || payload.iat * 1000 > nowMs + 300_000)
     ) {
       return null;
     }
@@ -423,8 +449,13 @@ export function verifyJwtAndExtractClaims(rawJwt: string): VerifiedActorClaims |
         : undefined;
     const emailVerified =
       typeof payload.email_verified === "boolean" ? payload.email_verified : undefined;
+    const tenantId =
+      typeof payload.tenant_id === "string" && payload.tenant_id.trim().length > 0
+        ? payload.tenant_id.trim()
+        : undefined;
     return {
       actorId,
+      ...(tenantId !== undefined ? { tenantId } : {}),
       roles,
       platformOperator,
       ...(email !== undefined ? { email } : {}),
@@ -443,7 +474,14 @@ export function verifyJwtAndExtractActorId(rawJwt: string): string | null {
 
 export function extractRequestActorClaims(req: NextRequest): VerifiedActorClaims | null {
   // Prefer HttpOnly star_session cookie over JS-accessible Authorization header
-  const cookieToken = req.cookies.get("star_session")?.value?.trim();
+  let cookieToken = req.cookies?.get?.("star_session")?.value?.trim();
+  if (!cookieToken) {
+    const rawCookie = req.headers.get("cookie") ?? "";
+    const match = rawCookie.match(/(?:^|;\s*)star_session=([^;]+)/);
+    if (match?.[1]) {
+      cookieToken = decodeURIComponent(match[1]).trim();
+    }
+  }
   if (cookieToken) {
     return verifyJwtAndExtractClaims(cookieToken);
   }
@@ -461,24 +499,18 @@ export function extractRequestActorId(req: NextRequest): string | null {
   return extractRequestActorClaims(req)?.actorId ?? null;
 }
 
-export function encodeAccountSessionCookie(
-  record: AccountSessionRecord,
-  envPrefix = "STAR",
-): string {
+export function sealAesGcmCookie(payload: unknown, envPrefix = "STAR"): string {
   const key = deriveEncryptionKey(envPrefix);
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(Buffer.from(envPrefix, "utf8"));
-  const plaintext = Buffer.from(JSON.stringify(record), "utf8");
+  const plaintext = Buffer.from(JSON.stringify(payload), "utf8");
   const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   const tag = cipher.getAuthTag();
   return `v2.${iv.toString("base64url")}.${tag.toString("base64url")}.${encrypted.toString("base64url")}`;
 }
 
-export function decodeAccountSessionCookie(
-  raw: string | undefined | null,
-  envPrefix = "STAR",
-): AccountSessionRecord | null {
+export function unsealAesGcmCookie<T>(raw: string | undefined | null, envPrefix = "STAR"): T | null {
   if (!raw || !raw.startsWith("v2.")) return null;
   const parts = raw.split(".");
   if (parts.length !== 4) return null;
@@ -496,17 +528,31 @@ export function decodeAccountSessionCookie(
     decipher.setAAD(Buffer.from(envPrefix, "utf8"));
     decipher.setAuthTag(tag);
     const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
-    const parsed = JSON.parse(plaintext) as AccountSessionRecord;
-    if (!parsed || typeof parsed.accountId !== "string" || typeof parsed.expiresAt !== "number") {
-      return null;
-    }
-    if (Date.now() > parsed.expiresAt) {
-      return null;
-    }
-    return parsed;
+    return JSON.parse(plaintext) as T;
   } catch {
     return null;
   }
+}
+
+export function encodeAccountSessionCookie(
+  record: AccountSessionRecord,
+  envPrefix = "STAR",
+): string {
+  return sealAesGcmCookie(record, envPrefix);
+}
+
+export function decodeAccountSessionCookie(
+  raw: string | undefined | null,
+  envPrefix = "STAR",
+): AccountSessionRecord | null {
+  const parsed = unsealAesGcmCookie<AccountSessionRecord>(raw, envPrefix);
+  if (!parsed || typeof parsed.accountId !== "string" || typeof parsed.expiresAt !== "number") {
+    return null;
+  }
+  if (Date.now() > parsed.expiresAt) {
+    return null;
+  }
+  return parsed;
 }
 
 export function readAccountSessionFromRequest(

@@ -797,6 +797,7 @@ export const zhCN: Dictionary = {
       timeline: "时间线",
       calendar: "日历",
       burndown: "燃尽图",
+      swimlane: "泳道",
     },
     waterfallAriaLabel: "瀑布式流程",
     waterfallNoLinkOption: "瀑布式流程：不关联步骤",

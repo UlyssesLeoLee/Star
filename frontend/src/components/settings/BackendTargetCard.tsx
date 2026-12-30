@@ -9,16 +9,18 @@ MERGE (self)-[:IMPORTS]->(target)
 */
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Cloud, Copy, ExternalLink, Laptop, Play, RefreshCw } from "lucide-react";
 import {
   DEFAULT_LOCAL_BACKEND_ORIGIN,
+  EXPECTED_LOCAL_BACKEND_VERSION,
   getBackendTarget,
   normalizeBackendOrigin,
   normalizeInstallPath,
   probeBackendHealth,
   setBackendTarget,
   subscribeToBackendTargetChanges,
+  triggerLocalBackendProtocol,
   type BackendProbeResult,
   type BackendTargetConfig,
   type BackendTargetMode,
@@ -50,6 +52,8 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
   const [probe, setProbe] = useState<BackendProbeResult | null>(null);
   const [copiedCmd, setCopiedCmd] = useState<"win" | "remote" | "unix" | null>(null);
   const [modalKind, setModalKind] = useState<LocalBackendModalKind>(null);
+  const [autoLaunchAttempted, setAutoLaunchAttempted] = useState(false);
+  const autoLaunchKeyRef = useRef<string | null>(null);
   const [installPathInput, setInstallPathInput] = useState("");
   const [crossBackendAuthWarn, setCrossBackendAuthWarn] = useState(false);
 
@@ -84,8 +88,25 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
     setConfig(refreshed);
     setInstallPathInput(refreshed.installPath ?? "");
     if (!res.reachable) {
-      setModalKind(refreshed.installPath ? "launch" : "install");
+      if (refreshed.installPath) {
+        const launchKey = `${refreshed.localOrigin}|${refreshed.installPath}`;
+        if (autoLaunchKeyRef.current !== launchKey) {
+          autoLaunchKeyRef.current = launchKey;
+          const triggered = triggerLocalBackendProtocol("start");
+          setAutoLaunchAttempted(triggered);
+        }
+        setModalKind("launch");
+      } else {
+        setAutoLaunchAttempted(false);
+        setModalKind("install");
+      }
+    } else if (res.outdated) {
+      autoLaunchKeyRef.current = null;
+      setAutoLaunchAttempted(false);
+      setModalKind("update");
     } else {
+      autoLaunchKeyRef.current = null;
+      setAutoLaunchAttempted(false);
       setModalKind(null);
     }
   }, []);
@@ -113,9 +134,14 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
     setLocalInput(saved.localOrigin);
     setProbe(null);
     if (mode === "cloud") {
+      autoLaunchKeyRef.current = null;
+      setAutoLaunchAttempted(false);
       setModalKind(null);
       void verifyCrossBackendSession(saved);
     } else {
+      // Allow a fresh auto-launch attempt whenever the user explicitly selects Local Mode
+      autoLaunchKeyRef.current = null;
+      setAutoLaunchAttempted(false);
       void probeAndMaybeOpenModal(saved);
       void verifyCrossBackendSession(saved);
     }
@@ -155,6 +181,8 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
     setInstallPathInput(refreshed.installPath ?? "");
     if (config.mode === "local" && !res.reachable) {
       setModalKind(refreshed.installPath ? "launch" : "install");
+    } else if (config.mode === "local" && res.outdated) {
+      setModalKind("update");
     }
   };
 
@@ -280,74 +308,82 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
             </div>
           </div>
 
-          <div className="space-y-1.5 pt-1 border-t border-line/60">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-ink">
-                GitHub Release 服务器启动包（含预编译{" "}
-                <code className="rounded bg-bg px-1 py-0.5 font-mono text-[10px]">star-api-rest</code>{" "}
-                与启动脚本）
-              </span>
-              <div className="flex items-center gap-2">
-                <a
-                  href={STAR_GITHUB_LATEST_RELEASE_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-testid="backend-release-latest-link"
-                  className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent hover:bg-accent/20"
-                >
-                  下载最新 Release 启动包 <ExternalLink size={10} />
-                </a>
-                <a
-                  href={STAR_GITHUB_RELEASES_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-testid="backend-release-all-link"
-                  className="text-[10px] text-ink-dim hover:text-accent underline underline-offset-2"
-                >
-                  全部版本
-                </a>
+          <details
+            open={!compact}
+            className="pt-1 border-t border-line/60 group"
+          >
+            <summary className="cursor-pointer select-none text-[11px] font-medium text-ink-dim hover:text-ink">
+              {compact ? "高级：手动安装命令与 Release 包" : "GitHub Release 启动包与一键安装"}
+            </summary>
+            <div className="space-y-1.5 pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-ink">
+                  GitHub Release 服务器启动包（含预编译{" "}
+                  <code className="rounded bg-bg px-1 py-0.5 font-mono text-[10px]">star-api-rest</code>{" "}
+                  与启动脚本）
+                </span>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={STAR_GITHUB_LATEST_RELEASE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="backend-release-latest-link"
+                    className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent hover:bg-accent/20"
+                  >
+                    下载最新 Release 启动包 <ExternalLink size={10} />
+                  </a>
+                  <a
+                    href={STAR_GITHUB_RELEASES_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="backend-release-all-link"
+                    className="text-[10px] text-ink-dim hover:text-accent underline underline-offset-2"
+                  >
+                    全部版本
+                  </a>
+                </div>
               </div>
-            </div>
-            <div className="text-[11px] text-ink-dim">
-              单命令本地安装（支持交互选择安装硬盘，优先下载 Release 启动包，否则自动源码编译）：
-            </div>
-            <div className="space-y-1.5">
-              <code className="block w-full overflow-x-auto whitespace-nowrap rounded bg-bg px-2 py-1.5 font-mono text-[10px] text-ink-dim">
-                {ONE_CLICK_REMOTE_WIN}
-              </code>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  data-testid="backend-copy-remote-win"
-                  onClick={() => void copyCommand("remote")}
-                  className="shrink-0 whitespace-nowrap rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent flex items-center gap-1"
-                >
-                  {copiedCmd === "remote" ? <Check size={10} /> : <Copy size={10} />}
-                  Win 一键安装
-                </button>
-                <button
-                  type="button"
-                  data-testid="backend-copy-win"
-                  onClick={() => void copyCommand("win")}
-                  className="shrink-0 whitespace-nowrap rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent flex items-center gap-1"
-                >
-                  {copiedCmd === "win" ? <Check size={10} /> : <Copy size={10} />}
-                  本地脚本
-                </button>
-                {!compact && (
+              <div className="text-[11px] text-ink-dim">
+                单命令本地安装（支持交互选择安装硬盘，优先下载 Release 启动包，否则自动源码编译）：
+              </div>
+              <div className="space-y-1.5">
+                <code className="block w-full overflow-x-auto whitespace-nowrap rounded bg-bg px-2 py-1.5 font-mono text-[10px] text-ink-dim">
+                  {ONE_CLICK_REMOTE_WIN}
+                </code>
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    data-testid="backend-copy-unix"
-                    onClick={() => void copyCommand("unix")}
+                    data-testid="backend-copy-remote-win"
+                    onClick={() => void copyCommand("remote")}
                     className="shrink-0 whitespace-nowrap rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent flex items-center gap-1"
                   >
-                    {copiedCmd === "unix" ? <Check size={10} /> : <Copy size={10} />}
-                    Linux/macOS
+                    {copiedCmd === "remote" ? <Check size={10} /> : <Copy size={10} />}
+                    Win 一键安装
                   </button>
-                )}
+                  <button
+                    type="button"
+                    data-testid="backend-copy-win"
+                    onClick={() => void copyCommand("win")}
+                    className="shrink-0 whitespace-nowrap rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent flex items-center gap-1"
+                  >
+                    {copiedCmd === "win" ? <Check size={10} /> : <Copy size={10} />}
+                    本地脚本
+                  </button>
+                  {!compact && (
+                    <button
+                      type="button"
+                      data-testid="backend-copy-unix"
+                      onClick={() => void copyCommand("unix")}
+                      className="shrink-0 whitespace-nowrap rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent flex items-center gap-1"
+                    >
+                      {copiedCmd === "unix" ? <Check size={10} /> : <Copy size={10} />}
+                      Linux/macOS
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
+          </details>
         </div>
       )}
 
@@ -364,14 +400,17 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
         </button>
         {probe && (
           <span
+            aria-live="polite"
             data-testid="backend-probe-result"
             className={`font-mono text-[10px] ${
-              probe.reachable ? "text-ok" : "text-warn"
+              probe.reachable ? (probe.outdated ? "text-warn" : "text-ok") : "text-warn"
             }`}
           >
             {probe.reachable
-              ? `可达 (${probe.status} · ${probe.latencyMs}ms)`
-              : `未连接 (${probe.error ?? `HTTP_${probe.status}`})`}
+              ? probe.outdated
+                ? `▲ 版本过旧 (v${probe.version ?? "?"} < v${EXPECTED_LOCAL_BACKEND_VERSION})`
+                : `● 可达 (${probe.status}${probe.version ? ` · v${probe.version}` : ""} · ${probe.latencyMs}ms)`
+              : `○ 未连接 (${probe.error ?? `HTTP_${probe.status}`})`}
           </span>
         )}
       </div>
@@ -380,16 +419,28 @@ export function BackendTargetCard({ compact = false }: BackendTargetCardProps) {
         openKind={modalKind}
         localOrigin={config.localOrigin}
         installPath={config.installPath}
+        currentVersion={probe?.version}
+        expectedVersion={EXPECTED_LOCAL_BACKEND_VERSION}
+        autoLaunchAttempted={autoLaunchAttempted}
         isAlreadyConnected={Boolean(probe?.reachable)}
         onClose={() => setModalKind(null)}
         onSwitchToCloud={() => selectMode("cloud")}
         onSaveInstallPath={saveManagedInstallPath}
         onSwitchKind={(kind) => setModalKind(kind)}
+        onOutdated={(res) => {
+          setProbe(res);
+          const refreshed = getBackendTarget();
+          setConfig(refreshed);
+          setInstallPathInput(refreshed.installPath ?? "");
+          setModalKind("update");
+        }}
         onConnected={(res) => {
           setProbe(res);
           const refreshed = getBackendTarget();
           setConfig(refreshed);
           setInstallPathInput(refreshed.installPath ?? "");
+          autoLaunchKeyRef.current = null;
+          setAutoLaunchAttempted(false);
           setModalKind(null);
         }}
       />

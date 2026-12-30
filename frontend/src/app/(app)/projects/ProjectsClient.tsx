@@ -489,11 +489,30 @@ export default function ProjectsClient({ initialTab }: { initialTab: ProjectsTab
 
   if (!selectedProject) {
     return (
-      <div className="max-w-7xl">
+      <div className="max-w-7xl" data-testid="projects-page">
         <PageHeader
           title={t.pageTitles['/projects'].title}
           icon={<FolderTree className="text-accent" size={20} />}
           subtitle="(no projects available)"
+          actions={
+            <button
+              type="button"
+              onClick={() => setCreateDialogOpen(true)}
+              className="btn-primary flex items-center gap-1.5 text-xs shadow-[0_0_12px_rgba(0,240,255,0.35)]"
+              data-testid="open-create-project-button"
+              aria-label="新規プロジェクト作成"
+            >
+              <FolderPlus size={14} />
+              <span className="font-semibold">+ 新建项目</span>
+            </button>
+          }
+        />
+        <CreateProjectDialog
+          open={createDialogOpen}
+          onClose={() => setCreateDialogOpen(false)}
+          onCreated={(project) => {
+            setSelectedProjectIdInStore(project.id);
+          }}
         />
       </div>
     );

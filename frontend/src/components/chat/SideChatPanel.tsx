@@ -21,6 +21,7 @@ MERGE (self)-[:IMPORTS]->(appStore)
 // =====================================================================
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   MessageSquare,
   Send,
@@ -39,7 +40,21 @@ import { clsx } from "clsx";
 import { useChatStore } from "@/lib/chat/chatStore";
 import { useWorktreeGroupSessionState } from "@/lib/group/groupProjection";
 import { useProviderStore } from "@/lib/providers/providerStore";
+import { chatWithWorkbuddyDesktop } from "@/lib/providers/workbuddyDesktopBridge";
+import { WorkbuddyBindModal } from "@/components/auth/WorkbuddyBindModal";
+import {
+  GithubBindModal,
+  type PendingGithubRepoSpec,
+} from "@/components/git/GithubBindModal";
+import { useGitModuleStore } from "@/lib/runtime/gitModuleStore";
 import { streamLiveAgentChat, type LiveChatProvider } from "@/lib/agent/liveChatClient";
+import { useLocalRuntimeAgentStore } from "@/lib/runtime/localRuntimeAgentStore";
+import {
+  resolveActiveLocalRuntimeAgent,
+  sendLocalRuntimeAgentChat,
+} from "@/lib/runtime/localRuntimeAgentChat";
+import { executeStarChatActions } from "@/lib/runtime/starActionExecutor";
+import { getSession } from "@/lib/auth";
 import { DEFAULT_EXCLUSIVE_PROMPT } from "@/lib/agent/settings";
 import { useStore } from "@/lib/store";
 import { useTranslation } from "@/lib/i18n";
@@ -91,10 +106,56 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
   const listRef = useRef<HTMLDivElement>(null);
 
   const agentSettings = useChatStore((s) => s.agentSettings);
+  const setAgentSettings = useChatStore((s) => s.setAgentSettings);
   const todosByTopic = useChatStore((s) => s.todosByTopic);
   const doubaoConnected = useProviderStore((s) => s.doubaoSession.connected);
   const workbuddyConnected = useProviderStore((s) => s.workbuddySession.connected);
+  const workbuddyDesktopStatus = useProviderStore((s) => s.workbuddyDesktopStatus);
   const googleConnected = useProviderStore((s) => s.googleSession.connected);
+  const [workbuddyBindOpen, setWorkbuddyBindOpen] = useState(false);
+  const githubAccount = useGitModuleStore((s) => s.githubAccount);
+  const [githubBindOpen, setGithubBindOpen] = useState(false);
+  const [pendingGithubRepo, setPendingGithubRepo] = useState<PendingGithubRepoSpec | null>(null);
+  const allProviders = useProviderStore((s) => s.providers);
+  const customVaultRevision = useProviderStore((s) => s.customVaultRevision);
+  const runtimeCustomBots = useLocalRuntimeAgentStore((s) => s.customBots);
+  const runtimeDefaultAgentId = useLocalRuntimeAgentStore((s) => s.defaultBridgedAgentId);
+  const runtimeDiscovered = useLocalRuntimeAgentStore((s) => s.discovered);
+  const runtimeCustomAgents = useLocalRuntimeAgentStore((s) => s.customAgents);
+  const [preferLocalRuntime, setPreferLocalRuntime] = useState(false);
+  const [customVaultIds, setCustomVaultIds] = useState<Set<string> | null>(null);
+
+  const customProviderSignature = allProviders
+    .filter((p) => (!p.builtin || p.authMode === "api_key") && p.enabled)
+    .map((p) => p.id)
+    .join(",");
+
+  useEffect(() => {
+    if (!customProviderSignature) {
+      setCustomVaultIds(null);
+      return;
+    }
+    let cancelled = false;
+    const session = getSession();
+    const headers: Record<string, string> = {};
+    if (session?.token) headers.Authorization = `Bearer ${session.token}`;
+    fetch("/api/providers/custom/key", { credentials: "include", headers })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { providers?: Record<string, { hasKey?: boolean }> } | null) => {
+        if (cancelled || !data?.providers) return;
+        const ids = new Set<string>();
+        for (const [id, info] of Object.entries(data.providers)) {
+          if (info?.hasKey) ids.add(id);
+        }
+        setCustomVaultIds(ids);
+      })
+      .catch(() => {
+        // Leave customVaultIds null on transient failure so we don't falsely block.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [customProviderSignature, customVaultRevision]);
 
     // 右键菜单状态 (per 2026-11-22: 聊天消息右键菜单 — 清除/压缩/复制/全选 + 自定义快捷按钮)
     const contextMenu = useContextMenu();
@@ -207,28 +268,94 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
   }, [activeTopic?.messages.length, activeTopicId, streamingReply?.text]);
 
-  // 聊天后端接入状态: 宿主 Group API 会话 OR 已连接云端/个人 AI 提供商 (豆包 / WorkBuddy / Google Gemini)
+  // 聊天后端接入状态: 宿主 Group API 会话 OR 已连接云端/个人 AI 提供商 (豆包 / WorkBuddy / Google Gemini / 自定义提供商如阿里 Token Plan)
   const groupSession = useWorktreeGroupSessionState();
-  const hasAiProvider = doubaoConnected || workbuddyConnected || googleConnected;
-  const backendConnected = groupSession.status === "ready" || hasAiProvider;
+  const configuredCustomProviders = allProviders.filter(
+    (p) => (!p.builtin || p.authMode === "api_key") && p.enabled && p.models.some((m) => m.enabled),
+  );
+  const customChatProviders =
+    customVaultIds === null
+      ? configuredCustomProviders
+      : configuredCustomProviders.filter(
+          (p) => p.authMode === "none" || customVaultIds.has(p.id),
+        );
+  const missingCustomVaultKey =
+    customVaultIds !== null &&
+    configuredCustomProviders.length > 0 &&
+    customChatProviders.length === 0;
+  const hasAiProvider =
+    doubaoConnected ||
+    workbuddyConnected ||
+    workbuddyDesktopStatus.detected ||
+    googleConnected ||
+    customChatProviders.length > 0;
+  // Re-evaluate reactively whenever runtime store slices change.
+  const activeRuntimeAgent =
+    runtimeCustomBots.length > 0 ||
+    runtimeDefaultAgentId !== undefined ||
+    Object.keys(runtimeDiscovered).length > 0 ||
+    runtimeCustomAgents.length > 0
+      ? resolveActiveLocalRuntimeAgent()
+      : resolveActiveLocalRuntimeAgent();
+  const hasLocalRuntimeAgent = activeRuntimeAgent !== null;
+  const useLocalRuntimeForChat =
+    hasLocalRuntimeAgent && (preferLocalRuntime || !hasAiProvider);
+  const backendConnected =
+    groupSession.status === "ready" || hasAiProvider || hasLocalRuntimeAgent;
 
-  const resolveActiveLiveProvider = (modelId: string): LiveChatProvider => {
+  const resolveActiveLiveTarget = (
+    modelId: string,
+  ): { provider: LiveChatProvider; customProviderId?: string; model: string } => {
+    const matchedCustom = customChatProviders.find((p) =>
+      p.models.some((m) => m.enabled && m.id === modelId),
+    );
+    if (matchedCustom) {
+      return {
+        provider: "custom",
+        customProviderId: matchedCustom.id,
+        model: modelId,
+      };
+    }
     const m = modelId.toLowerCase();
-    if (m.includes("doubao") || m.includes("ep-")) return "doubao-work";
-    if (m.includes("workbuddy")) return "workbuddy";
-    if (m.includes("gemini")) return "google-ai";
-    if (m.includes("claude")) return "claude";
-    if (m.includes("gpt") || m.includes("codex") || m.includes("o1") || m.includes("o3")) return "codex";
-    if (doubaoConnected) return "doubao-work";
-    if (workbuddyConnected) return "workbuddy";
-    return "google-ai";
+    if (doubaoConnected && (m.includes("doubao") || m.includes("ep-"))) {
+      return { provider: "doubao-work", model: modelId };
+    }
+    if (
+      (workbuddyConnected || workbuddyDesktopStatus.detected) &&
+      (m.includes("workbuddy") || m.includes("hy-4.1") || m.includes("hy4.1") || m.includes("hunyuan"))
+    ) {
+      return { provider: "workbuddy", model: modelId };
+    }
+    if (googleConnected && m.includes("gemini")) {
+      return { provider: "google-ai", model: modelId };
+    }
+    if (doubaoConnected) return { provider: "doubao-work", model: modelId };
+    if (workbuddyConnected || workbuddyDesktopStatus.detected) {
+      return { provider: "workbuddy", model: modelId };
+    }
+    if (googleConnected) return { provider: "google-ai", model: modelId };
+    const fallbackCustom = customChatProviders[0];
+    if (fallbackCustom) {
+      const firstModel = fallbackCustom.models.find((item) => item.enabled)?.id ?? modelId;
+      return {
+        provider: "custom",
+        customProviderId: fallbackCustom.id,
+        model: firstModel,
+      };
+    }
+    if (m.includes("claude")) return { provider: "claude", model: modelId };
+    if (m.includes("gpt") || m.includes("codex") || m.includes("o1") || m.includes("o3")) {
+      return { provider: "codex", model: modelId };
+    }
+    return { provider: "google-ai", model: modelId };
   };
 
   const send = () => {
     const text = draft.trim();
     if (!text || sendingLive) return;
     if (!backendConnected) {
-      setScopeError("请先在「设置 → 提供商」连接豆包、WorkBuddy 或 Google Gemini，或接入本地运行时。");
+      setWorkbuddyBindOpen(true);
+      setScopeError("请先在弹窗中登录/绑定桌面端 WorkBuddy（支持 hy4.1 flash），或在「设置 → 大模型提供商」接入其他模型。");
       return;
     }
     // GLOBAL 范围: 提交前重新校验授权目标 (无真实后端, 校验=目标已选且非空且仍存在)。
@@ -261,8 +388,60 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
     }
     setDraft("");
 
-    if (hasAiProvider && targetTopicId) {
-      const provider = resolveActiveLiveProvider(agentSettings.model);
+    if (useLocalRuntimeForChat && activeRuntimeAgent && targetTopicId) {
+      const history = (useChatStore.getState().topics.find((tp) => tp.id === targetTopicId)?.messages ?? [])
+        .slice(-12)
+        .map((m) => ({
+          role: (m.authorKind === "human" ? "user" : m.authorKind === "agent" ? "assistant" : "system") as
+            | "user"
+            | "assistant"
+            | "system",
+          content: m.text,
+        }));
+      const finalizeAgentReply = async (
+        topicId: string,
+        authorLabel: string,
+        replyText: string,
+        emptyFallback = "",
+      ) => {
+        setStreamingReply(null);
+        const actionNotes = await executeStarChatActions({
+          replyText,
+          onRequestGithubBind: (pending) => {
+            setPendingGithubRepo(pending);
+            setGithubBindOpen(true);
+          },
+        });
+        const finalReply =
+          actionNotes.length > 0
+            ? `${replyText.trim()}\n\n${actionNotes.join("\n")}`
+            : replyText;
+        reply(topicId, authorLabel, "agent", finalReply || emptyFallback);
+      };
+
+      const runtimeLabel = `Runtime · ${activeRuntimeAgent.displayName}`;
+      setSendingLive(true);
+      setStreamingReply({
+        topicId: targetTopicId,
+        label: runtimeLabel,
+        text: "正在通过本地 Runtime Agent 生成回复…",
+      });
+      void sendLocalRuntimeAgentChat({
+        agent: activeRuntimeAgent,
+        messages: history.length > 0 ? history : [{ role: "user", content: text }],
+      })
+        .then((res) => finalizeAgentReply(targetTopicId, runtimeLabel, res.reply, "（本地 Agent 返回为空）"))
+        .catch((err: unknown) => {
+          setStreamingReply(null);
+          const msg = err instanceof Error ? err.message : "本地 Runtime Agent 对话失败";
+          setScopeError(msg);
+        })
+        .finally(() => {
+          setSendingLive(false);
+        });
+    } else if (hasAiProvider && targetTopicId) {
+      const target = resolveActiveLiveTarget(agentSettings.model);
+      const { provider, customProviderId, model: resolvedModel } = target;
       const history = (useChatStore.getState().topics.find((tp) => tp.id === targetTopicId)?.messages ?? [])
         .slice(-12)
         .map((m) => ({
@@ -279,13 +458,95 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
       setSendingLive(true);
       setStreamingReply({
         topicId: targetTopicId,
-        label: `${provider} · ${agentSettings.model}`,
+        label: `${provider} · ${resolvedModel}`,
         text: "",
       });
+
+      const useDesktopWorkbuddy =
+        (customProviderId === "workbuddy-desktop" || provider === "workbuddy") &&
+        workbuddyDesktopStatus.detected &&
+        Boolean(workbuddyDesktopStatus.endpoint) &&
+        workbuddyDesktopStatus.source === "desktop_http" &&
+        !workbuddyDesktopStatus.authRequired;
+
+      const finalizeLiveAgentReply = async (
+        topicId: string,
+        authorLabel: string,
+        replyText: string,
+      ) => {
+        setStreamingReply(null);
+        const actionNotes = await executeStarChatActions({
+          replyText,
+          onRequestGithubBind: (pending) => {
+            setPendingGithubRepo(pending);
+            setGithubBindOpen(true);
+          },
+        });
+        const finalReply =
+          actionNotes.length > 0
+            ? `${replyText.trim()}\n\n${actionNotes.join("\n")}`
+            : replyText;
+        reply(topicId, authorLabel, "agent", finalReply);
+      };
+
+      if (useDesktopWorkbuddy && workbuddyDesktopStatus.endpoint) {
+        void chatWithWorkbuddyDesktop({
+          endpoint: workbuddyDesktopStatus.endpoint,
+          model: resolvedModel,
+          messages: history.length > 0 ? history : [{ role: "user", content: text }],
+        })
+          .then((res) =>
+            finalizeLiveAgentReply(targetTopicId, `workbuddy-desktop · ${res.model}`, res.reply),
+          )
+          .catch((err: unknown) => {
+            const msg = err instanceof Error ? err.message : "";
+            if (msg.includes("401") || msg.includes("403")) {
+              setStreamingReply(null);
+              setWorkbuddyBindOpen(true);
+              setScopeError("桌面端 WorkBuddy 需要登录/绑定 Token，请在弹窗中完成授权。");
+              return;
+            }
+            return streamLiveAgentChat(
+              {
+                provider: "workbuddy",
+                model: resolvedModel,
+                messages: history.length > 0 ? history : [{ role: "user", content: text }],
+                stage: "implementation",
+                exclusivePrompt: DEFAULT_EXCLUSIVE_PROMPT,
+                activeTodos,
+              },
+              {
+                onDelta: (_delta, fullText) => {
+                  setStreamingReply({
+                    topicId: targetTopicId,
+                    label: `workbuddy · ${resolvedModel}`,
+                    text: fullText,
+                  });
+                },
+              },
+            ).then((res) =>
+              finalizeLiveAgentReply(targetTopicId, `${res.provider} · ${res.model}`, res.reply),
+            );
+          })
+          .catch((err: unknown) => {
+            setStreamingReply(null);
+            const msg = err instanceof Error ? err.message : "WorkBuddy 对话请求失败";
+            if (msg.includes("401") || msg.includes("API_KEY") || msg.includes("AUTH")) {
+              setWorkbuddyBindOpen(true);
+            }
+            setScopeError(msg);
+          })
+          .finally(() => {
+            setSendingLive(false);
+          });
+        return;
+      }
+
       void streamLiveAgentChat(
         {
           provider,
-          model: agentSettings.model,
+          customProviderId,
+          model: resolvedModel,
           messages: history.length > 0 ? history : [{ role: "user", content: text }],
           stage: "implementation",
           exclusivePrompt: DEFAULT_EXCLUSIVE_PROMPT,
@@ -295,16 +556,15 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
           onDelta: (_delta, fullText) => {
             setStreamingReply({
               topicId: targetTopicId,
-              label: `${provider} · ${agentSettings.model}`,
+              label: `${provider} · ${resolvedModel}`,
               text: fullText,
             });
           },
         },
       )
-        .then((res) => {
-          setStreamingReply(null);
-          reply(targetTopicId, `${res.provider} · ${res.model}`, "agent", res.reply);
-        })
+        .then((res) =>
+          finalizeLiveAgentReply(targetTopicId, `${res.provider} · ${res.model}`, res.reply),
+        )
         .catch((err: unknown) => {
           setStreamingReply(null);
           const msg = err instanceof Error ? err.message : "AI 对话请求失败";
@@ -690,21 +950,90 @@ export function SideChatPanel({ compact = false, taskId, taskTitle }: SideChatPa
             <p
               data-testid="chat-scope-status"
               className={clsx(
-                "mt-1.5 text-[9px] leading-relaxed",
+                "mt-1.5 text-[9px] leading-relaxed flex flex-wrap items-center gap-1.5",
                 backendConnected ? "text-ink-mute" : "text-warn",
               )}
             >
-              {backendConnected
-                ? hasAiProvider
-                  ? `已连接 ${resolveActiveLiveProvider(agentSettings.model)} 服务端安全代理 (${agentSettings.model})。`
-                  : "已连接宿主工作区会话。"
-                : chatScope === "GLOBAL"
-                  ? "请先在「设置 → 提供商」连接 AI 账号或接入本地运行时；未选授权目标时禁止全局发送。"
-                  : "请先在「设置 → 提供商」连接豆包、WorkBuddy 或 Google Gemini 后启用对话。"}
+              {backendConnected ? (
+                <>
+                  <span>
+                    {useLocalRuntimeForChat && activeRuntimeAgent
+                      ? `已连接本地 Runtime Agent：${activeRuntimeAgent.displayName} (${activeRuntimeAgent.agentId})。`
+                      : hasAiProvider
+                        ? `已连接 ${resolveActiveLiveTarget(agentSettings.model).provider} 服务端安全代理 (${resolveActiveLiveTarget(agentSettings.model).model})。`
+                        : "已连接宿主工作区会话。"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setWorkbuddyBindOpen(true)}
+                    data-testid="chat-open-workbuddy-bind"
+                    className="rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-medium text-emerald-300 hover:bg-emerald-500/20"
+                  >
+                    {workbuddyDesktopStatus.detected ? "WorkBuddy 桌面端已连" : "绑定 WorkBuddy / hy4.1 flash"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingGithubRepo(null);
+                      setGithubBindOpen(true);
+                    }}
+                    data-testid="chat-open-github-bind"
+                    className="rounded border border-violet-500/40 bg-violet-500/10 px-1.5 py-0.5 text-[9px] font-medium text-violet-300 hover:bg-violet-500/20"
+                  >
+                    {githubAccount.connected ? `GitHub 已绑 (${githubAccount.login || "已连"})` : "绑定 GitHub / 自动建库"}
+                  </button>
+                  {hasLocalRuntimeAgent && hasAiProvider && (
+                    <button
+                      type="button"
+                      onClick={() => setPreferLocalRuntime((v) => !v)}
+                      data-testid="chat-toggle-local-runtime"
+                      className={clsx(
+                        "rounded border px-1.5 py-0.5 text-[9px] font-medium transition-colors",
+                        useLocalRuntimeForChat
+                          ? "border-accent/60 bg-accent/15 text-accent"
+                          : "border-line bg-bg-soft text-ink-dim hover:border-accent/40",
+                      )}
+                    >
+                      {useLocalRuntimeForChat ? "切回云端模型" : `切换本地 Runtime (${activeRuntimeAgent?.displayName})`}
+                    </button>
+                  )}
+                </>
+              ) : missingCustomVaultKey ? (
+                  <>
+                    检测到自定义提供商尚未加密保存 API Key，
+                    <Link
+                      href="/settings?tab=providers"
+                      className="underline text-accent hover:text-accent-soft"
+                    >
+                      前往「设置 → 大模型提供商」补填密钥
+                    </Link>
+                    后即可对话。
+                  </>
+                ) : chatScope === "GLOBAL"
+                  ? "请先在「设置 → 大模型提供商」连接 AI 账号或添加阿里 Token Plan 等自定义提供商，未选授权目标时禁止全局发送。"
+                  : "请先在「设置 → 大模型提供商」连接豆包、WorkBuddy、Google Gemini 或添加阿里 Token Plan 等自定义提供商后启用对话。"}
             </p>
           </footer>
         </section>
       </div>
+      <WorkbuddyBindModal
+        open={workbuddyBindOpen}
+        onClose={() => setWorkbuddyBindOpen(false)}
+        onBound={(modelId) => {
+          if (modelId) {
+            setAgentSettings({ model: modelId });
+          }
+          setScopeError(null);
+        }}
+      />
+      <GithubBindModal
+        open={githubBindOpen}
+        onClose={() => {
+          setGithubBindOpen(false);
+          setPendingGithubRepo(null);
+        }}
+        pendingRepo={pendingGithubRepo}
+      />
     </div>
   );
 }

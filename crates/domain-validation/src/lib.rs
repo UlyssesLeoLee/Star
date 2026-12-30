@@ -36,6 +36,7 @@
 // 子模块装载
 // =====================================================================
 
+pub mod contract;
 pub mod entity;
 pub mod error;
 pub mod event;
@@ -48,6 +49,17 @@ pub mod value_object;
 // =====================================================================
 // 便捷 re-export
 // =====================================================================
+
+pub use contract::{
+    compute_contract_fingerprint, compute_evidence_hash, evaluate_acceptance_gate,
+    infer_governance_profile, AcceptanceGateDecision, AcceptanceGateInput, ActionableBlocker,
+    AgentFacingContract, AgentRequiredCheck, ApprovalAttestation, AuditorFacingContract,
+    CapabilityPack, CompiledControl, ContractCompileError, ContractCompileInput,
+    ContractCompiler, ControlCheckResult, ControlDefinition, EvaluationClass,
+    EvidenceAttestation, ExecutionBudget, ExecutionContract, FrameworkMapping, GovernanceProfile,
+    OrdinaryStatus, PolicyScope, ProfileInferenceInput, ResultStatus, RiskLevel,
+    ScopedPolicyDirective,
+};
 
 pub use entity::{
     AcceptanceCoverage, AcceptanceCoverageReport, EvidenceDownloadURL, ValidationEvidence,

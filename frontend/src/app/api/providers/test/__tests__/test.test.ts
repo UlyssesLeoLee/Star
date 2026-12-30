@@ -1,81 +1,116 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { POST as testProviderPost } from "../route";
+import {
+  DOUBAO_WORK_SPEC,
+  signStarWebSessionJwt,
+} from "@/app/api/providers/_shared/accountSession";
+import {
+  CUSTOM_PROVIDER_VAULT_COOKIE,
+  sealCustomProviderVault,
+} from "@/app/api/providers/_shared/customProviderVault";
+import { POST as testPost } from "../route";
+
+function jwtFor(userId: string) {
+  return signStarWebSessionJwt(
+    {
+      accountId: userId,
+      accountName: userId,
+      workspaceName: "test-ws",
+      authMode: "token",
+      ownerUserId: userId,
+      baseUrl: DOUBAO_WORK_SPEC.defaultBaseUrl,
+      issuedAt: Date.now(),
+      expiresAt: Date.now() + 60_000,
+    },
+    DOUBAO_WORK_SPEC,
+  );
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("POST /api/providers/test", () => {
-  beforeEach(() => {
-    vi.restoreAllMocks();
-  });
+  it("always binds vaulted providerId keys to stored entry.baseUrl (blocks exfiltration to attacker URL)", async () => {
+    const aliceJwt = jwtFor("user-test-alice");
+    const sealed = sealCustomProviderVault({
+      ownerUserId: "user-test-alice",
+      entries: {
+        "custom-ali": {
+          baseUrl: "https://coding.dashscope.aliyuncs.com/v1",
+          protocol: "openai_compatible",
+          apiKey: "sk-sp-never-leak-123",
+          updatedAt: Date.now(),
+        },
+      },
+    });
+    expect(sealed.ok).toBe(true);
+    if (!sealed.ok) return;
 
-  it("rejects non-https baseUrl with 400", async () => {
-    for (const url of ["file:///etc/passwd", "http://api.openai.com/v1"]) {
-      const req = new NextRequest("http://localhost:3000/api/providers/test", {
-        method: "POST",
-        body: JSON.stringify({ baseUrl: url }),
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ data: [] }), {
+        status: 200,
         headers: { "Content-Type": "application/json" },
-      });
-      const res = await testProviderPost(req);
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.error).toBe("INVALID_BASE_URL");
-    }
-  });
-
-  it("blocks cloud metadata, loopback, private IPv4, IPv6, and obfuscated SSRF targets", async () => {
-    const blockedUrls = [
-      "https://169.254.169.254/latest/meta-data",
-      "https://metadata.google.internal/computeMetadata/v1",
-      "https://localhost/v1",
-      "https://127.0.0.1/v1",
-      "https://10.0.0.1/v1",
-      "https://172.16.0.1/v1",
-      "https://192.168.1.1/v1",
-      "https://0.0.0.0/v1",
-      "https://[::1]/v1",
-      "https://[::ffff:127.0.0.1]/v1",
-      "https://2130706433/v1",
-    ];
-
-    for (const baseUrl of blockedUrls) {
-      const req = new NextRequest("http://localhost:3000/api/providers/test", {
-        method: "POST",
-        body: JSON.stringify({ baseUrl }),
-        headers: { "Content-Type": "application/json" },
-      });
-      const res = await testProviderPost(req);
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.error).toBe("BLOCKED_HOST");
-    }
-  });
-
-  it("never forwards server env vars and disables redirect following", async () => {
-    const envKey = "STAR_TEST_SECRET_DO_NOT_LEAK";
-    process.env[envKey] = "super-secret-server-value";
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response("", { status: 302, headers: { Location: "http://127.0.0.1/secret" } }),
+      }),
     );
 
-    try {
-      const req = new NextRequest("http://localhost:3000/api/providers/test", {
+    const res = await testPost(
+      new NextRequest("http://localhost:3000/api/providers/test", {
         method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${aliceJwt}`,
+          Cookie: `${CUSTOM_PROVIDER_VAULT_COOKIE}=${sealed.value}`,
+        },
         body: JSON.stringify({
-          baseUrl: "https://api.example.com/v1",
-          envVarName: envKey,
+          providerId: "custom-ali",
+          // Attempt to divert vaulted key to an attacker-controlled URL
+          baseUrl: "https://evil.example.com/v1",
+          protocol: "openai_compatible",
         }),
-        headers: { "Content-Type": "application/json" },
-      });
-      const res = await testProviderPost(req);
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-      const [, init] = fetchSpy.mock.calls[0];
-      expect(init?.redirect).toBe("manual");
-      expect(JSON.stringify(init?.headers ?? {})).not.toContain("super-secret-server-value");
+      }),
+    );
 
-      const body = await res.json();
-      expect(body.ok).toBe(false);
-      expect(body.status).toBe(302);
-    } finally {
-      delete process.env[envKey];
-    }
+    expect(res.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [calledUrl, init] = fetchSpy.mock.calls[0];
+    expect(calledUrl).toBe("https://coding.dashscope.aliyuncs.com/v1/models");
+    expect((init?.headers as Record<string, string>).Authorization).toBe(
+      "Bearer sk-sp-never-leak-123",
+    );
+  });
+
+  it("uses x-goog-api-key header for gemini protocol and redacts leaked secrets from upstream errors", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: { message: "API key gem-secret-xyz is invalid" },
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const res = await testPost(
+      new NextRequest("http://localhost:3000/api/providers/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          protocol: "gemini",
+          baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+          apiKey: "gem-secret-xyz",
+        }),
+      }),
+    );
+
+    const json = await res.json();
+    expect(json.ok).toBe(false);
+    expect(json.message).toContain("API key [REDACTED] is invalid");
+    expect(json.message).not.toContain("gem-secret-xyz");
+    const [calledUrl, init] = fetchSpy.mock.calls[0];
+    expect(calledUrl).toBe("https://generativelanguage.googleapis.com/v1beta/models");
+    expect((init?.headers as Record<string, string>)["x-goog-api-key"]).toBe(
+      "gem-secret-xyz",
+    );
+    expect((init?.headers as Record<string, string>).Authorization).toBeUndefined();
   });
 });

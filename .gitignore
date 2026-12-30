@@ -170,3 +170,9 @@ server.err
 
 .vercel
 .env*
+
+# Local runtime secrets & ephemeral state (never commit private keys or dev caches)
+.star-local/
+frontend/.star-local/
+/node_modules/
+node_modules/.vitest*

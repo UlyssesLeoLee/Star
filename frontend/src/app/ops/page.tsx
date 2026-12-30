@@ -31,6 +31,7 @@ import {
   SuperAdminGovernance,
   type OpsTab,
 } from "./components/SuperAdminGovernance";
+import { SecurityAuditChainPanel } from "@/components/security/SecurityAuditChainPanel";
 
 type GatePhase = "unauthenticated" | "forbidden" | "loading" | "ready" | "error";
 
@@ -301,6 +302,12 @@ export default function OpsPage() {
             >
               {operatorEmail} · SUPER ADMIN
             </span>
+            <Link
+              href="/local-backend-admin"
+              className="rounded border border-line bg-bg-soft px-2 py-0.5 text-[10px] text-ink-dim hover:border-accent hover:text-ink"
+            >
+              本地后端管理 →
+            </Link>
           </div>
         </div>
 
@@ -415,6 +422,8 @@ export default function OpsPage() {
           mutating={mutating}
           onMutate={handleMutate}
         />
+
+        {activeTab === "审计" && <SecurityAuditChainPanel />}
       </main>
     </div>
   );

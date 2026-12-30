@@ -4,24 +4,29 @@
 // Authenticated actor-isolated Inbox API supporting @me mentions and audit events (N9.1).
 
 import { NextRequest, NextResponse } from "next/server";
-import { extractRequestActorId } from "@/app/api/providers/_shared/accountSession";
 import {
   createInboxItem,
+  deleteInboxItem,
+  extractVerifiedActorClaims,
   listInboxItems,
   markAllInboxItemsRead,
   markInboxItemRead,
+  markInboxItemUnread,
   unauthorizedResponse,
   type InboxFilter,
   type InboxItemType,
 } from "./_store";
+import { recordSecurityAuditEvent } from "@/lib/security/securityAuditLog";
 
 const VALID_FILTERS = new Set<InboxFilter>(["all", "mentions", "audit"]);
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
-  const actorId = extractRequestActorId(req);
-  if (!actorId) {
+  const claims = extractVerifiedActorClaims(req);
+  if (!claims) {
     return unauthorizedResponse();
   }
+  const actorId = claims.actorId;
+  const tenantId = claims.tenantId;
 
   const rawFilter = req.nextUrl.searchParams.get("filter")?.trim() || "all";
   if (!VALID_FILTERS.has(rawFilter as InboxFilter)) {
@@ -54,12 +59,12 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     limit = Math.min(parsed, 100);
   }
 
-  const result = listInboxItems(actorId, rawFilter as InboxFilter, limit);
+  const result = listInboxItems(actorId, rawFilter as InboxFilter, limit, tenantId);
   return NextResponse.json(result, { status: 200 });
 }
 
 interface InboxPostBody {
-  action?: "create" | "mark_read" | "mark_all_read";
+  action?: "create" | "mark_read" | "mark_unread" | "mark_all_read" | "delete";
   type?: InboxItemType;
   title?: string;
   body?: string;
@@ -69,10 +74,12 @@ interface InboxPostBody {
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const actorId = extractRequestActorId(req);
-  if (!actorId) {
+  const claims = extractVerifiedActorClaims(req);
+  if (!claims) {
     return unauthorizedResponse();
   }
+  const actorId = claims.actorId;
+  const tenantId = claims.tenantId;
 
   let body: InboxPostBody;
   try {
@@ -115,17 +122,34 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           ? body.source.trim().slice(0, 128)
           : undefined;
 
-      const created = createInboxItem(actorId, {
-        type,
-        title: title.slice(0, 200),
-        body: content.slice(0, 2000),
-        source,
+      const created = createInboxItem(
+        actorId,
+        {
+          type,
+          title: title.slice(0, 200),
+          body: content.slice(0, 2000),
+          source,
+        },
+        tenantId,
+      );
+
+      recordSecurityAuditEvent({
+        tenantId: tenantId || `personal:${actorId}`,
+        actorId,
+        category: "data_access",
+        action: "inbox.item_created",
+        outcome: "allow",
+        resourceType: "inbox_item",
+        resourceId: created.item.id,
+        metadata: { type },
       });
 
       return NextResponse.json(created, { status: 201 });
     }
 
-    case "mark_read": {
+    case "mark_read":
+    case "mark_unread":
+    case "delete": {
       const targetId =
         typeof body.id === "string" && body.id.trim().length > 0
           ? body.id.trim()
@@ -135,7 +159,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
       if (!targetId) {
         return NextResponse.json(
-          { error: "MISSING_ITEM_ID", message: "id is required for mark_read." },
+          { error: "MISSING_ITEM_ID", message: `id is required for ${body.action}.` },
           { status: 400 },
         );
       }
@@ -146,7 +170,33 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         );
       }
 
-      const result = markInboxItemRead(actorId, targetId);
+      if (body.action === "delete") {
+        const deleted = deleteInboxItem(actorId, targetId, tenantId);
+        if (!deleted.found) {
+          return NextResponse.json(
+            { error: "NOT_FOUND", message: "Inbox item not found." },
+            { status: 404 },
+          );
+        }
+        recordSecurityAuditEvent({
+          tenantId: tenantId || `personal:${actorId}`,
+          actorId,
+          category: "data_access",
+          action: "inbox.item_deleted",
+          outcome: "allow",
+          resourceType: "inbox_item",
+          resourceId: targetId,
+        });
+        return NextResponse.json(
+          { deleted: true, id: targetId, unreadCount: deleted.unreadCount },
+          { status: 200 },
+        );
+      }
+
+      const result =
+        body.action === "mark_unread"
+          ? markInboxItemUnread(actorId, targetId, tenantId)
+          : markInboxItemRead(actorId, targetId, tenantId);
       if (!result.found) {
         return NextResponse.json(
           { error: "NOT_FOUND", message: "Inbox item not found." },
@@ -161,7 +211,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     case "mark_all_read": {
-      const result = markAllInboxItemsRead(actorId);
+      const result = markAllInboxItemsRead(actorId, tenantId);
       return NextResponse.json(result, { status: 200 });
     }
 

@@ -138,10 +138,14 @@ export function __resetLlmMockState() {
   _stateCounter = 0;
   _mockDoubaoConnected = false;
   _mockWorkbuddyConnected = false;
+  _mockGoogleConnected = false;
+  _mockCustomVault.clear();
 }
 
 let _mockDoubaoConnected = false;
 let _mockWorkbuddyConnected = false;
+let _mockGoogleConnected = false;
+const _mockCustomVault = new Map<string, { preview: string; baseUrl: string; protocol: string }>();
 
 interface MockAccountConfig {
   prefix: "doubao" | "workbuddy";
@@ -294,5 +298,52 @@ export const doubaoWorkMockHandlers = [
       latencyMs: 42,
       message: "连接成功 (200, 42ms)",
     });
+  }),
+  http.get("/api/providers/google/session", () =>
+    HttpResponse.json({
+      session: {
+        connected: _mockGoogleConnected,
+        accountId: _mockGoogleConnected ? "google_mock_01" : null,
+        accountName: _mockGoogleConnected ? "Google AI 测试账号" : null,
+        workspaceName: _mockGoogleConnected ? "Google AI Studio" : null,
+        authMode: _mockGoogleConnected ? "token" : null,
+        baseUrl: _mockGoogleConnected ? "https://generativelanguage.googleapis.com/v1beta" : null,
+        issuedAt: _mockGoogleConnected ? Date.now() : null,
+        expiresAt: _mockGoogleConnected ? Date.now() + 86_400_000 : null,
+        hasToken: _mockGoogleConnected,
+      },
+    }),
+  ),
+  http.get("/api/providers/custom/key", () => {
+    const providers: Record<string, { hasKey: boolean; preview: string; baseUrl: string; protocol: string }> = {};
+    for (const [id, entry] of _mockCustomVault.entries()) {
+      providers[id] = { hasKey: true, ...entry };
+    }
+    return HttpResponse.json({ providers });
+  }),
+  http.post("/api/providers/custom/key", async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as {
+      providerId?: string;
+      baseUrl?: string;
+      protocol?: string;
+      apiKey?: string;
+    };
+    if (!body.providerId || !body.baseUrl || !body.apiKey) {
+      return HttpResponse.json({ error: "INVALID_BODY" }, { status: 400 });
+    }
+    const trimmed = body.apiKey.trim();
+    const preview = trimmed.length <= 6 ? "***" : `${trimmed.slice(0, 3)}***${trimmed.slice(-3)}`;
+    _mockCustomVault.set(body.providerId, {
+      preview,
+      baseUrl: body.baseUrl.replace(/\/+$/, ""),
+      protocol: body.protocol || "openai_compatible",
+    });
+    return HttpResponse.json({ ok: true, providerId: body.providerId, preview });
+  }),
+  http.delete("/api/providers/custom/key", ({ request }) => {
+    const url = new URL(request.url);
+    const providerId = url.searchParams.get("providerId");
+    if (providerId) _mockCustomVault.delete(providerId);
+    return HttpResponse.json({ ok: true, providerId });
   }),
 ];

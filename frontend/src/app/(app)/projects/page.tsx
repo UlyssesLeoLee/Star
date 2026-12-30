@@ -29,12 +29,13 @@ export const dynamic = "force-dynamic";
 export default async function ProjectsPage({
   searchParams,
 }: {
-  searchParams?: Record<string, string | string[] | undefined>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>> | Record<string, string | string[] | undefined>;
 }) {
-  // 1) 读 cookie (server side, SSR 同步) — Next 16 起 cookies() 异步, 必须 await.
+  // 1) 读 cookie (server side, SSR 同步) — Next 16 起 cookies() 与 searchParams 异步, 必须 await.
   const cookieTab = await readProjectsDefaultTabFromCookie();
+  const resolvedSearchParams = searchParams ? await searchParams : undefined;
   // 2) 合并 cookie + URL, 计算 initialTab
-  const initialTab = resolveInitialTab(searchParams, cookieTab);
+  const initialTab = resolveInitialTab(resolvedSearchParams, cookieTab);
 
   return <ProjectsClient initialTab={initialTab} />;
 }

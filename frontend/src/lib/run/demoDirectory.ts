@@ -41,97 +41,11 @@ const DEMO_LANE_IDS = {
   mobile: "00000000-0000-4000-8000-0000000000e3",
 } as const;
 
-const demoProjects: Project[] = [
-  {
-    id: DEMO_PROJECT_ID,
-    tenant_id: DEMO_TENANT_ID,
-    key: "PHYSIS-DEMO",
-    name: "Physis 演示项目",
-    visibility: "private",
-    owner_id: "00000000-0000-4000-8000-0000000000a1",
-    member_count: 2,
-    created_at: "2026-11-01T00:00:00.000Z",
-  },
-  {
-    id: DEMO_PROJECT_ID_B,
-    tenant_id: DEMO_TENANT_ID,
-    key: "STARGATE-DEMO",
-    name: "StarGate 演示项目",
-    visibility: "private",
-    owner_id: "00000000-0000-4000-8000-0000000000a2",
-    member_count: 1,
-    created_at: "2026-11-05T00:00:00.000Z",
-  },
-];
+const demoProjects: Project[] = [];
 
-const demoLanes: Lane[] = [
-  {
-    id: DEMO_LANE_IDS.core,
-    tenant_id: DEMO_TENANT_ID,
-    project_id: DEMO_PROJECT_ID,
-    name: "core-runtime (演示)",
-    created_at: "2026-11-10T00:00:00.000Z",
-  },
-  {
-    id: DEMO_LANE_IDS.ui,
-    tenant_id: DEMO_TENANT_ID,
-    project_id: DEMO_PROJECT_ID,
-    name: "ui-shell (演示)",
-    git_remote_url: "https://example.invalid/star/ui-demo.git",
-    git_provider: "github",
-    default_branch: "dev",
-    created_at: "2026-11-11T00:00:00.000Z",
-  },
-  {
-    id: DEMO_LANE_IDS.mobile,
-    tenant_id: DEMO_TENANT_ID,
-    project_id: DEMO_PROJECT_ID_B,
-    name: "mobile (演示)",
-    created_at: "2026-11-12T00:00:00.000Z",
-  },
-];
+const demoLanes: Lane[] = [];
 
-const demoWorktrees: Worktree[] = [
-  {
-    id: "00000000-0000-4000-8000-0000000000f1",
-    tenant_id: DEMO_TENANT_ID,
-    project_id: DEMO_PROJECT_ID,
-    lane_id: DEMO_LANE_IDS.core,
-    name: "wt-core-checkout (演示)",
-    branch: "feat/core-demo",
-    base_branch: "main",
-    status: "active",
-    lock_version: 1,
-    last_event_at: "2026-11-19T00:00:00.000Z",
-    created_at: "2026-11-18T00:00:00.000Z",
-  },
-  {
-    id: "00000000-0000-4000-8000-0000000000f2",
-    tenant_id: DEMO_TENANT_ID,
-    project_id: DEMO_PROJECT_ID,
-    lane_id: DEMO_LANE_IDS.ui,
-    name: "wt-ui-tabs (演示)",
-    branch: "feat/ui-tabs-demo",
-    base_branch: "main",
-    status: "review_requested",
-    lock_version: 2,
-    last_event_at: "2026-11-19T08:00:00.000Z",
-    created_at: "2026-11-17T00:00:00.000Z",
-  },
-  {
-    id: "00000000-0000-4000-8000-0000000000f3",
-    tenant_id: DEMO_TENANT_ID,
-    project_id: DEMO_PROJECT_ID_B,
-    lane_id: DEMO_LANE_IDS.mobile,
-    name: "wt-mobile-switch (演示)",
-    branch: "feat/mobile-demo",
-    base_branch: "main",
-    status: "dirty",
-    lock_version: 1,
-    last_event_at: "2026-11-19T12:00:00.000Z",
-    created_at: "2026-11-16T00:00:00.000Z",
-  },
-];
+const demoWorktrees: Worktree[] = [];
 
 /** 返回演示目录 payload (每调用返回新对象, 防止调用方就地改写污染后续注入) */
 export function demoRunDirectoryPayload(): DemoRunDirectoryPayload {

@@ -1,16 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
+import { extractRequestActorId } from "@/app/api/providers/_shared/accountSession";
+import { unauthorizedResponse } from "@/app/api/providers/_shared/apiHelpers";
+import {
+  isValidCustomProviderId,
+  readCustomProviderVault,
+} from "../_shared/customProviderVault";
 import { validateOutboundHttpsUrl } from "../_shared/urlGuard";
 
 export const dynamic = "force-dynamic";
 
 interface TestProviderBody {
+  providerId?: string;
   protocol?: "openai_compatible" | "anthropic" | "gemini";
   baseUrl?: string;
   apiKey?: string;
   model?: string;
 }
 
+function redactSecret(text: string, secret?: string): string {
+  if (!secret) return text;
+  return text.split(secret).join("[REDACTED]");
+}
+
+function resolveGeminiBaseUrl(baseUrl: string): string {
+  return baseUrl.replace(/\/openai\/?$/i, "").replace(/\/+$/, "");
+}
+
 export async function POST(req: NextRequest) {
+  const actorId = extractRequestActorId(req);
+  if (!actorId) {
+    return unauthorizedResponse("请先登录后再测试供应商连通性");
+  }
   let body: TestProviderBody;
   try {
     body = (await req.json()) as TestProviderBody;
@@ -21,7 +41,32 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const validation = validateOutboundHttpsUrl(body.baseUrl);
+  // Prefer explicit one-shot API key from the request body; otherwise, if a saved
+  // custom providerId is provided, look up the caller's own encrypted vault entry.
+  // SECURITY (P0): when using a vaulted key, ALWAYS bind the request to entry.baseUrl
+  // and entry.protocol — NEVER send a stored secret to a caller-supplied URL.
+  let resolvedKey = body.apiKey?.trim();
+  let effectiveBaseUrl = body.baseUrl;
+  let protocol: "openai_compatible" | "anthropic" | "gemini" =
+    body.protocol ?? "openai_compatible";
+
+  if (!resolvedKey && isValidCustomProviderId(body.providerId)) {
+    const vault = readCustomProviderVault(req, actorId);
+    const entry = vault?.entries[body.providerId];
+    if (entry?.apiKey) {
+      resolvedKey = entry.apiKey.trim();
+      effectiveBaseUrl = entry.baseUrl;
+      if (
+        entry.protocol === "openai_compatible" ||
+        entry.protocol === "anthropic" ||
+        entry.protocol === "gemini"
+      ) {
+        protocol = entry.protocol;
+      }
+    }
+  }
+
+  const validation = validateOutboundHttpsUrl(effectiveBaseUrl);
   if (!validation.ok) {
     return NextResponse.json(
       { ok: false, error: validation.error, message: validation.message },
@@ -29,14 +74,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Only accept an explicit one-shot API key from the request body.
-  // Never read arbitrary server process.env values and forward them to caller-supplied URLs.
-  const resolvedKey = body.apiKey?.trim();
-
   const normalizedBase = validation.url.toString().replace(/\/+$/, "");
-  const protocol = body.protocol ?? "openai_compatible";
   const targetUrl =
-    protocol === "anthropic" ? `${normalizedBase}/messages` : `${normalizedBase}/models`;
+    protocol === "anthropic"
+      ? `${normalizedBase.replace(/\/v1\/?$/i, "")}/v1/messages`
+      : protocol === "gemini"
+        ? `${resolveGeminiBaseUrl(normalizedBase)}/models`
+        : `${normalizedBase}/models`;
 
   const startedAt = Date.now();
   const controller = new AbortController();
@@ -48,6 +92,8 @@ export async function POST(req: NextRequest) {
       if (protocol === "anthropic") {
         headers["x-api-key"] = resolvedKey;
         headers["anthropic-version"] = "2023-06-01";
+      } else if (protocol === "gemini") {
+        headers["x-goog-api-key"] = resolvedKey;
       } else {
         headers.Authorization = `Bearer ${resolvedKey}`;
       }
@@ -90,11 +136,22 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    const errJson = (await upstream.json().catch(() => null)) as
+      | { error?: { message?: string } | string; message?: string }
+      | null;
+    const rawDetail =
+      (typeof errJson?.error === "string"
+        ? errJson.error
+        : errJson?.error?.message) ||
+      errJson?.message ||
+      "";
+    const safeDetail = redactSecret(rawDetail, resolvedKey).slice(0, 140);
+
     return NextResponse.json({
       ok: false,
       status: upstream.status,
       latencyMs,
-      message: `远端返回状态 ${upstream.status} (${latencyMs}ms)`,
+      message: `远端返回状态 ${upstream.status} (${latencyMs}ms)${safeDetail ? `: ${safeDetail}` : ""}`,
     });
   } catch (err) {
     const latencyMs = Date.now() - startedAt;

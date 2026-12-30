@@ -8,6 +8,10 @@ import {
   type AccountProviderSpec,
 } from "@/app/api/providers/_shared/accountSession";
 import { DEFAULT_EXCLUSIVE_PROMPT } from "@/lib/agent/settings";
+import {
+  CUSTOM_PROVIDER_VAULT_COOKIE,
+  sealCustomProviderVault,
+} from "@/app/api/providers/_shared/customProviderVault";
 import { POST as chatPost } from "../route";
 
 function jwtFor(userId: string, spec: AccountProviderSpec) {
@@ -354,5 +358,83 @@ describe("POST /api/agent/chat — authenticated multi-provider live chat proxy"
     expect(sseText).toContain("SSE hello!");
     expect(sseText).toContain("data: [DONE]");
     expect(sseText).not.toContain("ark-sse-secret-key");
+  });
+
+  it("proxies provider='custom' (Alibaba China Token Plan) using owner-bound encrypted vault cookie and isolates cross-user access", async () => {
+    const aliceJwt = jwtFor("user-ali-alice", DOUBAO_WORK_SPEC);
+    const bobJwt = jwtFor("user-ali-bob", DOUBAO_WORK_SPEC);
+    const sealed = sealCustomProviderVault({
+      ownerUserId: "user-ali-alice",
+      entries: {
+        "custom-ali-token-plan": {
+          baseUrl: "https://coding.dashscope.aliyuncs.com/v1",
+          protocol: "openai_compatible",
+          apiKey: "sk-sp-alice-secret-key-999",
+          updatedAt: Date.now(),
+        },
+      },
+    });
+    expect(sealed.ok).toBe(true);
+    if (!sealed.ok) return;
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "来自阿里 Token Plan 的回复" } }],
+          usage: { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const okRes = await chatPost(
+      new NextRequest("http://localhost:3000/api/agent/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${aliceJwt}`,
+          Cookie: `${CUSTOM_PROVIDER_VAULT_COOKIE}=${sealed.value}`,
+        },
+        body: JSON.stringify({
+          provider: "custom",
+          customProviderId: "custom-ali-token-plan",
+          model: "qwen3.5-plus",
+          messages: [{ role: "user", content: "你好" }],
+        }),
+      }),
+    );
+    expect(okRes.status).toBe(200);
+    const okJson = await okRes.json();
+    expect(okJson.reply).toBe("来自阿里 Token Plan 的回复");
+    expect(okJson.provider).toBe("custom");
+    expect(okJson.model).toBe("qwen3.5-plus");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(url).toBe("https://coding.dashscope.aliyuncs.com/v1/chat/completions");
+    expect((init?.headers as Record<string, string>).Authorization).toBe(
+      "Bearer sk-sp-alice-secret-key-999",
+    );
+
+    // Cross-user isolation: Bob cannot use Alice's encrypted custom provider vault
+    const bobRes = await chatPost(
+      new NextRequest("http://localhost:3000/api/agent/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${bobJwt}`,
+          Cookie: `${CUSTOM_PROVIDER_VAULT_COOKIE}=${sealed.value}`,
+        },
+        body: JSON.stringify({
+          provider: "custom",
+          customProviderId: "custom-ali-token-plan",
+          model: "qwen3.5-plus",
+          messages: [{ role: "user", content: "steal" }],
+        }),
+      }),
+    );
+    expect(bobRes.status).toBe(400);
+    const bobJson = await bobRes.json();
+    expect(bobJson.error).toBe("MISSING_API_KEY");
+    expect(JSON.stringify(bobJson)).not.toContain("sk-sp-alice-secret-key-999");
   });
 });

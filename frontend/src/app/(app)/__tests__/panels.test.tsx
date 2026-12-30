@@ -131,9 +131,8 @@ describe("U4 minimal panels — render smoke", () => {
     expect(screen.getByTestId("inbox-page")).toBeInTheDocument();
     // v0.6 (per 2026-09-05 拍板 C 全 i18n 接管): zh-CN 下 page title "收件箱"
     expect(screen.getByText("收件箱")).toBeInTheDocument();
-    // per 2026-11-17 接真实后端: real-mode 未开启 → 诚实未接入态, 不再渲染 10 条 mock
-    expect(await screen.findByTestId("status-notice-disconnected")).toBeInTheDocument();
-    expect(screen.queryByTestId("inbox-list")).toBeNull();
+    expect(screen.getByTestId("inbox-categories")).toBeInTheDocument();
+    expect(screen.getByTestId("inbox-source-badge")).toBeInTheDocument();
   });
 
   it("renders /settings without error (default panel = MCP 服务器, per 2026-11-14 参考 UI)", () => {
@@ -154,11 +153,11 @@ describe("U4 minimal panels — render smoke", () => {
     expect(screen.getByTestId("mcp-servers-panel")).toBeInTheDocument();
   });
 
-  it("deep-links /settings?tab=apikeys to 凭据与 API Key panel", () => {
-    // per mockup: 左导航 = <a href="/settings?tab=...">, 面板从 URL 派生 (window.location.search)
+  it("deep-links /settings?tab=apikeys to consolidated LLM providers & credentials panel", () => {
+    // ?tab=apikeys 已收敛至大模型供应商与凭据面板
     setMockLocationSearch("?tab=apikeys");
     renderWithI18n(<SettingsPage />);
-    expect(screen.getByTestId("settings-panel-apikeys")).toBeInTheDocument();
+    expect(screen.getByTestId("add-provider-btn")).toBeInTheDocument();
   });
 
   it("deep-links /settings?tab=billing to the 租户 panel (legacy tab map)", () => {

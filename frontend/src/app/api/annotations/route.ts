@@ -9,17 +9,25 @@ MERGE (self)-[:DEFINES]->(r)
 // WBS-BACKEND-SUPPORT-001 W1 (2026-11-14): 缺后端功能补全 — 与 MSW mock 同数据源
 
 import { NextRequest, NextResponse } from "next/server";
-import { DEMO_DIFF_LINES, DEMO_AGENT_RUN_ID, DEMO_FILE_PATH } from "@/mocks/data/annotations";
+import { extractVerifiedActorClaims, unauthorizedResponse } from "@/app/api/inbox/_store";
 
-export async function GET() {
+// Clean initial state: no hardcoded DEMO_* annotation fixtures; fail-closed auth.
+export async function GET(req?: NextRequest) {
+  const claims = req ? extractVerifiedActorClaims(req) : null;
+  if (!claims) return unauthorizedResponse();
   return NextResponse.json({
-    agentRunId: DEMO_AGENT_RUN_ID,
-    filePath: DEMO_FILE_PATH,
-    diffLines: DEMO_DIFF_LINES,
+    agentRunId: null,
+    filePath: null,
+    diffLines: [],
   });
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json();
+  const claims = extractVerifiedActorClaims(req);
+  if (!claims) return unauthorizedResponse();
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "INVALID_JSON" }, { status: 400 });
+  }
   return NextResponse.json(body, { status: 201 });
 }

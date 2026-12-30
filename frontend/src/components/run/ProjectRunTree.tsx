@@ -107,7 +107,8 @@ CREATE (f:File {name:"frontend/src/components/run/ProjectRunTree.tsx",type:"file
 
 import { GuardedLink as Link } from "@/components/navigation/GuardedLink";
 import { usePathname } from "next/navigation";
-import { ChevronDown, ChevronRight, FolderKanban, GitBranch, Layers, Monitor, Plus, RefreshCw } from "lucide-react";
+import { CheckSquare, ChevronDown, ChevronRight, FolderKanban, GitBranch, Layers, Monitor, Plus, RefreshCw } from "lucide-react";
+import { TaskStatusLamp } from "@/components/board/TaskStatusLamp";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { canonicalRunHref, canonicalRunWorktreeHref, canonicalLaneHref, canonicalLaneWorktreeHref, type RunDirectoryApiClient } from "@/lib/run/runDirectoryApi";
@@ -118,7 +119,7 @@ import { directoryErrorMessage, RunDirectoryTree, type DirectoryNode, type Direc
 import { useTranslation, type Dictionary, type Language } from "@/lib/i18n";
 import { useStore } from "@/lib/store";
 import { isRealMode } from "@/mocks/real-mode";
-import type { Worktree } from "@/types/ids";
+import type { WorkItem, WorkItemStatus, Worktree } from "@/types/ids";
 import { ProjectHierarchyManagerModal } from "./ProjectHierarchyManagerModal";
 
 const ROW_HEIGHT = 36;
@@ -222,30 +223,27 @@ export function ProjectRunTree({ collapsed }: { collapsed: boolean }) {
   const [managerOpen, setManagerOpen] = useState(false);
   if (collapsed) return <div className="flex justify-center py-2" title={t.sidebar.openProjectDirectory}><FolderKanban size={20} aria-label={t.sidebar.projectNavigation} /></div>;
   return <section aria-label={t.sidebar.projectDirectory} data-testid="project-run-directory" className="flex min-h-0 flex-1 flex-col">
-    <div className="divinity-3d-frame mx-1.5 mt-0.5 mb-2 p-2">
+    <button
+      type="button"
+      data-testid="project-nav-header-btn"
+      onClick={() => setManagerOpen(true)}
+      title="新建 / 设置 Project · Lane · Worktree · Branch"
+      aria-label={`${t.sidebar.projectNavigation} · 新建 / 设置 Project · Lane · Worktree · Branch`}
+      className="divinity-3d-frame cel-btn-3d group mx-1.5 mt-0.5 mb-2 block w-[calc(100%-0.75rem)] cursor-pointer p-2 text-left transition-all hover:!border-[var(--cel-gold,#ffc400)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+    >
       <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          data-testid="project-nav-header-btn"
-          onClick={() => setManagerOpen(true)}
-          title="新建 / 设置 Project · Lane · Worktree · Branch"
-          className="text-left text-xs font-black tracking-wide text-ink hover:text-[var(--cel-gold,#ffc400)] focus:outline focus:outline-1 focus:outline-accent"
-        >
+        <span className="text-left text-xs font-black tracking-wide text-ink transition-colors group-hover:text-[var(--cel-gold,#ffc400)]">
           {t.sidebar.projectNavigation}
-        </button>
-        <button
-          type="button"
+        </span>
+        <span
           data-testid="project-nav-manage-btn"
-          onClick={() => setManagerOpen(true)}
-          title="新建 / 设置 Project · Lane · Worktree · Branch"
-          aria-label="新建 / 设置 Project · Lane · Worktree · Branch"
-          className="ui-3d-tree-tag cursor-pointer text-[var(--cel-gold,#ffc400)] hover:brightness-110 focus:outline focus:outline-1 focus:outline-accent"
+          className="ui-3d-tree-tag shrink-0 text-[var(--cel-gold,#ffc400)] transition-all group-hover:brightness-110"
         >
           P▸L▸W▸B
-        </button>
+        </span>
       </div>
       <p className="mt-1 text-[10px] text-ink-mute">{t.runDirectory.hierarchyHint}</p>
-    </div>
+    </button>
     <ProjectHierarchyManagerModal
       open={managerOpen}
       onClose={() => setManagerOpen(false)}
@@ -278,6 +276,77 @@ function DirectoryUnavailable({ testId, title, description, detail }: {
   );
 }
 
+function tasksForBranch(
+  workItems: readonly WorkItem[],
+  projectId: string,
+  worktreeId: string,
+  branchName: string,
+  includeUnassignedProjectTasks: boolean,
+): WorkItem[] {
+  return workItems.filter((wi) => {
+    if (projectId && wi.project_id !== projectId) return false;
+    if (worktreeId && wi.worktree_id === worktreeId) return true;
+    if (branchName && wi.branch_name === branchName) return true;
+    if (includeUnassignedProjectTasks && !wi.worktree_id && !wi.branch_name) return true;
+    return false;
+  });
+}
+
+function BranchTaskList({
+  tasks,
+  branchKey,
+  pathname,
+  onSelectTask,
+}: {
+  tasks: readonly WorkItem[];
+  branchKey: string;
+  pathname: string;
+  onSelectTask: () => void;
+}) {
+  return (
+    <ul
+      className="ui-3d-tree-spine mt-1 space-y-0.5"
+      data-testid={`project-run-branch-tasks-${branchKey}`}
+    >
+      {tasks.length === 0 ? (
+        <li
+          className="ui-3d-tree-branch-tick px-2 py-0.5 text-[10px] text-ink-mute"
+          data-testid={`project-run-branch-tasks-empty-${branchKey}`}
+        >
+          暂无任务卡
+        </li>
+      ) : (
+        tasks.map((wi) => {
+          const href = `/work-item/${encodeURIComponent(wi.id)}`;
+          const active = pathname === href;
+          return (
+            <li key={wi.id} className="ui-3d-tree-branch-tick">
+              <Link
+                role="treeitem"
+                aria-level={5}
+                aria-selected={active}
+                href={href}
+                prefetch={false}
+                data-testid={`project-run-task-${wi.id}`}
+                onNavigate={onSelectTask}
+                title={`${wi.key} · ${wi.title} (${wi.status})`}
+                className={`ui-3d-nav-tree-row flex min-w-0 items-center gap-1.5 px-1.5 py-1 text-left ${
+                  active ? "font-bold text-accent" : "text-ink-dim hover:text-ink"
+                }`}
+              >
+                <TaskStatusLamp status={wi.status} workItemId={wi.id} size="xs" />
+                <CheckSquare size={10} className="shrink-0 text-ink-mute" />
+                <span className="shrink-0 font-mono text-[9px] text-accent">{wi.key}</span>
+                <span className="min-w-0 flex-1 truncate text-[10px]">{wi.title}</span>
+              </Link>
+            </li>
+          );
+        })
+      )}
+    </ul>
+  );
+}
+
 // =====================================================================
 // FallbackProjectRunTree — 宿主会话未装配时的可达降级目录
 // (per 2026-11-14 用户发令 "确保导航可达": web 版无宿主时不再显示
@@ -293,6 +362,7 @@ function FallbackProjectRunTree() {
   useFallbackRunDirectory();
   const projects = useStore((s) => s.projects);
   const worktrees = useStore((s) => s.worktrees);
+  const workItems = useStore((s) => s.workItems);
   const pathname = usePathname() ?? "/";
   const selectedProjectId = useNavStore((s) => s.selectedProjectId);
   const setSelectedProjectId = useNavStore((s) => s.setSelectedProjectId);
@@ -304,6 +374,7 @@ function FallbackProjectRunTree() {
   const lanes = useStore((s) => s.lanes);
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
   const [expandedWorktrees, setExpandedWorktrees] = useState<Record<string, boolean>>({});
+  const [expandedBranches, setExpandedBranches] = useState<Record<string, boolean>>({});
 
   const byProject = useMemo(() => {
     const map = new Map<string, Worktree[]>();
@@ -348,6 +419,8 @@ function FallbackProjectRunTree() {
     setExpandedProjects((prev) => ({ ...prev, [id]: !(prev[id] ?? defaultExpanded) }));
   const toggleWorktree = (id: string, defaultExpanded: boolean) =>
     setExpandedWorktrees((prev) => ({ ...prev, [id]: !(prev[id] ?? defaultExpanded) }));
+  const toggleBranch = (key: string, defaultExpanded: boolean) =>
+    setExpandedBranches((prev) => ({ ...prev, [key]: !(prev[key] ?? defaultExpanded) }));
 
   return <div data-testid="project-run-directory-fallback">
     <p role="status" className="px-2 pb-1 text-[10px] text-ink-mute">
@@ -433,25 +506,65 @@ function FallbackProjectRunTree() {
                                     <span aria-hidden="true" className="ui-3d-tree-tag shrink-0 text-[#ffe066]">WT</span>
                                   </Link>
                                 </div>
-                                {wtExpanded && wt.branch && (
-                                  <ul className="ui-3d-tree-spine mt-1">
-                                    <li className="ui-3d-tree-branch-tick">
-                                      <Link
-                                        role="treeitem"
-                                        aria-level={4}
-                                        aria-selected={branchSelected}
-                                        href={`/kanban?lane_id=${encodeURIComponent(lane.id)}&worktree_id=${encodeURIComponent(wt.id)}&branch=${encodeURIComponent(wt.branch)}`}
-                                        prefetch={false}
-                                        onNavigate={() => selectWorktree(lane.id, wt.id, wt.branch)}
-                                        className={`ui-3d-nav-tree-row ui-3d-tree-level-branch flex min-w-0 items-center gap-1.5 px-1.5 py-1 text-left ${branchSelected ? "font-bold" : ""}`}
-                                      >
-                                        <span className="ui-3d-nav-icon-tile grid size-4 shrink-0 place-items-center"><GitBranch size={10} /></span>
-                                        <span className="min-w-0 flex-1 truncate font-mono text-[10px]">{wt.branch}</span>
-                                        <span aria-hidden="true" className="ui-3d-tree-tag shrink-0 text-[var(--cel-gold,#ffc400)]">REF</span>
-                                      </Link>
-                                    </li>
-                                  </ul>
-                                )}
+                                {wtExpanded && wt.branch && (() => {
+                                  const branchKey = `${wt.id}:${wt.branch}`;
+                                  const isPrimaryWt = laneWorktrees[0]?.id === wt.id;
+                                  const branchTasks = tasksForBranch(
+                                    workItems,
+                                    project.id,
+                                    wt.id,
+                                    wt.branch,
+                                    isPrimaryWt,
+                                  );
+                                  const branchDefault = branchTasks.length > 0 || branchSelected;
+                                  const branchExpanded = expandedBranches[branchKey] ?? branchDefault;
+                                  return (
+                                    <ul className="ui-3d-tree-spine mt-1 space-y-1">
+                                      <li className="ui-3d-tree-branch-tick space-y-1">
+                                        <div className="flex items-center gap-1">
+                                          <button
+                                            type="button"
+                                            aria-expanded={branchExpanded}
+                                            aria-label={`${branchExpanded ? "折叠" : "展开"} ${wt.branch} 任务卡`}
+                                            data-testid={`project-run-branch-toggle-${wt.id}`}
+                                            tabIndex={-1}
+                                            className="ui-3d-nav-tree-toggle flex h-5 w-5 shrink-0 items-center justify-center"
+                                            onClick={() => toggleBranch(branchKey, branchDefault)}
+                                          >
+                                            {branchExpanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                                          </button>
+                                          <Link
+                                            role="treeitem"
+                                            aria-level={4}
+                                            aria-expanded={branchExpanded}
+                                            aria-selected={branchSelected}
+                                            href={`/kanban?lane_id=${encodeURIComponent(lane.id)}&worktree_id=${encodeURIComponent(wt.id)}&branch=${encodeURIComponent(wt.branch)}`}
+                                            prefetch={false}
+                                            onNavigate={() => selectWorktree(lane.id, wt.id, wt.branch)}
+                                            className={`ui-3d-nav-tree-row ui-3d-tree-level-branch flex min-w-0 flex-1 items-center gap-1.5 px-1.5 py-1 text-left ${branchSelected ? "font-bold" : ""}`}
+                                          >
+                                            <span className="ui-3d-nav-icon-tile grid size-4 shrink-0 place-items-center"><GitBranch size={10} /></span>
+                                            <span className="min-w-0 flex-1 truncate font-mono text-[10px]">{wt.branch}</span>
+                                            {branchTasks.length > 0 && (
+                                              <span className="rounded bg-bg-soft px-1 font-mono text-[9px] text-ink-mute">
+                                                {branchTasks.length}
+                                              </span>
+                                            )}
+                                            <span aria-hidden="true" className="ui-3d-tree-tag shrink-0 text-[var(--cel-gold,#ffc400)]">REF</span>
+                                          </Link>
+                                        </div>
+                                        {branchExpanded && (
+                                          <BranchTaskList
+                                            tasks={branchTasks}
+                                            branchKey={wt.id}
+                                            pathname={pathname}
+                                            onSelectTask={() => selectWorktree(lane.id, wt.id, wt.branch)}
+                                          />
+                                        )}
+                                      </li>
+                                    </ul>
+                                  );
+                                })()}
                               </li>
                             );
                           })}
@@ -496,25 +609,65 @@ function FallbackProjectRunTree() {
                                   <span aria-hidden="true" className="ui-3d-tree-tag shrink-0 text-emerald-400">WT</span>
                                 </Link>
                               </div>
-                              {wtExpanded && wt.branch && (
-                                <ul className="ui-3d-tree-spine mt-1">
-                                  <li className="ui-3d-tree-branch-tick">
-                                    <Link
-                                      role="treeitem"
-                                      aria-level={4}
-                                      aria-selected={branchSelected}
-                                      href={`/kanban?worktree_id=${encodeURIComponent(wt.id)}&branch=${encodeURIComponent(wt.branch)}`}
-                                      prefetch={false}
-                                      onNavigate={() => selectWorktree("", wt.id, wt.branch)}
-                                      className={`ui-3d-nav-tree-row ui-3d-tree-level-branch flex min-w-0 items-center gap-1.5 px-1.5 py-1 text-left ${branchSelected ? "font-bold" : ""}`}
-                                    >
-                                      <span className="ui-3d-nav-icon-tile grid size-4 shrink-0 place-items-center"><GitBranch size={10} /></span>
-                                      <span className="min-w-0 flex-1 truncate font-mono text-[10px]">{wt.branch}</span>
-                                      <span aria-hidden="true" className="ui-3d-tree-tag shrink-0 text-[var(--cel-gold,#ffc400)]">REF</span>
-                                    </Link>
-                                  </li>
-                                </ul>
-                              )}
+                              {wtExpanded && wt.branch && (() => {
+                                const branchKey = `${wt.id}:${wt.branch}`;
+                                const isPrimaryWt = laneWorktrees[0]?.id === wt.id;
+                                const branchTasks = tasksForBranch(
+                                  workItems,
+                                  project.id,
+                                  wt.id,
+                                  wt.branch,
+                                  isPrimaryWt,
+                                );
+                                const branchDefault = branchTasks.length > 0 || branchSelected;
+                                const branchExpanded = expandedBranches[branchKey] ?? branchDefault;
+                                return (
+                                  <ul className="ui-3d-tree-spine mt-1 space-y-1">
+                                    <li className="ui-3d-tree-branch-tick space-y-1">
+                                      <div className="flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          aria-expanded={branchExpanded}
+                                          aria-label={`${branchExpanded ? "折叠" : "展开"} ${wt.branch} 任务卡`}
+                                          data-testid={`project-run-branch-toggle-${wt.id}`}
+                                          tabIndex={-1}
+                                          className="ui-3d-nav-tree-toggle flex h-5 w-5 shrink-0 items-center justify-center"
+                                          onClick={() => toggleBranch(branchKey, branchDefault)}
+                                        >
+                                          {branchExpanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                                        </button>
+                                        <Link
+                                          role="treeitem"
+                                          aria-level={4}
+                                          aria-expanded={branchExpanded}
+                                          aria-selected={branchSelected}
+                                          href={`/kanban?worktree_id=${encodeURIComponent(wt.id)}&branch=${encodeURIComponent(wt.branch)}`}
+                                          prefetch={false}
+                                          onNavigate={() => selectWorktree("", wt.id, wt.branch)}
+                                          className={`ui-3d-nav-tree-row ui-3d-tree-level-branch flex min-w-0 flex-1 items-center gap-1.5 px-1.5 py-1 text-left ${branchSelected ? "font-bold" : ""}`}
+                                        >
+                                          <span className="ui-3d-nav-icon-tile grid size-4 shrink-0 place-items-center"><GitBranch size={10} /></span>
+                                          <span className="min-w-0 flex-1 truncate font-mono text-[10px]">{wt.branch}</span>
+                                          {branchTasks.length > 0 && (
+                                            <span className="rounded bg-bg-soft px-1 font-mono text-[9px] text-ink-mute">
+                                              {branchTasks.length}
+                                            </span>
+                                          )}
+                                          <span aria-hidden="true" className="ui-3d-tree-tag shrink-0 text-[var(--cel-gold,#ffc400)]">REF</span>
+                                        </Link>
+                                      </div>
+                                      {branchExpanded && (
+                                        <BranchTaskList
+                                          tasks={branchTasks}
+                                          branchKey={wt.id}
+                                          pathname={pathname}
+                                          onSelectTask={() => selectWorktree("", wt.id, wt.branch)}
+                                        />
+                                      )}
+                                    </li>
+                                  </ul>
+                                );
+                              })()}
                             </li>
                           );
                         })}
@@ -551,9 +704,69 @@ function AuthenticatedProjectRunTree({ client }: { client: RunDirectoryApiClient
   const selectedBranch = useNavStore((state) => state.selectedBranch);
   const setLaneContext = useNavStore((state) => state.setLaneContext);
   const sidebarFold = useNavStore((state) => state.sidebarFold);
-  const lanes = useStore((s) => s.lanes);
+  const workItems = useStore((s) => s.workItems);
   const model = useMemo(() => new RunDirectoryTree(client), [client]);
   const rows = useSyncExternalStore(model.subscribe, model.getSnapshot, model.getSnapshot);
+  const [expandedBranches, setExpandedBranches] = useState<Record<string, boolean>>({});
+  const toggleAuthBranch = (branchRowKey: string) =>
+    setExpandedBranches((prev) => ({ ...prev, [branchRowKey]: !prev[branchRowKey] }));
+
+  type DisplayTreeRow =
+    | DirectoryTreeRow
+    | {
+        kind: "branchTask";
+        key: string;
+        parentKey: string;
+        depth: number;
+        laneId: string;
+        worktreeId: string;
+        branchName: string;
+        workItem: WorkItem | null;
+      };
+
+  const displayRows: readonly DisplayTreeRow[] = useMemo(() => {
+    const out: DisplayTreeRow[] = [];
+    for (const row of rows) {
+      out.push(row);
+      if (row.kind === "node" && row.node.kind === "branch" && expandedBranches[row.key]) {
+        const branchName = row.node.entity.name;
+        const projMatch = /(?:^|\/)project:([^/]+)/.exec(row.node.parentKey);
+        const laneMatch = /\/lane:([^/]+)/.exec(row.node.parentKey);
+        const wtMatch = /\/(?:laneWorktree|worktree):([^/]+)/.exec(row.node.parentKey);
+        const pid = projMatch?.[1] ?? "";
+        const lid = laneMatch?.[1] ?? "";
+        const wid = wtMatch?.[1] ?? "";
+        const branchTasks = tasksForBranch(workItems, pid, wid, branchName, false);
+        if (branchTasks.length === 0) {
+          out.push({
+            kind: "branchTask",
+            key: `${row.key}/task:empty`,
+            parentKey: row.key,
+            depth: row.node.depth + 1,
+            laneId: lid,
+            worktreeId: wid,
+            branchName,
+            workItem: null,
+          });
+        } else {
+          for (const wi of branchTasks) {
+            out.push({
+              kind: "branchTask",
+              key: `${row.key}/task:${wi.id}`,
+              parentKey: row.key,
+              depth: row.node.depth + 1,
+              laneId: lid,
+              worktreeId: wid,
+              branchName,
+              workItem: wi,
+            });
+          }
+        }
+      }
+    }
+    return out;
+  }, [expandedBranches, rows, workItems]);
+
   const viewport = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(VIEWPORT_HEIGHT);
@@ -579,11 +792,11 @@ function AuthenticatedProjectRunTree({ client }: { client: RunDirectoryApiClient
   useEffect(function clampTreeViewport() {
     const element = viewport.current;
     if (!element) return;
-    const maximum = Math.max(0, rows.length * ROW_HEIGHT - viewportHeight);
+    const maximum = Math.max(0, displayRows.length * ROW_HEIGHT - viewportHeight);
     if (element.scrollTop > maximum) { element.scrollTop = maximum; setScrollTop(maximum); }
-  }, [rows.length, viewportHeight]);
+  }, [displayRows.length, viewportHeight]);
   const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
-  const visible = rows.slice(start, start + Math.ceil(viewportHeight / ROW_HEIGHT) + 2 * OVERSCAN);
+  const visible = displayRows.slice(start, start + Math.ceil(viewportHeight / ROW_HEIGHT) + 2 * OVERSCAN);
   function selectProject(projectId: string): string {
     const projectChanged = selectedProjectId !== projectId;
     const nextContext = projectChanged && (selectedLaneId || selectedWorktreeId || selectedBranch)
@@ -620,23 +833,33 @@ function AuthenticatedProjectRunTree({ client }: { client: RunDirectoryApiClient
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-directory-index]");
     if (!target || !["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
     const current = Number(target.dataset.directoryIndex);
-    const row = rows[current];
+    const row = displayRows[current];
     if (!row) return;
     event.preventDefault();
     let next = current;
     if (event.key === "ArrowDown") next += 1;
     else if (event.key === "ArrowUp") next -= 1;
     else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = rows.length - 1;
-    else if (event.key === "ArrowRight" && row.kind === "node" && row.node.kind !== "branch") {
-      if (!row.expanded) { model.toggle(row.node); return; }
-      next += 1;
-    } else if (event.key === "ArrowLeft" && row.kind === "node") {
-      if (row.expanded && row.node.kind !== "branch") { model.toggle(row.node); return; }
-      const parentIndex = rows.findIndex((candidate) => candidate.key === row.node.parentKey);
+    else if (event.key === "End") next = displayRows.length - 1;
+    else if (event.key === "ArrowRight" && row.kind === "node") {
+      if (row.node.kind === "branch") {
+        if (!expandedBranches[row.key]) { toggleAuthBranch(row.key); return; }
+        next += 1;
+      } else {
+        if (!row.expanded) { model.toggle(row.node); return; }
+        next += 1;
+      }
+    } else if (event.key === "ArrowLeft") {
+      if (row.kind === "node" && row.node.kind === "branch" && expandedBranches[row.key]) {
+        toggleAuthBranch(row.key);
+        return;
+      }
+      if (row.kind === "node" && row.expanded && row.node.kind !== "branch") { model.toggle(row.node); return; }
+      const parentKey = row.kind === "node" ? row.node.parentKey : row.kind === "branchTask" ? row.parentKey : null;
+      const parentIndex = parentKey ? displayRows.findIndex((candidate) => candidate.key === parentKey) : -1;
       if (parentIndex >= 0) next = parentIndex;
     }
-    next = Math.max(0, Math.min(rows.length - 1, next));
+    next = Math.max(0, Math.min(displayRows.length - 1, next));
     const element = viewport.current;
     if (!element) return;
     if (next * ROW_HEIGHT < element.scrollTop) element.scrollTop = next * ROW_HEIGHT;
@@ -684,12 +907,84 @@ function AuthenticatedProjectRunTree({ client }: { client: RunDirectoryApiClient
     <button type="button" onClick={() => { model.refresh(); if (viewport.current) viewport.current.scrollTop = 0; setScrollTop(0); }} className="ui-3d-chip cel-btn-3d mx-2 mb-1.5 flex items-center gap-1 px-2 py-1 text-[10px] text-ink-mute hover:text-ink"><RefreshCw size={11} />{t.runDirectory.refreshDirectory}</button>
     <div ref={viewport} role="tree" aria-label={t.sidebar.projectDirectory} onKeyDown={moveTreeFocus}
       onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)} className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden [perspective:800px]">
-      <div role="presentation" style={{ height: rows.length * ROW_HEIGHT }}>
-        {visible.map((row, offset) => <DirectoryRow key={row.key} row={row} index={start + offset} model={model}
-          selectedWorktreeId={focus?.focus?.worktree_id} clearFocus={clearFocus} onCreateLane={openCreateLane}
-          selectedProjectId={selectedProjectId} selectedLaneId={selectedLaneId} selectedBranch={selectedBranch} pathname={pathname}
-          onSelectProject={selectProject} onSelectLane={selectLane} onSelectBranch={selectBranch}
-          newLaneLabel={copy.newLane} laneCopy={copy} statusLabels={t.runDirectory} />)}
+      <div role="presentation" style={{ height: displayRows.length * ROW_HEIGHT }}>
+        {visible.map((row, offset) => {
+          const rowIndex = start + offset;
+          if (row.kind === "branchTask") {
+            const taskStyle = {
+              position: "absolute" as const,
+              top: rowIndex * ROW_HEIGHT,
+              height: ROW_HEIGHT,
+              left: 0,
+              right: 0,
+              paddingLeft: 4 + row.depth * 12,
+            };
+            if (!row.workItem) {
+              return (
+                <div
+                  key={row.key}
+                  role="treeitem"
+                  aria-level={row.depth + 1}
+                  data-directory-index={rowIndex}
+                  style={taskStyle}
+                  className="flex items-center px-2 text-[10px] text-ink-mute"
+                >
+                  暂无任务卡
+                </div>
+              );
+            }
+            const wi = row.workItem;
+            const href = `/work-item/${encodeURIComponent(wi.id)}`;
+            const active = pathname === href;
+            return (
+              <div key={row.key} role="presentation" style={taskStyle} className="flex items-center">
+                <Link
+                  role="treeitem"
+                  aria-level={row.depth + 1}
+                  aria-selected={active}
+                  data-directory-index={rowIndex}
+                  data-testid={`project-run-task-${wi.id}`}
+                  href={href}
+                  prefetch={false}
+                  title={`${wi.key} · ${wi.title} (${wi.status})`}
+                  onNavigate={() => selectBranch(row.laneId, row.worktreeId, row.branchName)}
+                  className={`ui-3d-nav-tree-row flex w-full min-w-0 items-center gap-1.5 px-1.5 py-0.5 text-left ${
+                    active ? "font-bold text-accent" : "text-ink-dim hover:text-ink"
+                  }`}
+                >
+                  <TaskStatusLamp status={wi.status} workItemId={wi.id} size="xs" />
+                  <CheckSquare size={10} className="shrink-0 text-ink-mute" />
+                  <span className="shrink-0 font-mono text-[9px] text-accent">{wi.key}</span>
+                  <span className="min-w-0 flex-1 truncate text-[10px]">{wi.title}</span>
+                </Link>
+              </div>
+            );
+          }
+          return (
+            <DirectoryRow
+              key={row.key}
+              row={row}
+              index={rowIndex}
+              model={model}
+              selectedWorktreeId={focus?.focus?.worktree_id}
+              clearFocus={clearFocus}
+              onCreateLane={openCreateLane}
+              selectedProjectId={selectedProjectId}
+              selectedLaneId={selectedLaneId}
+              selectedBranch={selectedBranch}
+              pathname={pathname}
+              onSelectProject={selectProject}
+              onSelectLane={selectLane}
+              onSelectBranch={selectBranch}
+              branchExpanded={Boolean(expandedBranches[row.key])}
+              onToggleBranch={() => toggleAuthBranch(row.key)}
+              workItems={workItems}
+              newLaneLabel={copy.newLane}
+              laneCopy={copy}
+              statusLabels={t.runDirectory}
+            />
+          );
+        })}
       </div>
     </div>
     <p className="px-2 pt-1 text-[10px] text-ink-mute">{t.sidebar.projectDirectoryHint}</p>
@@ -789,12 +1084,15 @@ function nodeScopeLabel(node: DirectoryNode, labels: RunDirectoryLabels, copy: L
       : labels.branchUnavailable;
   }
 }
-function DirectoryRow({ row, index, model, selectedWorktreeId, clearFocus, selectedProjectId, selectedLaneId, selectedBranch, pathname, onSelectProject, onSelectLane, onSelectBranch, onCreateLane, newLaneLabel, laneCopy, statusLabels }: {
+function DirectoryRow({ row, index, model, selectedWorktreeId, clearFocus, selectedProjectId, selectedLaneId, selectedBranch, pathname, onSelectProject, onSelectLane, onSelectBranch, onCreateLane, branchExpanded, onToggleBranch, workItems, newLaneLabel, laneCopy, statusLabels }: {
   row: DirectoryTreeRow; index: number; model: RunDirectoryTree; selectedWorktreeId?: string; clearFocus: () => void;
   selectedProjectId: string; selectedLaneId: string; selectedBranch: string; pathname: string;
   onSelectLane: (laneId: string) => void; onSelectBranch: (laneId: string, worktreeId: string, branch: string) => void;
   onSelectProject: (projectId: string) => string;
   onCreateLane: (project: ProjectNode, expanded: boolean) => void;
+  branchExpanded: boolean;
+  onToggleBranch: () => void;
+  workItems: readonly WorkItem[];
   newLaneLabel: string; laneCopy: LaneCopy; statusLabels: RunDirectoryLabels;
 }) {
   const depth = row.kind === "node" ? row.node.depth : row.depth;
@@ -949,14 +1247,28 @@ function DirectoryRow({ row, index, model, selectedWorktreeId, clearFocus, selec
     // 的隔离视图 (navStore.setLaneContext 统一授权上下文, 横向导航随之过滤)。
     // 祖先 lane/worktree 从 parentKey 路径解析 (key 形如 …/lane:<id>/laneWorktree:<id>/branch:<name>)。
     const branchName = node.entity.name;
+    const projMatch = /(?:^|\/)project:([^/]+)/.exec(node.parentKey);
     const laneMatch = /\/lane:([^/]+)/.exec(node.parentKey);
     const wtMatch = /\/(?:laneWorktree|worktree):([^/]+)/.exec(node.parentKey);
+    const pid = projMatch?.[1] ?? "";
     const laneId = laneMatch?.[1] ?? "";
     const worktreeId = wtMatch?.[1] ?? "";
+    const branchTaskCount = tasksForBranch(workItems, pid, worktreeId, branchName, false).length;
     const selected = selectedBranch === branchName && useNavStore.getState().selectedWorktreeId === worktreeId;
     const href = `/kanban?lane_id=${encodeURIComponent(laneId)}&worktree_id=${encodeURIComponent(worktreeId)}&branch=${encodeURIComponent(branchName)}`;
-    return <div role="presentation" style={style} className="flex items-center">
-      <Link role="treeitem" aria-level={depth + 1} aria-selected={selected}
+    return <div role="presentation" style={style} className="flex items-center gap-1">
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-expanded={branchExpanded}
+        aria-label={`${branchExpanded ? statusLabels.collapseNode : statusLabels.expandNode} ${branchName}`}
+        data-testid={`project-run-branch-toggle-${worktreeId}`}
+        className="ui-3d-nav-tree-toggle flex h-5 w-5 shrink-0 items-center justify-center focus:outline focus:outline-1 focus:outline-accent"
+        onClick={onToggleBranch}
+      >
+        {branchExpanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+      </button>
+      <Link role="treeitem" aria-level={depth + 1} aria-expanded={branchExpanded} aria-selected={selected}
         data-directory-index={index} href={href} prefetch={false}
         aria-label={`${statusLabels.selectNode} ${branchName}`}
         title={branchName ? `${statusLabels.branchRecord} · ${node.entity.checkoutStatus ?? laneCopy.checkoutStatusUnavailable}: ${branchName}` : statusLabels.branchUnavailable}
@@ -965,6 +1277,9 @@ function DirectoryRow({ row, index, model, selectedWorktreeId, clearFocus, selec
         <span className="ui-3d-nav-icon-tile grid size-4 shrink-0 place-items-center"><GitBranch size={12} /></span>
         <span className="min-w-0 flex-1"><span className="block truncate text-xs">{node.label}</span>
           <span className="block truncate text-[10px] text-ink-mute" title={node.entity.checkoutStatus ?? laneCopy.checkoutStatusUnavailable}>本地 Branch</span></span>
+        {branchTaskCount > 0 && (
+          <span className="rounded bg-bg-soft px-1 font-mono text-[9px] text-ink-mute">{branchTaskCount}</span>
+        )}
         <span aria-hidden="true" className={`ui-3d-tree-tag shrink-0 ${levelTagTone}`}>{levelTag}</span>
       </Link>
     </div>;

@@ -233,3 +233,293 @@ export function detectOscillationStall(
     maxFingerprintCount,
   };
 }
+
+// =====================================================================
+// Swarm Parallel Execution Optimization:
+//   - Dependency-aware, lease-disjoint, budget-bounded wave planning
+//   - Atomic lease acquisition/release & expired-lease reaping
+//   - Deterministic parallelism efficiency metrics
+// =====================================================================
+
+export interface SwarmTaskSpec {
+  taskId: string;
+  tenantId: string;
+  pathPrefixes: string[];
+  dependsOn: string[];
+  estimatedTokens: number;
+  priority?: number;
+  /** Read-only tasks may execute concurrently even when pathPrefixes overlap. */
+  readOnly?: boolean;
+}
+
+export interface SwarmWaveConfig {
+  /** Maximum concurrent workers allowed in a single wave. */
+  maxParallelWorkers: number;
+  /** Optional token budget ceiling per wave. */
+  maxTokensPerWave?: number;
+}
+
+export interface SwarmParallelismMetrics {
+  totalTasks: number;
+  waveCount: number;
+  maxWaveWidth: number;
+  avgParallelism: number;
+  conflictDeferrals: number;
+  totalEstimatedTokens: number;
+  estimatedSpeedupFactor: number;
+}
+
+export interface SwarmWavePlan {
+  waves: SwarmTaskSpec[][];
+  hasCycle: boolean;
+  cycleTaskIds: string[];
+  unknownDependencies: string[];
+  metrics: SwarmParallelismMetrics;
+}
+
+function taskPrefixesConflict(a: SwarmTaskSpec, b: SwarmTaskSpec): boolean {
+  if (a.tenantId !== b.tenantId) return false;
+  if (a.readOnly && b.readOnly) return false;
+
+  const aNorm = a.pathPrefixes
+    .map(normalizePath)
+    .filter((p): p is string => p !== null);
+  const bNorm = b.pathPrefixes
+    .map(normalizePath)
+    .filter((p): p is string => p !== null);
+
+  for (const ap of aNorm) {
+    for (const bp of bNorm) {
+      if (prefixesOverlap(ap, bp)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Schedules swarm tasks into conflict-free, dependency-safe parallel waves.
+ *
+ * Guarantees:
+ * - No task runs before all of its `dependsOn` prerequisites finish.
+ * - Two tasks with overlapping `pathPrefixes` in the same tenant NEVER share
+ *   a wave unless both are explicitly `readOnly: true`.
+ * - Respects `maxParallelWorkers` and optional `maxTokensPerWave` budgets.
+ * - Detects dependency cycles explicitly instead of deadlocking.
+ */
+export function planParallelSwarmWaves(
+  tasks: readonly SwarmTaskSpec[],
+  config: SwarmWaveConfig,
+): SwarmWavePlan {
+  const maxWorkers = Math.max(1, Math.floor(config.maxParallelWorkers));
+  const maxTokens =
+    config.maxTokensPerWave && config.maxTokensPerWave > 0
+      ? config.maxTokensPerWave
+      : Number.POSITIVE_INFINITY;
+
+  const taskMap = new Map<string, SwarmTaskSpec>();
+  for (const t of tasks) {
+    taskMap.set(t.taskId, t);
+  }
+
+  const unknownDepSet = new Set<string>();
+  for (const t of tasks) {
+    for (const dep of t.dependsOn) {
+      if (!taskMap.has(dep)) unknownDepSet.add(dep);
+    }
+  }
+  const unknownDependencies = Array.from(unknownDepSet).sort();
+
+  const remaining = new Map<string, SwarmTaskSpec>(taskMap);
+  const completed = new Set<string>();
+  const waves: SwarmTaskSpec[][] = [];
+  let conflictDeferrals = 0;
+
+  while (remaining.size > 0) {
+    // Ready tasks: all known dependencies completed
+    const ready: SwarmTaskSpec[] = [];
+    for (const task of remaining.values()) {
+      const depsSatisfied = task.dependsOn.every(
+        (dep) => !taskMap.has(dep) || completed.has(dep),
+      );
+      if (depsSatisfied) {
+        ready.push(task);
+      }
+    }
+
+    if (ready.length === 0) {
+      // Dependency cycle detected — fail explicitly with remaining task IDs.
+      const cycleTaskIds = Array.from(remaining.keys()).sort();
+      return {
+        waves,
+        hasCycle: true,
+        cycleTaskIds,
+        unknownDependencies,
+        metrics: computeSwarmParallelismMetrics(tasks, waves, conflictDeferrals),
+      };
+    }
+
+    // Prioritize higher priority, then narrower token footprint to maximize pack width
+    ready.sort(
+      (a, b) =>
+        (b.priority ?? 0) - (a.priority ?? 0) ||
+        a.estimatedTokens - b.estimatedTokens ||
+        a.taskId.localeCompare(b.taskId),
+    );
+
+    const wave: SwarmTaskSpec[] = [];
+    let waveTokens = 0;
+
+    for (const candidate of ready) {
+      if (wave.length >= maxWorkers) {
+        break;
+      }
+      const nextTokens = waveTokens + Math.max(0, candidate.estimatedTokens);
+      if (wave.length > 0 && nextTokens > maxTokens) {
+        continue;
+      }
+      const hasConflict = wave.some((placed) =>
+        taskPrefixesConflict(placed, candidate),
+      );
+      if (hasConflict) {
+        conflictDeferrals += 1;
+        continue;
+      }
+      wave.push(candidate);
+      waveTokens = nextTokens;
+    }
+
+    // Always make progress even if a single task exceeds maxTokens
+    if (wave.length === 0) {
+      wave.push(ready[0]);
+    }
+
+    waves.push(wave);
+    for (const placed of wave) {
+      completed.add(placed.taskId);
+      remaining.delete(placed.taskId);
+    }
+  }
+
+  return {
+    waves,
+    hasCycle: false,
+    cycleTaskIds: [],
+    unknownDependencies,
+    metrics: computeSwarmParallelismMetrics(tasks, waves, conflictDeferrals),
+  };
+}
+
+/**
+ * Computes deterministic parallelism metrics for a wave plan.
+ */
+export function computeSwarmParallelismMetrics(
+  tasks: readonly SwarmTaskSpec[],
+  waves: readonly (readonly SwarmTaskSpec[])[],
+  conflictDeferrals = 0,
+): SwarmParallelismMetrics {
+  const totalTasks = tasks.length;
+  const waveCount = waves.length;
+  const maxWaveWidth = waves.reduce((max, w) => Math.max(max, w.length), 0);
+  const scheduledTasks = waves.reduce((sum, w) => sum + w.length, 0);
+  const avgParallelism =
+    waveCount > 0 ? Number((scheduledTasks / waveCount).toFixed(2)) : 0;
+  const totalEstimatedTokens = tasks.reduce(
+    (sum, t) => sum + Math.max(0, t.estimatedTokens),
+    0,
+  );
+  const estimatedSpeedupFactor =
+    waveCount > 0 && scheduledTasks > 0
+      ? Number((scheduledTasks / waveCount).toFixed(2))
+      : 0;
+
+  return {
+    totalTasks,
+    waveCount,
+    maxWaveWidth,
+    avgParallelism,
+    conflictDeferrals,
+    totalEstimatedTokens,
+    estimatedSpeedupFactor,
+  };
+}
+
+/**
+ * Reaps expired leases so crashed or stalled workers never block parallel waves.
+ */
+export function reapExpiredLeases(
+  leases: readonly FileLease[],
+  nowMs: number = Date.now(),
+): FileLease[] {
+  return leases.filter((lease) => lease.expiresAtMs > nowMs);
+}
+
+export interface AcquireLeaseResult {
+  granted: boolean;
+  lease?: FileLease;
+  leases: FileLease[];
+  conflict?: LeaseOverlapResult;
+}
+
+/**
+ * Atomically acquires a file lease after reaping expired leases and checking
+ * for cross-worker overlaps within the same tenant.
+ */
+export function acquireWorkerLease(
+  existingLeases: readonly FileLease[],
+  request: FileLease,
+  nowMs: number = Date.now(),
+): AcquireLeaseResult {
+  const active = reapExpiredLeases(existingLeases, nowMs);
+  if (request.expiresAtMs <= nowMs) {
+    return {
+      granted: false,
+      leases: active,
+      conflict: {
+        hasOverlap: true,
+        conflictingWorker: "expired_lease_request",
+      },
+    };
+  }
+  const overlap = checkLeaseOverlap(
+    active,
+    request.tenantId,
+    request.workerId,
+    request.pathPrefixes,
+    nowMs,
+  );
+  if (overlap.hasOverlap) {
+    return {
+      granted: false,
+      leases: active,
+      conflict: overlap,
+    };
+  }
+  const nextLeases = [
+    ...active.filter((l) => l.leaseId !== request.leaseId),
+    request,
+  ];
+  return {
+    granted: true,
+    lease: request,
+    leases: nextLeases,
+  };
+}
+
+/**
+ * Releases a worker's lease by leaseId (requires BOTH matching tenant AND owning worker).
+ */
+export function releaseWorkerLease(
+  existingLeases: readonly FileLease[],
+  tenantId: string,
+  workerId: string,
+  leaseId: string,
+): FileLease[] {
+  return existingLeases.filter(
+    (l) =>
+      !(
+        l.leaseId === leaseId &&
+        l.tenantId === tenantId &&
+        l.workerId === workerId
+      ),
+  );
+}

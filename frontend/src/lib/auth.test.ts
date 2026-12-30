@@ -64,14 +64,14 @@ describe("auth auto-login retention & proxy gate", () => {
     expect(getSession(t0 + 2000)).toBeNull();
   });
 
-  it("redirects unauthenticated or expired requests to /login in proxy", () => {
+  it("redirects unauthenticated or expired requests to /login in proxy", async () => {
     const reqRoot = new NextRequest("https://star-ca.vercel.app/");
-    const resRoot = proxy(reqRoot);
+    const resRoot = await proxy(reqRoot);
     expect(resRoot.status).toBe(307);
     expect(resRoot.headers.get("location")).toBe("https://star-ca.vercel.app/login");
 
     const reqInbox = new NextRequest("https://star-ca.vercel.app/inbox");
-    const resInbox = proxy(reqInbox);
+    const resInbox = await proxy(reqInbox);
     expect(resInbox.status).toBe(307);
     expect(resInbox.headers.get("location")).toBe(
       "https://star-ca.vercel.app/login?next=%2Finbox",
@@ -80,19 +80,19 @@ describe("auth auto-login retention & proxy gate", () => {
     const expiredReq = new NextRequest("https://star-ca.vercel.app/inbox", {
       headers: { cookie: `${SESSION_EXP_COOKIE}=${Date.now() - 5000}` },
     });
-    const expiredRes = proxy(expiredReq);
+    const expiredRes = await proxy(expiredReq);
     expect(expiredRes.status).toBe(307);
     expect(expiredRes.headers.get("location")).toContain("reason=expired");
 
     const validReq = new NextRequest("https://star-ca.vercel.app/", {
       headers: { cookie: `${SESSION_EXP_COOKIE}=${Date.now() + 60_000}` },
     });
-    const validRes = proxy(validReq);
+    const validRes = await proxy(validReq);
     expect(validRes.status).toBe(307);
     expect(validRes.headers.get("location")).toBe("https://star-ca.vercel.app/inbox");
 
     const scriptReq = new NextRequest("https://star-ca.vercel.app/scripts/install-local-backend.ps1");
-    const scriptRes = proxy(scriptReq);
+    const scriptRes = await proxy(scriptReq);
     expect(scriptRes.status).toBe(200);
     expect(scriptRes.headers.get("location")).toBeNull();
   });

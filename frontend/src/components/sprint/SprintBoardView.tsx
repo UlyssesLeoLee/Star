@@ -64,6 +64,7 @@ import { useNemaStore } from "@/lib/nema/nemaStore";
 import { useRunDirectory } from "@/lib/run/runDirectorySession";
 import { createUnifiedWorkItemFromDrawer } from "@/app/(app)/kanban/unifiedWorkItems";
 import { WorkItemDetailDrawer, type WorkItemCreateCommand, type WorkItemDrawerMode } from "@/components/board/WorkItemDetailDrawer";
+import { TaskStatusLamp } from "@/components/board/TaskStatusLamp";
 import { getSession } from "@/lib/auth";
 import type { WorkItem, Sprint, Identity } from "@/types/ids";
 
@@ -98,7 +99,8 @@ function DraggableWorkItemCard({
       <div className="flex items-start gap-2">
         <GripVertical className="w-3 h-3 text-ink-mute opacity-0 group-hover:opacity-100 transition-opacity mt-0.5 shrink-0" />
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex items-center gap-1.5 mb-1">
+            <TaskStatusLamp status={item.status} workItemId={item.id} size="sm" />
             <span className="font-mono text-[10px] text-info font-semibold">{item.key}</span>
             <span
               className={`font-mono text-[9px] px-1.5 py-0.5 rounded font-bold ${

@@ -10,6 +10,10 @@ MERGE (self)-[:DEFINES]->(r)
 
 import { NextRequest, NextResponse } from "next/server";
 import {
+  extractVerifiedActorClaims,
+  unauthorizedResponse,
+} from "@/app/api/inbox/_store";
+import {
   SIMULATED_HEADERS,
   UNIMPLEMENTED_INCIDENT_CAPABILITIES,
   findSimulatedIncident,
@@ -17,12 +21,15 @@ import {
 } from "../_shared";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
   if (UNIMPLEMENTED_INCIDENT_CAPABILITIES.has(id)) {
     return notImplementedCapability(id);
+  }
+  if (!extractVerifiedActorClaims(req)) {
+    return unauthorizedResponse();
   }
   const found = findSimulatedIncident(id);
   if (!found) {
@@ -49,6 +56,9 @@ export async function POST(
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if (!extractVerifiedActorClaims(req)) {
+    return unauthorizedResponse();
+  }
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   return NextResponse.json(

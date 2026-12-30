@@ -17,30 +17,12 @@ import {
   getAgentCredentialStore,
 } from "../../lib/agent/credentials";
 import {
+  CREDENTIAL_PROVIDER_MAP,
   type AgentCredential,
   type AgentId,
   type CredentialKind,
 } from "../../lib/agent/types";
-
-const CREDENTIAL_KIND_LABEL: Record<CredentialKind, string> = {
-  openai: "OpenAI",
-  claude: "Claude",
-  anthropic: "Anthropic",
-  google_gemini: "Google Gemini",
-  mistral: "Mistral",
-  github_copilot: "GitHub Copilot",
-  cursor: "Cursor",
-  openai_codex: "OpenAI Codex",
-  claude_code: "Claude Code",
-  cline: "Cline",
-  tavily: "Tavily Search",
-  brave: "Brave Search",
-  serpapi: "SerpAPI",
-  openai_embedding: "OpenAI Embeddings",
-  cohere: "Cohere",
-  voyage: "Voyage AI",
-  custom: "Custom",
-};
+import { ProviderCatalogSelect } from "../settings/ProviderCatalogSelect";
 
 interface CredentialTabProps {
   agentId: AgentId;
@@ -52,25 +34,56 @@ export function CredentialTab({
   store = getAgentCredentialStore(),
 }: CredentialTabProps): React.ReactElement {
   const [creds, setCreds] = React.useState<AgentCredential[]>([]);
-  const [newKind, setNewKind] = React.useState<CredentialKind>("openai");
+  const [newKind, setNewKind] = React.useState<CredentialKind>("alibaba_token_plan");
   const [newDisplayName, setNewDisplayName] = React.useState("");
-  const [newEnvKey, setNewEnvKey] = React.useState("");
+  const [newEnvKey, setNewEnvKey] = React.useState(
+    CREDENTIAL_PROVIDER_MAP.alibaba_token_plan.defaultEnvKey,
+  );
+  const [customProviderName, setCustomProviderName] = React.useState("");
+  const [validationError, setValidationError] = React.useState<string | null>(null);
 
   // 测用: 初始加载
   React.useEffect(() => {
     setCreds(store.list(agentId));
   }, [agentId, store]);
 
+  const handleKindChange = (kind: CredentialKind) => {
+    const prevMeta = CREDENTIAL_PROVIDER_MAP[newKind];
+    const nextMeta = CREDENTIAL_PROVIDER_MAP[kind];
+    setNewKind(kind);
+    setValidationError(null);
+    // 自动填充推荐环境变量名（若未自定义或仍是上一个默认项）
+    if (!newEnvKey.trim() || newEnvKey === prevMeta.defaultEnvKey) {
+      setNewEnvKey(nextMeta.defaultEnvKey);
+    }
+    if (kind !== "custom") {
+      setCustomProviderName("");
+    }
+  };
+
   const handleAdd = () => {
-    if (!newDisplayName.trim() || !newEnvKey.trim()) return;
+    const resolvedDisplayName =
+      newDisplayName.trim() ||
+      (newKind === "custom"
+        ? customProviderName.trim()
+        : CREDENTIAL_PROVIDER_MAP[newKind].label);
+    const resolvedEnvKey = newEnvKey.trim();
+
+    if (!resolvedDisplayName || !resolvedEnvKey) {
+      setValidationError(
+        "请先选择凭据类型（如阿里 Token Plan / OpenAI / DeepSeek 或自定义），并填写显示名称与环境变量名（Env Key）。",
+      );
+      return;
+    }
+    setValidationError(null);
     const cred = store.add(agentId, {
       kind: newKind,
-      displayName: newDisplayName,
-      envKey: newEnvKey,
+      displayName: resolvedDisplayName,
+      envKey: resolvedEnvKey,
     });
     setCreds(store.list(agentId));
     setNewDisplayName("");
-    setNewEnvKey("");
+    setCustomProviderName("");
     return cred;
   };
 
@@ -90,33 +103,45 @@ export function CredentialTab({
 
       {/* 新增凭证 form (per 守门 #5: env_key 不存 value) */}
       <div className="credential-tab__form">
-        <select
+        <ProviderCatalogSelect
           value={newKind}
-          onChange={(e) => setNewKind(e.target.value as CredentialKind)}
-          data-testid="credential-tab-kind"
-        >
-          <option value="openai">OpenAI</option>
-          <option value="claude">Claude</option>
-          <option value="anthropic">Anthropic</option>
-          <option value="github_copilot">GitHub Copilot</option>
-          <option value="cursor">Cursor</option>
-          <option value="custom">Custom</option>
-        </select>
+          onChange={handleKindChange}
+          testId="credential-tab-kind"
+          ariaLabel="选择 API 凭据类型"
+        />
+
+        {newKind === "custom" && (
+          <input
+            type="text"
+            placeholder="自定义服务商名称（如 MyGateway）"
+            value={customProviderName}
+            onChange={(e) => setCustomProviderName(e.target.value)}
+            data-testid="credential-tab-custom-provider"
+          />
+        )}
+
         <input
           type="text"
-          placeholder="Display Name"
+          placeholder={`显示名称（默认：${CREDENTIAL_PROVIDER_MAP[newKind].label}）`}
           value={newDisplayName}
-          onChange={(e) => setNewDisplayName(e.target.value)}
+          onChange={(e) => {
+            setNewDisplayName(e.target.value);
+            if (validationError) setValidationError(null);
+          }}
           data-testid="credential-tab-display-name"
         />
         <input
           type="text"
-          placeholder="Env Key (e.g. OPENAI_API_KEY)"
+          placeholder={`Env Key (e.g. ${CREDENTIAL_PROVIDER_MAP[newKind].defaultEnvKey || "MY_API_KEY"})`}
           value={newEnvKey}
-          onChange={(e) => setNewEnvKey(e.target.value)}
+          onChange={(e) => {
+            setNewEnvKey(e.target.value);
+            if (validationError) setValidationError(null);
+          }}
           data-testid="credential-tab-env-key"
         />
         <button
+          type="button"
           onClick={handleAdd}
           data-testid="credential-tab-add"
         >
@@ -124,10 +149,20 @@ export function CredentialTab({
         </button>
       </div>
 
+      {validationError && (
+        <p
+          role="alert"
+          data-testid="credential-tab-validation-error"
+          className="credential-tab__error"
+        >
+          {validationError}
+        </p>
+      )}
+
       {/* 凭证列表 */}
       <ul className="credential-tab__list" data-testid="credential-tab-list">
         {creds.length === 0 && (
-          <li className="credential-tab__empty">暂无凭证, 在上方表单添加</li>
+          <li className="credential-tab__empty">暂无凭证, 在上方选择类型并添加</li>
         )}
         {creds.map((cred) => (
           <li
@@ -137,7 +172,7 @@ export function CredentialTab({
           >
             <div className="credential-tab__item-info">
               <strong>{cred.displayName}</strong>
-              <span>{CREDENTIAL_KIND_LABEL[cred.kind]}</span>
+              <span>{CREDENTIAL_PROVIDER_MAP[cred.kind]?.label ?? cred.kind}</span>
               <span>env: {cred.envKey}</span>
               {cred.active && <span className="badge">active</span>}
             </div>

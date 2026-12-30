@@ -67,14 +67,13 @@ const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
     group: "账户",
     items: [
       { id: "profile", label: "个人资料", icon: <User size={13} />, href: "" },
-      { id: "apikeys", label: "凭据与 API Key", icon: <Key size={13} />, href: "/settings/api-keys" },
       { id: "cli-profiles", label: "CLI 配置", icon: <Terminal size={13} />, href: "/settings/cli-profiles" },
     ],
   },
   {
     group: "Agent",
     items: [
-      { id: "providers", label: "大模型供应商", icon: <Cpu size={13} />, href: "" },
+      { id: "providers", label: "大模型供应商与凭据", icon: <Cpu size={13} />, href: "" },
       { id: "memory", label: "总记忆", icon: <Brain size={13} />, href: "" },
       { id: "storage", label: "存储位置", icon: <HardDrive size={13} />, href: "" },
     ],
@@ -158,7 +157,8 @@ const LEGACY_TAB_MAP: Record<string, { id: string; label: string }> = {
   account: { id: "profile", label: "个人资料" },
   team: { id: "identity", label: "成员与身份" },
   billing: { id: "tenant", label: "租户" },
-  apikeys: { id: "apikeys", label: "凭据与 API Key" },
+  apikeys: { id: "providers", label: "大模型供应商与凭据" },
+  credentials: { id: "providers", label: "大模型供应商与凭据" },
   mcp: { id: "mcp", label: "MCP 服务器" },
   identity: { id: "identity", label: "成员与身份" },
   members: { id: "identity", label: "成员与身份" },
@@ -181,9 +181,9 @@ const LEGACY_TAB_MAP: Record<string, { id: string; label: string }> = {
   "cli-profiles": { id: "cli-profiles", label: "CLI 配置" },
   memory: { id: "memory", label: "总记忆" },
   storage: { id: "storage", label: "存储位置" },
-  providers: { id: "providers", label: "大模型供应商" },
-  models: { id: "providers", label: "大模型供应商" },
-  llm: { id: "providers", label: "大模型供应商" },
+  providers: { id: "providers", label: "大模型供应商与凭据" },
+  models: { id: "providers", label: "大模型供应商与凭据" },
+  llm: { id: "providers", label: "大模型供应商与凭据" },
 };
 
 function SettingsInner() {
