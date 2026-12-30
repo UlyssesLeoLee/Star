@@ -2,6 +2,10 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import {
+  createTenantScopedStorage,
+  registerTenantScopedStore,
+} from "@/lib/security/tenantScopedStorage";
 
 export type OfficeDocKind = "writer" | "calc" | "deck";
 
@@ -379,6 +383,7 @@ export const useOfficeStore = create<OfficeStoreState>()(
     }),
     {
       name: "star.office.v1",
+      storage: createTenantScopedStorage(),
       partialize: (s) => ({
         documents: s.documents,
         activeDocId: s.activeDocId,
@@ -386,3 +391,13 @@ export const useOfficeStore = create<OfficeStoreState>()(
     },
   ),
 );
+
+registerTenantScopedStore({
+  resetToInitial: () => {
+    useOfficeStore.setState({
+      documents: [],
+      activeDocId: null,
+    });
+  },
+  rehydrate: () => useOfficeStore.persist.rehydrate(),
+});

@@ -4,6 +4,10 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { GithubRepoVisibility } from "./githubBridge";
+import {
+  createTenantScopedStorage,
+  registerTenantScopedStore,
+} from "@/lib/security/tenantScopedStorage";
 
 export interface ManagedGitRepo {
   id: string;
@@ -146,7 +150,18 @@ export const useGitModuleStore = create<GitModuleStoreState>()(
     }),
     {
       name: "star-git-module-v1",
+      storage: createTenantScopedStorage(),
       partialize: (s) => ({ repos: s.repos, githubAccount: s.githubAccount }),
     },
   ),
 );
+
+registerTenantScopedStore({
+  resetToInitial: () =>
+    useGitModuleStore.setState({
+      repos: [],
+      logs: [],
+      githubAccount: { connected: false },
+    }),
+  rehydrate: () => useGitModuleStore.persist.rehydrate(),
+});

@@ -3,6 +3,10 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { WorkItem } from "@/types/ids";
 import { deriveDefaultTaskBranch } from "@/lib/agent/versionProjectBridge";
+import {
+  createTenantScopedStorage,
+  registerTenantScopedStore,
+} from "@/lib/security/tenantScopedStorage";
 
 export type CompileStatus = "pending" | "compiling" | "success" | "failed";
 export type DeployStatus = "not_deployed" | "deploying" | "live" | "failed";
@@ -489,6 +493,7 @@ export const useDeliveryStore = create<DeliveryState>()(
     }),
     {
       name: "star-delivery-store-v1",
+      storage: createTenantScopedStorage(),
       partialize: (state) => ({
         records: state.records,
         selectedDeliveryId: state.selectedDeliveryId,
@@ -496,3 +501,8 @@ export const useDeliveryStore = create<DeliveryState>()(
     },
   ),
 );
+
+registerTenantScopedStore({
+  resetToInitial: () => useDeliveryStore.setState({ records: [], selectedDeliveryId: null }),
+  rehydrate: () => useDeliveryStore.persist.rehydrate(),
+});

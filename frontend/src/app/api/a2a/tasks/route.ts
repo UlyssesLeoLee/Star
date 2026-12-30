@@ -4,6 +4,7 @@ import {
   unauthorizedResponse,
 } from "@/app/api/inbox/_store";
 import { resolveCanonicalTenantId } from "@/lib/security/requestAuth";
+import { globalTenantConcurrency } from "@/lib/security/concurrencyLock";
 import { validateOutboundHttpsUrl } from "@/app/api/providers/_shared/urlGuard";
 import {
   executeLocalA2aOfficeSkill,
@@ -63,17 +64,93 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       : body
   ) as Record<string, unknown>;
 
+  if (method === "tasks/lease") {
+    const resourceId = typeof params.id === "string" ? params.id.trim() : "";
+    const resourceType =
+      typeof params.resourceType === "string" && params.resourceType.trim()
+        ? params.resourceType.trim()
+        : "a2a_task";
+    const ttlMs = typeof params.ttlMs === "number" ? params.ttlMs : undefined;
+    if (!resourceId) {
+      return NextResponse.json({ error: "RESOURCE_ID_REQUIRED" }, { status: 400 });
+    }
+    const result = globalTenantConcurrency.acquireLease({
+      tenantId,
+      resourceType,
+      resourceId,
+      actorId: claims.actorId,
+      ttlMs,
+    });
+    if (!result.ok) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: result.code,
+          holderActorId: result.holderActorId,
+          expiresAtMs: result.expiresAtMs,
+          message: result.message,
+        },
+        { status: 409 },
+      );
+    }
+    return NextResponse.json({ ok: true, lease: result.lease });
+  }
+
+  if (method === "tasks/release") {
+    const resourceId = typeof params.id === "string" ? params.id.trim() : "";
+    const resourceType =
+      typeof params.resourceType === "string" && params.resourceType.trim()
+        ? params.resourceType.trim()
+        : "a2a_task";
+    if (!resourceId) {
+      return NextResponse.json({ error: "RESOURCE_ID_REQUIRED" }, { status: 400 });
+    }
+    const released = globalTenantConcurrency.releaseLease({
+      tenantId,
+      resourceType,
+      resourceId,
+      actorId: claims.actorId,
+    });
+    return NextResponse.json({ ok: released });
+  }
+
   if (method === "tasks/cancel") {
     const taskId = typeof params.id === "string" ? params.id.trim() : "";
+    const expectedVersion =
+      typeof params.expectedVersion === "number" ? params.expectedVersion : undefined;
     const list = getTenantTasks(tenantId);
     const target = list.find((t) => t.id === taskId);
     if (!target) {
       return NextResponse.json({ error: "A2A_TASK_NOT_FOUND" }, { status: 404 });
     }
+    const writeCheck = globalTenantConcurrency.commitVersionedWrite({
+      tenantId,
+      resourceType: "a2a_task",
+      resourceId: taskId,
+      actorId: claims.actorId,
+      expectedVersion,
+    });
+    if (!writeCheck.ok) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: writeCheck.code,
+          currentVersion: writeCheck.currentVersion,
+          holderActorId: writeCheck.holderActorId,
+          message: writeCheck.message,
+        },
+        { status: 409 },
+      );
+    }
     target.status = "canceled";
     target.updatedAt = new Date().toISOString();
     target.history.push({ at: target.updatedAt, status: "canceled", note: "任务已取消" });
-    return NextResponse.json({ ok: true, task: target });
+    return NextResponse.json({
+      ok: true,
+      task: target,
+      version: writeCheck.nextVersion,
+      fencingToken: writeCheck.fencingToken,
+    });
   }
 
   if (method !== "tasks/send") {

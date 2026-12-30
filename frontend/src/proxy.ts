@@ -34,6 +34,19 @@ function decodeBase64UrlBytes(input: string): Uint8Array {
   return bytes;
 }
 
+function decodePemSpkiBytes(pem: string): Uint8Array {
+  const b64 = pem
+    .replace(/-----BEGIN [A-Z0-9 ]+-----/g, "")
+    .replace(/-----END [A-Z0-9 ]+-----/g, "")
+    .replace(/\s+/g, "");
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
 async function verifyEdgeSessionJwt(
   rawJwt: string | undefined,
   nowMs = Date.now(),
@@ -60,27 +73,52 @@ async function verifyEdgeSessionJwt(
     if (typeof payload.nbf === "number" && payload.nbf * 1000 > nowMs + 30_000) return false;
     if (!(payload.user_id || payload.sub)) return false;
 
-    // Cryptographically verify HS256 JWT signature at the Edge using Web Crypto SubtleCrypto
-    if (header.alg === "HS256" && typeof crypto !== "undefined" && crypto.subtle) {
-      const secret = process.env.STAR_SESSION_SECRET?.trim();
-      if (secret) {
-        const key = await crypto.subtle.importKey(
-          "raw",
-          new TextEncoder().encode(secret),
-          { name: "HMAC", hash: "SHA-256" },
-          false,
-          ["verify"],
-        );
-        const sigBytes = decodeBase64UrlBytes(parts[2]);
-        const valid = await crypto.subtle.verify(
-          "HMAC",
-          key,
-          sigBytes.buffer as ArrayBuffer,
-          new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
-        );
-        if (!valid) return false;
-      } else if (process.env.NODE_ENV === "production") {
-        return false;
+    // Cryptographically verify HS256 / RS256 JWT signatures at the Edge using Web Crypto SubtleCrypto
+    if (typeof crypto !== "undefined" && crypto.subtle) {
+      const signingInput = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
+      const sigBytes = decodeBase64UrlBytes(parts[2]);
+
+      if (header.alg === "HS256") {
+        const secret = process.env.STAR_SESSION_SECRET?.trim();
+        if (secret) {
+          const key = await crypto.subtle.importKey(
+            "raw",
+            new TextEncoder().encode(secret),
+            { name: "HMAC", hash: "SHA-256" },
+            false,
+            ["verify"],
+          );
+          const valid = await crypto.subtle.verify(
+            "HMAC",
+            key,
+            sigBytes.buffer as ArrayBuffer,
+            signingInput,
+          );
+          if (!valid) return false;
+        } else if (process.env.NODE_ENV === "production") {
+          return false;
+        }
+      } else if (header.alg === "RS256") {
+        const pem = process.env.JWT_PUBLIC_KEY_PEM?.trim();
+        if (pem) {
+          const spki = decodePemSpkiBytes(pem);
+          const key = await crypto.subtle.importKey(
+            "spki",
+            spki.buffer as ArrayBuffer,
+            { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+            false,
+            ["verify"],
+          );
+          const valid = await crypto.subtle.verify(
+            "RSASSA-PKCS1-v1_5",
+            key,
+            sigBytes.buffer as ArrayBuffer,
+            signingInput,
+          );
+          if (!valid) return false;
+        } else if (process.env.NODE_ENV === "production") {
+          return false;
+        }
       }
     }
 
@@ -106,10 +144,13 @@ export async function proxy(req: NextRequest) {
 
   const pathname = req.nextUrl.pathname;
   const sessionCookie = req.cookies.get("star_session")?.value?.trim();
+  const strictEdgeAuth = process.env.STAR_STRICT_EDGE_AUTH === "1";
   // If HttpOnly star_session is present, cryptographically verify it (cannot be bypassed by client-writable star_auth_exp).
   const authed = sessionCookie
     ? await verifyEdgeSessionJwt(sessionCookie)
-    : hasValidSessionExp(req.cookies.get(SESSION_EXP_COOKIE)?.value);
+    : strictEdgeAuth
+      ? false
+      : hasValidSessionExp(req.cookies.get(SESSION_EXP_COOKIE)?.value);
 
   if (pathname === "/") {
     const dest = req.nextUrl.clone();

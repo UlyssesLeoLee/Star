@@ -19,11 +19,17 @@ export function isPublicAuthPath(pathname: string | null | undefined): boolean {
   );
 }
 
+const MAX_SESSION_RETENTION_MS = 31 * 24 * 60 * 60 * 1000;
+
 export function hasValidSessionExp(
   rawExp: string | undefined | null,
   nowMs = Date.now(),
 ): boolean {
   if (!rawExp) return false;
   const expMs = Number(rawExp);
-  return Number.isFinite(expMs) && expMs > nowMs;
+  return (
+    Number.isFinite(expMs) &&
+    expMs > nowMs &&
+    expMs <= nowMs + MAX_SESSION_RETENTION_MS
+  );
 }

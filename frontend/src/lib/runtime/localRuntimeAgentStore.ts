@@ -3,6 +3,10 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import {
+  createTenantScopedStorage,
+  registerTenantScopedStore,
+} from "@/lib/security/tenantScopedStorage";
 
 export type LocalAgentProtocol = "stdio" | "http_openai" | "websocket" | "mcp";
 export type LocalAgentStatus = "unknown" | "detected" | "connected" | "not_found" | "error";
@@ -357,6 +361,7 @@ export const useLocalRuntimeAgentStore = create<LocalRuntimeAgentStoreState>()(
     }),
     {
       name: "star-local-runtime-agents-v1",
+      storage: createTenantScopedStorage(),
       partialize: (s) => ({
         config: s.config,
         defaultBridgedAgentId: s.defaultBridgedAgentId,
@@ -367,3 +372,16 @@ export const useLocalRuntimeAgentStore = create<LocalRuntimeAgentStoreState>()(
     },
   ),
 );
+
+registerTenantScopedStore({
+  resetToInitial: () => {
+    useLocalRuntimeAgentStore.setState({
+      defaultBridgedAgentId: null,
+      discovered: {},
+      customAgents: [],
+      customBots: [],
+      logs: [],
+    });
+  },
+  rehydrate: () => useLocalRuntimeAgentStore.persist.rehydrate(),
+});

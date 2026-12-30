@@ -2,6 +2,10 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import {
+  createTenantScopedStorage,
+  registerTenantScopedStore,
+} from "@/lib/security/tenantScopedStorage";
 import type { WorkItem } from "@/types/ids";
 
 export const SUPPORTED_VECTOR_DIMENSIONS = [64, 128, 256, 512, 1536] as const;
@@ -276,6 +280,7 @@ export const useVectorRagStore = create<VectorRagStoreState>()(
     }),
     {
       name: "star.vector_rag.v1",
+      storage: createTenantScopedStorage(),
       partialize: (s) => ({
         dimension: s.dimension,
         // Omit dense vector arrays from localStorage to prevent QuotaExceededError; recomputed lazily on search
@@ -284,6 +289,11 @@ export const useVectorRagStore = create<VectorRagStoreState>()(
     },
   ),
 );
+
+registerTenantScopedStore({
+  resetToInitial: () => useVectorRagStore.setState({ assets: [] }),
+  rehydrate: () => useVectorRagStore.persist.rehydrate(),
+});
 
 export function searchReusableCodeAssets(
   query: string,
