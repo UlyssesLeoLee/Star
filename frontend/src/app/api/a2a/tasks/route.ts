@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { metric } from "@vercel/functions";
 import {
   extractVerifiedActorClaims,
   unauthorizedResponse,
@@ -287,6 +288,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const list = getTenantTasks(tenantId);
   list.unshift(record);
   if (list.length > MAX_TASKS_PER_TENANT) list.length = MAX_TASKS_PER_TENANT;
+
+  metric("star.a2a.task", 1, {
+    outcome: record.status,
+    mode: peerUrl ? "remote_peer" : "local_skill",
+  });
 
   return NextResponse.json({ ok: true, task: record }, { status: 201 });
 }

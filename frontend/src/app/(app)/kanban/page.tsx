@@ -454,6 +454,37 @@ export default function KanbanPage() {
     const item = sourceItems.find((w) => w.id === id);
     const fromStatus = item?.status;
 
+    const sessionToken = getSession()?.token ?? null;
+    if (sessionToken) {
+      try {
+        const leaseCheck = await fetch("/api/concurrency/leases", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${sessionToken}`,
+          },
+          body: JSON.stringify({
+            action: "commit",
+            resourceType: "work_item",
+            resourceId: id,
+          }),
+        });
+        if (leaseCheck.status === 409) {
+          const conflict = (await leaseCheck.json().catch(() => null)) as {
+            message?: string;
+            holderActorId?: string;
+          } | null;
+          toast.error(
+            conflict?.message ||
+              `任务卡正由 ${conflict?.holderActorId ?? "其他成员"} 独占编辑，已阻止并发覆盖`,
+          );
+          return;
+        }
+      } catch {
+        // Best-effort concurrency check when offline
+      }
+    }
+
     if (serverMode) {
       const ok = await handleServerTransition(id, toStatus);
       if (!ok) return;

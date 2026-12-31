@@ -22,6 +22,17 @@ function scopedStorageKey(baseName: string): string {
   return `${baseName}::${resolveActiveStorageScope()}`;
 }
 
+/**
+ * Helper for non-Zustand modules that read/write `localStorage` directly:
+ * - When authenticated, namespaces by `(tenant_id, user_id)` so accounts never leak data.
+ * - When anonymous (unauthenticated), preserves `baseName` so legacy/anonymous callers keep working.
+ */
+export function resolveScopedStorageKey(baseName: string): string {
+  const scope = resolveActiveStorageScope();
+  if (scope === "ssr" || scope === "anonymous") return baseName;
+  return `${baseName}::${scope}`;
+}
+
 const rawTenantScopedStorage: StateStorage = {
   getItem: (name: string): string | null => {
     if (typeof window === "undefined") return null;

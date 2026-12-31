@@ -10,11 +10,17 @@
 import type {
   AgentCanvasAnnotation, AgentCanvasFreeConnector,
 } from "@/lib/agent-view/types";
+import { resolveScopedStorageKey } from "@/lib/security/tenantScopedStorage";
 
 const STORAGE_KEY_PREFIX = "star-agent-view-annotations:";
 
+function activePrefix(): string {
+  const scoped = resolveScopedStorageKey("star-agent-view-annotations");
+  return `${scoped}:`;
+}
+
 function keyFor(agentId: string): string {
-  return STORAGE_KEY_PREFIX + agentId;
+  return activePrefix() + agentId;
 }
 
 interface PersistedState {
@@ -65,11 +71,12 @@ export function clearAgentAnnotations(agentId: string): void {
 /** 测试/迁移用 — 列出所有保存的 agent-id (返回 key 后缀) */
 export function listPersistedAgentIds(): string[] {
   if (typeof window === "undefined") return [];
+  const prefix = activePrefix();
   const out: string[] = [];
   for (let i = 0; i < window.localStorage.length; i += 1) {
     const key = window.localStorage.key(i);
-    if (key && key.startsWith(STORAGE_KEY_PREFIX)) {
-      out.push(key.slice(STORAGE_KEY_PREFIX.length));
+    if (key && key.startsWith(prefix)) {
+      out.push(key.slice(prefix.length));
     }
   }
   return out;

@@ -109,15 +109,22 @@ export interface GitBindingCandidate {
   branch: string;
 }
 
+import { subscribeToAuthSessionChanges } from "@/lib/auth";
+import { resolveScopedStorageKey } from "@/lib/security/tenantScopedStorage";
+
 const STORAGE_KEY = "star-git-bindings:v1";
 
 let bindings: GitBinding[] = loadBindings();
 const listeners = new Set<() => void>();
 
+function activeStorageKey(): string {
+  return resolveScopedStorageKey(STORAGE_KEY);
+}
+
 function loadBindings(): GitBinding[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(activeStorageKey());
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -133,10 +140,17 @@ function emitBindingsChange() {
 function persistBindings() {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(bindings));
+    window.localStorage.setItem(activeStorageKey(), JSON.stringify(bindings));
   } catch {
     // 隐私模式/配额 → 仅内存态
   }
+}
+
+if (typeof window !== "undefined") {
+  subscribeToAuthSessionChanges(() => {
+    bindings = loadBindings();
+    emitBindingsChange();
+  });
 }
 
 function subscribeBindings(listener: () => void) {

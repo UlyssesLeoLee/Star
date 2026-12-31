@@ -1,17 +1,26 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 import { NextRequest, NextResponse } from "next/server";
+import { metric } from "@vercel/functions";
 import {
   extractVerifiedActorClaims,
   unauthorizedResponse,
 } from "@/app/api/inbox/_store";
 import { resolveCanonicalTenantId } from "@/lib/security/requestAuth";
 import { globalTenantConcurrency } from "@/lib/security/concurrencyLock";
+import {
+  acquireLeasePg,
+  commitVersionedWritePg,
+  getVersionPg,
+  isPostgresConfigured,
+  releaseLeasePg,
+} from "@/lib/security/neonPostgresClient";
 
 export const dynamic = "force-dynamic";
 
 /**
  * GET /api/concurrency/leases?resourceType=office_doc&resourceId=doc-1
  * Returns the current monotonic version for the tenant-scoped resource.
+ * Uses Neon PostgreSQL (FORCE ROW LEVEL SECURITY) when DATABASE_URL is configured.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const claims = extractVerifiedActorClaims(req);
@@ -22,13 +31,28 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (!resourceId) {
     return NextResponse.json({ error: "RESOURCE_ID_REQUIRED" }, { status: 400 });
   }
-  const version = globalTenantConcurrency.getVersion(tenantId, resourceType, resourceId);
+
+  let storageMode: "postgres-rls" | "memory" = "memory";
+  let version: number;
+  if (isPostgresConfigured()) {
+    const pgVersion = await getVersionPg(tenantId, resourceType, resourceId);
+    if (pgVersion !== null) {
+      storageMode = "postgres-rls";
+      version = pgVersion;
+    } else {
+      version = globalTenantConcurrency.getVersion(tenantId, resourceType, resourceId);
+    }
+  } else {
+    version = globalTenantConcurrency.getVersion(tenantId, resourceType, resourceId);
+  }
+
   return NextResponse.json({
     ok: true,
     tenantId,
     resourceType,
     resourceId,
     version,
+    storageMode,
   });
 }
 
@@ -40,6 +64,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
  * - action: "release" -> releases an exclusive edit lease held by the current actor
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
+  const startedAt = performance.now();
   const claims = extractVerifiedActorClaims(req);
   if (!claims) return unauthorizedResponse();
   const tenantId = resolveCanonicalTenantId(claims);
@@ -60,15 +85,40 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "RESOURCE_ID_REQUIRED" }, { status: 400 });
   }
 
+  const usePg = isPostgresConfigured();
+
   if (action === "acquire") {
     const ttlMs = typeof body.ttlMs === "number" ? body.ttlMs : undefined;
-    const result = globalTenantConcurrency.acquireLease({
-      tenantId,
-      resourceType,
-      resourceId,
-      actorId: claims.actorId,
-      ttlMs,
+    const pgResult = usePg
+      ? await acquireLeasePg({
+          tenantId,
+          resourceType,
+          resourceId,
+          actorId: claims.actorId,
+          ttlMs,
+        })
+      : null;
+    const storageMode = pgResult !== null ? "postgres-rls" : "memory";
+    const result =
+      pgResult ??
+      globalTenantConcurrency.acquireLease({
+        tenantId,
+        resourceType,
+        resourceId,
+        actorId: claims.actorId,
+        ttlMs,
+      });
+
+    metric("star.concurrency.lease", 1, {
+      action: "acquire",
+      outcome: result.ok ? "acquired" : "conflict",
+      storage_mode: storageMode,
     });
+    metric("star.concurrency.lease.duration_ms", performance.now() - startedAt, {
+      action: "acquire",
+      storage_mode: storageMode,
+    });
+
     if (!result.ok) {
       return NextResponse.json(
         {
@@ -77,23 +127,47 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           holderActorId: result.holderActorId,
           expiresAtMs: result.expiresAtMs,
           message: result.message,
+          storageMode,
         },
         { status: 409 },
       );
     }
-    return NextResponse.json({ ok: true, lease: result.lease });
+    return NextResponse.json({ ok: true, lease: result.lease, storageMode });
   }
 
   if (action === "commit") {
     const expectedVersion =
       typeof body.expectedVersion === "number" ? body.expectedVersion : undefined;
-    const result = globalTenantConcurrency.commitVersionedWrite({
-      tenantId,
-      resourceType,
-      resourceId,
-      actorId: claims.actorId,
-      expectedVersion,
+    const pgResult = usePg
+      ? await commitVersionedWritePg({
+          tenantId,
+          resourceType,
+          resourceId,
+          actorId: claims.actorId,
+          expectedVersion,
+        })
+      : null;
+    const storageMode = pgResult !== null ? "postgres-rls" : "memory";
+    const result =
+      pgResult ??
+      globalTenantConcurrency.commitVersionedWrite({
+        tenantId,
+        resourceType,
+        resourceId,
+        actorId: claims.actorId,
+        expectedVersion,
+      });
+
+    metric("star.concurrency.lease", 1, {
+      action: "commit",
+      outcome: result.ok ? "committed" : "conflict",
+      storage_mode: storageMode,
     });
+    metric("star.concurrency.lease.duration_ms", performance.now() - startedAt, {
+      action: "commit",
+      storage_mode: storageMode,
+    });
+
     if (!result.ok) {
       return NextResponse.json(
         {
@@ -102,6 +176,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           currentVersion: result.currentVersion,
           holderActorId: result.holderActorId,
           message: result.message,
+          storageMode,
         },
         { status: 409 },
       );
@@ -110,17 +185,35 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       ok: true,
       nextVersion: result.nextVersion,
       fencingToken: result.fencingToken,
+      storageMode,
     });
   }
 
   if (action === "release") {
-    const released = globalTenantConcurrency.releaseLease({
-      tenantId,
-      resourceType,
-      resourceId,
-      actorId: claims.actorId,
+    const pgReleased = usePg
+      ? await releaseLeasePg({
+          tenantId,
+          resourceType,
+          resourceId,
+          actorId: claims.actorId,
+        })
+      : null;
+    const storageMode = pgReleased !== null ? "postgres-rls" : "memory";
+    const released =
+      pgReleased ??
+      globalTenantConcurrency.releaseLease({
+        tenantId,
+        resourceType,
+        resourceId,
+        actorId: claims.actorId,
+      });
+
+    metric("star.concurrency.lease", 1, {
+      action: "release",
+      outcome: released ? "released" : "noop",
+      storage_mode: storageMode,
     });
-    return NextResponse.json({ ok: released });
+    return NextResponse.json({ ok: released, storageMode });
   }
 
   return NextResponse.json(
