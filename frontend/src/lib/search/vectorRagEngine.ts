@@ -6,7 +6,14 @@ import {
   createTenantScopedStorage,
   registerTenantScopedStore,
 } from "@/lib/security/tenantScopedStorage";
+import {
+  fuseRankingsRrf,
+  LruCache,
+  scoreBm25Documents,
+} from "./hybridRrfEngine";
 import type { WorkItem } from "@/types/ids";
+
+const embeddingLruCache = new LruCache<string, number[]>(1024);
 
 export const SUPPORTED_VECTOR_DIMENSIONS = [64, 128, 256, 512, 1536] as const;
 export type VectorDimension = (typeof SUPPORTED_VECTOR_DIMENSIONS)[number];
@@ -109,6 +116,10 @@ export function computeTextEmbedding(
   dimension: number = DEFAULT_VECTOR_DIMENSION,
 ): number[] {
   const dim = Math.max(16, Math.min(4096, Math.floor(dimension)));
+  const cacheKey = `${dim}::${text}`;
+  const cached = embeddingLruCache.get(cacheKey);
+  if (cached) return cached;
+
   const vec = new Float64Array(dim);
   const features = extractVectorFeatures(text);
 
@@ -128,13 +139,16 @@ export function computeTextEmbedding(
     normSq += vec[i] * vec[i];
   }
   if (normSq === 0) {
-    return Array.from(vec);
+    const zeros = Array.from(vec);
+    embeddingLruCache.set(cacheKey, zeros);
+    return zeros;
   }
   const invNorm = 1 / Math.sqrt(normSq);
   const out = new Array<number>(dim);
   for (let i = 0; i < dim; i += 1) {
     out[i] = Number((vec[i] * invNorm).toFixed(6));
   }
+  embeddingLruCache.set(cacheKey, out);
   return out;
 }
 
@@ -185,18 +199,39 @@ export function searchSimilarWorkItems(
     typeof queryOrItem === "string" ? queryOrItem : buildWorkItemVectorText(queryOrItem);
   const queryVec = computeTextEmbedding(queryText, dim);
 
-  const scored: SimilarWorkItemMatch[] = [];
-  for (const wi of workItems) {
-    if (opts?.excludeId && wi.id === opts.excludeId) continue;
-    const itemVec = computeTextEmbedding(buildWorkItemVectorText(wi), dim);
+  const candidates = workItems.filter((wi) => !opts?.excludeId || wi.id !== opts.excludeId);
+  const docTexts: Array<{ id: string; text: string }> = [];
+  const vectorScored: SimilarWorkItemMatch[] = [];
+  const byId = new Map<string, SimilarWorkItemMatch>();
+
+  for (const wi of candidates) {
+    const text = buildWorkItemVectorText(wi);
+    docTexts.push({ id: wi.id, text });
+    const itemVec = computeTextEmbedding(text, dim);
     const sim = cosineSimilarity(queryVec, itemVec);
+    const match: SimilarWorkItemMatch = { item: wi, similarity: sim, dimension: dim };
+    byId.set(wi.id, match);
     if (sim >= minSim) {
-      scored.push({ item: wi, similarity: sim, dimension: dim });
+      vectorScored.push(match);
     }
   }
 
-  scored.sort((a, b) => b.similarity - a.similarity);
-  return scored.slice(0, topK);
+  vectorScored.sort((a, b) => b.similarity - a.similarity);
+  const bm25Ranked = scoreBm25Documents(queryText, docTexts);
+  const fused = fuseRankingsRrf([
+    { ids: vectorScored.map((m) => m.item.id), weight: 1.0 },
+    { ids: bm25Ranked.map((b) => b.id), weight: 0.85 },
+  ]);
+
+  const results: SimilarWorkItemMatch[] = [];
+  for (const entry of fused) {
+    const match = byId.get(entry.id);
+    if (match && (match.similarity >= minSim || bm25Ranked.some((b) => b.id === entry.id))) {
+      results.push(match);
+    }
+    if (results.length >= topK) break;
+  }
+  return results;
 }
 
 export interface AddCodeAssetInput {
@@ -309,22 +344,41 @@ export function searchReusableCodeAssets(
   const minSim = opts?.minSimilarity ?? 0.1;
   const qVec = computeTextEmbedding(query, dim);
 
-  const scored: ReusableCodeMatch[] = [];
+  const docTexts: Array<{ id: string; text: string }> = [];
+  const vectorScored: ReusableCodeMatch[] = [];
+  const byId = new Map<string, ReusableCodeMatch>();
+
   for (const asset of state.assets) {
+    const assetText = `${asset.title} ${asset.language} ${asset.filePath ?? ""} ${asset.tags.join(" ")} ${asset.snippet}`;
+    docTexts.push({ id: asset.id, text: assetText });
     const assetVec =
       asset.dimension === dim && asset.vector.length === dim
         ? asset.vector
-        : computeTextEmbedding(
-            `${asset.title} ${asset.language} ${asset.filePath ?? ""} ${asset.tags.join(" ")} ${asset.snippet}`,
-            dim,
-          );
+        : computeTextEmbedding(assetText, dim);
     const sim = cosineSimilarity(qVec, assetVec);
+    const match: ReusableCodeMatch = { asset, similarity: sim };
+    byId.set(asset.id, match);
     if (sim >= minSim) {
-      scored.push({ asset, similarity: sim });
+      vectorScored.push(match);
     }
   }
-  scored.sort((a, b) => b.similarity - a.similarity);
-  return scored.slice(0, topK);
+
+  vectorScored.sort((a, b) => b.similarity - a.similarity);
+  const bm25Ranked = scoreBm25Documents(query, docTexts);
+  const fused = fuseRankingsRrf([
+    { ids: vectorScored.map((m) => m.asset.id), weight: 1.0 },
+    { ids: bm25Ranked.map((b) => b.id), weight: 0.9 },
+  ]);
+
+  const out: ReusableCodeMatch[] = [];
+  for (const entry of fused) {
+    const m = byId.get(entry.id);
+    if (m && (m.similarity >= minSim || bm25Ranked.some((b) => b.id === entry.id))) {
+      out.push(m);
+    }
+    if (out.length >= topK) break;
+  }
+  return out;
 }
 
 /**

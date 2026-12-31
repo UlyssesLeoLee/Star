@@ -22,6 +22,8 @@ import {
 } from "@/lib/security/tenantScopedStorage";
 import { HarnessBudgetBreaker } from "@/lib/agent/budgetBreaker";
 import { recordHarnessTelemetryEvent } from "@/lib/agent/harnessRuntimeGuard";
+import { analyzeGraphCyclesTarjan } from "./graphAlgorithms";
+import { getLangGraphNodeExecutor } from "./nodeExecutorRegistry";
 import type {
   AuditEvent,
   CanvasConnector,
@@ -791,6 +793,18 @@ export async function executeStarLangGraph(
   let lastTakenEdgeId: string | null = null;
   const budgetBreaker = new HarnessBudgetBreaker({ maxSteps });
 
+  // O(V+E) Tarjan SCC dead-cycle pre-flight check before burning execution steps
+  const cycleAnalysis = analyzeGraphCyclesTarjan(graph);
+  if (!cycleAnalysis.isSafeToExecute) {
+    const cycleDesc = cycleAnalysis.deadCycles
+      .map((c) => c.nodeIds.join(" -> "))
+      .join("; ");
+    finalStatus = "failed";
+    errorText = `Tarjan 环路检测阻断了无退出守卫的死循环: ${cycleDesc}`;
+    currentNode = null;
+    recordHarnessTelemetryEvent("breaker_tripped", "langgraph", `${threadId}: ${errorText}`);
+  }
+
   for (let i = 0; i <= maxSteps && currentNode; i += 1) {
     if (budgetBreaker.isBlocked()) {
       const snap = budgetBreaker.getDecisionSnapshot();
@@ -820,8 +834,42 @@ export async function executeStarLangGraph(
 
     const adapter = currentNode.config.adapter;
     const cfg = currentNode.config.flowConfig ?? {};
+    const customPluginExecutor = getLangGraphNodeExecutor(adapter);
 
-    if (currentNode.kind === "start") {
+    if (customPluginExecutor) {
+      try {
+        const pluginOut = await customPluginExecutor({
+          node: currentNode,
+          state,
+          tenantId,
+          actorId: executorActorId,
+          projectId,
+          worktreeId,
+          branchName,
+          workItemId,
+        });
+        if (pluginOut.statePatch) {
+          state = { ...state, ...pluginOut.statePatch };
+        }
+        if (pluginOut.note) note = pluginOut.note;
+        if (typeof pluginOut.routerMatched === "boolean") {
+          routerMatched = pluginOut.routerMatched;
+        }
+        if (pluginOut.status === "failed") {
+          nodeExecStatus = "failed";
+          finalStatus = "failed";
+          errorText = pluginOut.note ?? `自定义节点执行器 ${adapter} 失败`;
+        } else if (pluginOut.status === "interrupted") {
+          nodeExecStatus = "interrupted";
+          finalStatus = "interrupted";
+          interruptReason = pluginOut.note ?? `自定义节点执行器 ${adapter} 请求人工介入`;
+        }
+      } catch (err) {
+        nodeExecStatus = "failed";
+        finalStatus = "failed";
+        errorText = err instanceof Error ? err.message : `插件执行异常 (${adapter})`;
+      }
+    } else if (currentNode.kind === "start") {
       state = { ...state, status: "running" };
       note = "进入 __start__，初始化 StateGraph 上下文";
     } else if (currentNode.kind === "end") {

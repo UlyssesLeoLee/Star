@@ -66,6 +66,36 @@ export function syncProjectToCanvas(projectId: string): SyncProjectCanvasResult 
   const addedConnList: CanvasConnector[] = [];
   const obsoleteConnIds = new Set<string>();
 
+function shallowContentEqual(
+  a: Record<string, unknown>,
+  b: Record<string, unknown>,
+): boolean {
+  const keysB = Object.keys(b);
+  for (const k of keysB) {
+    const va = a[k];
+    const vb = b[k];
+    if (Object.is(va, vb)) continue;
+    if (Array.isArray(va) && Array.isArray(vb)) {
+      if (va.length !== vb.length) return false;
+      for (let i = 0; i < va.length; i += 1) {
+        if (!Object.is(va[i], vb[i])) return false;
+      }
+      continue;
+    }
+    if (
+      typeof va === "object" &&
+      typeof vb === "object" &&
+      va !== null &&
+      vb !== null
+    ) {
+      if (JSON.stringify(va) !== JSON.stringify(vb)) return false;
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
   const upsertElement = (el: CanvasElement) => {
     const existing = existingElMap.get(el.id);
     if (!existing) {
@@ -73,9 +103,12 @@ export function syncProjectToCanvas(projectId: string): SyncProjectCanvasResult 
       existingElMap.set(el.id, el);
       return;
     }
-    const prevJson = JSON.stringify(existing.content);
-    const nextJson = JSON.stringify(el.content);
-    if (prevJson !== nextJson) {
+    if (
+      !shallowContentEqual(
+        existing.content as Record<string, unknown>,
+        el.content as Record<string, unknown>,
+      )
+    ) {
       const merged: CanvasElement = {
         ...existing,
         content: { ...existing.content, ...el.content },

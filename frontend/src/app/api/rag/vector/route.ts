@@ -11,6 +11,7 @@ import {
 import {
   cosineSimilarityVector,
   countVectorsPg,
+  isPgVectorHnswActive,
   isPostgresConfigured,
   searchVectorsPg,
   upsertVectorPg,
@@ -43,7 +44,12 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   );
   return NextResponse.json({
     storageMode: pgCount !== null ? "postgres-rls" : "memory",
-    engine: pgCount !== null ? "postgres_jsonb_cosine" : "memory_cosine",
+    engine:
+      pgCount !== null
+        ? isPgVectorHnswActive()
+          ? "pgvector_hnsw"
+          : "postgres_jsonb_cosine"
+        : "memory_cosine",
     indexedCount: pgCount !== null ? pgCount : items.length,
     supportedDimensions: [64, 128, 256, 512, 1536],
   });
@@ -115,7 +121,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({
       ok: true,
       storageMode: pgSaved ? "postgres-rls" : "memory",
-      engine: pgSaved ? "postgres_jsonb_cosine" : "memory_cosine",
+      engine: pgSaved
+        ? isPgVectorHnswActive()
+          ? "pgvector_hnsw"
+          : "postgres_jsonb_cosine"
+        : "memory_cosine",
       pgvectorSqlStatements: statements.length,
     });
   }
@@ -170,7 +180,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({
       ok: true,
       storageMode: pgMatches !== null ? "postgres-rls" : "memory",
-      engine: pgMatches !== null ? "postgres_jsonb_cosine" : "memory_cosine",
+      engine:
+        pgMatches !== null
+          ? isPgVectorHnswActive()
+            ? "pgvector_hnsw"
+            : "postgres_jsonb_cosine"
+          : "memory_cosine",
       pgvectorSqlStatements: statements.length,
       matches,
     });

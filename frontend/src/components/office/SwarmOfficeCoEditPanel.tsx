@@ -19,7 +19,8 @@ import { useStore } from "@/lib/store";
 import { useNavStore } from "@/lib/nav/navStore";
 import { useLocalRuntimeAgentStore } from "@/lib/runtime/localRuntimeAgentStore";
 import { executeLocalA2aOfficeSkill } from "@/lib/a2a/a2aProtocol";
-import { syncProjectToCanvas } from "@/lib/canvas/syncProjectCanvas";
+import { starEventBus } from "@/lib/events/starEventBus";
+import { ensureStarDomainSubscribers } from "@/lib/events/registerDefaultSubscribers";
 import { getSession } from "@/lib/auth";
 import { recordHarnessTelemetryEvent } from "@/lib/agent/harnessRuntimeGuard";
 import {
@@ -236,9 +237,14 @@ export function SwarmOfficeCoEditPanel({ compact = false }: SwarmOfficeCoEditPan
       }
       setActiveDocId(freshDoc.id);
       const targetProjectId = freshDoc.projectId || selectedProjectId || projects[0]?.id;
-      if (targetProjectId) {
-        syncProjectToCanvas(targetProjectId);
-      }
+      ensureStarDomainSubscribers();
+      starEventBus.emit("officeDoc.updated", {
+        docId: freshDoc.id,
+        title: freshDoc.title,
+        projectId: targetProjectId,
+        version: (freshDoc.version ?? 1) + 1,
+        swarmActors: selectedSwarmIds,
+      });
       recordHarnessTelemetryEvent(
         "guarded_run",
         "office-swarm",
@@ -294,7 +300,15 @@ export function SwarmOfficeCoEditPanel({ compact = false }: SwarmOfficeCoEditPan
         linkedWorkItemId: workItemId,
         projectId: targetProjectId,
       });
-      if (targetProjectId) syncProjectToCanvas(targetProjectId);
+      if (targetProjectId) {
+        ensureStarDomainSubscribers();
+        starEventBus.emit("officeDoc.updated", {
+          docId: reg.doc.id,
+          title: reg.doc.title,
+          projectId: targetProjectId,
+          version: (reg.doc.version ?? 1) + 1,
+        });
+      }
       recordHarnessTelemetryEvent(
         "guarded_run",
         "office-task-card",

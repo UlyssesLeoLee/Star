@@ -82,8 +82,8 @@ import {
   useStageTriggerStore,
 } from "@/lib/agent/stageTriggerEngine";
 import { resolveWorkItemVersionContext } from "@/lib/agent/versionProjectBridge";
-import { syncProjectToCanvas } from "@/lib/canvas/syncProjectCanvas";
-import { useDeliveryStore } from "@/lib/delivery/deliveryStore";
+import { starEventBus } from "@/lib/events/starEventBus";
+import { ensureStarDomainSubscribers } from "@/lib/events/registerDefaultSubscribers";
 import { executeConcurrentTaskCardsWithVmio } from "@/lib/agent/vmioTaskCardRunner";
 import { useComputerUseStore } from "@/lib/agent/computerUse";
 import { useLocalRuntimeAgentStore } from "@/lib/runtime/localRuntimeAgentStore";
@@ -379,7 +379,16 @@ export default function KanbanPage() {
       labels: draftIpaFlow ? ["ipa"] : [],
       localOnly: true,
     });
-    syncProjectToCanvas(targetProjId);
+    const createdItem = createdId
+      ? useStore.getState().workItems.find((w) => w.id === createdId)
+      : undefined;
+    if (createdItem) {
+      ensureStarDomainSubscribers();
+      starEventBus.emit("workItem.created", {
+        workItem: createdItem,
+        projectId: targetProjId,
+      });
+    }
     setDraftTitle("");
     setDraftIpaFlow("ipa-s05-002 ソースコード作成");
     setDraftWorkflow("");
@@ -492,19 +501,19 @@ export default function KanbanPage() {
     }
 
     if (item && fromStatus && fromStatus !== toStatus) {
+      ensureStarDomainSubscribers();
       const versionCtx = resolveWorkItemVersionContext(item, {
         worktreeId: selectedWorktreeId,
         branchName: selectedBranch,
       });
-      syncProjectToCanvas(versionCtx.projectId);
-      if (toStatus === "done" || toStatus === "review") {
-        useDeliveryStore.getState().recordDeliveryFromWorkItem(
-          { ...item, status: toStatus },
-          {
-            branch: versionCtx.branchName ?? undefined,
-          },
-        );
-      }
+      starEventBus.emit("workItem.moved", {
+        workItem: item,
+        fromStatus,
+        toStatus,
+        projectId: versionCtx.projectId,
+        branchName: versionCtx.branchName,
+        worktreeId: versionCtx.worktreeId,
+      });
       const result = await triggerAgentOnStageMove({
         workItem: { ...item, status: toStatus },
         fromStatus,

@@ -77,6 +77,77 @@ export function createTenantScopedStorage() {
   return createJSONStorage(() => rawTenantScopedStorage);
 }
 
+const pendingDebouncedWrites = new Map<string, { value: string; timer: ReturnType<typeof setTimeout> }>();
+let flushHookBound = false;
+
+export function flushDebouncedTenantStorageWrites(): void {
+  if (typeof window === "undefined") return;
+  for (const [key, entry] of pendingDebouncedWrites.entries()) {
+    clearTimeout(entry.timer);
+    try {
+      window.localStorage.setItem(key, entry.value);
+    } catch {
+      // Ignore quota/private errors
+    }
+  }
+  pendingDebouncedWrites.clear();
+}
+
+/**
+ * Debounced variant of `createTenantScopedStorage` for large high-frequency
+ * stores (e.g. main workspace + 500 canvas elements) to avoid blocking the
+ * main thread with synchronous `JSON.stringify` on every drag frame.
+ * Flushes immediately before tab unload, account switches, and in unit tests.
+ */
+export function createDebouncedTenantScopedStorage(delayMs = 150) {
+  const isTest =
+    typeof process !== "undefined" &&
+    (process.env.VITEST === "true" || process.env.NODE_ENV === "test");
+  if (isTest) {
+    return createTenantScopedStorage();
+  }
+  if (typeof window !== "undefined" && !flushHookBound) {
+    flushHookBound = true;
+    window.addEventListener("beforeunload", flushDebouncedTenantStorageWrites);
+    window.addEventListener("pagehide", flushDebouncedTenantStorageWrites);
+  }
+  const debounced: StateStorage = {
+    getItem: (name) => {
+      const key = scopedStorageKey(name);
+      const pending = pendingDebouncedWrites.get(key);
+      if (pending) return pending.value;
+      return rawTenantScopedStorage.getItem(name);
+    },
+    setItem: (name, value) => {
+      if (typeof window === "undefined" || suppressStorageWrites) return;
+      const key = scopedStorageKey(name);
+      const prev = pendingDebouncedWrites.get(key);
+      if (prev) clearTimeout(prev.timer);
+      const timer = setTimeout(() => {
+        pendingDebouncedWrites.delete(key);
+        if (suppressStorageWrites) return;
+        try {
+          window.localStorage.setItem(key, value);
+        } catch {
+          // Ignore quota/private errors
+        }
+      }, Math.max(16, delayMs));
+      pendingDebouncedWrites.set(key, { value, timer });
+    },
+    removeItem: (name) => {
+      if (typeof window === "undefined" || suppressStorageWrites) return;
+      const key = scopedStorageKey(name);
+      const prev = pendingDebouncedWrites.get(key);
+      if (prev) {
+        clearTimeout(prev.timer);
+        pendingDebouncedWrites.delete(key);
+      }
+      rawTenantScopedStorage.removeItem(name);
+    },
+  };
+  return createJSONStorage(() => debounced);
+}
+
 type ResettablePersistStore = {
   resetToInitial: () => void;
   rehydrate: () => void | Promise<void>;
@@ -89,6 +160,8 @@ let lastObservedScope: string | null = null;
 function syncRegisteredStoresOnScopeChange(): void {
   const nextScope = resolveActiveStorageScope();
   if (nextScope === lastObservedScope) return;
+  // Flush any pending debounced writes under the PREVIOUS scope before switching!
+  flushDebouncedTenantStorageWrites();
   lastObservedScope = nextScope;
   // CRITICAL: Suppress localStorage writes during resetToInitial() so Zustand's
   // persist middleware NEVER overwrites the incoming user's persisted namespace

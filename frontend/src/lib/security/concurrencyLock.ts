@@ -2,11 +2,11 @@
 /**
  * Tenant-scoped Optimistic Concurrency & Exclusive Edit Lease Manager.
  *
- * Enforces:
- * 1. Exclusive write leases per `(tenantId, resourceType, resourceId)` with TTL
- *    and monotonic fencing tokens (prevents User B from clobbering User A's active edit).
- * 2. Optimistic version checks (`expectedVersion === currentVersion`) returning
- *    structured `409` conflicts instead of silent last-write-wins overwrites.
+ * Algorithmic guarantees:
+ *  - O(1) lazy target-key expiry check + O(log M) Min-Heap amortized eviction
+ *    (eliminates O(M) full-map scans on every acquire/commit).
+ *  - Bounded lease (`MAX_LEASES`) and version (`MAX_VERSIONS`) tables.
+ *  - Monotonic fencing tokens + structured `LEASE_CONFLICT` / `VERSION_CONFLICT`.
  */
 
 export interface ResourceLease {
@@ -45,21 +45,112 @@ const MAX_LEASES = 2000;
 const MAX_VERSIONS = 4000;
 const DEFAULT_LEASE_TTL_MS = 60_000;
 
+interface HeapNode {
+  key: string;
+  expiresAtMs: number;
+  fencingToken: number;
+}
+
+class ExpiryMinHeap {
+  private readonly items: HeapNode[] = [];
+
+  get size(): number {
+    return this.items.length;
+  }
+
+  peek(): HeapNode | undefined {
+    return this.items[0];
+  }
+
+  push(node: HeapNode): void {
+    this.items.push(node);
+    this.bubbleUp(this.items.length - 1);
+  }
+
+  pop(): HeapNode | undefined {
+    if (this.items.length === 0) return undefined;
+    const top = this.items[0];
+    const last = this.items.pop()!;
+    if (this.items.length > 0) {
+      this.items[0] = last;
+      this.sinkDown(0);
+    }
+    return top;
+  }
+
+  clear(): void {
+    this.items.length = 0;
+  }
+
+  private bubbleUp(idx: number): void {
+    while (idx > 0) {
+      const parent = (idx - 1) >> 1;
+      if (this.items[parent].expiresAtMs <= this.items[idx].expiresAtMs) break;
+      const tmp = this.items[parent];
+      this.items[parent] = this.items[idx];
+      this.items[idx] = tmp;
+      idx = parent;
+    }
+  }
+
+  private sinkDown(idx: number): void {
+    const len = this.items.length;
+    for (;;) {
+      const left = idx * 2 + 1;
+      const right = left + 1;
+      let smallest = idx;
+      if (left < len && this.items[left].expiresAtMs < this.items[smallest].expiresAtMs) {
+        smallest = left;
+      }
+      if (right < len && this.items[right].expiresAtMs < this.items[smallest].expiresAtMs) {
+        smallest = right;
+      }
+      if (smallest === idx) break;
+      const tmp = this.items[idx];
+      this.items[idx] = this.items[smallest];
+      this.items[smallest] = tmp;
+      idx = smallest;
+    }
+  }
+}
+
 export class TenantConcurrencyCoordinator {
   private readonly leases = new Map<string, ResourceLease>();
   private readonly versions = new Map<string, number>();
+  private readonly expiryHeap = new ExpiryMinHeap();
   private fencingCounter = 0;
 
   private makeKey(tenantId: string, resourceType: string, resourceId: string): string {
     return `${tenantId.trim()}::${resourceType.trim()}::${resourceId.trim()}`;
   }
 
-  private pruneExpired(nowMs: number): void {
-    for (const [k, lease] of this.leases.entries()) {
-      if (lease.expiresAtMs <= nowMs) {
-        this.leases.delete(k);
+  /** O(1) lazy check on the target key + O(log M) amortized pop of expired heap tops. */
+  private evictExpiredTops(nowMs: number, budget = 16): void {
+    let popped = 0;
+    while (popped < budget) {
+      const top = this.expiryHeap.peek();
+      if (!top || top.expiresAtMs > nowMs) break;
+      this.expiryHeap.pop();
+      popped += 1;
+      const current = this.leases.get(top.key);
+      if (
+        current &&
+        current.fencingToken === top.fencingToken &&
+        current.expiresAtMs <= nowMs
+      ) {
+        this.leases.delete(top.key);
       }
     }
+  }
+
+  private getActiveLease(key: string, nowMs: number): ResourceLease | undefined {
+    const existing = this.leases.get(key);
+    if (!existing) return undefined;
+    if (existing.expiresAtMs <= nowMs) {
+      this.leases.delete(key);
+      return undefined;
+    }
+    return existing;
   }
 
   getVersion(tenantId: string, resourceType: string, resourceId: string): number {
@@ -75,12 +166,12 @@ export class TenantConcurrencyCoordinator {
     nowMs?: number;
   }): LeaseAcquireResult {
     const nowMs = params.nowMs ?? Date.now();
-    this.pruneExpired(nowMs);
+    this.evictExpiredTops(nowMs);
     const key = this.makeKey(params.tenantId, params.resourceType, params.resourceId);
-    const existing = this.leases.get(key);
+    const existing = this.getActiveLease(key, nowMs);
     const ttlMs = Math.max(1_000, Math.min(300_000, params.ttlMs ?? DEFAULT_LEASE_TTL_MS));
 
-    if (existing && existing.expiresAtMs > nowMs && existing.holderActorId !== params.actorId) {
+    if (existing && existing.holderActorId !== params.actorId) {
       return {
         ok: false,
         code: "LEASE_CONFLICT",
@@ -91,8 +182,11 @@ export class TenantConcurrencyCoordinator {
     }
 
     if (!existing && this.leases.size >= MAX_LEASES) {
-      const oldest = this.leases.keys().next().value;
-      if (oldest !== undefined) this.leases.delete(oldest);
+      this.evictExpiredTops(nowMs, 128);
+      if (this.leases.size >= MAX_LEASES) {
+        const oldest = this.leases.keys().next().value;
+        if (oldest !== undefined) this.leases.delete(oldest);
+      }
     }
 
     const version = this.versions.get(key) ?? 1;
@@ -109,6 +203,7 @@ export class TenantConcurrencyCoordinator {
       expiresAtMs: nowMs + ttlMs,
     };
     this.leases.set(key, lease);
+    this.expiryHeap.push({ key, expiresAtMs: lease.expiresAtMs, fencingToken });
     return { ok: true, lease };
   }
 
@@ -134,12 +229,12 @@ export class TenantConcurrencyCoordinator {
     nowMs?: number;
   }): OptimisticWriteResult {
     const nowMs = params.nowMs ?? Date.now();
-    this.pruneExpired(nowMs);
+    this.evictExpiredTops(nowMs, 8);
     const key = this.makeKey(params.tenantId, params.resourceType, params.resourceId);
     const currentVersion = this.versions.get(key) ?? 1;
-    const activeLease = this.leases.get(key);
+    const activeLease = this.getActiveLease(key, nowMs);
 
-    if (activeLease && activeLease.expiresAtMs > nowMs && activeLease.holderActorId !== params.actorId) {
+    if (activeLease && activeLease.holderActorId !== params.actorId) {
       return {
         ok: false,
         code: "LEASE_CONFLICT",
@@ -157,7 +252,7 @@ export class TenantConcurrencyCoordinator {
         ok: false,
         code: "VERSION_CONFLICT",
         currentVersion,
-        message: `版本冲突：期望 v${params.expectedVersion}，当前最新为 v${currentVersion}`,
+        message: `版本冲突：期望 v${params.expectedVersion}，当前已更新至 v${currentVersion}`,
       };
     }
 
@@ -167,16 +262,18 @@ export class TenantConcurrencyCoordinator {
       if (oldest !== undefined) this.versions.delete(oldest);
     }
     this.versions.set(key, nextVersion);
-    const fencingToken = activeLease ? activeLease.fencingToken : ++this.fencingCounter;
+    const fencingToken = activeLease?.fencingToken ?? ++this.fencingCounter;
     if (activeLease) {
-      activeLease.version = nextVersion;
+      this.leases.set(key, { ...activeLease, version: nextVersion });
     }
     return { ok: true, nextVersion, fencingToken };
   }
 
-  clear(): void {
+  /** Test-only helper */
+  _resetForTests(): void {
     this.leases.clear();
     this.versions.clear();
+    this.expiryHeap.clear();
     this.fencingCounter = 0;
   }
 }

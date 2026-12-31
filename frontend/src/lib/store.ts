@@ -21,7 +21,7 @@ MERGE (self)-[:IMPORTS]->(agentSettings)
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
-  createTenantScopedStorage,
+  createDebouncedTenantScopedStorage,
   registerTenantScopedStore,
 } from "@/lib/security/tenantScopedStorage";
 import type {
@@ -1797,7 +1797,7 @@ export const useStore = create<StoreState>()(
     (set, get) => initialState(set, get),
     {
       name: "star-store:v1",
-      storage: createTenantScopedStorage(),
+      storage: createDebouncedTenantScopedStorage(150),
       // Persist up to 500 canvasElements so user-created nodes & flow_config survive page reload (FR-BENCH-001/003)
       partialize: (state) => ({
         ...state,
