@@ -18,6 +18,7 @@ import {
   type ApprovalTicket,
   type ShadowCheckpoint,
 } from "@/lib/agent/approvalCheckpoint";
+import { buildShadowGitRollbackPlan } from "@/lib/agent/shadowRollbackBridge";
 
 import {
   checkpointsById,
@@ -514,8 +515,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
       checkpointsById.set(checkpointId, result.checkpoint);
       persistCheckpointsNonBlocking();
+      const rollbackPlan = buildShadowGitRollbackPlan(result.checkpoint);
       return NextResponse.json(
-        { checkpoint: result.checkpoint },
+        { checkpoint: result.checkpoint, rollbackPlan },
         { status: 200 },
       );
     }

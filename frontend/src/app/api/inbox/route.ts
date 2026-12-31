@@ -17,6 +17,14 @@ import {
   type InboxItemType,
 } from "./_store";
 import { recordSecurityAuditEvent } from "@/lib/security/securityAuditLog";
+import {
+  createInboxItemPg,
+  deleteInboxItemPg,
+  isPostgresConfigured,
+  listInboxItemsPg,
+  markAllInboxReadPg,
+  updateInboxItemReadPg,
+} from "@/lib/security/neonDomainStores";
 
 const VALID_FILTERS = new Set<InboxFilter>(["all", "mentions", "audit"]);
 
@@ -59,8 +67,15 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     limit = Math.min(parsed, 100);
   }
 
-  const result = listInboxItems(actorId, rawFilter as InboxFilter, limit, tenantId);
-  return NextResponse.json(result, { status: 200 });
+  const canonicalTenant = tenantId || `personal:${actorId}`;
+  const pgResult = isPostgresConfigured()
+    ? await listInboxItemsPg(canonicalTenant, actorId, rawFilter as InboxFilter, limit)
+    : null;
+  const result = pgResult ?? listInboxItems(actorId, rawFilter as InboxFilter, limit, tenantId);
+  return NextResponse.json(
+    { ...result, storageMode: pgResult !== null ? "postgres-rls" : "memory" },
+    { status: 200 },
+  );
 }
 
 interface InboxPostBody {
@@ -132,9 +147,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         },
         tenantId,
       );
+      const canonicalTenant = tenantId || `personal:${actorId}`;
+      const pgCreated = isPostgresConfigured()
+        ? await createInboxItemPg(canonicalTenant, created.item)
+        : null;
 
       recordSecurityAuditEvent({
-        tenantId: tenantId || `personal:${actorId}`,
+        tenantId: canonicalTenant,
         actorId,
         category: "data_access",
         action: "inbox.item_created",
@@ -144,7 +163,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         metadata: { type },
       });
 
-      return NextResponse.json(created, { status: 201 });
+      return NextResponse.json(
+        { ...(pgCreated ?? created), storageMode: pgCreated !== null ? "postgres-rls" : "memory" },
+        { status: 201 },
+      );
     }
 
     case "mark_read":
@@ -170,8 +192,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         );
       }
 
+      const canonicalTenant = tenantId || `personal:${actorId}`;
       if (body.action === "delete") {
-        const deleted = deleteInboxItem(actorId, targetId, tenantId);
+        const pgDeleted = isPostgresConfigured()
+          ? await deleteInboxItemPg(canonicalTenant, actorId, targetId)
+          : null;
+        const deleted = pgDeleted ?? deleteInboxItem(actorId, targetId, tenantId);
         if (!deleted.found) {
           return NextResponse.json(
             { error: "NOT_FOUND", message: "Inbox item not found." },
@@ -179,7 +205,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           );
         }
         recordSecurityAuditEvent({
-          tenantId: tenantId || `personal:${actorId}`,
+          tenantId: canonicalTenant,
           actorId,
           category: "data_access",
           action: "inbox.item_deleted",
@@ -188,15 +214,24 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           resourceId: targetId,
         });
         return NextResponse.json(
-          { deleted: true, id: targetId, unreadCount: deleted.unreadCount },
+          {
+            deleted: true,
+            id: targetId,
+            unreadCount: deleted.unreadCount,
+            storageMode: pgDeleted !== null ? "postgres-rls" : "memory",
+          },
           { status: 200 },
         );
       }
 
+      const pgUpdated = isPostgresConfigured()
+        ? await updateInboxItemReadPg(canonicalTenant, actorId, targetId, body.action !== "mark_unread")
+        : null;
       const result =
-        body.action === "mark_unread"
+        pgUpdated ??
+        (body.action === "mark_unread"
           ? markInboxItemUnread(actorId, targetId, tenantId)
-          : markInboxItemRead(actorId, targetId, tenantId);
+          : markInboxItemRead(actorId, targetId, tenantId));
       if (!result.found) {
         return NextResponse.json(
           { error: "NOT_FOUND", message: "Inbox item not found." },
@@ -205,14 +240,25 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
 
       return NextResponse.json(
-        { item: result.item, unreadCount: result.unreadCount },
+        {
+          item: result.item,
+          unreadCount: result.unreadCount,
+          storageMode: pgUpdated !== null ? "postgres-rls" : "memory",
+        },
         { status: 200 },
       );
     }
 
     case "mark_all_read": {
-      const result = markAllInboxItemsRead(actorId, tenantId);
-      return NextResponse.json(result, { status: 200 });
+      const canonicalTenant = tenantId || `personal:${actorId}`;
+      const pgMarked = isPostgresConfigured()
+        ? await markAllInboxReadPg(canonicalTenant, actorId)
+        : null;
+      const result = pgMarked ?? markAllInboxItemsRead(actorId, tenantId);
+      return NextResponse.json(
+        { ...result, storageMode: pgMarked !== null ? "postgres-rls" : "memory" },
+        { status: 200 },
+      );
     }
 
     default:

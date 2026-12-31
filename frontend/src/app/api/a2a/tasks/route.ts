@@ -6,6 +6,11 @@ import {
 } from "@/app/api/inbox/_store";
 import { resolveCanonicalTenantId } from "@/lib/security/requestAuth";
 import { globalTenantConcurrency } from "@/lib/security/concurrencyLock";
+import {
+  isPostgresConfigured,
+  listA2aTasksPg,
+  upsertA2aTaskPg,
+} from "@/lib/security/neonDomainStores";
 import { validateOutboundHttpsUrl } from "@/app/api/providers/_shared/urlGuard";
 import {
   executeLocalA2aOfficeSkill,
@@ -37,15 +42,19 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (!claims) return unauthorizedResponse();
   const tenantId = resolveCanonicalTenantId(claims);
   const taskId = req.nextUrl.searchParams.get("id")?.trim();
-  const list = getTenantTasks(tenantId, false);
+  const pgList = isPostgresConfigured()
+    ? await listA2aTasksPg(tenantId, taskId || undefined)
+    : null;
+  const list = pgList ?? getTenantTasks(tenantId, false);
+  const storageMode = pgList !== null ? "postgres-rls" : "memory";
   if (taskId) {
     const found = list.find((t) => t.id === taskId);
     if (!found) {
       return NextResponse.json({ error: "A2A_TASK_NOT_FOUND" }, { status: 404 });
     }
-    return NextResponse.json({ task: found });
+    return NextResponse.json({ task: found, storageMode });
   }
-  return NextResponse.json({ tasks: list });
+  return NextResponse.json({ tasks: list, storageMode });
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
@@ -146,6 +155,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     target.status = "canceled";
     target.updatedAt = new Date().toISOString();
     target.history.push({ at: target.updatedAt, status: "canceled", note: "任务已取消" });
+    if (isPostgresConfigured()) {
+      await upsertA2aTaskPg(target);
+    }
     return NextResponse.json({
       ok: true,
       task: target,
@@ -288,11 +300,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const list = getTenantTasks(tenantId);
   list.unshift(record);
   if (list.length > MAX_TASKS_PER_TENANT) list.length = MAX_TASKS_PER_TENANT;
+  const persistedPg = isPostgresConfigured() ? await upsertA2aTaskPg(record) : false;
 
   metric("star.a2a.task", 1, {
     outcome: record.status,
     mode: peerUrl ? "remote_peer" : "local_skill",
+    storage_mode: persistedPg ? "postgres-rls" : "memory",
   });
 
-  return NextResponse.json({ ok: true, task: record }, { status: 201 });
+  return NextResponse.json(
+    { ok: true, task: record, storageMode: persistedPg ? "postgres-rls" : "memory" },
+    { status: 201 },
+  );
 }

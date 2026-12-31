@@ -74,6 +74,12 @@ export interface UnifiedCanvasBarProps {
   readOnly?: boolean;
   elementCount: number;
   connectorCount: number;
+  collaborators?: Array<{
+    actorId: string;
+    actorLabel: string;
+    status: "viewing" | "editing" | "running_agent";
+  }>;
+  lockedByOther?: string | null;
 }
 
 /**
@@ -95,6 +101,8 @@ export function UnifiedCanvasBar({
   readOnly = false,
   elementCount,
   connectorCount,
+  collaborators = [],
+  lockedByOther = null,
 }: UnifiedCanvasBarProps) {
   return (
     <div
@@ -198,6 +206,26 @@ export function UnifiedCanvasBar({
       </div>
 
       <span className="flex-1" />
+
+      {lockedByOther && (
+        <span
+          data-testid="unified-canvas-lock-warning"
+          className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300"
+        >
+          🔒 {lockedByOther} 正在编辑
+        </span>
+      )}
+
+      {collaborators.length > 0 && (
+        <span
+          data-testid="unified-canvas-presence"
+          title={collaborators.map((c) => `${c.actorLabel} (${c.status})`).join(" · ")}
+          className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+          在线 {collaborators.length}
+        </span>
+      )}
 
       <span className="font-mono text-[10px] text-ink-mute hidden lg:inline">
         节点 {elementCount} · 连线 {connectorCount}

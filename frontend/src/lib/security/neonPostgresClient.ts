@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-import "server-only";
 import { neon } from "@neondatabase/serverless";
 import type { LeaseAcquireResult, OptimisticWriteResult } from "./concurrencyLock";
 

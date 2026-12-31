@@ -10,10 +10,15 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import {
+  isPostgresConfigured,
+  loadEdgeStatePg,
+  saveEdgeStatePg,
+} from "@/lib/security/neonDomainStores";
 
 const saveQueues = new Map<string, Promise<void>>();
 
-export type EdgeStoreMode = "kv_rest" | "local_file" | "memory";
+export type EdgeStoreMode = "postgres_rls" | "kv_rest" | "local_file" | "memory";
 
 export interface EdgeStateStoreOptions {
   /** Override base directory for local_file mode. */
@@ -56,6 +61,10 @@ function isTestEnvironment(): boolean {
  * Detect which persistence backend is active for EdgeStateStore.
  */
 export function detectEdgeStoreMode(): EdgeStoreMode {
+  if (!isTestEnvironment() && isPostgresConfigured()) {
+    return "postgres_rls";
+  }
+
   if (getKvConfig()) {
     return "kv_rest";
   }
@@ -134,6 +143,15 @@ export class EdgeStateStore<T> {
   async load(): Promise<T[]> {
     const mode = this.getMode();
 
+    if (mode === "postgres_rls") {
+      const pgItems = await loadEdgeStatePg<T>(this.safeKey);
+      if (pgItems !== null) {
+        writeToMemory(this.safeKey, pgItems);
+        return pgItems;
+      }
+      return readFromMemory<T>(this.safeKey);
+    }
+
     if (mode === "kv_rest") {
       const kv = getKvConfig();
       const fetchFn = this.fetchImpl ?? globalThis.fetch;
@@ -205,6 +223,11 @@ export class EdgeStateStore<T> {
       .then(async () => {
         writeToMemory(this.safeKey, items);
         const mode = this.getMode();
+
+        if (mode === "postgres_rls") {
+          await saveEdgeStatePg(this.safeKey, items);
+          return;
+        }
 
         if (mode === "kv_rest") {
           const kv = getKvConfig();

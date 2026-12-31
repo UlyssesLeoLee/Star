@@ -319,8 +319,8 @@ export function SwarmOfficeCoEditPanel({ compact = false }: SwarmOfficeCoEditPan
       if (targetProjectId) syncProjectToCanvas(targetProjectId);
       recordHarnessTelemetryEvent(
         "guarded_run",
-        "office-swarm",
-        `蜂群 (${selectedSwarmIds.length} 个 Agent) 完成「${activeDoc.title}」受锁协同编辑`,
+        "office-task-card",
+        `已为 Office 共享文件「${reg.doc.title}」开设关联任务卡`,
       );
       toast.success(`已为 Office 共享文件「${reg.doc.title}」开设任务卡`);
     }

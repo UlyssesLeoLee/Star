@@ -7,6 +7,11 @@ import {
   unauthorizedResponse,
 } from "@/app/api/inbox/_store";
 import { recordSecurityAuditEvent } from "@/lib/security/securityAuditLog";
+import {
+  getLangGraphRecordPg,
+  isPostgresConfigured,
+  putLangGraphRecordPg,
+} from "@/lib/security/neonDomainStores";
 
 export const dynamic = "force-dynamic";
 
@@ -35,11 +40,22 @@ export async function GET(
     return NextResponse.json({ error: "INVALID_WORKTREE_ID" }, { status: 400 });
   }
   const tenantId = claims.tenantId || `personal:${claims.actorId}`;
-  const record = getLangGraphServerRecord(worktreeId, tenantId);
+  const pgRecord = isPostgresConfigured()
+    ? await getLangGraphRecordPg(tenantId, worktreeId)
+    : undefined;
+  const record =
+    pgRecord !== undefined ? pgRecord : getLangGraphServerRecord(worktreeId, tenantId);
+  const storageMode = pgRecord !== undefined ? "postgres-rls" : "memory";
   if (!record) {
-    return NextResponse.json({ record: null }, { status: 200 });
+    return NextResponse.json(
+      { record: null },
+      { status: 200, headers: { "X-Star-Storage-Mode": storageMode } },
+    );
   }
-  return NextResponse.json({ record }, { status: 200 });
+  return NextResponse.json(
+    { record },
+    { status: 200, headers: { "X-Star-Storage-Mode": storageMode } },
+  );
 }
 
 export async function PUT(
@@ -110,17 +126,33 @@ export async function PUT(
   }
 
   // Always bind actorId to verified JWT identity (prevent actor impersonation)
-  const res = putLangGraphServerRecord(
-    worktreeId,
-    body.baseVersion,
-    {
-      actorId: claims.actorId,
-      graph: body.graph,
-      stateOverrides: body.stateOverrides ?? {},
-    },
-    wantsForce,
-    tenantId,
-  );
+  const pgRes = isPostgresConfigured()
+    ? await putLangGraphRecordPg({
+        tenantId,
+        worktreeId,
+        baseVersion: body.baseVersion,
+        forceOverwrite: wantsForce,
+        record: {
+          actorId: claims.actorId,
+          graph: body.graph,
+          stateOverrides: body.stateOverrides ?? {},
+        },
+      })
+    : null;
+  const storageMode = pgRes !== null ? "postgres-rls" : "memory";
+  const res =
+    pgRes ??
+    putLangGraphServerRecord(
+      worktreeId,
+      body.baseVersion,
+      {
+        actorId: claims.actorId,
+        graph: body.graph,
+        stateOverrides: body.stateOverrides ?? {},
+      },
+      wantsForce,
+      tenantId,
+    );
 
   recordSecurityAuditEvent({
     tenantId,
@@ -138,7 +170,13 @@ export async function PUT(
   });
 
   if (!res.ok) {
-    return NextResponse.json({ conflict: res.conflict }, { status: 409 });
+    return NextResponse.json(
+      { conflict: res.conflict },
+      { status: 409, headers: { "X-Star-Storage-Mode": storageMode } },
+    );
   }
-  return NextResponse.json({ record: res.record }, { status: 200 });
+  return NextResponse.json(
+    { record: res.record },
+    { status: 200, headers: { "X-Star-Storage-Mode": storageMode } },
+  );
 }

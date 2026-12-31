@@ -1,4 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { metric } from "@vercel/functions";
+import {
+  HarnessBudgetBreaker,
+  type HarnessBudgetDecision,
+} from "@/lib/agent/budgetBreaker";
 import {
   DOUBAO_WORK_SPEC,
   GOOGLE_AI_SPEC,
@@ -56,6 +61,33 @@ const VALID_STAGES = new Set<WorkflowStage>([
 
 const DEFAULT_MAX_OUTPUT_TOKENS = 4096;
 const HARD_MAX_OUTPUT_TOKENS = 8192;
+const MAX_CHAT_BREAKERS = 500;
+const serverChatBreakers = new Map<string, HarnessBudgetBreaker>();
+
+function getOrCreateChatBreaker(
+  key: string,
+  maxSessionTokens?: number,
+): HarnessBudgetBreaker {
+  let breaker = serverChatBreakers.get(key);
+  if (!breaker) {
+    if (serverChatBreakers.size >= MAX_CHAT_BREAKERS) {
+      const oldest = serverChatBreakers.keys().next().value;
+      if (oldest !== undefined) serverChatBreakers.delete(oldest);
+    }
+    const clampedMaxTokens =
+      typeof maxSessionTokens === "number" && Number.isFinite(maxSessionTokens)
+        ? Math.max(4_000, Math.min(2_000_000, Math.floor(maxSessionTokens)))
+        : 240_000;
+    breaker = new HarnessBudgetBreaker({
+      maxSteps: 60,
+      maxTokens: clampedMaxTokens,
+      maxConsecutiveErrors: 3,
+      downgradeAtRatio: 0.75,
+    });
+    serverChatBreakers.set(key, breaker);
+  }
+  return breaker;
+}
 
 function isLiveChatProvider(value: unknown): value is LiveChatProvider {
   return typeof value === "string" && VALID_PROVIDERS.has(value as LiveChatProvider);
@@ -351,6 +383,73 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     promptCachePrefixApplied: true,
   };
 
+  const startedAt = performance.now();
+  const provider: LiveChatProvider = body.provider;
+  const actorScope = extractRequestActorId(req) ?? "session-cookie";
+  const budgetKey =
+    typeof body.sessionBudgetKey === "string" && body.sessionBudgetKey.trim()
+      ? `${actorScope}::${body.sessionBudgetKey.trim().slice(0, 96)}`
+      : null;
+  const budgetBreaker = budgetKey
+    ? getOrCreateChatBreaker(budgetKey, body.maxSessionTokens)
+    : null;
+
+  if (budgetBreaker?.isHalted()) {
+    const snap = budgetBreaker.getDecisionSnapshot();
+    metric("star.agent.chat", 1, { provider, outcome: "budget_halted" });
+    return NextResponse.json(
+      {
+        error: "BUDGET_BREAKER_HALTED",
+        message: snap.reason,
+        budget: snap,
+      },
+      { status: 429 },
+    );
+  }
+
+  const finalizeWithBudget = (
+    reply: string,
+    usage: LiveChatUsage,
+  ): NextResponse => {
+    const total = usage.totalTokens ?? 0;
+    let decision: HarnessBudgetDecision | null = null;
+    if (budgetBreaker) {
+      decision = budgetBreaker.recordStep({ tokens: total, ok: true, label: model });
+    }
+    const enrichedHarness: LiveChatHarnessMeta = {
+      ...harness,
+      ...(decision
+        ? {
+            budgetAction: decision.action,
+            budgetTokensUsed: decision.tokensUsed,
+            budgetReason: decision.reason,
+          }
+        : {}),
+    };
+    metric("star.agent.chat", 1, {
+      provider,
+      outcome: decision?.action === "halt" ? "budget_halted" : "success",
+    });
+    metric("star.agent.chat.duration_ms", performance.now() - startedAt, {
+      provider,
+    });
+    if (total > 0) {
+      metric("star.agent.chat.tokens", total, { provider });
+    }
+    const res = buildFinalResponse(body.stream === true, {
+      reply,
+      provider,
+      model,
+      usage,
+      harness: enrichedHarness,
+    });
+    if (decision) {
+      res.headers.set("X-Star-Harness-Budget-Action", decision.action);
+      res.headers.set("X-Star-Harness-Tokens-Used", String(decision.tokensUsed));
+    }
+    return res;
+  };
+
   try {
     const useGeminiProtocol =
       body.provider === "google-ai" ||
@@ -393,6 +492,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       });
 
       if (!upstreamRes.ok) {
+        budgetBreaker?.recordStep({ tokens: 0, ok: false, label: `${model}:upstream_${upstreamRes.status}` });
+        metric("star.agent.chat", 1, { provider: body.provider, outcome: "upstream_error" });
         return NextResponse.json(
           {
             error: "UPSTREAM_ERROR",
@@ -412,16 +513,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const totalTokens =
         data.usageMetadata?.totalTokenCount ?? promptTokens + completionTokens;
 
-      return buildFinalResponse(body.stream === true, {
-        reply,
-        provider: body.provider,
-        model,
-        usage: {
-          promptTokens,
-          completionTokens,
-          totalTokens,
-        } satisfies LiveChatUsage,
-        harness,
+      return finalizeWithBudget(reply, {
+        promptTokens,
+        completionTokens,
+        totalTokens,
       });
     }
 
@@ -450,6 +545,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       });
 
       if (!upstreamRes.ok) {
+        budgetBreaker?.recordStep({ tokens: 0, ok: false, label: `${model}:upstream_${upstreamRes.status}` });
+        metric("star.agent.chat", 1, { provider: body.provider, outcome: "upstream_error" });
         const errJson = (await upstreamRes.json().catch(() => null)) as
           | { error?: { message?: string }; message?: string }
           | null;
@@ -476,16 +573,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         .join("");
       const promptTokens = data.usage?.input_tokens ?? 0;
       const completionTokens = data.usage?.output_tokens ?? 0;
-      return buildFinalResponse(body.stream === true, {
-        reply,
-        provider: body.provider,
-        model,
-        usage: {
-          promptTokens,
-          completionTokens,
-          totalTokens: promptTokens + completionTokens,
-        } satisfies LiveChatUsage,
-        harness,
+      return finalizeWithBudget(reply, {
+        promptTokens,
+        completionTokens,
+        totalTokens: promptTokens + completionTokens,
       });
     }
 
@@ -514,6 +605,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     });
 
     if (!upstreamRes.ok) {
+      budgetBreaker?.recordStep({ tokens: 0, ok: false, label: `${model}:upstream_${upstreamRes.status}` });
+      metric("star.agent.chat", 1, { provider: body.provider, outcome: "upstream_error" });
       const errJson = (await upstreamRes.json().catch(() => null)) as
         | { error?: { message?: string } | string; message?: string }
         | null;
@@ -537,18 +630,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const completionTokens = data.usage?.completion_tokens ?? 0;
     const totalTokens = data.usage?.total_tokens ?? promptTokens + completionTokens;
 
-    return buildFinalResponse(body.stream === true, {
-      reply,
-      provider: body.provider,
-      model,
-      usage: {
-        promptTokens,
-        completionTokens,
-        totalTokens,
-      } satisfies LiveChatUsage,
-      harness,
+    return finalizeWithBudget(reply, {
+      promptTokens,
+      completionTokens,
+      totalTokens,
     });
   } catch (err) {
+    budgetBreaker?.recordStep({ tokens: 0, ok: false, label: `${model}:network_error` });
+    metric("star.agent.chat", 1, { provider: body.provider, outcome: "network_error" });
     const rawMsg = err instanceof Error ? err.message : "上游调用异常";
     return NextResponse.json(
       {

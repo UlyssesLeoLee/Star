@@ -39,6 +39,7 @@ import { useLocalRuntimeAgentStore } from "@/lib/runtime/localRuntimeAgentStore"
 import { useNavStore } from "@/lib/nav/navStore";
 import { createCanvasLocal, resolveCanvasSource } from "@/lib/canvas-entry";
 import { insertStarterPipelineTemplate, syncProjectToCanvas } from "@/lib/canvas/syncProjectCanvas";
+import { useCanvasCollaboration } from "@/lib/canvas/useCanvasCollaboration";
 import { I18nContext } from "@/lib/i18n/I18nProvider";
 import { uiLangOf } from "@/components/context-menu/messages";
 import { useWorktreeGroupApi, useWorktreeGroupSessionState } from "@/lib/group/groupProjection";
@@ -631,12 +632,20 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
     [canvas?.ref_id, canvas?.ref_kind, defaultAgentId, id, runtimeEndpointUrl, source, visibleConnectors, visibleElements],
   );
 
+  const { collaborators, lockedByOther, checkNodeWriteLock } = useCanvasCollaboration(
+    canvas?.id ?? id,
+    selectedElement?.id ?? null,
+  );
+
   const handleUpdateElementContent = useCallback(
     (elementId: string, patch: Partial<CanvasElement["content"]>) => {
       if (source.mode === "group" || isReadOnly) return;
-      useStore.getState().replaceCanvasElementContent(elementId, patch);
+      void checkNodeWriteLock(elementId).then((allowed) => {
+        if (!allowed) return;
+        useStore.getState().replaceCanvasElementContent(elementId, patch);
+      });
     },
-    [isReadOnly, source.mode],
+    [checkNodeWriteLock, isReadOnly, source.mode],
   );
 
   const handleDeleteSingleElement = useCallback(
@@ -958,6 +967,8 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
           readOnly={isReadOnly}
           elementCount={visibleElements.length}
           connectorCount={visibleConnectors.length}
+          collaborators={collaborators}
+          lockedByOther={lockedByOther}
         />
       )}
 

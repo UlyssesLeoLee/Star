@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronUp,
   Cpu,
+  Play,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
@@ -22,6 +23,7 @@ import {
   type EvalScenarioResult,
 } from "@/lib/agent/harnessEvals";
 import { useHarnessTelemetryStore } from "@/lib/agent/harnessRuntimeGuard";
+import { useGoldenBenchmarkStore } from "@/lib/agent/goldenBenchmark";
 import {
   DEFAULT_PM_TOOL_CATALOG,
   selectToolsForStage,
@@ -75,6 +77,9 @@ const CATEGORY_LABELS: Record<EvalCategory, string> = {
 export function HarnessMetricsPanel() {
   const [scenariosOpen, setScenariosOpen] = useState(false);
   const telemetry = useHarnessTelemetryStore();
+  const goldenCases = useGoldenBenchmarkStore((s) => s.cases);
+  const lastGoldenSummary = useGoldenBenchmarkStore((s) => s.lastSummary);
+  const runGoldenAll = useGoldenBenchmarkStore((s) => s.runAll);
 
   const evalSummary = useMemo(() => runPmHarnessEvalSuite(), []);
 
@@ -330,6 +335,53 @@ export function HarnessMetricsPanel() {
                 </div>
               ))}
             </div>
+          )}
+        </div>
+
+        <div
+          data-testid="harness-golden-benchmark"
+          className="rounded-lg border border-line bg-bg-soft/60 p-3 space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-bold text-ink">
+              Golden 任务卡回归基准（{goldenCases.length} 项）
+            </div>
+            <button
+              type="button"
+              data-testid="harness-golden-replay-btn"
+              onClick={() => runGoldenAll()}
+              className="inline-flex items-center gap-1 rounded border border-accent/50 bg-accent/15 px-2.5 py-0.5 text-[10px] font-semibold text-accent hover:bg-accent/25"
+            >
+              <Play size={10} />
+              一键回放对比
+            </button>
+          </div>
+          {lastGoldenSummary ? (
+            <div className="space-y-1.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-3 text-ink-dim">
+                <span>
+                  通过率：<strong className="font-mono text-ok">{lastGoldenSummary.passed}/{lastGoldenSummary.total} ({lastGoldenSummary.passRatePct}%)</strong>
+                </span>
+                <span>
+                  平均耗时：<strong className="font-mono text-ink">{lastGoldenSummary.avgDurationMs}ms</strong>
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                {lastGoldenSummary.results.map((r) => (
+                  <div
+                    key={r.caseId}
+                    className="rounded border border-line/70 bg-bg-card px-2 py-1.5 text-[10px]"
+                  >
+                    <div className="font-semibold text-ink truncate">{r.name}</div>
+                    <div className="text-ink-dim mt-0.5">{r.detail}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <p className="text-[11px] text-ink-dim">
+              点击“一键回放对比”可在模型升级或 Prompt 调整后验证核心任务卡产物通过率、耗时与 Token 偏移。
+            </p>
           )}
         </div>
 

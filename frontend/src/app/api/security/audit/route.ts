@@ -19,6 +19,11 @@ import {
   type SecurityAuditOutcome,
 } from "@/lib/security/securityAuditLog";
 import { getSecurityStorageMode } from "@/lib/server/pgSecurityBridge";
+import {
+  insertSecurityAuditPg,
+  isPostgresConfigured,
+  listSecurityAuditPg,
+} from "@/lib/security/neonDomainStores";
 
 export const dynamic = "force-dynamic";
 
@@ -94,16 +99,28 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       ? (rawOutcome as SecurityAuditOutcome)
       : undefined;
 
-  const events = listSecurityAuditEvents({
-    tenantId: targetTenant,
-    actorIdFilter: isAdmin ? undefined : claims.actorId,
-    category,
-    outcome,
-    limit: Number.isFinite(rawLimit) ? rawLimit : 50,
-  });
+  const pgEvents = isPostgresConfigured()
+    ? await listSecurityAuditPg({
+        tenantId: targetTenant,
+        actorIdFilter: isAdmin ? undefined : claims.actorId,
+        category,
+        outcome,
+        limit: Number.isFinite(rawLimit) ? rawLimit : 50,
+      })
+    : null;
+
+  const events =
+    pgEvents ??
+    listSecurityAuditEvents({
+      tenantId: targetTenant,
+      actorIdFilter: isAdmin ? undefined : claims.actorId,
+      category,
+      outcome,
+      limit: Number.isFinite(rawLimit) ? rawLimit : 50,
+    });
 
   const chainVerification = verifySecurityAuditChain(targetTenant);
-  const storageMode = getSecurityStorageMode();
+  const storageMode = pgEvents !== null ? "postgres-rls" : getSecurityStorageMode();
 
   return NextResponse.json(
     {
@@ -225,5 +242,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     metadata: body.metadata && typeof body.metadata === "object" ? body.metadata : {},
   });
 
-  return NextResponse.json({ ok: true, event }, { status: 201 });
+  const persistedPg = isPostgresConfigured() ? await insertSecurityAuditPg(event) : false;
+
+  return NextResponse.json(
+    { ok: true, event, storageMode: persistedPg ? "postgres-rls" : "memory" },
+    { status: 201 },
+  );
 }

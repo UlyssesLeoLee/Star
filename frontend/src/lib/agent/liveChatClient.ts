@@ -26,6 +26,9 @@ export interface LiveChatRequest {
   exclusivePrompt?: AgentExclusivePrompt;
   activeTodos?: string[];
   maxOutputTokens?: number;
+  /** Optional server-side budget session key & token ceiling for HarnessBudgetBreaker */
+  sessionBudgetKey?: string;
+  maxSessionTokens?: number;
   /** When true, server returns `text/event-stream` SSE chunks. */
   stream?: boolean;
 }
@@ -41,6 +44,9 @@ export interface LiveChatHarnessMeta {
   activeToolCount: number;
   savedSchemaTokens: number;
   promptCachePrefixApplied: boolean;
+  budgetAction?: "continue" | "downgrade_model" | "escalate_hitl" | "halt";
+  budgetTokensUsed?: number;
+  budgetReason?: string;
 }
 
 export interface LiveChatResponse {

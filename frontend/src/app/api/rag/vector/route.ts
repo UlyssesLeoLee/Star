@@ -9,6 +9,12 @@ import {
   buildUpsertWorkItemVectorStatements,
   getVectorStorageMode,
 } from "@/lib/server/pgVectorBridge";
+import {
+  countVectorsPg,
+  isPostgresConfigured,
+  searchVectorsPg,
+  upsertVectorPg,
+} from "@/lib/security/neonDomainStores";
 
 export const dynamic = "force-dynamic";
 
@@ -46,13 +52,14 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const claims = extractVerifiedActorClaims(req);
   if (!claims) return unauthorizedResponse();
   const tenantId = resolveCanonicalTenantId(claims);
+  const pgCount = isPostgresConfigured() ? await countVectorsPg(tenantId) : null;
   const items = Array.from(memoryVectorIndex.values()).filter(
     (v) => v.tenantId === tenantId,
   );
   return NextResponse.json({
-    storageMode: getVectorStorageMode(),
+    storageMode: pgCount !== null ? "postgres-rls" : getVectorStorageMode(),
     engine: "pgvector",
-    indexedCount: items.length,
+    indexedCount: pgCount !== null ? pgCount : items.length,
     supportedDimensions: [64, 128, 256, 512, 1536],
   });
 }
@@ -108,10 +115,22 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       updatedAt: new Date().toISOString(),
     });
 
+    const pgSaved = isPostgresConfigured()
+      ? await upsertVectorPg({
+          tenantId,
+          workItemId,
+          projectId,
+          workItemKey,
+          title,
+          dimension,
+          embedding,
+        })
+      : false;
+
     return NextResponse.json({
       ok: true,
-      storageMode: "memory",
-      pgvectorConfigured: getVectorStorageMode() === "postgres_pgvector",
+      storageMode: pgSaved ? "postgres-rls" : "memory",
+      pgvectorConfigured: pgSaved || getVectorStorageMode() === "postgres_pgvector",
       pgvectorSqlStatements: statements.length,
     });
   }
@@ -135,22 +154,33 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       projectId,
     });
 
-    const matches = Array.from(memoryVectorIndex.values())
-      .filter((v) => v.tenantId === tenantId && (!projectId || v.projectId === projectId))
-      .map((v) => ({
-        workItemId: v.workItemId,
-        workItemKey: v.workItemKey,
-        title: v.title,
-        dimension: v.dimension,
-        similarity: Number(cosine(queryEmbedding, v.embedding).toFixed(4)),
-      }))
-      .sort((a, b) => b.similarity - a.similarity)
-      .slice(0, topK);
+    const pgMatches = isPostgresConfigured()
+      ? await searchVectorsPg({
+          tenantId,
+          queryEmbedding,
+          topK,
+          projectId,
+        })
+      : null;
+
+    const matches =
+      pgMatches ??
+      Array.from(memoryVectorIndex.values())
+        .filter((v) => v.tenantId === tenantId && (!projectId || v.projectId === projectId))
+        .map((v) => ({
+          workItemId: v.workItemId,
+          workItemKey: v.workItemKey,
+          title: v.title,
+          dimension: v.dimension,
+          similarity: Number(cosine(queryEmbedding, v.embedding).toFixed(4)),
+        }))
+        .sort((a, b) => b.similarity - a.similarity)
+        .slice(0, topK);
 
     return NextResponse.json({
       ok: true,
-      storageMode: "memory",
-      pgvectorConfigured: getVectorStorageMode() === "postgres_pgvector",
+      storageMode: pgMatches !== null ? "postgres-rls" : "memory",
+      pgvectorConfigured: pgMatches !== null || getVectorStorageMode() === "postgres_pgvector",
       pgvectorSqlStatements: statements.length,
       matches,
     });
