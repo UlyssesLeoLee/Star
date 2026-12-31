@@ -12,8 +12,6 @@ import type {
 } from "@/lib/agent-view/types";
 import { resolveScopedStorageKey } from "@/lib/security/tenantScopedStorage";
 
-const STORAGE_KEY_PREFIX = "star-agent-view-annotations:";
-
 function activePrefix(): string {
   const scoped = resolveScopedStorageKey("star-agent-view-annotations");
   return `${scoped}:`;

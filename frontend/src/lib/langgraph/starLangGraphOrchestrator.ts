@@ -20,10 +20,8 @@ import {
   createTenantScopedStorage,
   registerTenantScopedStore,
 } from "@/lib/security/tenantScopedStorage";
-import {
-  HarnessBudgetBreaker,
-  recordHarnessTelemetryEvent,
-} from "@/lib/agent/harnessRuntimeGuard";
+import { HarnessBudgetBreaker } from "@/lib/agent/budgetBreaker";
+import { recordHarnessTelemetryEvent } from "@/lib/agent/harnessRuntimeGuard";
 import type {
   AuditEvent,
   CanvasConnector,
@@ -793,20 +791,18 @@ export async function executeStarLangGraph(
   let lastTakenEdgeId: string | null = null;
   const budgetBreaker = new HarnessBudgetBreaker({ maxSteps });
 
-  for (let i = 0; i < maxSteps && currentNode; i += 1) {
-    const breakerDecision = budgetBreaker.recordStep({
-      tokens: 600,
-      ok: true,
-      label: currentNode.label,
-    });
-    if (breakerDecision.action === "halt") {
-      finalStatus = "failed";
-      errorText = breakerDecision.reason;
-      recordHarnessTelemetryEvent("breaker_tripped", "langgraph", `${threadId}: ${breakerDecision.reason}`);
+  for (let i = 0; i <= maxSteps && currentNode; i += 1) {
+    if (budgetBreaker.isBlocked()) {
+      const snap = budgetBreaker.getDecisionSnapshot();
+      finalStatus = snap.action === "escalate_hitl" ? "interrupted" : "failed";
+      errorText = snap.reason;
+      interruptReason = snap.action === "escalate_hitl" ? snap.reason : interruptReason;
+      recordHarnessTelemetryEvent(
+        snap.action === "escalate_hitl" ? "hitl_escalated" : "breaker_tripped",
+        "langgraph",
+        `${threadId}: ${snap.reason}`,
+      );
       break;
-    }
-    if (breakerDecision.action === "downgrade_model") {
-      recordHarnessTelemetryEvent("model_downgraded", "langgraph", `${threadId}: ${breakerDecision.reason}`);
     }
     activeNodeId = currentNode.id;
     const stateBefore: LangGraphState = { ...state };
@@ -1280,6 +1276,41 @@ export async function executeStarLangGraph(
       nodeExecStatus === "running" ? "completed" : nodeExecStatus,
     );
 
+    const stepTokens = Math.max(
+      120,
+      Math.round(JSON.stringify(state).length / 4),
+    );
+    const stepDecision = budgetBreaker.recordStep({
+      tokens: stepTokens,
+      ok: nodeExecStatus !== "failed",
+      label: currentNode.label,
+    });
+    if (stepDecision.action === "downgrade_model") {
+      recordHarnessTelemetryEvent(
+        "model_downgraded",
+        "langgraph",
+        `${threadId}: ${stepDecision.reason}`,
+      );
+    } else if (stepDecision.action === "escalate_hitl") {
+      finalStatus = "interrupted";
+      interruptReason = stepDecision.reason;
+      recordHarnessTelemetryEvent(
+        "hitl_escalated",
+        "langgraph",
+        `${threadId}: ${stepDecision.reason}`,
+      );
+      break;
+    } else if (stepDecision.action === "halt") {
+      finalStatus = "failed";
+      errorText = stepDecision.reason;
+      recordHarnessTelemetryEvent(
+        "breaker_tripped",
+        "langgraph",
+        `${threadId}: ${stepDecision.reason}`,
+      );
+      break;
+    }
+
     if (
       nodeExecStatus === "completed" ||
       nodeExecStatus === "interrupted" ||
@@ -1347,6 +1378,11 @@ export async function executeStarLangGraph(
   };
 
   useLangGraphRuntimeStore.getState().upsertThread(finalRecord);
+  recordHarnessTelemetryEvent(
+    "guarded_run",
+    "langgraph",
+    `${graph.name} (${finalStatus}, ${checkpoints.length} 步)`,
+  );
   return finalRecord;
 }
 

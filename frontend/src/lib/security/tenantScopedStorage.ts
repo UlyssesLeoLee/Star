@@ -33,6 +33,17 @@ export function resolveScopedStorageKey(baseName: string): string {
   return `${baseName}::${scope}`;
 }
 
+let suppressStorageWrites = false;
+
+/**
+ * Returns true while stores are being reset during an account/tenant transition.
+ * Custom storage wrappers MUST skip `setItem`/`removeItem` while true so that
+ * resetting memory state never overwrites the incoming user's persisted data.
+ */
+export function isTenantStorageWriteSuppressed(): boolean {
+  return suppressStorageWrites;
+}
+
 const rawTenantScopedStorage: StateStorage = {
   getItem: (name: string): string | null => {
     if (typeof window === "undefined") return null;
@@ -45,7 +56,7 @@ const rawTenantScopedStorage: StateStorage = {
     }
   },
   setItem: (name: string, value: string): void => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || suppressStorageWrites) return;
     try {
       window.localStorage.setItem(scopedStorageKey(name), value);
     } catch {
@@ -53,7 +64,7 @@ const rawTenantScopedStorage: StateStorage = {
     }
   },
   removeItem: (name: string): void => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || suppressStorageWrites) return;
     try {
       window.localStorage.removeItem(scopedStorageKey(name));
     } catch {
@@ -79,8 +90,18 @@ function syncRegisteredStoresOnScopeChange(): void {
   const nextScope = resolveActiveStorageScope();
   if (nextScope === lastObservedScope) return;
   lastObservedScope = nextScope;
+  // CRITICAL: Suppress localStorage writes during resetToInitial() so Zustand's
+  // persist middleware NEVER overwrites the incoming user's persisted namespace
+  // with empty initial state before rehydrate() reads it back!
+  suppressStorageWrites = true;
+  try {
+    for (const s of registeredStores) {
+      s.resetToInitial();
+    }
+  } finally {
+    suppressStorageWrites = false;
+  }
   for (const s of registeredStores) {
-    s.resetToInitial();
     void s.rehydrate();
   }
 }
@@ -97,7 +118,11 @@ export function registerTenantScopedStore(store: ResettablePersistStore): () => 
     lastObservedScope = resolveActiveStorageScope();
     subscribeToAuthSessionChanges(syncRegisteredStoresOnScopeChange);
     window.addEventListener("storage", (ev: StorageEvent) => {
-      if (ev.key === null || ev.key === "star.auth.token" || ev.key === "star.auth.auto_login") {
+      if (
+        ev.key === null ||
+        ev.key === "star.access_token" ||
+        ev.key === "star.auth.auto_login"
+      ) {
         syncRegisteredStoresOnScopeChange();
       }
     });

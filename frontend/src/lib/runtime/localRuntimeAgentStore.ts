@@ -376,6 +376,7 @@ export const useLocalRuntimeAgentStore = create<LocalRuntimeAgentStoreState>()(
 registerTenantScopedStore({
   resetToInitial: () => {
     useLocalRuntimeAgentStore.setState({
+      config: DEFAULT_CONFIG,
       defaultBridgedAgentId: null,
       discovered: {},
       customAgents: [],

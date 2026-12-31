@@ -5,12 +5,14 @@ import type { LeaseAcquireResult, OptimisticWriteResult } from "./concurrencyLoc
 /**
  * Production Neon PostgreSQL Serverless adapter with PostgreSQL Row-Level Security (RLS).
  *
- * Automatically activates whenever `DATABASE_URL` or `POSTGRES_URL` is configured
- * (e.g. Vercel Production with Neon Postgres) and falls back cleanly to in-memory
- * coordination in local/test environments without a database URL.
+ * Sets both `app.current_tenant_id` (canonical repo migration GUC) and `app.tenant_id`
+ * inside every transaction so policies enforce strict tenant isolation at the DB engine layer.
  */
 
 let schemaBootstrapped = false;
+let schemaBootstrapPromise: Promise<boolean> | null = null;
+let cachedUrl: string | null = null;
+let cachedSql: ReturnType<typeof neon<false, false>> | null = null;
 
 export function getPostgresConnectionUrl(): string | null {
   const url = (process.env.DATABASE_URL || process.env.POSTGRES_URL || "").trim();
@@ -22,57 +24,63 @@ export function isPostgresConfigured(): boolean {
   return getPostgresConnectionUrl() !== null;
 }
 
-function getSql() {
+export function getNeonSql(): ReturnType<typeof neon<false, false>> | null {
   const url = getPostgresConnectionUrl();
   if (!url) return null;
-  return neon(url);
+  if (cachedUrl !== url || !cachedSql) {
+    cachedUrl = url;
+    cachedSql = neon(url);
+  }
+  return cachedSql;
 }
 
-/**
- * Ensures the tenant-scoped concurrency leases table + FORCE ROW LEVEL SECURITY
- * policy exist on Neon Postgres. Safe to run idempotently on cold start.
- */
 async function ensureConcurrencySchema(): Promise<boolean> {
   if (schemaBootstrapped) return true;
-  const sql = getSql();
+  if (schemaBootstrapPromise) return schemaBootstrapPromise;
+  const sql = getNeonSql();
   if (!sql) return false;
-  try {
-    await sql`
-      CREATE TABLE IF NOT EXISTS star_concurrency_leases (
-        tenant_id TEXT NOT NULL,
-        resource_type TEXT NOT NULL,
-        resource_id TEXT NOT NULL,
-        holder_actor_id TEXT,
-        fencing_token BIGINT NOT NULL DEFAULT 1,
-        version BIGINT NOT NULL DEFAULT 1,
-        acquired_at_ms BIGINT NOT NULL DEFAULT 0,
-        expires_at_ms BIGINT NOT NULL DEFAULT 0,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-        PRIMARY KEY (tenant_id, resource_type, resource_id)
-      )
-    `;
-    await sql`ALTER TABLE star_concurrency_leases ENABLE ROW LEVEL SECURITY`;
-    await sql`ALTER TABLE star_concurrency_leases FORCE ROW LEVEL SECURITY`;
-    await sql`
-      DO $$
-      BEGIN
-        IF NOT EXISTS (
-          SELECT 1 FROM pg_policies
-          WHERE tablename = 'star_concurrency_leases'
-            AND policyname = 'star_concurrency_leases_tenant_isolation'
-        ) THEN
-          CREATE POLICY star_concurrency_leases_tenant_isolation
-            ON star_concurrency_leases
-            USING (tenant_id = current_setting('app.tenant_id', true))
-            WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
-        END IF;
-      END $$
-    `;
-    schemaBootstrapped = true;
-    return true;
-  } catch {
-    return false;
-  }
+  schemaBootstrapPromise = (async () => {
+    try {
+      await sql`
+        CREATE TABLE IF NOT EXISTS star_concurrency_leases (
+          tenant_id TEXT NOT NULL,
+          resource_type TEXT NOT NULL,
+          resource_id TEXT NOT NULL,
+          holder_actor_id TEXT,
+          fencing_token BIGINT NOT NULL DEFAULT 1,
+          version BIGINT NOT NULL DEFAULT 1,
+          acquired_at_ms BIGINT NOT NULL DEFAULT 0,
+          expires_at_ms BIGINT NOT NULL DEFAULT 0,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY (tenant_id, resource_type, resource_id)
+        )
+      `;
+      await sql`ALTER TABLE star_concurrency_leases ENABLE ROW LEVEL SECURITY`;
+      await sql`ALTER TABLE star_concurrency_leases FORCE ROW LEVEL SECURITY`;
+      await sql`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM pg_policies
+            WHERE tablename = 'star_concurrency_leases'
+              AND policyname = 'star_concurrency_leases_tenant_isolation'
+          ) THEN
+            CREATE POLICY star_concurrency_leases_tenant_isolation
+              ON star_concurrency_leases
+              USING (tenant_id = current_setting('app.current_tenant_id', true))
+              WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true));
+          END IF;
+        END $$
+      `;
+      schemaBootstrapped = true;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      schemaBootstrapPromise = null;
+    }
+  })();
+  return schemaBootstrapPromise;
 }
 
 export async function getVersionPg(
@@ -80,11 +88,11 @@ export async function getVersionPg(
   resourceType: string,
   resourceId: string,
 ): Promise<number | null> {
-  const sql = getSql();
+  const sql = getNeonSql();
   if (!sql || !(await ensureConcurrencySchema())) return null;
   try {
     const results = await sql.transaction([
-      sql`SELECT set_config('app.tenant_id', ${tenantId}, true)`,
+      sql`SELECT set_config('app.current_tenant_id', ${tenantId}, true), set_config('app.tenant_id', ${tenantId}, true)`,
       sql`
         SELECT version
         FROM star_concurrency_leases
@@ -108,7 +116,7 @@ export async function acquireLeasePg(params: {
   actorId: string;
   ttlMs?: number;
 }): Promise<LeaseAcquireResult | null> {
-  const sql = getSql();
+  const sql = getNeonSql();
   if (!sql || !(await ensureConcurrencySchema())) return null;
 
   const nowMs = Date.now();
@@ -116,9 +124,8 @@ export async function acquireLeasePg(params: {
   const expiresAtMs = nowMs + ttlMs;
 
   try {
-    // Atomic upsert: only acquires/renews if row doesn't exist, lease expired, or same actor holds it
     const tx = await sql.transaction([
-      sql`SELECT set_config('app.tenant_id', ${params.tenantId}, true)`,
+      sql`SELECT set_config('app.current_tenant_id', ${params.tenantId}, true), set_config('app.tenant_id', ${params.tenantId}, true)`,
       sql`
         INSERT INTO star_concurrency_leases (
           tenant_id, resource_type, resource_id, holder_actor_id,
@@ -212,13 +219,13 @@ export async function commitVersionedWritePg(params: {
   actorId: string;
   expectedVersion?: number;
 }): Promise<OptimisticWriteResult | null> {
-  const sql = getSql();
+  const sql = getNeonSql();
   if (!sql || !(await ensureConcurrencySchema())) return null;
   const nowMs = Date.now();
 
   try {
     const tx = await sql.transaction([
-      sql`SELECT set_config('app.tenant_id', ${params.tenantId}, true)`,
+      sql`SELECT set_config('app.current_tenant_id', ${params.tenantId}, true), set_config('app.tenant_id', ${params.tenantId}, true)`,
       sql`
         INSERT INTO star_concurrency_leases (
           tenant_id, resource_type, resource_id, holder_actor_id,
@@ -306,11 +313,11 @@ export async function releaseLeasePg(params: {
   resourceId: string;
   actorId: string;
 }): Promise<boolean | null> {
-  const sql = getSql();
+  const sql = getNeonSql();
   if (!sql || !(await ensureConcurrencySchema())) return null;
   try {
     const tx = await sql.transaction([
-      sql`SELECT set_config('app.tenant_id', ${params.tenantId}, true)`,
+      sql`SELECT set_config('app.current_tenant_id', ${params.tenantId}, true), set_config('app.tenant_id', ${params.tenantId}, true)`,
       sql`
         UPDATE star_concurrency_leases
         SET holder_actor_id = NULL, expires_at_ms = 0, updated_at = now()

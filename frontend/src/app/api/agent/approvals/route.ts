@@ -39,11 +39,38 @@ const APPROVAL_CHECKPOINTS_NAMESPACE = "approvals_checkpoints";
 let approvalsHydrated = false;
 let approvalsHydrationPromise: Promise<void> | null = null;
 
-async function ensureApprovalsHydrated(): Promise<void> {
-  if (approvalsHydrated || detectEdgeStoreMode() === "memory") {
+async function ensureApprovalsHydrated(actorId: string): Promise<void> {
+  const mode = detectEdgeStoreMode();
+  if (mode === "memory") {
     approvalsHydrated = true;
     return;
   }
+  // In postgres_rls mode, always refresh the actor's RLS-scoped rows per request so
+  // peer Serverless Lambdas never serve or overwrite stale consumed one-time tokens.
+  if (mode === "postgres_rls") {
+    const [savedTickets, savedCheckpoints] = await Promise.all([
+      loadCollection<ApprovalTicket>(APPROVAL_TICKETS_NAMESPACE, { tenantId: actorId }),
+      loadCollection<ShadowCheckpoint>(APPROVAL_CHECKPOINTS_NAMESPACE, { tenantId: actorId }),
+    ]);
+    for (const [id, t] of ticketsById) {
+      if (t.tenantId === actorId) ticketsById.delete(id);
+    }
+    for (const ticket of savedTickets) {
+      if (ticket && typeof ticket.ticketId === "string" && ticket.tenantId === actorId) {
+        ticketsById.set(ticket.ticketId, ticket);
+      }
+    }
+    for (const [id, c] of checkpointsById) {
+      if (c.tenantId === actorId) checkpointsById.delete(id);
+    }
+    for (const cp of savedCheckpoints) {
+      if (cp && typeof cp.checkpointId === "string" && cp.tenantId === actorId) {
+        checkpointsById.set(cp.checkpointId, cp);
+      }
+    }
+    return;
+  }
+  if (approvalsHydrated) return;
   if (approvalsHydrationPromise) {
     return approvalsHydrationPromise;
   }
@@ -85,17 +112,31 @@ async function ensureApprovalsHydrated(): Promise<void> {
   return approvalsHydrationPromise;
 }
 
-function persistTicketsNonBlocking(): void {
-  void saveCollection(
+async function persistTicketsDurable(actorId: string): Promise<void> {
+  const mode = detectEdgeStoreMode();
+  if (mode === "memory") return;
+  const items =
+    mode === "postgres_rls"
+      ? Array.from(ticketsById.values()).filter((t) => t.tenantId === actorId)
+      : Array.from(ticketsById.values());
+  await saveCollection(
     APPROVAL_TICKETS_NAMESPACE,
-    Array.from(ticketsById.values()),
+    items,
+    mode === "postgres_rls" ? { tenantId: actorId } : undefined,
   ).catch(() => {});
 }
 
-function persistCheckpointsNonBlocking(): void {
-  void saveCollection(
+async function persistCheckpointsDurable(actorId: string): Promise<void> {
+  const mode = detectEdgeStoreMode();
+  if (mode === "memory") return;
+  const items =
+    mode === "postgres_rls"
+      ? Array.from(checkpointsById.values()).filter((c) => c.tenantId === actorId)
+      : Array.from(checkpointsById.values());
+  await saveCollection(
     APPROVAL_CHECKPOINTS_NAMESPACE,
-    Array.from(checkpointsById.values()),
+    items,
+    mode === "postgres_rls" ? { tenantId: actorId } : undefined,
   ).catch(() => {});
 }
 
@@ -131,7 +172,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return unauthorizedResponse();
   }
 
-  await ensureApprovalsHydrated();
+  await ensureApprovalsHydrated(actorId);
 
   const nowMs = Date.now();
   const tickets: ApprovalTicket[] = [];
@@ -145,7 +186,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     tickets.push(redactTicket(current));
   }
   if (ticketsMutated) {
-    persistTicketsNonBlocking();
+    await persistTicketsDurable(actorId);
   }
 
   const checkpoints: ShadowCheckpoint[] = [];
@@ -183,7 +224,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return unauthorizedResponse();
   }
 
-  await ensureApprovalsHydrated();
+  await ensureApprovalsHydrated(actorId);
 
   let body: ApprovalPostBody;
   try {
@@ -275,7 +316,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         nowMs,
       });
       ticketsById.set(ticket.ticketId, ticket);
-      persistTicketsNonBlocking();
+      await persistTicketsDurable(actorId);
 
       let checkpoint: ShadowCheckpoint | null = null;
       if (gitRef.length > 0 || body.createCheckpoint === true) {
@@ -292,7 +333,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           nowMs,
         });
         checkpointsById.set(checkpoint.checkpointId, checkpoint);
-        persistCheckpointsNonBlocking();
+        await persistCheckpointsDurable(actorId);
       }
 
       return NextResponse.json(
@@ -329,7 +370,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       if (!result.ok) {
         if (result.ticket) {
           ticketsById.set(ticketId, result.ticket);
-          persistTicketsNonBlocking();
+          await persistTicketsDurable(actorId);
         }
         return NextResponse.json(
           { error: "CONFLICT", message: result.error },
@@ -338,7 +379,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
 
       ticketsById.set(ticketId, result.ticket);
-      persistTicketsNonBlocking();
+      await persistTicketsDurable(actorId);
       return NextResponse.json(
         {
           ticket: redactTicket(result.ticket),
@@ -374,7 +415,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
       const current = refreshTicketExpiry(existing, nowMs);
       if (current.status !== existing.status) {
-        persistTicketsNonBlocking();
+        await persistTicketsDurable(actorId);
       }
       const result = rejectTicket(current, actorId);
       if (!result.ok) {
@@ -385,7 +426,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
 
       ticketsById.set(ticketId, result.ticket);
-      persistTicketsNonBlocking();
+      await persistTicketsDurable(actorId);
       return NextResponse.json(
         { ticket: redactTicket(result.ticket) },
         { status: 200 },
@@ -462,7 +503,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       if (!result.ok) {
         if (result.ticket) {
           ticketsById.set(ticketId, result.ticket);
-          persistTicketsNonBlocking();
+          await persistTicketsDurable(actorId);
         }
         const isTokenError =
           result.error.includes("mismatch") || result.error.includes("invalid approval token");
@@ -473,7 +514,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
 
       ticketsById.set(ticketId, result.ticket);
-      persistTicketsNonBlocking();
+      await persistTicketsDurable(actorId);
       return NextResponse.json(
         { ticket: redactTicket(result.ticket), consumed: true },
         { status: 200 },
@@ -514,7 +555,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
 
       checkpointsById.set(checkpointId, result.checkpoint);
-      persistCheckpointsNonBlocking();
+      await persistCheckpointsDurable(actorId);
       const rollbackPlan = buildShadowGitRollbackPlan(result.checkpoint);
       return NextResponse.json(
         { checkpoint: result.checkpoint, rollbackPlan },

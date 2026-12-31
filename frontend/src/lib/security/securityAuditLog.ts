@@ -162,6 +162,9 @@ export interface RecordSecurityAuditInput {
   resourceId: string;
   clientIp?: string | null;
   metadata?: Record<string, unknown>;
+  /** Optional DB-backed head overrides so serverless cold starts preserve hash-chain linkage */
+  seqOverride?: number;
+  prevHashOverride?: string;
 }
 
 /**
@@ -174,8 +177,8 @@ export function recordSecurityAuditEvent(
   const tenantId = input.tenantId.trim() || "default";
   const chain = ensureTenantChain(tenantId);
   const last = chain[chain.length - 1];
-  const seq = last ? last.seq + 1 : 1;
-  const prevHash = last ? last.hash : AUDIT_GENESIS_HASH;
+  const seq = input.seqOverride ?? (last ? last.seq + 1 : 1);
+  const prevHash = input.prevHashOverride ?? (last ? last.hash : AUDIT_GENESIS_HASH);
   const occurredAt = new Date().toISOString();
   const eventId = `saud_${crypto.randomUUID()}`;
   const ipHash = hashClientIp(input.clientIp);
@@ -215,18 +218,23 @@ export function recordSecurityAuditEvent(
  * Detects any altered field, broken `prevHash` link, or forged `hash`,
  * including after bounded ring rollover via pinned `anchorPrevHashByTenant`.
  */
-export function verifySecurityAuditChain(
-  tenantId: string,
+/**
+ * Verifies the cryptographic SHA-256 hash chain over any explicit array of
+ * audit events (e.g. rows fetched from Neon PostgreSQL on a cold Lambda).
+ */
+export function verifySecurityAuditEvents(
+  rawEvents: readonly SecurityAuditEvent[],
+  anchorPrevHash?: string,
 ): AuditChainVerificationResult {
-  const chain = chainsByTenant.get(tenantId) ?? [];
-  if (chain.length === 0) {
+  if (rawEvents.length === 0) {
     return { valid: true, checkedCount: 0, headHash: AUDIT_GENESIS_HASH };
   }
-
+  const chain = [...rawEvents].sort((a, b) => a.seq - b.seq);
   let expectedPrev =
     chain[0].seq === 1
       ? AUDIT_GENESIS_HASH
-      : (anchorPrevHashByTenant.get(tenantId) ?? AUDIT_GENESIS_HASH);
+      : (anchorPrevHash ?? chain[0].prevHash);
+
   for (let i = 0; i < chain.length; i += 1) {
     const ev = chain[i];
     if (ev.prevHash !== expectedPrev) {
@@ -257,6 +265,13 @@ export function verifySecurityAuditChain(
     checkedCount: chain.length,
     headHash: chain[chain.length - 1].hash,
   };
+}
+
+export function verifySecurityAuditChain(
+  tenantId: string,
+): AuditChainVerificationResult {
+  const chain = chainsByTenant.get(tenantId) ?? [];
+  return verifySecurityAuditEvents(chain, anchorPrevHashByTenant.get(tenantId));
 }
 
 export function listSecurityAuditEvents(params: {

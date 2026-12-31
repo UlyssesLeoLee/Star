@@ -42,9 +42,12 @@ export class HarnessBudgetBreaker {
   private haltReason = "";
 
   constructor(policy?: Partial<HarnessBudgetPolicy>) {
+    const merged = { ...DEFAULT_HARNESS_BUDGET_POLICY, ...policy };
     this.policy = {
-      ...DEFAULT_HARNESS_BUDGET_POLICY,
-      ...policy,
+      maxSteps: Math.max(1, Math.floor(merged.maxSteps)),
+      maxTokens: Math.max(1, Math.floor(merged.maxTokens)),
+      maxConsecutiveErrors: Math.max(1, Math.floor(merged.maxConsecutiveErrors)),
+      downgradeAtRatio: Math.max(0.1, Math.min(1, merged.downgradeAtRatio)),
     };
   }
 
@@ -52,7 +55,11 @@ export class HarnessBudgetBreaker {
     return this.halted;
   }
 
-  getDecisionSnapshot(): HarnessBudgetDecision {
+  isBlocked(): boolean {
+    return this.halted || this.consecutiveErrors >= this.policy.maxConsecutiveErrors;
+  }
+
+  getDecisionSnapshot(label?: string): HarnessBudgetDecision {
     if (this.halted) {
       return this.snapshot("halt", this.haltReason);
     }
@@ -68,7 +75,7 @@ export class HarnessBudgetBreaker {
         `Token 消耗已达 ${Math.round((this.tokensUsed / this.policy.maxTokens) * 100)}%，建议降级至轻量模型`,
       );
     }
-    return this.snapshot("continue", "预算正常");
+    return this.snapshot("continue", label ? `步骤 ${label} 正常` : "预算正常");
   }
 
   recordStep(
@@ -100,21 +107,7 @@ export class HarnessBudgetBreaker {
       return this.snapshot("halt", this.haltReason);
     }
 
-    if (this.consecutiveErrors >= this.policy.maxConsecutiveErrors) {
-      return this.snapshot(
-        "escalate_hitl",
-        `连续工具/执行失败 ${this.consecutiveErrors} 次，触发人工接管 (HITL)`,
-      );
-    }
-
-    if (this.tokensUsed >= Math.floor(this.policy.maxTokens * this.policy.downgradeAtRatio)) {
-      return this.snapshot(
-        "downgrade_model",
-        `Token 消耗已达 ${Math.round((this.tokensUsed / this.policy.maxTokens) * 100)}%，建议降级至轻量模型`,
-      );
-    }
-
-    return this.snapshot("continue", params.label ? `步骤 ${params.label} 正常` : "预算正常");
+    return this.getDecisionSnapshot(params.label);
   }
 
   private snapshot(action: HarnessBreakerAction, reason: string): HarnessBudgetDecision {

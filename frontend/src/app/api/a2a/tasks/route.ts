@@ -7,6 +7,11 @@ import {
 import { resolveCanonicalTenantId } from "@/lib/security/requestAuth";
 import { globalTenantConcurrency } from "@/lib/security/concurrencyLock";
 import {
+  acquireLeasePg,
+  commitVersionedWritePg,
+  releaseLeasePg,
+} from "@/lib/security/neonPostgresClient";
+import {
   isPostgresConfigured,
   listA2aTasksPg,
   upsertA2aTaskPg,
@@ -84,13 +89,24 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (!resourceId) {
       return NextResponse.json({ error: "RESOURCE_ID_REQUIRED" }, { status: 400 });
     }
-    const result = globalTenantConcurrency.acquireLease({
-      tenantId,
-      resourceType,
-      resourceId,
-      actorId: claims.actorId,
-      ttlMs,
-    });
+    const pgLease = isPostgresConfigured()
+      ? await acquireLeasePg({
+          tenantId,
+          resourceType,
+          resourceId,
+          actorId: claims.actorId,
+          ttlMs,
+        })
+      : null;
+    const result =
+      pgLease ??
+      globalTenantConcurrency.acquireLease({
+        tenantId,
+        resourceType,
+        resourceId,
+        actorId: claims.actorId,
+        ttlMs,
+      });
     if (!result.ok) {
       return NextResponse.json(
         {
@@ -103,7 +119,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         { status: 409 },
       );
     }
-    return NextResponse.json({ ok: true, lease: result.lease });
+    return NextResponse.json({
+      ok: true,
+      lease: result.lease,
+      storageMode: pgLease !== null ? "postgres-rls" : "memory",
+    });
   }
 
   if (method === "tasks/release") {
@@ -115,13 +135,26 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (!resourceId) {
       return NextResponse.json({ error: "RESOURCE_ID_REQUIRED" }, { status: 400 });
     }
-    const released = globalTenantConcurrency.releaseLease({
-      tenantId,
-      resourceType,
-      resourceId,
-      actorId: claims.actorId,
+    const pgReleased = isPostgresConfigured()
+      ? await releaseLeasePg({
+          tenantId,
+          resourceType,
+          resourceId,
+          actorId: claims.actorId,
+        })
+      : null;
+    const released =
+      pgReleased ??
+      globalTenantConcurrency.releaseLease({
+        tenantId,
+        resourceType,
+        resourceId,
+        actorId: claims.actorId,
+      });
+    return NextResponse.json({
+      ok: released,
+      storageMode: pgReleased !== null ? "postgres-rls" : "memory",
     });
-    return NextResponse.json({ ok: released });
   }
 
   if (method === "tasks/cancel") {
@@ -129,17 +162,35 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const expectedVersion =
       typeof params.expectedVersion === "number" ? params.expectedVersion : undefined;
     const list = getTenantTasks(tenantId);
-    const target = list.find((t) => t.id === taskId);
+    let target = list.find((t) => t.id === taskId);
+    if (!target && isPostgresConfigured()) {
+      const pgFound = await listA2aTasksPg(tenantId, taskId);
+      if (pgFound?.[0]) {
+        target = pgFound[0];
+        list.unshift(target);
+      }
+    }
     if (!target) {
       return NextResponse.json({ error: "A2A_TASK_NOT_FOUND" }, { status: 404 });
     }
-    const writeCheck = globalTenantConcurrency.commitVersionedWrite({
-      tenantId,
-      resourceType: "a2a_task",
-      resourceId: taskId,
-      actorId: claims.actorId,
-      expectedVersion,
-    });
+    const pgWrite = isPostgresConfigured()
+      ? await commitVersionedWritePg({
+          tenantId,
+          resourceType: "a2a_task",
+          resourceId: taskId,
+          actorId: claims.actorId,
+          expectedVersion,
+        })
+      : null;
+    const writeCheck =
+      pgWrite ??
+      globalTenantConcurrency.commitVersionedWrite({
+        tenantId,
+        resourceType: "a2a_task",
+        resourceId: taskId,
+        actorId: claims.actorId,
+        expectedVersion,
+      });
     if (!writeCheck.ok) {
       return NextResponse.json(
         {
@@ -155,14 +206,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     target.status = "canceled";
     target.updatedAt = new Date().toISOString();
     target.history.push({ at: target.updatedAt, status: "canceled", note: "任务已取消" });
-    if (isPostgresConfigured()) {
-      await upsertA2aTaskPg(target);
-    }
+    const persistedPg = isPostgresConfigured() ? await upsertA2aTaskPg(target) : false;
     return NextResponse.json({
       ok: true,
       task: target,
       version: writeCheck.nextVersion,
       fencingToken: writeCheck.fencingToken,
+      storageMode: persistedPg ? "postgres-rls" : "memory",
     });
   }
 

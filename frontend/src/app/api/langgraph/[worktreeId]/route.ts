@@ -7,8 +7,10 @@ import {
   unauthorizedResponse,
 } from "@/app/api/inbox/_store";
 import { recordSecurityAuditEvent } from "@/lib/security/securityAuditLog";
+import { resolveCanonicalTenantId } from "@/lib/security/requestAuth";
 import {
   getLangGraphRecordPg,
+  insertSecurityAuditPg,
   isPostgresConfigured,
   putLangGraphRecordPg,
 } from "@/lib/security/neonDomainStores";
@@ -39,7 +41,7 @@ export async function GET(
   if (!isSafeWorktreeId(worktreeId)) {
     return NextResponse.json({ error: "INVALID_WORKTREE_ID" }, { status: 400 });
   }
-  const tenantId = claims.tenantId || `personal:${claims.actorId}`;
+  const tenantId = resolveCanonicalTenantId(claims);
   const pgRecord = isPostgresConfigured()
     ? await getLangGraphRecordPg(tenantId, worktreeId)
     : undefined;
@@ -100,8 +102,12 @@ export async function PUT(
     return NextResponse.json({ error: "INVALID_LANGGRAPH_PAYLOAD" }, { status: 400 });
   }
 
-  const tenantId = claims.tenantId || `personal:${claims.actorId}`;
-  const existing = getLangGraphServerRecord(worktreeId, tenantId);
+  const tenantId = resolveCanonicalTenantId(claims);
+  const pgExisting = isPostgresConfigured()
+    ? await getLangGraphRecordPg(tenantId, worktreeId)
+    : undefined;
+  const existing =
+    pgExisting !== undefined ? pgExisting : getLangGraphServerRecord(worktreeId, tenantId);
   const wantsForce = Boolean(body.forceOverwrite);
   if (
     wantsForce &&
@@ -109,7 +115,7 @@ export async function PUT(
     existing.actorId !== claims.actorId &&
     !hasOpsAdminRole(claims)
   ) {
-    recordSecurityAuditEvent({
+    const deniedEv = recordSecurityAuditEvent({
       tenantId,
       actorId: claims.actorId,
       category: "authz",
@@ -119,6 +125,7 @@ export async function PUT(
       resourceId: worktreeId,
       metadata: { existingOwner: existing.actorId },
     });
+    if (isPostgresConfigured()) await insertSecurityAuditPg(deniedEv);
     return NextResponse.json(
       { error: "FORBIDDEN_FORCE_OVERWRITE", message: "Only the revision owner or a tenant admin may force overwrite." },
       { status: 403 },

@@ -61,12 +61,18 @@ const VALID_STAGES = new Set<WorkflowStage>([
 
 const DEFAULT_MAX_OUTPUT_TOKENS = 4096;
 const HARD_MAX_OUTPUT_TOKENS = 8192;
+const SERVER_MAX_SESSION_TOKENS = 240_000;
 const MAX_CHAT_BREAKERS = 500;
 const serverChatBreakers = new Map<string, HarnessBudgetBreaker>();
 
+/** Test-only helper to clear in-memory server chat budget breakers between tests. */
+export function _resetServerChatBreakersForTests(): void {
+  serverChatBreakers.clear();
+}
+
 function getOrCreateChatBreaker(
   key: string,
-  maxSessionTokens?: number,
+  requestedMaxTokens?: number,
 ): HarnessBudgetBreaker {
   let breaker = serverChatBreakers.get(key);
   if (!breaker) {
@@ -74,10 +80,11 @@ function getOrCreateChatBreaker(
       const oldest = serverChatBreakers.keys().next().value;
       if (oldest !== undefined) serverChatBreakers.delete(oldest);
     }
+    // Client may tighten the session ceiling, never raise it above SERVER_MAX_SESSION_TOKENS
     const clampedMaxTokens =
-      typeof maxSessionTokens === "number" && Number.isFinite(maxSessionTokens)
-        ? Math.max(4_000, Math.min(2_000_000, Math.floor(maxSessionTokens)))
-        : 240_000;
+      typeof requestedMaxTokens === "number" && Number.isFinite(requestedMaxTokens)
+        ? Math.max(4_000, Math.min(SERVER_MAX_SESSION_TOKENS, Math.floor(requestedMaxTokens)))
+        : SERVER_MAX_SESSION_TOKENS;
     breaker = new HarnessBudgetBreaker({
       maxSteps: 60,
       maxTokens: clampedMaxTokens,
@@ -87,6 +94,19 @@ function getOrCreateChatBreaker(
     serverChatBreakers.set(key, breaker);
   }
   return breaker;
+}
+
+function resolveAuthenticatedChatActor(req: NextRequest): string | null {
+  const jwtActor = extractRequestActorId(req);
+  if (jwtActor) return jwtActor;
+  const sessions = [
+    readAccountSessionFromRequest(req, DOUBAO_WORK_SPEC),
+    readAccountSessionFromRequest(req, WORKBUDDY_SPEC),
+    readAccountSessionFromRequest(req, GOOGLE_AI_SPEC),
+  ];
+  const matched = sessions.find((s) => Boolean(s && (s.ownerUserId || s.accountId)));
+  if (!matched) return null;
+  return matched.ownerUserId || `acct:${matched.accountId}`;
 }
 
 function isLiveChatProvider(value: unknown): value is LiveChatProvider {
@@ -385,26 +405,36 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const startedAt = performance.now();
   const provider: LiveChatProvider = body.provider;
-  const actorScope = extractRequestActorId(req) ?? "session-cookie";
-  const budgetKey =
+  const actorScope = resolveAuthenticatedChatActor(req);
+  if (!actorScope) {
+    return unauthorizedResponse("请先登录后再调用实时对话代理");
+  }
+  // Always enforce a per-actor (and optional per-session) budget breaker; never opt-outable by client
+  const sessionSuffix =
     typeof body.sessionBudgetKey === "string" && body.sessionBudgetKey.trim()
-      ? `${actorScope}::${body.sessionBudgetKey.trim().slice(0, 96)}`
-      : null;
-  const budgetBreaker = budgetKey
-    ? getOrCreateChatBreaker(budgetKey, body.maxSessionTokens)
-    : null;
+      ? body.sessionBudgetKey.trim().slice(0, 96)
+      : "default";
+  const budgetKey = `${actorScope}::${sessionSuffix}`;
+  const budgetBreaker = getOrCreateChatBreaker(budgetKey, body.maxSessionTokens);
 
-  if (budgetBreaker?.isHalted()) {
+  if (budgetBreaker.isBlocked()) {
     const snap = budgetBreaker.getDecisionSnapshot();
-    metric("star.agent.chat", 1, { provider, outcome: "budget_halted" });
-    return NextResponse.json(
+    const errCode =
+      snap.action === "escalate_hitl"
+        ? "BUDGET_BREAKER_ESCALATED"
+        : "BUDGET_BREAKER_HALTED";
+    metric("star.agent.chat", 1, { provider, outcome: snap.action });
+    const blockedRes = NextResponse.json(
       {
-        error: "BUDGET_BREAKER_HALTED",
+        error: errCode,
         message: snap.reason,
         budget: snap,
       },
       { status: 429 },
     );
+    blockedRes.headers.set("X-Star-Harness-Budget-Action", snap.action);
+    blockedRes.headers.set("X-Star-Harness-Tokens-Used", String(snap.tokensUsed));
+    return blockedRes;
   }
 
   const finalizeWithBudget = (
@@ -412,23 +442,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     usage: LiveChatUsage,
   ): NextResponse => {
     const total = usage.totalTokens ?? 0;
-    let decision: HarnessBudgetDecision | null = null;
-    if (budgetBreaker) {
-      decision = budgetBreaker.recordStep({ tokens: total, ok: true, label: model });
-    }
+    const decision = budgetBreaker.recordStep({ tokens: total, ok: true, label: model });
     const enrichedHarness: LiveChatHarnessMeta = {
       ...harness,
-      ...(decision
-        ? {
-            budgetAction: decision.action,
-            budgetTokensUsed: decision.tokensUsed,
-            budgetReason: decision.reason,
-          }
-        : {}),
+      budgetAction: decision.action,
+      budgetTokensUsed: decision.tokensUsed,
+      budgetReason: decision.reason,
     };
     metric("star.agent.chat", 1, {
       provider,
-      outcome: decision?.action === "halt" ? "budget_halted" : "success",
+      outcome: decision.action === "halt" ? "budget_halted" : "success",
     });
     metric("star.agent.chat.duration_ms", performance.now() - startedAt, {
       provider,
@@ -443,10 +466,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       usage,
       harness: enrichedHarness,
     });
-    if (decision) {
-      res.headers.set("X-Star-Harness-Budget-Action", decision.action);
-      res.headers.set("X-Star-Harness-Tokens-Used", String(decision.tokensUsed));
-    }
+    res.headers.set("X-Star-Harness-Budget-Action", decision.action);
+    res.headers.set("X-Star-Harness-Tokens-Used", String(decision.tokensUsed));
     return res;
   };
 

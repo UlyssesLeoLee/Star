@@ -71,7 +71,11 @@ import {
 import { clsx } from "clsx";
 import { useStore } from "@/lib/store";
 import { getSession } from "@/lib/auth";
-import { recordHarnessTelemetryEvent } from "@/lib/agent/harnessRuntimeGuard";
+import {
+  acquireResourceLease,
+  commitResourceVersion,
+  releaseResourceLease,
+} from "@/lib/security/leaseClient";
 import { useNavStore } from "@/lib/nav/navStore";
 import {
   triggerAgentOnStageMove,
@@ -455,47 +459,36 @@ export default function KanbanPage() {
     const item = sourceItems.find((w) => w.id === id);
     const fromStatus = item?.status;
 
-    const sessionToken = getSession()?.token ?? null;
-    if (sessionToken) {
-      try {
-        const leaseCheck = await fetch("/api/concurrency/leases", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${sessionToken}`,
-          },
-          body: JSON.stringify({
-            action: "commit",
-            resourceType: "work_item",
-            resourceId: id,
-          }),
-        });
-        if (leaseCheck.status === 409) {
-          const conflict = (await leaseCheck.json().catch(() => null)) as {
-            message?: string;
-            holderActorId?: string;
-          } | null;
-          recordHarnessTelemetryEvent(
-            "lock_conflict",
-            "kanban",
-            `任务卡 ${item?.key ?? id} 移动被拒（持锁人：${conflict?.holderActorId ?? "其他成员"}）`,
-          );
-          toast.error(
-            conflict?.message ||
-              `任务卡正由 ${conflict?.holderActorId ?? "其他成员"} 独占编辑，已阻止并发覆盖`,
-          );
-          return;
-        }
-      } catch {
-        // Best-effort concurrency check when offline
-      }
-    }
+    const label = `任务卡 ${item?.key ?? id}`;
+    const lease = await acquireResourceLease({
+      resourceType: "work_item",
+      resourceId: id,
+      ttlMs: 15_000,
+      source: "kanban",
+      label,
+    });
+    if (!lease.ok) return;
 
-    if (serverMode) {
-      const ok = await handleServerTransition(id, toStatus);
-      if (!ok) return;
-    } else {
-      transitionWorkItem(id, toStatus);
+    try {
+      const commit = await commitResourceVersion({
+        resourceType: "work_item",
+        resourceId: id,
+        expectedVersion: lease.version,
+        source: "kanban",
+        label,
+      });
+      if (!commit.ok) return;
+
+      if (serverMode) {
+        const ok = await handleServerTransition(id, toStatus);
+        if (!ok) return;
+      } else {
+        transitionWorkItem(id, toStatus);
+      }
+    } finally {
+      if (lease.acquired) {
+        releaseResourceLease({ resourceType: "work_item", resourceId: id });
+      }
     }
 
     if (item && fromStatus && fromStatus !== toStatus) {

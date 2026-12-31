@@ -42,6 +42,7 @@ export type OptimisticWriteResult =
     };
 
 const MAX_LEASES = 2000;
+const MAX_VERSIONS = 4000;
 const DEFAULT_LEASE_TTL_MS = 60_000;
 
 export class TenantConcurrencyCoordinator {
@@ -161,6 +162,10 @@ export class TenantConcurrencyCoordinator {
     }
 
     const nextVersion = currentVersion + 1;
+    if (!this.versions.has(key) && this.versions.size >= MAX_VERSIONS) {
+      const oldest = this.versions.keys().next().value;
+      if (oldest !== undefined) this.versions.delete(oldest);
+    }
     this.versions.set(key, nextVersion);
     const fencingToken = activeLease ? activeLease.fencingToken : ++this.fencingCounter;
     if (activeLease) {

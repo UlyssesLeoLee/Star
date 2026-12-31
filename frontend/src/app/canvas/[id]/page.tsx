@@ -656,11 +656,14 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
           .then(() => setSelectedIds([]))
           .catch(() => undefined);
       } else {
-        useStore.getState().deleteCanvasElement(elementId);
-        setSelectedIds([]);
+        void checkNodeWriteLock(elementId).then((allowed) => {
+          if (!allowed) return;
+          useStore.getState().deleteCanvasElement(elementId);
+          setSelectedIds([]);
+        });
       }
     },
-    [handleGroupDeleteElements, isReadOnly, source.mode],
+    [checkNodeWriteLock, handleGroupDeleteElements, isReadOnly, source.mode],
   );
 
   const handleSelectionChange = useCallback((ids: string[]) => {

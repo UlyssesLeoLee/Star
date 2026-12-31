@@ -291,7 +291,11 @@ export const useVectorRagStore = create<VectorRagStoreState>()(
 );
 
 registerTenantScopedStore({
-  resetToInitial: () => useVectorRagStore.setState({ assets: [] }),
+  resetToInitial: () =>
+    useVectorRagStore.setState({
+      dimension: 128,
+      assets: [],
+    }),
   rehydrate: () => useVectorRagStore.persist.rehydrate(),
 });
 

@@ -10,6 +10,7 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { registerTenantScopedStore } from "@/lib/security/tenantScopedStorage";
 import {
   createSafeLocalStorage,
   installCrossTabSync,
@@ -284,6 +285,10 @@ export const useMemoryStore = create<MemoryStoreState>()(
 
 // 其他标签页写入后重新载入 (不使用固定周期轮询)。
 installCrossTabSync(MEMORY_STORAGE_KEY, () => useMemoryStore.persist.rehydrate());
+registerTenantScopedStore({
+  resetToInitial: () => useMemoryStore.setState({ entries: [] }),
+  rehydrate: () => useMemoryStore.persist.rehydrate(),
+});
 
 /** 水合完成标记 (NFR-MU-02): 水合前不渲染本地记忆内容。 */
 export function useMemoryStoreHydrated(): boolean {

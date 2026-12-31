@@ -17,9 +17,11 @@ import {
   type InboxItemType,
 } from "./_store";
 import { recordSecurityAuditEvent } from "@/lib/security/securityAuditLog";
+import { resolveCanonicalTenantId } from "@/lib/security/requestAuth";
 import {
   createInboxItemPg,
   deleteInboxItemPg,
+  insertSecurityAuditPg,
   isPostgresConfigured,
   listInboxItemsPg,
   markAllInboxReadPg,
@@ -34,7 +36,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return unauthorizedResponse();
   }
   const actorId = claims.actorId;
-  const tenantId = claims.tenantId;
+  const canonicalTenant = resolveCanonicalTenantId(claims);
+  const tenantId = canonicalTenant;
 
   const rawFilter = req.nextUrl.searchParams.get("filter")?.trim() || "all";
   if (!VALID_FILTERS.has(rawFilter as InboxFilter)) {
@@ -67,11 +70,10 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     limit = Math.min(parsed, 100);
   }
 
-  const canonicalTenant = tenantId || `personal:${actorId}`;
   const pgResult = isPostgresConfigured()
     ? await listInboxItemsPg(canonicalTenant, actorId, rawFilter as InboxFilter, limit)
     : null;
-  const result = pgResult ?? listInboxItems(actorId, rawFilter as InboxFilter, limit, tenantId);
+  const result = pgResult ?? listInboxItems(actorId, rawFilter as InboxFilter, limit, canonicalTenant);
   return NextResponse.json(
     { ...result, storageMode: pgResult !== null ? "postgres-rls" : "memory" },
     { status: 200 },
@@ -94,7 +96,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return unauthorizedResponse();
   }
   const actorId = claims.actorId;
-  const tenantId = claims.tenantId;
+  const canonicalTenant = resolveCanonicalTenantId(claims);
+  const tenantId = canonicalTenant;
 
   let body: InboxPostBody;
   try {
@@ -145,14 +148,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           body: content.slice(0, 2000),
           source,
         },
-        tenantId,
+        canonicalTenant,
       );
-      const canonicalTenant = tenantId || `personal:${actorId}`;
       const pgCreated = isPostgresConfigured()
         ? await createInboxItemPg(canonicalTenant, created.item)
         : null;
 
-      recordSecurityAuditEvent({
+      const auditEv = recordSecurityAuditEvent({
         tenantId: canonicalTenant,
         actorId,
         category: "data_access",
@@ -162,6 +164,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         resourceId: created.item.id,
         metadata: { type },
       });
+      if (isPostgresConfigured()) await insertSecurityAuditPg(auditEv);
 
       return NextResponse.json(
         { ...(pgCreated ?? created), storageMode: pgCreated !== null ? "postgres-rls" : "memory" },
@@ -192,19 +195,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         );
       }
 
-      const canonicalTenant = tenantId || `personal:${actorId}`;
       if (body.action === "delete") {
         const pgDeleted = isPostgresConfigured()
           ? await deleteInboxItemPg(canonicalTenant, actorId, targetId)
           : null;
-        const deleted = pgDeleted ?? deleteInboxItem(actorId, targetId, tenantId);
+        const deleted = pgDeleted ?? deleteInboxItem(actorId, targetId, canonicalTenant);
         if (!deleted.found) {
           return NextResponse.json(
             { error: "NOT_FOUND", message: "Inbox item not found." },
             { status: 404 },
           );
         }
-        recordSecurityAuditEvent({
+        const delAuditEv = recordSecurityAuditEvent({
           tenantId: canonicalTenant,
           actorId,
           category: "data_access",
@@ -213,6 +215,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           resourceType: "inbox_item",
           resourceId: targetId,
         });
+        if (isPostgresConfigured()) await insertSecurityAuditPg(delAuditEv);
         return NextResponse.json(
           {
             deleted: true,
@@ -230,8 +233,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const result =
         pgUpdated ??
         (body.action === "mark_unread"
-          ? markInboxItemUnread(actorId, targetId, tenantId)
-          : markInboxItemRead(actorId, targetId, tenantId));
+          ? markInboxItemUnread(actorId, targetId, canonicalTenant)
+          : markInboxItemRead(actorId, targetId, canonicalTenant));
       if (!result.found) {
         return NextResponse.json(
           { error: "NOT_FOUND", message: "Inbox item not found." },
@@ -250,11 +253,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     case "mark_all_read": {
-      const canonicalTenant = tenantId || `personal:${actorId}`;
       const pgMarked = isPostgresConfigured()
         ? await markAllInboxReadPg(canonicalTenant, actorId)
         : null;
-      const result = pgMarked ?? markAllInboxItemsRead(actorId, tenantId);
+      const result = pgMarked ?? markAllInboxItemsRead(actorId, canonicalTenant);
       return NextResponse.json(
         { ...result, storageMode: pgMarked !== null ? "postgres-rls" : "memory" },
         { status: 200 },

@@ -36,11 +36,12 @@ describe("Multi-Tenant Auth, Storage Isolation & Concurrency Locks", () => {
     expect(hasValidSessionExp(String(now - 1000), now)).toBe(false);
   });
 
-  it("isolates persisted Zustand stores per (tenant_id, user_id) and clears state on user switch", async () => {
+  it("isolates persisted Zustand stores per (tenant_id, user_id) and preserves data on round-trip Alice -> Bob -> Alice switch", async () => {
     const expSec = Math.floor(Date.now() / 1000) + 3600;
-    setSessionToken(
-      makeFakeJwt({ user_id: "user-alice", tenant_id: "tenant-alpha", exp: expSec }),
-    );
+    const aliceJwt = makeFakeJwt({ user_id: "user-alice", tenant_id: "tenant-alpha", exp: expSec });
+    const bobJwt = makeFakeJwt({ user_id: "user-bob", tenant_id: "tenant-beta", exp: expSec });
+
+    setSessionToken(aliceJwt);
     expect(resolveActiveStorageScope()).toBe("tenant-alpha::user-alice");
 
     useDeliveryStore.getState().recordDelivery({
@@ -52,11 +53,15 @@ describe("Multi-Tenant Auth, Storage Isolation & Concurrency Locks", () => {
     expect(useDeliveryStore.getState().records).toHaveLength(1);
 
     // Switch to User B in Tenant Beta -> Alice's records must NOT be visible
-    setSessionToken(
-      makeFakeJwt({ user_id: "user-bob", tenant_id: "tenant-beta", exp: expSec }),
-    );
+    setSessionToken(bobJwt);
     expect(resolveActiveStorageScope()).toBe("tenant-beta::user-bob");
     expect(useDeliveryStore.getState().records).toHaveLength(0);
+
+    // Switch BACK to Alice -> Alice's saved data must be restored intact (NEVER wiped by resetToInitial)
+    setSessionToken(aliceJwt);
+    expect(resolveActiveStorageScope()).toBe("tenant-alpha::user-alice");
+    expect(useDeliveryStore.getState().records).toHaveLength(1);
+    expect(useDeliveryStore.getState().records[0]?.title).toBe("Alice Secret Delivery");
   });
 
   it("enforces exclusive edit leases and optimistic version locking across users", () => {

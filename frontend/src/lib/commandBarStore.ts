@@ -12,6 +12,11 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import {
+  isTenantStorageWriteSuppressed,
+  registerTenantScopedStore,
+  resolveScopedStorageKey,
+} from "@/lib/security/tenantScopedStorage";
 import type { SearchType } from "@/lib/search/globalSearch";
 
 export type CommandBarItemType = "page" | "command";
@@ -44,23 +49,23 @@ const ssrSafeStorage = createJSONStorage(() => ({
   getItem: (name: string): string | null => {
     if (typeof window === "undefined") return null;
     try {
-      return window.localStorage.getItem(name);
+      return window.localStorage.getItem(resolveScopedStorageKey(name));
     } catch {
       return null;
     }
   },
   setItem: (name: string, value: string): void => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || isTenantStorageWriteSuppressed()) return;
     try {
-      window.localStorage.setItem(name, value);
+      window.localStorage.setItem(resolveScopedStorageKey(name), value);
     } catch {
       // silent
     }
   },
   removeItem: (name: string): void => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || isTenantStorageWriteSuppressed()) return;
     try {
-      window.localStorage.removeItem(name);
+      window.localStorage.removeItem(resolveScopedStorageKey(name));
     } catch {
       // silent
     }
@@ -96,3 +101,8 @@ export const useCommandBarStore = create<CommandBarState>()(
     }
   )
 );
+
+registerTenantScopedStore({
+  resetToInitial: () => useCommandBarStore.setState({ recent: [], query: "", isOpen: false }),
+  rehydrate: () => useCommandBarStore.persist.rehydrate(),
+});

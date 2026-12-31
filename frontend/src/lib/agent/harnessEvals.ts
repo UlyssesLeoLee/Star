@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // =====================================================================
-// harnessEvals.ts — N8.3 Harness Observability Metrics & 15-Scenario
-// PM & Red-Team Regression Eval Suite
+// harnessEvals.ts — N8.3 Harness Observability Metrics & 20-Scenario
+// PM, Multi-Tenant Security & Red-Team Regression Eval Suite
 // =====================================================================
 
 import {
@@ -42,7 +42,7 @@ import {
 } from "./settings";
 import { hasValidSessionExp } from "@/lib/authCookie";
 import { TenantConcurrencyCoordinator } from "@/lib/security/concurrencyLock";
-import { HarnessBudgetBreaker } from "./harnessRuntimeGuard";
+import { HarnessBudgetBreaker } from "./budgetBreaker";
 import { buildWorkerSeatAllocation } from "./vmioSwarmAdapter";
 import { executeLocalA2aOfficeSkill } from "@/lib/a2a/a2aProtocol";
 

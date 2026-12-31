@@ -34,6 +34,9 @@ jobs:
           npx vitest run
           src/lib/agent/harnessEvals.test.ts
           src/components/agent/__tests__/HarnessMetricsPanel.test.tsx
+          src/components/canvas/UnifiedCanvasBar.test.tsx
+          src/app/api/agent/chat/__tests__/chat.test.ts
+          src/app/api/inbox/__tests__/coreApis.test.ts
           src/lib/security/tenantIsolationAndLocks.test.ts
           src/lib/security/p0p1PlatformUpgrades.test.ts
           src/lib/security/commercialSecurity.test.ts

@@ -27,6 +27,7 @@ MERGE (self)-[:IMPORTS]->(seed)
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import {
+  isTenantStorageWriteSuppressed,
   registerTenantScopedStore,
   resolveScopedStorageKey,
 } from "@/lib/security/tenantScopedStorage";
@@ -446,9 +447,29 @@ export const useDmStore = create<DmState>()(
       storage: createJSONStorage(() =>
         typeof window !== "undefined"
           ? {
-              getItem: (name) => window.localStorage.getItem(resolveScopedStorageKey(name)),
-              setItem: (name, value) => window.localStorage.setItem(resolveScopedStorageKey(name), value),
-              removeItem: (name) => window.localStorage.removeItem(resolveScopedStorageKey(name)),
+              getItem: (name) => {
+                try {
+                  return window.localStorage.getItem(resolveScopedStorageKey(name));
+                } catch {
+                  return null;
+                }
+              },
+              setItem: (name, value) => {
+                if (isTenantStorageWriteSuppressed()) return;
+                try {
+                  window.localStorage.setItem(resolveScopedStorageKey(name), value);
+                } catch {
+                  // Ignore private/quota errors
+                }
+              },
+              removeItem: (name) => {
+                if (isTenantStorageWriteSuppressed()) return;
+                try {
+                  window.localStorage.removeItem(resolveScopedStorageKey(name));
+                } catch {
+                  // Ignore restricted storage errors
+                }
+              },
             }
           : { getItem: () => null, setItem: () => {}, removeItem: () => {} },
       ),

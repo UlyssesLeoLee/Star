@@ -7,6 +7,10 @@
 // =====================================================================
 
 import { useEffect, useState } from "react";
+import {
+  isTenantStorageWriteSuppressed,
+  resolveScopedStorageKey,
+} from "@/lib/security/tenantScopedStorage";
 
 export const LOCAL_PERSIST_FAILURE_TEXT =
   "本地保存失败（存储空间不足或浏览器禁用了本地存储）：当前修改只保留在本页面内，刷新后会丢失。";
@@ -22,24 +26,24 @@ export function createSafeLocalStorage(options: SafeStorageOptions) {
     getItem: (name: string): string | null => {
       if (typeof window === "undefined") return null;
       try {
-        return window.localStorage.getItem(name);
+        return window.localStorage.getItem(resolveScopedStorageKey(name));
       } catch {
         return null;
       }
     },
     setItem: (name: string, value: string): void => {
-      if (typeof window === "undefined") return;
+      if (typeof window === "undefined" || isTenantStorageWriteSuppressed()) return;
       try {
-        window.localStorage.setItem(name, value);
+        window.localStorage.setItem(resolveScopedStorageKey(name), value);
         options.onWriteResult(true);
       } catch {
         options.onWriteResult(false);
       }
     },
     removeItem: (name: string): void => {
-      if (typeof window === "undefined") return;
+      if (typeof window === "undefined" || isTenantStorageWriteSuppressed()) return;
       try {
-        window.localStorage.removeItem(name);
+        window.localStorage.removeItem(resolveScopedStorageKey(name));
       } catch {
         options.onWriteResult(false);
       }
@@ -54,7 +58,8 @@ export function installCrossTabSync(storageKey: string, rehydrate: () => unknown
   if (typeof window === "undefined" || installedCrossTabKeys.has(storageKey)) return;
   installedCrossTabKeys.add(storageKey);
   window.addEventListener("storage", (event) => {
-    if (event.key === null || event.key === storageKey) {
+    const activeKey = resolveScopedStorageKey(storageKey);
+    if (event.key === null || event.key === storageKey || event.key === activeKey) {
       void rehydrate();
     }
   });

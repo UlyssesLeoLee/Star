@@ -17,6 +17,12 @@ import {
 
 export const dynamic = "force-dynamic";
 
+const SAFE_RESOURCE_TYPE_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+
+function isValidResourceId(value: string): boolean {
+  return value.length >= 1 && value.length <= 160 && !/[\0\r\n]/.test(value);
+}
+
 /**
  * GET /api/concurrency/leases?resourceType=office_doc&resourceId=doc-1
  * Returns the current monotonic version for the tenant-scoped resource.
@@ -28,8 +34,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const tenantId = resolveCanonicalTenantId(claims);
   const resourceType = req.nextUrl.searchParams.get("resourceType")?.trim() || "office_doc";
   const resourceId = req.nextUrl.searchParams.get("resourceId")?.trim() || "";
-  if (!resourceId) {
-    return NextResponse.json({ error: "RESOURCE_ID_REQUIRED" }, { status: 400 });
+  if (!SAFE_RESOURCE_TYPE_RE.test(resourceType) || !isValidResourceId(resourceId)) {
+    return NextResponse.json({ error: "INVALID_RESOURCE_IDENTIFIER" }, { status: 400 });
   }
 
   let storageMode: "postgres-rls" | "memory" = "memory";
@@ -81,8 +87,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       : "office_doc";
   const resourceId = typeof body.resourceId === "string" ? body.resourceId.trim() : "";
 
-  if (!resourceId) {
-    return NextResponse.json({ error: "RESOURCE_ID_REQUIRED" }, { status: 400 });
+  if (!SAFE_RESOURCE_TYPE_RE.test(resourceType) || !isValidResourceId(resourceId)) {
+    return NextResponse.json({ error: "INVALID_RESOURCE_IDENTIFIER" }, { status: 400 });
   }
 
   const usePg = isPostgresConfigured();

@@ -9,6 +9,8 @@ import {
   useGoldenBenchmarkStore,
 } from "@/lib/agent/goldenBenchmark";
 import { GET as presenceGet, POST as presencePost } from "@/app/api/presence/route";
+import { POST as leasesPost } from "@/app/api/concurrency/leases/route";
+import { proxy } from "@/proxy";
 
 function makeSignedHs256Jwt(payload: Record<string, unknown>, secret: string): string {
   const crypto = require("node:crypto") as typeof import("node:crypto");
@@ -76,7 +78,9 @@ describe("P0/P1 Platform Upgrades: Budget Breaker, Shadow Rollback, Golden Repla
       "-C",
       "worktrees/feat-a2a",
       "stash",
-      "create",
+      "push",
+      "-u",
+      "-m",
       "star-shadow-cp-safe-1",
     ]);
     expect(safePlan.restoreArgv).toEqual([
@@ -92,13 +96,23 @@ describe("P0/P1 Platform Upgrades: Budget Breaker, Shadow Rollback, Golden Repla
       checkpointId: "cp-bad-1",
       tenantId: "ten-1",
       sessionId: "sess-1",
-      worktreePath: "../../etc/passwd",
+      worktreePath: "/etc/passwd",
       gitRef: "main",
-      label: "Malicious traversal",
+      label: "Malicious absolute path",
     });
     const unsafePlan = buildShadowGitRollbackPlan(unsafeCp);
     expect(unsafePlan.safe).toBe(false);
     expect(unsafePlan.reason).toBe("UNSAFE_WORKTREE_PATH");
+
+    const badRefCp = createShadowCheckpoint({
+      checkpointId: "cp-bad-ref",
+      tenantId: "ten-1",
+      sessionId: "sess-1",
+      worktreePath: "worktrees/feat-a2a",
+      gitRef: ".",
+      label: "Degenerate git ref",
+    });
+    expect(buildShadowGitRollbackPlan(badRefCp).safe).toBe(false);
   });
 
   it("runs deterministic Golden Benchmark replay and isolates custom cases per tenant", () => {
@@ -167,5 +181,117 @@ describe("P0/P1 Platform Upgrades: Budget Breaker, Shadow Rollback, Golden Repla
     );
     const bodyB = (await getB.json()) as { entries: Array<{ actorId: string }> };
     expect(bodyB.entries.some((e) => e.actorId === "alice")).toBe(false);
+  });
+
+  it("enforces exclusive lease 409 conflict and stale version 409 on /api/concurrency/leases", async () => {
+    const expSec = Math.floor(Date.now() / 1000) + 3600;
+    const tokenA = makeSignedHs256Jwt({ sub: "alice", tenant_id: "ten-lock", exp: expSec }, secret);
+    const tokenB = makeSignedHs256Jwt({ sub: "bob", tenant_id: "ten-lock", exp: expSec }, secret);
+    const resourceId = `card-${Date.now().toString(36)}`;
+
+    const acqA = await leasesPost(
+      new NextRequest("http://localhost/api/concurrency/leases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenA}` },
+        body: JSON.stringify({ action: "acquire", resourceType: "work_item", resourceId }),
+      }),
+    );
+    expect(acqA.status).toBe(200);
+
+    const acqB = await leasesPost(
+      new NextRequest("http://localhost/api/concurrency/leases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenB}` },
+        body: JSON.stringify({ action: "acquire", resourceType: "work_item", resourceId }),
+      }),
+    );
+    expect(acqB.status).toBe(409);
+
+    const commitA = await leasesPost(
+      new NextRequest("http://localhost/api/concurrency/leases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenA}` },
+        body: JSON.stringify({ action: "commit", resourceType: "work_item", resourceId, expectedVersion: 1 }),
+      }),
+    );
+    expect(commitA.status).toBe(200);
+
+    await leasesPost(
+      new NextRequest("http://localhost/api/concurrency/leases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenA}` },
+        body: JSON.stringify({ action: "release", resourceType: "work_item", resourceId }),
+      }),
+    );
+
+    const staleB = await leasesPost(
+      new NextRequest("http://localhost/api/concurrency/leases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenB}` },
+        body: JSON.stringify({ action: "commit", resourceType: "work_item", resourceId, expectedVersion: 1 }),
+      }),
+    );
+    expect(staleB.status).toBe(409);
+  });
+
+  it("verifies RS256 JWT signatures with escaped PEM newlines and enforces STAR_STRICT_EDGE_AUTH=1 in proxy", async () => {
+    const crypto = require("node:crypto") as typeof import("node:crypto");
+    const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: "spki", format: "pem" },
+      privateKeyEncoding: { type: "pkcs8", format: "pem" },
+    });
+    const prevPem = process.env.JWT_PUBLIC_KEY_PEM;
+    const prevStrict = process.env.STAR_STRICT_EDGE_AUTH;
+    try {
+      // Simulate single-line Vercel env var with literal \n escapes
+      process.env.JWT_PUBLIC_KEY_PEM = publicKey.replace(/\n/g, "\\n");
+      process.env.STAR_STRICT_EDGE_AUTH = "1";
+
+      const b64u = (obj: unknown) =>
+        Buffer.from(JSON.stringify(obj))
+          .toString("base64")
+          .replace(/\+/g, "-")
+          .replace(/\//g, "_")
+          .replace(/=+$/, "");
+      const header = b64u({ alg: "RS256", typ: "JWT" });
+      const payload = b64u({
+        sub: "rsa-user",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      });
+      const sig = crypto
+        .sign("RSA-SHA256", Buffer.from(`${header}.${payload}`), privateKey)
+        .toString("base64")
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+      const validJwt = `${header}.${payload}.${sig}`;
+
+      // Valid RS256 star_session passes
+      const okReq = new NextRequest("http://localhost/kanban", {
+        headers: { cookie: `star_session=${validJwt}` },
+      });
+      const okRes = await proxy(okReq);
+      expect(okRes.status).toBe(200);
+
+      // Tampered RS256 signature is redirected to /login
+      const badReq = new NextRequest("http://localhost/kanban", {
+        headers: { cookie: `star_session=${header}.${payload}.invalidSig` },
+      });
+      const badRes = await proxy(badReq);
+      expect(badRes.status).toBe(307);
+
+      // In STAR_STRICT_EDGE_AUTH=1, client-writable star_auth_exp alone is rejected
+      const expOnlyReq = new NextRequest("http://localhost/kanban", {
+        headers: { cookie: `star_auth_exp=${Date.now() + 86_400_000}` },
+      });
+      const expOnlyRes = await proxy(expOnlyReq);
+      expect(expOnlyRes.status).toBe(307);
+    } finally {
+      if (prevPem === undefined) delete process.env.JWT_PUBLIC_KEY_PEM;
+      else process.env.JWT_PUBLIC_KEY_PEM = prevPem;
+      if (prevStrict === undefined) delete process.env.STAR_STRICT_EDGE_AUTH;
+      else process.env.STAR_STRICT_EDGE_AUTH = prevStrict;
+    }
   });
 });

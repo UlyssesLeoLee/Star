@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import toast from "react-hot-toast";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getSession } from "@/lib/auth";
-import { recordHarnessTelemetryEvent } from "@/lib/agent/harnessRuntimeGuard";
+import {
+  acquireResourceLease,
+  commitResourceVersion,
+  releaseResourceLease,
+} from "@/lib/security/leaseClient";
 
 export interface CanvasPresenceCollaborator {
   actorId: string;
@@ -15,12 +18,19 @@ export interface CanvasPresenceCollaborator {
 
 /**
  * Provides real-time multi-user / multi-agent Presence heartbeats (`/api/presence`)
- * and exclusive node edit locking (`/api/concurrency/leases`) for the Unified Infinite Canvas.
+ * and end-to-end exclusive node edit locking (`acquire` on select, `commit` with
+ * `expectedVersion` on edit/delete, `release` on deselect/unmount).
  */
-export function useCanvasCollaboration(canvasId: string | undefined, selectedNodeId?: string | null) {
+export function useCanvasCollaboration(
+  canvasId: string | undefined,
+  selectedNodeId?: string | null,
+) {
   const [collaborators, setCollaborators] = useState<CanvasPresenceCollaborator[]>([]);
   const [lockedByOther, setLockedByOther] = useState<string | null>(null);
+  const nodeVersionsRef = useRef<Map<string, number>>(new Map());
+  const editSeqRef = useRef<Map<string, number>>(new Map());
 
+  // 1. Presence heartbeat + active collaborators list
   useEffect(() => {
     if (!canvasId || typeof window === "undefined") return;
     const session = getSession();
@@ -29,14 +39,13 @@ export function useCanvasCollaboration(canvasId: string | undefined, selectedNod
     let cancelled = false;
     const token = session.token;
     const actorLabel =
-      session.payload.email ||
-      session.payload.user_id ||
-      "member";
+      session.payload.email || session.payload.user_id || "member";
 
     const beat = async () => {
       try {
         await fetch("/api/presence", {
           method: "POST",
+          credentials: "include",
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`,
@@ -51,6 +60,7 @@ export function useCanvasCollaboration(canvasId: string | undefined, selectedNod
         const listRes = await fetch(
           `/api/presence?surface=canvas&resourceId=${encodeURIComponent(canvasId)}`,
           {
+            credentials: "include",
             headers: { Authorization: `Bearer ${token}` },
           },
         );
@@ -78,45 +88,86 @@ export function useCanvasCollaboration(canvasId: string | undefined, selectedNod
     };
   }, [canvasId, selectedNodeId]);
 
+  // 2. Exclusive edit lease lifecycle on selected canvas node (acquire -> renew -> release)
+  useEffect(() => {
+    if (!canvasId || !selectedNodeId || typeof window === "undefined") {
+      setLockedByOther(null);
+      return;
+    }
+    const resourceId = `${canvasId}:${selectedNodeId}`;
+    let active = true;
+    let heldByMe = false;
+
+    const claim = async () => {
+      const res = await acquireResourceLease({
+        resourceType: "canvas_node",
+        resourceId,
+        ttlMs: 35_000,
+        source: "canvas",
+        label: `画布节点 ${selectedNodeId}`,
+        silentToast: true,
+      });
+      if (!active) return;
+      if (!res.ok) {
+        heldByMe = false;
+        setLockedByOther(res.holderActorId);
+      } else {
+        heldByMe = res.acquired;
+        setLockedByOther(null);
+        if (typeof res.version === "number") {
+          nodeVersionsRef.current.set(resourceId, res.version);
+        }
+      }
+    };
+
+    void claim();
+    const renewTimer = window.setInterval(() => {
+      void claim();
+    }, 20_000);
+
+    return () => {
+      active = false;
+      window.clearInterval(renewTimer);
+      if (heldByMe) {
+        releaseResourceLease({ resourceType: "canvas_node", resourceId });
+      }
+    };
+  }, [canvasId, selectedNodeId]);
+
+  // 3. Optimistic versioned commit guard with per-node sequence ordering
   const checkNodeWriteLock = useCallback(
     async (nodeId: string): Promise<boolean> => {
-      const token = getSession()?.token;
-      if (!token || !nodeId) return true;
-      try {
-        const res = await fetch("/api/concurrency/leases", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            action: "commit",
-            resourceType: "canvas_node",
-            resourceId: `${canvasId ?? "global"}:${nodeId}`,
-          }),
-        });
-        if (res.status === 409) {
-          const conflict = (await res.json().catch(() => null)) as {
-            holderActorId?: string;
-            message?: string;
-          } | null;
-          const holder = conflict?.holderActorId ?? "其他成员";
-          setLockedByOther(holder);
-          recordHarnessTelemetryEvent(
-            "lock_conflict",
-            "canvas",
-            `画布节点 ${nodeId} 写入被拒（持锁人：${holder}）`,
-          );
-          toast.error(
-            conflict?.message || `画布节点正由 ${holder} 独占编辑，已阻止并发覆盖`,
-          );
-          return false;
-        }
-        setLockedByOther(null);
-        return true;
-      } catch {
-        return true;
+      if (!nodeId) return true;
+      const resourceId = `${canvasId ?? "global"}:${nodeId}`;
+      const nextSeq = (editSeqRef.current.get(resourceId) ?? 0) + 1;
+      editSeqRef.current.set(resourceId, nextSeq);
+
+      const expectedVersion = nodeVersionsRef.current.get(resourceId);
+      const res = await commitResourceVersion({
+        resourceType: "canvas_node",
+        resourceId,
+        expectedVersion,
+        source: "canvas",
+        label: `画布节点 ${nodeId}`,
+      });
+
+      // Discard stale out-of-order async completion
+      if (editSeqRef.current.get(resourceId) !== nextSeq) {
+        return false;
       }
+
+      if (!res.ok) {
+        if (res.holderActorId) setLockedByOther(res.holderActorId);
+        if (typeof res.currentVersion === "number") {
+          nodeVersionsRef.current.set(resourceId, res.currentVersion);
+        }
+        return false;
+      }
+      if (typeof res.nextVersion === "number") {
+        nodeVersionsRef.current.set(resourceId, res.nextVersion);
+      }
+      setLockedByOther(null);
+      return true;
     },
     [canvasId],
   );

@@ -11,6 +11,7 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { registerTenantScopedStore } from "@/lib/security/tenantScopedStorage";
 import {
   createSafeLocalStorage,
   installCrossTabSync,
@@ -476,6 +477,17 @@ export const useInstructionStore = create<InstructionStoreState>()(
 
 // 其他标签页写入后重新载入 (FR-IP-060)。
 installCrossTabSync(INSTRUCTION_STORAGE_KEY, () => useInstructionStore.persist.rehydrate());
+registerTenantScopedStore({
+  resetToInitial: () =>
+    useInstructionStore.setState({
+      systemPrompts: [],
+      functionCallingProfiles: [],
+      turnGuidanceProfiles: [],
+      functionTools: [],
+      bindings: {},
+    }),
+  rehydrate: () => useInstructionStore.persist.rehydrate(),
+});
 
 /**
  * 水合完成标记。服务端渲染与客户端首帧一致 (都为 false), 水合后再显示本地配置,

@@ -100,7 +100,8 @@ export function executeGoldenReplay(
       120,
       Math.round(serialized.length / 4) - Math.round(gating.savedSchemaTokens * 0.25),
     );
-    const passed = artifacts.length > 0 && matchedKeywords >= Math.min(1, c.expectedKeywords.length);
+    const passed =
+      artifacts.length > 0 && matchedKeywords === c.expectedKeywords.length;
     return {
       caseId: c.id,
       name: c.name,

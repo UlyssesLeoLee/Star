@@ -9,6 +9,7 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { registerTenantScopedStore } from "@/lib/security/tenantScopedStorage";
 import {
   createSafeLocalStorage,
   installCrossTabSync,
@@ -95,6 +96,10 @@ export const useStorageStore = create<StorageStoreState>()(
 );
 
 installCrossTabSync(STORAGE_SETTINGS_KEY, () => useStorageStore.persist.rehydrate());
+registerTenantScopedStore({
+  resetToInitial: () => useStorageStore.setState({ settings: emptySettings() }),
+  rehydrate: () => useStorageStore.persist.rehydrate(),
+});
 
 /** 水合完成标记 (NFR-IP-05 同一模式): 水合前不显示本地配置, 避免 hydration mismatch。 */
 export function useStorageStoreHydrated(): boolean {

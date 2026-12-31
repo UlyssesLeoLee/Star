@@ -19,7 +19,7 @@ MERGE (self)-[:IMPORTS]->(agentSettings)
 "use client";
 
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 import {
   createTenantScopedStorage,
   registerTenantScopedStore,
@@ -105,39 +105,6 @@ const reconcileBoard = (
     }
     return { ...col, work_item_ids: cleaned };
   });
-
-// =====================================================================
-// SSR-safe localStorage 包装
-// =====================================================================
-// Next.js App Router 在 server 端会先 import 这个模块生成静态 HTML。
-// 期间 localStorage 不存在,需 no-op。客户端 hydration 后自动用真实 localStorage。
-// =====================================================================
-const ssrSafeStorage = createJSONStorage(() => ({
-  getItem: (name: string): string | null => {
-    if (typeof window === "undefined") return null;
-    try {
-      return window.localStorage.getItem(name);
-    } catch {
-      return null;
-    }
-  },
-  setItem: (name: string, value: string): void => {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(name, value);
-    } catch {
-      // quota exceeded or private mode — silent
-    }
-  },
-  removeItem: (name: string): void => {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.removeItem(name);
-    } catch {
-      // silent
-    }
-  },
-}));
 
 // =====================================================================
 // Store 状态 + 变更 action

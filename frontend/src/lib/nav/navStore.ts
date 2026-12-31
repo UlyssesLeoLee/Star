@@ -19,6 +19,11 @@ MERGE (self)-[:IMPORTS]->(registry)
 
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import {
+  isTenantStorageWriteSuppressed,
+  registerTenantScopedStore,
+  resolveScopedStorageKey,
+} from "@/lib/security/tenantScopedStorage";
 import { ALL_MODULES, MODULE_MAP, type ModuleDefinition } from "./registry";
 
 /**
@@ -348,11 +353,39 @@ export const useNavStore = create<NavState>()(
       // v10 (2026-12-02): preserve existing valid sidebar pins, pinned views, header tabs, and shortcut buttons across upgrades
       version: 10,
       migrate: (persistedState) => migratePersistedNavState(persistedState),
-      storage: createJSONStorage(() => (typeof window !== "undefined" ? localStorage : {
-        getItem: () => null,
-        setItem: () => {},
-        removeItem: () => {},
-      })),
+      storage: createJSONStorage(() =>
+        typeof window !== "undefined"
+          ? {
+              getItem: (name) => {
+                try {
+                  return window.localStorage.getItem(resolveScopedStorageKey(name));
+                } catch {
+                  return null;
+                }
+              },
+              setItem: (name, value) => {
+                if (isTenantStorageWriteSuppressed()) return;
+                try {
+                  window.localStorage.setItem(resolveScopedStorageKey(name), value);
+                } catch {
+                  // Ignore quota/private mode errors
+                }
+              },
+              removeItem: (name) => {
+                if (isTenantStorageWriteSuppressed()) return;
+                try {
+                  window.localStorage.removeItem(resolveScopedStorageKey(name));
+                } catch {
+                  // Ignore restricted storage errors
+                }
+              },
+            }
+          : {
+              getItem: () => null,
+              setItem: () => {},
+              removeItem: () => {},
+            },
+      ),
       partialize: (s) => ({
                     sidebarItemIds: s.sidebarItemIds,
                     pinnedViewIds: s.pinnedViewIds,
@@ -370,3 +403,15 @@ export const useNavStore = create<NavState>()(
     }
   )
 );
+
+registerTenantScopedStore({
+  resetToInitial: () => {
+    useNavStore.setState({
+      selectedProjectId: undefined,
+      selectedLaneId: undefined,
+      selectedWorktreeId: undefined,
+      selectedBranch: undefined,
+    });
+  },
+  rehydrate: () => useNavStore.persist.rehydrate(),
+});

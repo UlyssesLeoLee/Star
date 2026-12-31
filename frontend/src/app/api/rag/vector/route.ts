@@ -7,9 +7,9 @@ import { resolveCanonicalTenantId } from "@/lib/security/requestAuth";
 import {
   buildPgVectorSimilaritySearchStatements,
   buildUpsertWorkItemVectorStatements,
-  getVectorStorageMode,
 } from "@/lib/server/pgVectorBridge";
 import {
+  cosineSimilarityVector,
   countVectorsPg,
   isPostgresConfigured,
   searchVectorsPg,
@@ -33,21 +33,6 @@ const memoryVectorIndex = new Map<string, InMemoryVectorItem>();
 const MAX_MEMORY_VECTORS = 2000;
 const MAX_VECTOR_DIMENSION = 4096;
 
-function cosine(a: readonly number[], b: readonly number[]): number {
-  const len = Math.min(a.length, b.length);
-  if (len === 0) return 0;
-  let dot = 0;
-  let na = 0;
-  let nb = 0;
-  for (let i = 0; i < len; i += 1) {
-    dot += a[i] * b[i];
-    na += a[i] * a[i];
-    nb += b[i] * b[i];
-  }
-  if (na === 0 || nb === 0) return 0;
-  return dot / (Math.sqrt(na) * Math.sqrt(nb));
-}
-
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const claims = extractVerifiedActorClaims(req);
   if (!claims) return unauthorizedResponse();
@@ -57,8 +42,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     (v) => v.tenantId === tenantId,
   );
   return NextResponse.json({
-    storageMode: pgCount !== null ? "postgres-rls" : getVectorStorageMode(),
-    engine: "pgvector",
+    storageMode: pgCount !== null ? "postgres-rls" : "memory",
+    engine: pgCount !== null ? "postgres_jsonb_cosine" : "memory_cosine",
     indexedCount: pgCount !== null ? pgCount : items.length,
     supportedDimensions: [64, 128, 256, 512, 1536],
   });
@@ -130,7 +115,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({
       ok: true,
       storageMode: pgSaved ? "postgres-rls" : "memory",
-      pgvectorConfigured: pgSaved || getVectorStorageMode() === "postgres_pgvector",
+      engine: pgSaved ? "postgres_jsonb_cosine" : "memory_cosine",
       pgvectorSqlStatements: statements.length,
     });
   }
@@ -166,13 +151,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const matches =
       pgMatches ??
       Array.from(memoryVectorIndex.values())
-        .filter((v) => v.tenantId === tenantId && (!projectId || v.projectId === projectId))
+        .filter(
+          (v) =>
+            v.tenantId === tenantId &&
+            v.embedding.length === queryEmbedding.length &&
+            (!projectId || v.projectId === projectId),
+        )
         .map((v) => ({
           workItemId: v.workItemId,
           workItemKey: v.workItemKey,
           title: v.title,
           dimension: v.dimension,
-          similarity: Number(cosine(queryEmbedding, v.embedding).toFixed(4)),
+          similarity: Number(cosineSimilarityVector(queryEmbedding, v.embedding).toFixed(4)),
         }))
         .sort((a, b) => b.similarity - a.similarity)
         .slice(0, topK);
@@ -180,7 +170,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({
       ok: true,
       storageMode: pgMatches !== null ? "postgres-rls" : "memory",
-      pgvectorConfigured: pgMatches !== null || getVectorStorageMode() === "postgres_pgvector",
+      engine: pgMatches !== null ? "postgres_jsonb_cosine" : "memory_cosine",
       pgvectorSqlStatements: statements.length,
       matches,
     });

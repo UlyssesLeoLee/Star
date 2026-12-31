@@ -15,11 +15,13 @@ import {
   listSecurityAuditEvents,
   recordSecurityAuditEvent,
   verifySecurityAuditChain,
+  verifySecurityAuditEvents,
   type SecurityAuditCategory,
   type SecurityAuditOutcome,
 } from "@/lib/security/securityAuditLog";
-import { getSecurityStorageMode } from "@/lib/server/pgSecurityBridge";
+import { resolveCanonicalTenantId } from "@/lib/security/requestAuth";
 import {
+  getSecurityAuditHeadPg,
   insertSecurityAuditPg,
   isPostgresConfigured,
   listSecurityAuditPg,
@@ -41,7 +43,28 @@ const ALLOWED_CATEGORIES = new Set<SecurityAuditCategory>([
 const ALLOWED_OUTCOMES = new Set<SecurityAuditOutcome>(["allow", "deny", "error"]);
 
 function resolveTenantScope(claims: { tenantId?: string; actorId: string }): string {
-  return claims.tenantId?.trim() || `personal:${claims.actorId}`;
+  return resolveCanonicalTenantId(claims);
+}
+
+async function appendAuditDurable(
+  input: Parameters<typeof recordSecurityAuditEvent>[0],
+) {
+  let seqOverride: number | undefined;
+  let prevHashOverride: string | undefined;
+  if (isPostgresConfigured()) {
+    const head = await getSecurityAuditHeadPg(input.tenantId);
+    if (head) {
+      seqOverride = head.seq + 1;
+      prevHashOverride = head.hash;
+    }
+  }
+  const event = recordSecurityAuditEvent({
+    ...input,
+    seqOverride,
+    prevHashOverride,
+  });
+  const persistedPg = isPostgresConfigured() ? await insertSecurityAuditPg(event) : false;
+  return { event, persistedPg };
 }
 
 function extractClientIp(req: NextRequest): string | null {
@@ -64,7 +87,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   // Strict cross-tenant denial (unless platform_operator explicitly inspecting)
   if (requestedTenant && requestedTenant !== tenantId && !claims.platformOperator) {
-    recordSecurityAuditEvent({
+    await appendAuditDurable({
       tenantId,
       actorId: claims.actorId,
       category: "tenant_isolation",
@@ -119,8 +142,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       limit: Number.isFinite(rawLimit) ? rawLimit : 50,
     });
 
-  const chainVerification = verifySecurityAuditChain(targetTenant);
-  const storageMode = pgEvents !== null ? "postgres-rls" : getSecurityStorageMode();
+  const chainVerification =
+    pgEvents !== null
+      ? verifySecurityAuditEvents(pgEvents)
+      : verifySecurityAuditChain(targetTenant);
+  const storageMode = pgEvents !== null ? "postgres-rls" : "memory";
 
   return NextResponse.json(
     {
@@ -202,7 +228,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   // Prevent non-admin users from forging server-authoritative categories (auth/authz/tenant_isolation/admin_ops)
   if (!isAdmin && !CLIENT_INGESTIBLE_CATEGORIES.has(category)) {
-    recordSecurityAuditEvent({
+    await appendAuditDurable({
       tenantId,
       actorId: claims.actorId,
       category: "authz",
@@ -230,7 +256,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const event = recordSecurityAuditEvent({
+  const { event, persistedPg } = await appendAuditDurable({
     tenantId,
     actorId: claims.actorId,
     category,
@@ -241,8 +267,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     clientIp: extractClientIp(req),
     metadata: body.metadata && typeof body.metadata === "object" ? body.metadata : {},
   });
-
-  const persistedPg = isPostgresConfigured() ? await insertSecurityAuditPg(event) : false;
 
   return NextResponse.json(
     { ok: true, event, storageMode: persistedPg ? "postgres-rls" : "memory" },

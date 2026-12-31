@@ -25,6 +25,8 @@ export interface EdgeStateStoreOptions {
   baseDir?: string;
   /** Override fetch implementation (primarily for testing). */
   fetchImpl?: typeof fetch;
+  /** Tenant scope for Postgres FORCE ROW LEVEL SECURITY isolation. */
+  tenantId?: string;
 }
 
 const MAX_EDGE_STATE_BYTES = 2 * 1024 * 1024;
@@ -120,12 +122,14 @@ export class EdgeStateStore<T> {
   private readonly safeKey: string;
   private readonly baseDir?: string;
   private readonly fetchImpl?: typeof fetch;
+  private readonly tenantId: string;
 
   constructor(namespace: string, options: EdgeStateStoreOptions = {}) {
     this.namespace = namespace;
     this.safeKey = sanitizeNamespace(namespace);
     this.baseDir = options.baseDir;
     this.fetchImpl = options.fetchImpl;
+    this.tenantId = options.tenantId?.trim() || "__global__";
   }
 
   getMode(): EdgeStoreMode {
@@ -144,12 +148,12 @@ export class EdgeStateStore<T> {
     const mode = this.getMode();
 
     if (mode === "postgres_rls") {
-      const pgItems = await loadEdgeStatePg<T>(this.safeKey);
+      const pgItems = await loadEdgeStatePg<T>(this.safeKey, this.tenantId);
       if (pgItems !== null) {
-        writeToMemory(this.safeKey, pgItems);
+        writeToMemory(`${this.tenantId}::${this.safeKey}`, pgItems);
         return pgItems;
       }
-      return readFromMemory<T>(this.safeKey);
+      return readFromMemory<T>(`${this.tenantId}::${this.safeKey}`);
     }
 
     if (mode === "kv_rest") {
@@ -225,7 +229,10 @@ export class EdgeStateStore<T> {
         const mode = this.getMode();
 
         if (mode === "postgres_rls") {
-          await saveEdgeStatePg(this.safeKey, items);
+          const ok = await saveEdgeStatePg(this.safeKey, items, this.tenantId);
+          if (!ok) {
+            throw new Error(`POSTGRES_EDGE_STATE_WRITE_FAILED:${this.safeKey}`);
+          }
           return;
         }
 
@@ -277,15 +284,19 @@ export class EdgeStateStore<T> {
   }
 }
 
-export async function loadCollection<T>(namespace: string): Promise<T[]> {
-  const store = new EdgeStateStore<T>(namespace);
+export async function loadCollection<T>(
+  namespace: string,
+  options?: EdgeStateStoreOptions,
+): Promise<T[]> {
+  const store = new EdgeStateStore<T>(namespace, options);
   return store.load();
 }
 
 export async function saveCollection<T>(
   namespace: string,
   items: readonly T[],
+  options?: EdgeStateStoreOptions,
 ): Promise<void> {
-  const store = new EdgeStateStore<T>(namespace);
+  const store = new EdgeStateStore<T>(namespace, options);
   await store.save(items);
 }

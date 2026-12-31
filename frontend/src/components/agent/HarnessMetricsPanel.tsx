@@ -152,7 +152,7 @@ export function HarnessMetricsPanel() {
             </span>
           </h2>
           <p className="mt-1 text-[11px] text-ink-dim">
-            实时运行本地确定性 Harness 回归套件（15 项 PM / 红队 / 效率场景）与
+            实时运行本地确定性 Harness 回归套件（{evalSummary.total} 项 PM / 红队 / 效率场景）与
             <code className="mx-1 font-mono">planning</code>
             阶段动态工具门控。
           </p>
@@ -165,7 +165,9 @@ export function HarnessMetricsPanel() {
           aria-expanded={scenariosOpen}
           className="inline-flex items-center gap-1 rounded-lg border border-line bg-bg-soft px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-bg-card"
         >
-          {scenariosOpen ? "收起 15 项场景明细" : "展开 15 项场景明细"}
+          {scenariosOpen
+            ? `收起 ${evalSummary.total} 项场景明细`
+            : `展开 ${evalSummary.total} 项场景明细`}
           {scenariosOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
         </button>
       </div>
@@ -236,7 +238,7 @@ export function HarnessMetricsPanel() {
             {guardsPassedCount} / {guards.length} 项
           </p>
           <p className="mt-1 text-[11px] text-ink-dim">
-            单次审批、XML 隔离、租约防护、震荡熔断
+            单次审批、XML 隔离、租约防护、震荡熔断、乐观锁、预算熔断
           </p>
         </div>
       </div>

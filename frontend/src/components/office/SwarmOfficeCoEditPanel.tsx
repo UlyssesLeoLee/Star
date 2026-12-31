@@ -22,6 +22,11 @@ import { executeLocalA2aOfficeSkill } from "@/lib/a2a/a2aProtocol";
 import { syncProjectToCanvas } from "@/lib/canvas/syncProjectCanvas";
 import { getSession } from "@/lib/auth";
 import { recordHarnessTelemetryEvent } from "@/lib/agent/harnessRuntimeGuard";
+import {
+  acquireResourceLease,
+  commitResourceVersion,
+  releaseResourceLease,
+} from "@/lib/security/leaseClient";
 
 interface SwarmMemberOption {
   id: string;
@@ -146,47 +151,19 @@ export function SwarmOfficeCoEditPanel({ compact = false }: SwarmOfficeCoEditPan
       return;
     }
     setRunning(true);
-    const sessionToken = getSession()?.token ?? null;
     let leaseAcquired = false;
+    let leaseVersion: number | undefined;
     try {
-      if (sessionToken) {
-        try {
-          const leaseRes = await fetch("/api/concurrency/leases", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${sessionToken}`,
-            },
-            body: JSON.stringify({
-              action: "acquire",
-              resourceType: "office_doc",
-              resourceId: activeDoc.id,
-              ttlMs: 30_000,
-            }),
-          });
-          if (leaseRes.status === 409) {
-            const conflict = (await leaseRes.json().catch(() => null)) as {
-              message?: string;
-              holderActorId?: string;
-            } | null;
-            recordHarnessTelemetryEvent(
-              "lock_conflict",
-              "office-swarm",
-              `文档「${activeDoc.title}」协同被拒（持锁人：${conflict?.holderActorId ?? "其他成员"}）`,
-            );
-            toast.error(
-              conflict?.message ||
-                `文档正由 ${conflict?.holderActorId ?? "其他成员"} 独占编辑，请稍后重试`,
-            );
-            return;
-          }
-          if (leaseRes.ok) {
-            leaseAcquired = true;
-          }
-        } catch {
-          // Best-effort lease check when offline
-        }
-      }
+      const lease = await acquireResourceLease({
+        resourceType: "office_doc",
+        resourceId: activeDoc.id,
+        ttlMs: 30_000,
+        source: "office-swarm",
+        label: `文档「${activeDoc.title}」`,
+      });
+      if (!lease.ok) return;
+      leaseAcquired = lease.acquired;
+      leaseVersion = lease.version;
       const reg = await ensureOfficeNemaSidecar(activeDoc.id);
       const freshDoc =
         useOfficeStore.getState().documents.find((d) => d.id === activeDoc.id) ?? activeDoc;
@@ -239,6 +216,15 @@ export function SwarmOfficeCoEditPanel({ compact = false }: SwarmOfficeCoEditPan
         }
       }
 
+      const commit = await commitResourceVersion({
+        resourceType: "office_doc",
+        resourceId: freshDoc.id,
+        expectedVersion: leaseVersion,
+        source: "office-swarm",
+        label: `文档「${freshDoc.title}」`,
+      });
+      if (!commit.ok) return;
+
       if (freshDoc.kind === "writer" && contributions.length > 0) {
         updateDocument(freshDoc.id, {
           content: `${freshDoc.content}${contributions.join("")}`,
@@ -264,19 +250,11 @@ export function SwarmOfficeCoEditPanel({ compact = false }: SwarmOfficeCoEditPan
           : `蜂群 (${selectedSwarmIds.length} 个 Agent) 已共同编辑「${activeDoc.title}」`,
       );
     } finally {
-      if (leaseAcquired && sessionToken) {
-        void fetch("/api/concurrency/leases", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${sessionToken}`,
-          },
-          body: JSON.stringify({
-            action: "release",
-            resourceType: "office_doc",
-            resourceId: activeDoc.id,
-          }),
-        }).catch(() => {});
+      if (leaseAcquired) {
+        releaseResourceLease({
+          resourceType: "office_doc",
+          resourceId: activeDoc.id,
+        });
       }
       setRunning(false);
     }
