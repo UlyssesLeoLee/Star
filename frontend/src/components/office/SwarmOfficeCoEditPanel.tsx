@@ -21,6 +21,7 @@ import { useLocalRuntimeAgentStore } from "@/lib/runtime/localRuntimeAgentStore"
 import { executeLocalA2aOfficeSkill } from "@/lib/a2a/a2aProtocol";
 import { syncProjectToCanvas } from "@/lib/canvas/syncProjectCanvas";
 import { getSession } from "@/lib/auth";
+import { recordHarnessTelemetryEvent } from "@/lib/agent/harnessRuntimeGuard";
 
 interface SwarmMemberOption {
   id: string;
@@ -168,6 +169,11 @@ export function SwarmOfficeCoEditPanel({ compact = false }: SwarmOfficeCoEditPan
               message?: string;
               holderActorId?: string;
             } | null;
+            recordHarnessTelemetryEvent(
+              "lock_conflict",
+              "office-swarm",
+              `文档「${activeDoc.title}」协同被拒（持锁人：${conflict?.holderActorId ?? "其他成员"}）`,
+            );
             toast.error(
               conflict?.message ||
                 `文档正由 ${conflict?.holderActorId ?? "其他成员"} 独占编辑，请稍后重试`,
@@ -247,6 +253,11 @@ export function SwarmOfficeCoEditPanel({ compact = false }: SwarmOfficeCoEditPan
       if (targetProjectId) {
         syncProjectToCanvas(targetProjectId);
       }
+      recordHarnessTelemetryEvent(
+        "guarded_run",
+        "office-swarm",
+        `蜂群 (${selectedSwarmIds.length} 个 Agent) 完成「${activeDoc.title}」受锁协同编辑`,
+      );
       toast.success(
         reg?.entry
           ? `蜂群 (${selectedSwarmIds.length} 个 Agent) 已共同编辑「${activeDoc.title}」并生成 .nema 侧车`
@@ -306,6 +317,11 @@ export function SwarmOfficeCoEditPanel({ compact = false }: SwarmOfficeCoEditPan
         projectId: targetProjectId,
       });
       if (targetProjectId) syncProjectToCanvas(targetProjectId);
+      recordHarnessTelemetryEvent(
+        "guarded_run",
+        "office-swarm",
+        `蜂群 (${selectedSwarmIds.length} 个 Agent) 完成「${activeDoc.title}」受锁协同编辑`,
+      );
       toast.success(`已为 Office 共享文件「${reg.doc.title}」开设任务卡`);
     }
   };

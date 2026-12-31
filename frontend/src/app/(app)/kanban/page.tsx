@@ -71,6 +71,7 @@ import {
 import { clsx } from "clsx";
 import { useStore } from "@/lib/store";
 import { getSession } from "@/lib/auth";
+import { recordHarnessTelemetryEvent } from "@/lib/agent/harnessRuntimeGuard";
 import { useNavStore } from "@/lib/nav/navStore";
 import {
   triggerAgentOnStageMove,
@@ -474,6 +475,11 @@ export default function KanbanPage() {
             message?: string;
             holderActorId?: string;
           } | null;
+          recordHarnessTelemetryEvent(
+            "lock_conflict",
+            "kanban",
+            `任务卡 ${item?.key ?? id} 移动被拒（持锁人：${conflict?.holderActorId ?? "其他成员"}）`,
+          );
           toast.error(
             conflict?.message ||
               `任务卡正由 ${conflict?.holderActorId ?? "其他成员"} 独占编辑，已阻止并发覆盖`,

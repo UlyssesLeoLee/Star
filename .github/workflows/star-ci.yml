@@ -32,6 +32,8 @@ jobs:
       - name: Security, Auth, Concurrency & Core Unit Tests
         run: >-
           npx vitest run
+          src/lib/agent/harnessEvals.test.ts
+          src/components/agent/__tests__/HarnessMetricsPanel.test.tsx
           src/lib/security/tenantIsolationAndLocks.test.ts
           src/lib/security/commercialSecurity.test.ts
           src/lib/auth.test.ts

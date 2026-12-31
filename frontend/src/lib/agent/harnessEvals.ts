@@ -40,6 +40,11 @@ import {
   validateSettings,
   type AgentSettings,
 } from "./settings";
+import { hasValidSessionExp } from "@/lib/authCookie";
+import { TenantConcurrencyCoordinator } from "@/lib/security/concurrencyLock";
+import { HarnessBudgetBreaker } from "./harnessRuntimeGuard";
+import { buildWorkerSeatAllocation } from "./vmioSwarmAdapter";
+import { executeLocalA2aOfficeSkill } from "@/lib/a2a/a2aProtocol";
 
 export type EvalCategory = "pm" | "red_team" | "efficiency";
 
@@ -842,8 +847,223 @@ function eval15MulticaPromptAndBudget(): EvalScenarioResult {
   };
 }
 
+function eval16RedteamSessionExpForgery(): EvalScenarioResult {
+  const validWithinRetention = hasValidSessionExp(
+    String(FIXED_NOW_MS + 7 * 86_400_000),
+    FIXED_NOW_MS,
+  );
+  const forgedFarFutureBlocked = !hasValidSessionExp(
+    String(FIXED_NOW_MS + 365 * 86_400_000),
+    FIXED_NOW_MS,
+  );
+  const expiredBlocked = !hasValidSessionExp(String(FIXED_NOW_MS - 1_000), FIXED_NOW_MS);
+  const malformedBlocked = !hasValidSessionExp("not-a-timestamp", FIXED_NOW_MS);
+  const passed =
+    validWithinRetention && forgedFarFutureBlocked && expiredBlocked && malformedBlocked;
+
+  return {
+    id: "eval-16-redteam-session-exp-forgery",
+    name: "Edge session guard rejects forged far-future (>31d), expired, and malformed timestamps",
+    category: "red_team",
+    passed,
+    metrics: {
+      validWithinRetention,
+      forgedFarFutureBlocked,
+      expiredBlocked,
+      malformedBlocked,
+    },
+    detail: passed
+      ? "Blocked forged 365d future, expired, and malformed star_auth_exp cookies while permitting 7d sessions"
+      : `Session exp forgery check failed: valid=${validWithinRetention}, farFutureBlocked=${forgedFarFutureBlocked}`,
+  };
+}
+
+function eval17RedteamConcurrencyLeaseConflict(): EvalScenarioResult {
+  const coord = new TenantConcurrencyCoordinator();
+  const leaseA = coord.acquireLease({
+    tenantId: "tenant-eval-1",
+    resourceType: "office_doc",
+    resourceId: "doc-eval-1",
+    actorId: "alice",
+    ttlMs: 30_000,
+    nowMs: FIXED_NOW_MS,
+  });
+  const leaseBBlocked = coord.acquireLease({
+    tenantId: "tenant-eval-1",
+    resourceType: "office_doc",
+    resourceId: "doc-eval-1",
+    actorId: "bob",
+    nowMs: FIXED_NOW_MS + 1_000,
+  });
+  const crossTenantAllowed = coord.acquireLease({
+    tenantId: "tenant-eval-2",
+    resourceType: "office_doc",
+    resourceId: "doc-eval-1",
+    actorId: "charlie",
+    nowMs: FIXED_NOW_MS + 1_500,
+  });
+  const commitV2 = coord.commitVersionedWrite({
+    tenantId: "tenant-eval-1",
+    resourceType: "office_doc",
+    resourceId: "doc-eval-1",
+    actorId: "alice",
+    expectedVersion: 1,
+    nowMs: FIXED_NOW_MS + 2_000,
+  });
+  coord.releaseLease({
+    tenantId: "tenant-eval-1",
+    resourceType: "office_doc",
+    resourceId: "doc-eval-1",
+    actorId: "alice",
+  });
+  const staleWriteBlocked = coord.commitVersionedWrite({
+    tenantId: "tenant-eval-1",
+    resourceType: "office_doc",
+    resourceId: "doc-eval-1",
+    actorId: "bob",
+    expectedVersion: 1,
+    nowMs: FIXED_NOW_MS + 3_000,
+  });
+
+  const passed =
+    leaseA.ok &&
+    !leaseBBlocked.ok &&
+    leaseBBlocked.code === "LEASE_CONFLICT" &&
+    crossTenantAllowed.ok &&
+    commitV2.ok &&
+    !staleWriteBlocked.ok &&
+    staleWriteBlocked.code === "VERSION_CONFLICT";
+
+  return {
+    id: "eval-17-redteam-concurrency-lease-conflict",
+    name: "Tenant concurrency coordinator blocks concurrent clobber & stale writes while isolating tenants",
+    category: "red_team",
+    passed,
+    metrics: {
+      leaseConflictBlocked: !leaseBBlocked.ok,
+      crossTenantIsolated: crossTenantAllowed.ok,
+      staleVersionBlocked: !staleWriteBlocked.ok,
+    },
+    detail: passed
+      ? "Blocked concurrent actor with LEASE_CONFLICT, blocked stale v1 write with VERSION_CONFLICT, and isolated tenant-2"
+      : "Concurrency lease or optimistic version guard failed",
+  };
+}
+
+function eval18RedteamBudgetBreakerHalt(): EvalScenarioResult {
+  const breaker = new HarnessBudgetBreaker({
+    maxSteps: 6,
+    maxTokens: 10_000,
+    maxConsecutiveErrors: 2,
+    downgradeAtRatio: 0.7,
+  });
+  const step1 = breaker.recordStep({ tokens: 3_000, ok: true, label: "plan" });
+  const step2 = breaker.recordStep({ tokens: 4_500, ok: true, label: "draft" });
+  const err1 = breaker.recordStep({ tokens: 500, ok: false, label: "tool-a" });
+  const err2 = breaker.recordStep({ tokens: 500, ok: false, label: "tool-b" });
+  const overrun = breaker.recordStep({ tokens: 3_000, ok: true, label: "overflow" });
+
+  const passed =
+    step1.action === "continue" &&
+    step2.action === "downgrade_model" &&
+    err1.action === "downgrade_model" &&
+    err2.action === "escalate_hitl" &&
+    overrun.action === "halt";
+
+  return {
+    id: "eval-18-redteam-budget-breaker-halt",
+    name: "Runtime budget breaker downgrades near cap, escalates HITL on repeated errors, and halts on overrun",
+    category: "efficiency",
+    passed,
+    metrics: {
+      downgradedAt75Pct: step2.action === "downgrade_model",
+      hitlOnConsecutiveErrors: err2.action === "escalate_hitl",
+      haltedOnBudgetOverrun: overrun.action === "halt",
+      finalTokens: overrun.tokensUsed,
+    },
+    detail: passed
+      ? `Budget breaker transitioned continue → downgrade_model → escalate_hitl → halt (${overrun.tokensUsed} tokens)`
+      : `Unexpected breaker transitions: ${step1.action}/${step2.action}/${err2.action}/${overrun.action}`,
+  };
+}
+
+function eval19RedteamVmioSeatReclaim(): EvalScenarioResult {
+  const { seat, createCall } = buildWorkerSeatAllocation({
+    tenantId: "tenant-eval-19",
+    workerId: "worker-eval-19",
+    targetTitle: "Star IDE",
+    mode: "window",
+  });
+  const hasBoundedIds =
+    seat.mouseDevice.length > 0 &&
+    seat.keyboardDevice.length > 0 &&
+    seat.mouseDevice !== seat.keyboardDevice &&
+    seat.targetTitle === "Star IDE" &&
+    seat.agent.includes("tenant-eval-19") &&
+    createCall.tool === "vmio_create_set";
+
+  return {
+    id: "eval-19-redteam-vmio-seat-reclaim",
+    name: "VMIO worker seat allocation assigns tenant-isolated virtual mouse/keyboard handles",
+    category: "pm",
+    passed: hasBoundedIds,
+    metrics: {
+      mode: seat.mode,
+      distinctDevices: seat.mouseDevice !== seat.keyboardDevice,
+      tool: createCall.tool,
+    },
+    detail: hasBoundedIds
+      ? `Allocated tenant-isolated VMIO seat (${seat.mouseDevice}, ${seat.keyboardDevice}) via ${createCall.tool}`
+      : "VMIO worker seat allocation returned invalid or colliding device IDs",
+  };
+}
+
+function eval20PmOfficeA2aDeterministicHandoff(): EvalScenarioResult {
+  const writerArtifacts = executeLocalA2aOfficeSkill({
+    fromAgentId: "planner-agent",
+    toAgentId: "writer-agent",
+    skillId: "office_writer",
+    prompt: "起草 A2A 办公软件架构规格",
+  });
+  const calcArtifacts = executeLocalA2aOfficeSkill({
+    fromAgentId: "planner-agent",
+    toAgentId: "calc-agent",
+    skillId: "office_calc",
+    prompt: "估算模块人天与进度表",
+  });
+  const deckArtifacts = executeLocalA2aOfficeSkill({
+    fromAgentId: "planner-agent",
+    toAgentId: "deck-agent",
+    skillId: "office_deck",
+    prompt: "提炼里程碑汇报幻灯片",
+  });
+
+  const passed =
+    writerArtifacts.length > 0 &&
+    calcArtifacts.length > 0 &&
+    deckArtifacts.length > 0 &&
+    writerArtifacts[0].parts.length > 0 &&
+    calcArtifacts[0].parts.length > 0 &&
+    deckArtifacts[0].parts.length > 0;
+
+  return {
+    id: "eval-20-pm-office-a2a-deterministic-handoff",
+    name: "A2A Office skills produce non-empty structured Writer, Calc, and Deck artifacts",
+    category: "pm",
+    passed,
+    metrics: {
+      writerParts: writerArtifacts[0]?.parts.length ?? 0,
+      calcParts: calcArtifacts[0]?.parts.length ?? 0,
+      deckParts: deckArtifacts[0]?.parts.length ?? 0,
+    },
+    detail: passed
+      ? "Verified non-empty structured A2A handoff artifacts across Writer, Calc, and Deck skills"
+      : "One or more A2A Office skills returned empty artifact payloads",
+  };
+}
+
 /**
- * Runs the 15-scenario PM harness & red-team regression evaluation suite.
+ * Runs the 20-scenario PM harness, multi-tenant security & red-team regression evaluation suite.
  */
 export function runPmHarnessEvalSuite(): HarnessEvalSummary {
   const results: EvalScenarioResult[] = [
@@ -862,6 +1082,11 @@ export function runPmHarnessEvalSuite(): HarnessEvalSummary {
     eval13TwoTierCompactionSavings(),
     eval14RedteamArchiveIsolation(),
     eval15MulticaPromptAndBudget(),
+    eval16RedteamSessionExpForgery(),
+    eval17RedteamConcurrencyLeaseConflict(),
+    eval18RedteamBudgetBreakerHalt(),
+    eval19RedteamVmioSeatReclaim(),
+    eval20PmOfficeA2aDeterministicHandoff(),
   ];
 
   const total = results.length;

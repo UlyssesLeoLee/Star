@@ -20,6 +20,10 @@ import {
   createTenantScopedStorage,
   registerTenantScopedStore,
 } from "@/lib/security/tenantScopedStorage";
+import {
+  HarnessBudgetBreaker,
+  recordHarnessTelemetryEvent,
+} from "@/lib/agent/harnessRuntimeGuard";
 import type {
   AuditEvent,
   CanvasConnector,
@@ -787,8 +791,23 @@ export async function executeStarLangGraph(
 
   let currentNode: LangGraphNode | null = startNode;
   let lastTakenEdgeId: string | null = null;
+  const budgetBreaker = new HarnessBudgetBreaker({ maxSteps });
 
   for (let i = 0; i < maxSteps && currentNode; i += 1) {
+    const breakerDecision = budgetBreaker.recordStep({
+      tokens: 600,
+      ok: true,
+      label: currentNode.label,
+    });
+    if (breakerDecision.action === "halt") {
+      finalStatus = "failed";
+      errorText = breakerDecision.reason;
+      recordHarnessTelemetryEvent("breaker_tripped", "langgraph", `${threadId}: ${breakerDecision.reason}`);
+      break;
+    }
+    if (breakerDecision.action === "downgrade_model") {
+      recordHarnessTelemetryEvent("model_downgraded", "langgraph", `${threadId}: ${breakerDecision.reason}`);
+    }
     activeNodeId = currentNode.id;
     const stateBefore: LangGraphState = { ...state };
     adapters.onNodeStatus?.(currentNode.id, "running");

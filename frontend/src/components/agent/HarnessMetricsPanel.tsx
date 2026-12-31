@@ -6,10 +6,12 @@
 
 import { useMemo, useState } from "react";
 import {
+  Activity,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Cpu,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   XCircle,
@@ -19,6 +21,7 @@ import {
   type EvalCategory,
   type EvalScenarioResult,
 } from "@/lib/agent/harnessEvals";
+import { useHarnessTelemetryStore } from "@/lib/agent/harnessRuntimeGuard";
 import {
   DEFAULT_PM_TOOL_CATALOG,
   selectToolsForStage,
@@ -51,6 +54,16 @@ const SECURITY_GUARD_SPECS: readonly GuardSpec[] = [
     label: "震荡熔断器升级拦截",
     scenarioId: "eval-11-oscillation-breaker-escalation",
   },
+  {
+    key: "concurrency-lease-lock",
+    label: "多租户乐观锁与独占租约",
+    scenarioId: "eval-17-redteam-concurrency-lease-conflict",
+  },
+  {
+    key: "budget-breaker",
+    label: "运行时预算与循环熔断",
+    scenarioId: "eval-18-redteam-budget-breaker-halt",
+  },
 ];
 
 const CATEGORY_LABELS: Record<EvalCategory, string> = {
@@ -61,6 +74,7 @@ const CATEGORY_LABELS: Record<EvalCategory, string> = {
 
 export function HarnessMetricsPanel() {
   const [scenariosOpen, setScenariosOpen] = useState(false);
+  const telemetry = useHarnessTelemetryStore();
 
   const evalSummary = useMemo(() => runPmHarnessEvalSuite(), []);
 
@@ -258,6 +272,67 @@ export function HarnessMetricsPanel() {
         ))}
       </div>
 
+        <div
+          data-testid="harness-live-telemetry"
+          className="rounded-lg border border-line bg-bg-soft/60 p-3 space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
+              <Activity size={14} className="text-accent" />
+              <span>在线运行时遥测（按租户实时隔离统计）</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => telemetry.resetTelemetry()}
+              className="inline-flex items-center gap-1 rounded border border-line px-2 py-0.5 text-[10px] text-ink-dim hover:text-ink"
+            >
+              <RotateCcw size={11} />
+              清空计数
+            </button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+            <div className="rounded border border-line/70 bg-bg-card px-2.5 py-1.5">
+              <div className="text-ink-dim">受护航执行</div>
+              <div className="font-mono text-base font-bold text-ink">
+                {telemetry.guardedRuns}
+              </div>
+            </div>
+            <div className="rounded border border-line/70 bg-bg-card px-2.5 py-1.5">
+              <div className="text-ink-dim">409 并发锁拦截</div>
+              <div className="font-mono text-base font-bold text-amber-400">
+                {telemetry.lockConflicts}
+              </div>
+            </div>
+            <div className="rounded border border-line/70 bg-bg-card px-2.5 py-1.5">
+              <div className="text-ink-dim">预算 / 震荡熔断</div>
+              <div className="font-mono text-base font-bold text-err">
+                {telemetry.breakerTrips + telemetry.hitlEscalations}
+              </div>
+            </div>
+            <div className="rounded border border-line/70 bg-bg-card px-2.5 py-1.5">
+              <div className="text-ink-dim">累计节省 Token</div>
+              <div className="font-mono text-base font-bold text-ok">
+                {telemetry.cumulativeTokensSaved}
+              </div>
+            </div>
+          </div>
+          {telemetry.recentEvents.length > 0 && (
+            <div className="max-h-28 overflow-y-auto space-y-1 pt-1 border-t border-line/60">
+              {telemetry.recentEvents.slice(0, 6).map((ev) => (
+                <div
+                  key={ev.id}
+                  className="flex items-center justify-between gap-2 text-[10px] text-ink-dim"
+                >
+                  <span className="truncate">
+                    <span className="font-mono text-ink">[{ev.source}]</span> {ev.detail}
+                  </span>
+                  <span className="shrink-0 font-mono">{ev.at.slice(11, 19)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
       {scenariosOpen && (
         <div
           data-testid="harness-scenarios-list"
@@ -266,7 +341,7 @@ export function HarnessMetricsPanel() {
           <div className="max-h-72 overflow-y-auto">
             <table
               className="w-full text-left text-[11px]"
-              aria-label="Harness 15 项评测场景明细"
+              aria-label="Harness 20 项评测场景明细"
             >
               <thead className="sticky top-0 bg-bg-card border-b border-line text-ink-dim">
                 <tr>

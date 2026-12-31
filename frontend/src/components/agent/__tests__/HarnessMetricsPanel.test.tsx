@@ -1,23 +1,31 @@
 // =====================================================================
 // HarnessMetricsPanel.test.tsx — N16.1 Harness Observability UI Tests
 // =====================================================================
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { HarnessMetricsPanel } from "@/components/agent/HarnessMetricsPanel";
 import {
   DEFAULT_PM_TOOL_CATALOG,
   selectToolsForStage,
 } from "@/lib/agent/toolGating";
+import {
+  recordHarnessTelemetryEvent,
+  useHarnessTelemetryStore,
+} from "@/lib/agent/harnessRuntimeGuard";
 
 describe("HarnessMetricsPanel", () => {
-  it("renders the 15-scenario eval summary and planning tool gating token savings", () => {
+  beforeEach(() => {
+    useHarnessTelemetryStore.getState().resetTelemetry();
+  });
+
+  it("renders the 20-scenario eval summary and planning tool gating token savings", () => {
     render(<HarnessMetricsPanel />);
 
     const panel = screen.getByTestId("harness-metrics-panel");
     expect(panel).toBeTruthy();
 
     const evalCard = screen.getByTestId("harness-eval-pass-rate");
-    expect(evalCard.textContent).toContain("15 / 15");
+    expect(evalCard.textContent).toContain("20 / 20");
     expect(evalCard.textContent).toContain("100%");
 
     const planningGating = selectToolsForStage(
@@ -38,11 +46,14 @@ describe("HarnessMetricsPanel", () => {
     );
   });
 
-  it("renders all 4 security & governance guard statuses and expands 15 scenarios", () => {
+  it("renders all 6 security & governance guard statuses, live telemetry, and expands 20 scenarios", () => {
+    recordHarnessTelemetryEvent("guarded_run", "langgraph", "Completed guarded run", 420);
+    recordHarnessTelemetryEvent("lock_conflict", "kanban", "Blocked concurrent move");
+
     render(<HarnessMetricsPanel />);
 
     const guardsSummary = screen.getByTestId("harness-guards-summary");
-    expect(guardsSummary.textContent).toContain("4 / 4 项");
+    expect(guardsSummary.textContent).toContain("6 / 6 项");
 
     expect(
       screen.getByTestId("harness-guard-approval-single-use").textContent,
@@ -56,6 +67,16 @@ describe("HarnessMetricsPanel", () => {
     expect(
       screen.getByTestId("harness-guard-oscillation-breaker").textContent,
     ).toContain("通过");
+    expect(
+      screen.getByTestId("harness-guard-concurrency-lease-lock").textContent,
+    ).toContain("通过");
+    expect(
+      screen.getByTestId("harness-guard-budget-breaker").textContent,
+    ).toContain("通过");
+
+    const liveCard = screen.getByTestId("harness-live-telemetry");
+    expect(liveCard.textContent).toContain("420");
+    expect(liveCard.textContent).toContain("[kanban]");
 
     expect(screen.queryByTestId("harness-scenarios-list")).toBeNull();
     fireEvent.click(screen.getByTestId("harness-scenarios-toggle"));
@@ -66,7 +87,7 @@ describe("HarnessMetricsPanel", () => {
       screen.getByTestId("harness-scenario-eval-01-stage-discovery-readonly"),
     ).toBeTruthy();
     expect(
-      screen.getByTestId("harness-scenario-eval-15-multica-prompt-and-budget"),
+      screen.getByTestId("harness-scenario-eval-20-pm-office-a2a-deterministic-handoff"),
     ).toBeTruthy();
   });
 });
