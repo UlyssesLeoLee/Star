@@ -59,7 +59,7 @@ export function CommandBar() {
   // ⌘K / Ctrl+K 切换, Esc 关闭
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const isCmdK = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k";
+      const isCmdK = (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "k";
       if (isCmdK) {
         e.preventDefault();
         if (isOpen) close();
@@ -83,10 +83,13 @@ export function CommandBar() {
     return undefined;
   }, [isOpen]);
 
-  // 搜索: 每次 query/filter 变重新算 (微信搜索依赖)
+  // 搜索: 每次 query/filter/isOpen 变重新算 (确保实时读取 Zustand store 新建项目与任务卡)
   const result = useMemo<SearchResult>(() => {
+    if (!isOpen && !query.trim()) {
+      return { query: "", total: 0, groups: [] };
+    }
     return searchAll(query, { filter, group: true, limit: 60 });
-  }, [query, filter]);
+  }, [query, filter, isOpen]);
 
   // 扁平列表 (供键盘导航)
   const flat = useMemo(() => result.groups.flatMap((g) => g.hits), [result]);

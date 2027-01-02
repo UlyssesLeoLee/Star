@@ -20,6 +20,7 @@ import {
   type IndexEntry,
   type SearchType,
 } from "./globalSearch";
+import { useStore } from "@/lib/store";
 
 describe("globalSearch", () => {
   it("A. 空 query 返回空结果", () => {
@@ -177,6 +178,51 @@ describe("globalSearch", () => {
       expect(h.label).toBeDefined();
       expect(h.href).toBeDefined();
       expect(typeof h.score).toBe("number");
+    }
+  });
+
+  it("U. live Zustand workItems & projects are indexed and searchable via STAR-QL (FR-BENCH-005)", () => {
+    const prevWorkItems = useStore.getState().workItems;
+    const prevProjects = useStore.getState().projects;
+    try {
+      useStore.setState({
+        projects: [
+          ...prevProjects,
+          {
+            id: "proj-st-live",
+            name: "STAR Live System Test",
+            key: "STLV",
+            description: "Live store project",
+            createdAt: "2026-10-01T00:00:00Z",
+          },
+        ],
+        workItems: [
+          ...prevWorkItems,
+          {
+            id: "wi-st-live-1",
+            title: "Verify STAR-QL live task lookup",
+            description: "System test item",
+            kind: "task",
+            status: "todo",
+            priority: "high",
+            projectId: "proj-st-live",
+            labels: ["st-verify"],
+            createdAt: "2026-10-01T00:00:00Z",
+            updatedAt: "2026-10-01T00:00:00Z",
+          },
+        ],
+      });
+
+      const byTitle = searchAll("STAR-QL live task");
+      expect(byTitle.groups.flatMap((g) => g.hits).some((h) => h.id === "task:wi-st-live-1")).toBe(true);
+
+      const byStarQl = searchAll("status:todo priority:high");
+      expect(byStarQl.groups.flatMap((g) => g.hits).some((h) => h.id === "task:wi-st-live-1")).toBe(true);
+
+      const byProject = searchAll("STAR Live System Test");
+      expect(byProject.groups.flatMap((g) => g.hits).some((h) => h.id === "project:proj-st-live")).toBe(true);
+    } finally {
+      useStore.setState({ workItems: prevWorkItems, projects: prevProjects });
     }
   });
 });

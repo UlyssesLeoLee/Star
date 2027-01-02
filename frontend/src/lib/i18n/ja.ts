@@ -502,6 +502,8 @@ export const ja: Dictionary = {
     review: { label: "レビュー", categoryLabel: "コア作業区", description: "セルフレビューおよび相互レビューの ReviewRecord 一覧" },
     notification: { label: "通知管理", categoryLabel: "連携 / セキュリティ", description: "アプリ内通知フィードと購読設定" },
     collaboration: { label: "コラボレーション", categoryLabel: "システム / 治理", description: "マルチユーザー協調ワークスペースとデバイス ID 管理" },
+    office: { label: "オフィススイート", categoryLabel: "ワーク管理", description: "A2A オフィス（Writer / Calc / Deck）とスウォーム共同編集" },
+    delivery: { label: "デリバリー中心", categoryLabel: "ワーク管理", description: "ビルド検証・デプロイ結果・MSI インストーラ配布センター" },
     qa: { label: "回帰テスト", categoryLabel: "システム / 治理", description: "隔離回帰テスト専用プロジェクト · V字モデル>=95%ゲートと合成フィクスチャ" },
   },
   // 28 page title/subtitle (mirror zh-CN shape; Japanese)

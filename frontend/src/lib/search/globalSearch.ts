@@ -44,6 +44,8 @@ import {
   comments,
 } from "@/lib/seed";
 import { agentKindDisplayLabel } from "@/lib/agent/types";
+import { useStore } from "@/lib/store";
+import { filterWorkItemsByStarQl } from "@/lib/search/starQl";
 
 // ---------------------------------------------------------------------
 // Types
@@ -482,8 +484,117 @@ export function searchIndexEntries(
   return { query, total: hits.length, groups };
 }
 
+function buildLiveStoreEntries(): IndexEntry[] {
+  const st = useStore.getState();
+  const live: IndexEntry[] = [];
+  for (const wi of st.workItems ?? []) {
+    live.push({
+      hit: {
+        id: `task:${wi.id}`,
+        type: "task",
+        label: `${wi.key} · ${wi.title}`,
+        subLabel: `${wi.kind} · ${wi.priority} · ${wi.status}${wi.branch_name ? ` · ${wi.branch_name}` : ""}`,
+        href: `/work-item/${encodeURIComponent(wi.id)}`,
+        tone: TONE_BY_STATUS[wi.status] ?? "default",
+        score: 0,
+      },
+      haystack: [
+        wi.key,
+        wi.title,
+        wi.description ?? "",
+        wi.status,
+        wi.priority,
+        wi.kind,
+        wi.branch_name ?? "",
+        ...(wi.labels ?? []),
+        wi.id,
+      ]
+        .join("\n")
+        .toLowerCase(),
+    });
+  }
+  for (const p of st.projects ?? []) {
+    live.push({
+      hit: {
+        id: `project:${p.id}`,
+        type: "project",
+        label: `${p.name} (${p.key})`,
+        subLabel: `${p.visibility} · project`,
+        href: `/worktree?project_id=${encodeURIComponent(p.id)}`,
+        tone: "info",
+        score: 0,
+      },
+      haystack: [p.name, p.key, p.id].join("\n").toLowerCase(),
+    });
+  }
+  for (const wt of st.worktrees ?? []) {
+    live.push({
+      hit: {
+        id: `worktree:${wt.id}`,
+        type: "worktree",
+        label: `${wt.name} · ${wt.branch}`,
+        subLabel: wt.status,
+        href: `/kanban?worktree_id=${encodeURIComponent(wt.id)}&branch=${encodeURIComponent(wt.branch)}`,
+        tone: TONE_BY_STATUS[wt.status] ?? "info",
+        score: 0,
+      },
+      haystack: [wt.name, wt.branch, wt.id, wt.status].join("\n").toLowerCase(),
+    });
+  }
+  for (const c of st.canvases ?? []) {
+    live.push({
+      hit: {
+        id: `canvas:${c.id}`,
+        type: "canvas",
+        label: c.title,
+        subLabel: c.ref_kind ?? "canvas",
+        href: `/canvas/${encodeURIComponent(c.id)}`,
+        tone: "info",
+        score: 0,
+      },
+      haystack: [c.title, c.id, c.ref_kind ?? ""].join("\n").toLowerCase(),
+    });
+  }
+  return live;
+}
+
+const STAR_QL_CLAUSE_RE = /\b(status|priority|project|assignee|branch|kind|label):/i;
+
 export function searchAll(query: string, options: SearchOptions = {}): SearchResult {
-  return searchIndexEntries(query, getSearchIndex(), options);
+  const staticIdx = getSearchIndex();
+  const liveEntries = buildLiveStoreEntries();
+  const seen = new Set(liveEntries.map((e) => e.hit.id));
+  const combined: IndexEntry[] = [
+    ...liveEntries,
+    ...staticIdx.filter((e) => !seen.has(e.hit.id)),
+  ];
+
+  // Structured STAR-QL queries (e.g. `status:done priority:p1 project:ITG`)
+  if (STAR_QL_CLAUSE_RE.test(query)) {
+    const filter = options.filter ?? "all";
+    if (filter !== "all" && filter !== "task") {
+      return { query, total: 0, groups: [] };
+    }
+    const st = useStore.getState();
+    const matched = filterWorkItemsByStarQl(st.workItems ?? [], query, st.projects ?? []);
+    const limit = options.limit ?? 50;
+    const hits: SearchHit[] = matched.slice(0, limit).map((wi, idx) => ({
+      id: `task:${wi.id}`,
+      type: "task",
+      label: `${wi.key} · ${wi.title}`,
+      subLabel: `${wi.kind} · ${wi.priority} · ${wi.status}${wi.branch_name ? ` · ${wi.branch_name}` : ""}`,
+      href: `/work-item/${encodeURIComponent(wi.id)}`,
+      tone: TONE_BY_STATUS[wi.status] ?? "default",
+      score: 100 - idx,
+    }));
+    return {
+      query,
+      total: matched.length,
+      groups: hits.length > 0 ? [{ type: "task", hits }] : [],
+    };
+  }
+
+  return searchIndexEntries(query, combined, options);
 }
 
 // 单个类型标签 (中文)

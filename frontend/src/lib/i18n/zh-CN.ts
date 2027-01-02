@@ -514,6 +514,8 @@ export const zhCN: Dictionary = {
     review: { label: "审核中心", categoryLabel: "核心工作区", description: "自审与交叉审核 ReviewRecord 列表" },
     notification: { label: "站内通知", categoryLabel: "集成 / 安全", description: "站内通知流与订阅偏好管理" },
     collaboration: { label: "协同工作区", categoryLabel: "系统 / 治理", description: "多用户协同工作区与设备身份管理" },
+    office: { label: "办公软件", categoryLabel: "工作管理", description: "A2A 办公套件 · Writer 文档 / Calc 表格 / Deck 演示与蜂群协同编辑" },
+    delivery: { label: "交付中心", categoryLabel: "工作管理", description: "交付产物中心 · 编译检验、部署状态与 MSI 桌面安装包分发" },
     qa: { label: "回归测试", categoryLabel: "系统 / 治理", description: "隔离回归测试专用项目 · V 模型 >=95% 门禁与合成测试夹具控制台" },
   },
   // 28 page title/subtitle (key = route, e.g. "/notification" "/agent")

@@ -33,6 +33,8 @@ interface PaletteItem {
 const QUICK_ROUTES: readonly PaletteItem[] = [
   { id: "nav-kanban", group: "快捷跳转", label: "看板与 IPA 瀑布流", sub: "/kanban", href: "/kanban", icon: LayoutGrid },
   { id: "nav-canvas", group: "快捷跳转", label: "统一无限画布", sub: "/canvas", href: "/canvas", icon: Command },
+  { id: "nav-office", group: "快捷跳转", label: "A2A 办公软件 (Writer/Calc/Deck)", sub: "/office", href: "/office", icon: CheckSquare },
+  { id: "nav-delivery", group: "快捷跳转", label: "交付中心 (编译/部署/安装包)", sub: "/delivery", href: "/delivery", icon: FolderKanban },
   { id: "nav-inbox", group: "快捷跳转", label: "收件箱（待办/评审/审计）", sub: "/inbox", href: "/inbox", icon: Inbox },
   { id: "nav-git", group: "快捷跳转", label: "Git 仓库与分支管理", sub: "/git", href: "/git", icon: FolderGit2 },
   { id: "nav-agents", group: "快捷跳转", label: "Agent 蜂群指挥台", sub: "/agents", href: "/agents", icon: Bot },
@@ -57,7 +59,9 @@ export function GlobalCommandPalette() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      // Plain Cmd/Ctrl+K is owned by unified CommandBar (layout.tsx) so modals never stack;
+      // Cmd/Ctrl+Shift+K opens this compact STAR-QL switcher directly.
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpen((v) => !v);
         setActiveIdx(0);

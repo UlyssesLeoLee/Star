@@ -501,6 +501,8 @@ export const en: Dictionary = {
     review: { label: "Review", categoryLabel: "Core Workspace", description: "Self-review and cross-review ReviewRecord queue" },
     notification: { label: "Notifications", categoryLabel: "Integration / Security", description: "In-app notification feed and subscription management" },
     collaboration: { label: "Collaboration", categoryLabel: "System / Meta", description: "Multi-user collaborative workspace and device identities" },
+    office: { label: "Office Suite", categoryLabel: "Work Management", description: "A2A Office suite with Writer, Calc, Deck, and swarm co-editing" },
+    delivery: { label: "Delivery Center", categoryLabel: "Work Management", description: "Delivery artifacts, compile/deploy gates, and MSI installer distribution" },
     qa: { label: "QA Regression", categoryLabel: "System / Meta", description: "Dedicated isolated regression testing project, V-model >=95% gates, and synthetic fixtures" },
   },
   // 28 page title/subtitle (mirror zh-CN shape; English source = registry)
