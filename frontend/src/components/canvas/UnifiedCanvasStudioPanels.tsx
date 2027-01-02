@@ -36,6 +36,8 @@ import type {
 import { useStore } from "@/lib/store";
 import { useGitModuleStore } from "@/lib/runtime/gitModuleStore";
 import { useLocalRuntimeAgentStore } from "@/lib/runtime/localRuntimeAgentStore";
+import { starEventBus } from "@/lib/events/starEventBus";
+import { ensureStarDomainSubscribers } from "@/lib/events/registerDefaultSubscribers";
 import { StatusPill } from "@/components/StatusPill";
 import type { UnifiedFlowRunResult } from "@/lib/canvas/unifiedFlowRunner";
 import { FLOW_NODE_REGISTRY } from "@/lib/canvas/flowNodeRegistry";
@@ -433,6 +435,22 @@ export function UnifiedCanvasInspector({
   const agentSessions = useStore((s) => s.agentSessions) ?? [];
   const transitionWorkItem = useStore((s) => s.transitionWorkItem);
   const updateWorkItemField = useStore((s) => s.updateWorkItemField);
+  const handleTransitionWorkItem = (wi: WorkItem, nextStatus: WorkItemStatus) => {
+    const fromStatus = wi.status;
+    transitionWorkItem(wi.id, nextStatus);
+    if (fromStatus !== nextStatus) {
+      ensureStarDomainSubscribers();
+      const wt = allWorktrees.find((w) => w.id === wi.worktree_id);
+      starEventBus.emit("workItem.moved", {
+        workItem: { ...wi, status: nextStatus },
+        fromStatus,
+        toStatus: nextStatus,
+        projectId: wi.project_id,
+        branchName: wt?.branch ?? null,
+        worktreeId: wi.worktree_id ?? null,
+      });
+    }
+  };
   const workItems = useMemo(
     () => (activeProjectId ? allWorkItems.filter((w) => w.project_id === activeProjectId) : allWorkItems),
     [activeProjectId, allWorkItems],
@@ -523,7 +541,7 @@ export function UnifiedCanvasInspector({
                   <select
                     value={wi.status}
                     disabled={readOnly}
-                    onChange={(e) => transitionWorkItem(wi.id, e.target.value as WorkItemStatus)}
+                    onChange={(e) => handleTransitionWorkItem(wi, e.target.value as WorkItemStatus)}
                     className="w-full rounded border border-line bg-bg-card px-2 py-1 text-[11px] text-ink"
                   >
                     {WORK_ITEM_STATUS_OPTIONS.map((st) => (
@@ -598,7 +616,7 @@ export function UnifiedCanvasInspector({
                           value={wi.status}
                           disabled={readOnly}
                           onChange={(e) =>
-                            transitionWorkItem(wi.id, e.target.value as WorkItemStatus)
+                            handleTransitionWorkItem(wi, e.target.value as WorkItemStatus)
                           }
                           className="h-6 flex-1 rounded border border-line bg-bg-soft px-1 text-[10px]"
                         >

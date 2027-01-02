@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/kanban",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
+
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import { useStore } from "@/lib/store";
 import { useNavStore } from "@/lib/nav/navStore";

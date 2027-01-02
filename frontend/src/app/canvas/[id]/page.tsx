@@ -39,6 +39,8 @@ import { useLocalRuntimeAgentStore } from "@/lib/runtime/localRuntimeAgentStore"
 import { useNavStore } from "@/lib/nav/navStore";
 import { createCanvasLocal, resolveCanvasSource } from "@/lib/canvas-entry";
 import { insertStarterPipelineTemplate, syncProjectToCanvas } from "@/lib/canvas/syncProjectCanvas";
+import { starEventBus } from "@/lib/events/starEventBus";
+import { ensureStarDomainSubscribers } from "@/lib/events/registerDefaultSubscribers";
 import { useCanvasCollaboration } from "@/lib/canvas/useCanvasCollaboration";
 import { I18nContext } from "@/lib/i18n/I18nProvider";
 import { uiLangOf } from "@/components/context-menu/messages";
@@ -540,6 +542,14 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
             labels: ["canvas"],
           });
           content.work_item_id = wiId;
+          const createdWi = useStore.getState().workItems.find((w) => w.id === wiId);
+          if (createdWi) {
+            ensureStarDomainSubscribers();
+            starEventBus.emit("workItem.created", {
+              workItem: createdWi,
+              projectId: proj.id,
+            });
+          }
         }
       }
 

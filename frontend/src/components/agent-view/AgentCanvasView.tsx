@@ -41,6 +41,8 @@ import {
   TaskReadinessBadge,
 } from "@/components/board/TaskReadinessBadge";
 import { useStore } from "@/lib/store";
+import { starEventBus } from "@/lib/events/starEventBus";
+import { ensureStarDomainSubscribers } from "@/lib/events/registerDefaultSubscribers";
 import {
   Hand, MousePointer2, ZoomIn, ZoomOut, Maximize2, GitBranch,
   StickyNote, Type, Square, Brush, Plus, Trash2, Eraser,
@@ -85,6 +87,24 @@ export function AgentCanvasView({
   const workItems = useStore((s) => s.workItems);
   const transitionWorkItem = useStore((s) => s.transitionWorkItem);
   const updateWorkItemField = useStore((s) => s.updateWorkItemField);
+  const handleTransitionTask = useCallback(
+    (wi: WorkItem, nextStatus: WorkItemStatus) => {
+      const fromStatus = wi.status;
+      transitionWorkItem(wi.id, nextStatus);
+      if (fromStatus !== nextStatus) {
+        ensureStarDomainSubscribers();
+        starEventBus.emit("workItem.moved", {
+          workItem: { ...wi, status: nextStatus },
+          fromStatus,
+          toStatus: nextStatus,
+          projectId: wi.project_id,
+          worktreeId: wi.worktree_id ?? worktree?.id ?? null,
+          branchName: worktree?.branch ?? null,
+        });
+      }
+    },
+    [transitionWorkItem, worktree?.branch, worktree?.id],
+  );
   const workItemById = useMemo(
     () => new Map(workItems.map((w) => [w.id, w] as const)),
     [workItems],
@@ -1312,7 +1332,7 @@ export function AgentCanvasView({
                               data-testid={`agent-canvas-task-status-${wi.id}`}
                               value={wi.status}
                               onChange={(e) =>
-                                transitionWorkItem(wi.id, e.target.value as WorkItemStatus)
+                                handleTransitionTask(wi, e.target.value as WorkItemStatus)
                               }
                               className="w-full rounded border border-line bg-bg-card px-2 py-1 text-[11px] text-ink"
                             >
@@ -1352,7 +1372,7 @@ export function AgentCanvasView({
                           <button
                             type="button"
                             data-testid={`agent-canvas-task-start-${wi.id}`}
-                            onClick={() => transitionWorkItem(wi.id, "in_progress")}
+                            onClick={() => handleTransitionTask(wi, "in_progress")}
                             className="rounded border border-accent/40 bg-accent/10 px-2 py-1 text-[10px] font-semibold text-accent hover:bg-accent/20"
                           >
                             开始执行
@@ -1360,7 +1380,7 @@ export function AgentCanvasView({
                           <button
                             type="button"
                             data-testid={`agent-canvas-task-review-${wi.id}`}
-                            onClick={() => transitionWorkItem(wi.id, "review")}
+                            onClick={() => handleTransitionTask(wi, "review")}
                             className="rounded border border-line bg-bg-card px-2 py-1 text-[10px] text-ink hover:border-accent"
                           >
                             提交评审
@@ -1368,7 +1388,7 @@ export function AgentCanvasView({
                           <button
                             type="button"
                             data-testid={`agent-canvas-task-done-${wi.id}`}
-                            onClick={() => transitionWorkItem(wi.id, "done")}
+                            onClick={() => handleTransitionTask(wi, "done")}
                             className="rounded border border-ok/40 bg-ok/10 px-2 py-1 text-[10px] font-semibold text-ok hover:bg-ok/20"
                           >
                             标记完成

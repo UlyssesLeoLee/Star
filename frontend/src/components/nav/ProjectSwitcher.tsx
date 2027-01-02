@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { Check, ChevronDown, FolderKanban, Layers, Plus } from "lucide-react";
 import { clsx } from "clsx";
 import { useStore } from "@/lib/store";
@@ -37,6 +38,8 @@ export function ProjectSwitcher({
   const projects = useStore((s) => s.projects);
   const workItems = useStore((s) => s.workItems);
   const addProject = useStore((s) => s.addProject);
+  const pathname = usePathname();
+  const router = useRouter();
 
   const selectedProjectId = useNavStore((s) => s.selectedProjectId);
   const setSelectedProjectId = useNavStore((s) => s.setSelectedProjectId);
@@ -82,10 +85,21 @@ export function ProjectSwitcher({
     };
   }, [open]);
 
+  const syncAndFollowCanvasRoute = (projectId: string) => {
+    const synced = syncProjectToCanvas(projectId);
+    if (
+      pathname?.startsWith("/canvas/") &&
+      synced.canvas &&
+      pathname !== `/canvas/${synced.canvas.id}`
+    ) {
+      router.push(`/canvas/${synced.canvas.id}`);
+    }
+  };
+
   const handleSelectProject = (projectId: string) => {
     setSelectedProjectId(projectId);
     if (projectId) {
-      syncProjectToCanvas(projectId);
+      syncAndFollowCanvasRoute(projectId);
     }
     setOpen(false);
     setCreating(false);
@@ -103,7 +117,7 @@ export function ProjectSwitcher({
       visibility: "private",
     });
     setSelectedProjectId(created.id);
-    syncProjectToCanvas(created.id);
+    syncAndFollowCanvasRoute(created.id);
     setNewName("");
     setNewKey("");
     setCreating(false);

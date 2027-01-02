@@ -58,6 +58,11 @@ export default function DeliveryPage() {
   const [customDeployUrl, setCustomDeployUrl] = useState<string>("");
   const [notice, setNotice] = useState<string | null>(null);
 
+  // 全局 ProjectSwitcher 切换项目时同步更新交付中心项目筛选，避免停留旧项目
+  useEffect(() => {
+    setProjectScope(selectedProjectId || "all");
+  }, [selectedProjectId]);
+
   const refreshLocalOps = async () => {
     const status = await probeLocalSystemOps();
     setLocalOps(status);
