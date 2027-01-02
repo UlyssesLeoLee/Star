@@ -26,7 +26,9 @@ import {
   clientDeltaToWorld,
   clientToWorld,
   letterboxTransform,
+  svgToContainerOffset,
   svgToWorld,
+  worldRectToContainerCss,
   worldToSvg,
   type RectLike,
   type ViewBoxLike,
@@ -223,6 +225,44 @@ describe("coords 数学性质 (property-based, 固定种子)", () => {
       const d = clientDeltaToWorld(10, 10, { left: 0, top: 0, width: 1200, height: 800 }, viewBox, viewport);
       expect(Number.isFinite(d.x)).toBe(true);
       expect(Number.isFinite(d.y)).toBe(true);
+    }
+  });
+
+  it("P8: worldRectToContainerCss ∘ clientToWorld 四角精确重合 (200 组随机几何, HTML 浮层零错位)", () => {
+    const rand = mulberry32(0x0b5e7);
+    for (let i = 0; i < SAMPLES; i++) {
+      const rect = randomRect(rand);
+      const viewBox = randomViewBox(rand);
+      const viewport = randomViewport(rand);
+      const box = {
+        x: (rand() - 0.5) * 2000,
+        y: (rand() - 0.5) * 2000,
+        width: 20 + rand() * 400,
+        height: 20 + rand() * 200,
+      };
+      const css = worldRectToContainerCss(box, rect, viewBox, viewport);
+      // 左上角与右下角反投回世界坐标必须与原矩形四角完全一致
+      const tlWorld = clientToWorld(
+        { clientX: rect.left + css.left, clientY: rect.top + css.top },
+        rect,
+        viewBox,
+        viewport,
+      );
+      const brWorld = clientToWorld(
+        { clientX: rect.left + css.left + css.width, clientY: rect.top + css.top + css.height },
+        rect,
+        viewBox,
+        viewport,
+      );
+      const scale = Math.max(1, Math.abs(box.x), Math.abs(box.y), box.width, box.height);
+      expect(Math.abs(tlWorld.x - box.x)).toBeLessThan(scale * 1e-9);
+      expect(Math.abs(tlWorld.y - box.y)).toBeLessThan(scale * 1e-9);
+      expect(Math.abs(brWorld.x - (box.x + box.width))).toBeLessThan(scale * 1e-9);
+      expect(Math.abs(brWorld.y - (box.y + box.height))).toBeLessThan(scale * 1e-9);
+      // svgToContainerOffset 与 worldRectToContainerCss 左上角完全一致
+      const tlOff = svgToContainerOffset(worldToSvg(box.x, box.y, viewport), rect, viewBox);
+      expect(Math.abs(tlOff.x - css.left)).toBeLessThan(1e-9);
+      expect(Math.abs(tlOff.y - css.top)).toBeLessThan(1e-9);
     }
   });
 });

@@ -74,7 +74,7 @@ import { useTranslation } from "@/lib/i18n";
 import { ContextMenu, type ContextMenuItem } from "./context-menu/ContextMenu";
 import { useContextMenu } from "./context-menu/useContextMenu";
 import { uiLangOf, type UiLang } from "./context-menu/messages";
-import { CANVAS_VIEWBOX, clientToWorld, clientDeltaToWorld, clientToSvg, svgToWorld, worldToSvg, type RectLike } from "@/lib/canvas/coords";
+import { CANVAS_VIEWBOX, clientToWorld, clientDeltaToWorld, clientToSvg, svgToWorld, worldRectToContainerCss, worldToSvg, type RectLike } from "@/lib/canvas/coords";
 import { getFlowNodeMeta } from "@/lib/canvas/flowNodeRegistry";
 
 /** 右键菜单文案 (三语, 不碰共享 dictionary; 按 useTranslation().language 取值) */
@@ -296,9 +296,11 @@ export function CanvasView(props: CanvasViewProps) {
     const els = elements.map((e) => (e.id === id ? { ...e, locked: !e.locked } : e));
     useStore.getState().replaceCanvasElements(els);
   }, [elements, isLocalStoreMode]);
-  // 双击编辑 (per W3.4): 编辑中的 text/sticky element id
+  // 双击编辑 (per W3.4): 编辑中的 text/sticky/shape/flow element id
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
+  const editClosedRef = useRef(false);
+  const [, setContainerResizeTick] = useState(0);
   const [pendingFrameId, setPendingFrameId] = useState<string | null>(null);
   const [createPending, setCreatePending] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -316,10 +318,18 @@ export function CanvasView(props: CanvasViewProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [dragPreview, setDragPreview] = useState<{ elementId: string; x: number; y: number } | null>(null);
   const dragPreviewRef = useRef<{ elementId: string; x: number; y: number } | null>(null);
-  // 输入/输出端点拖线 (per WBS §23.35: 从输出端点拖到输入端点创建连接)
-  const [portDrag, setPortDrag] = useState<{ fromElementId: string; x: number; y: number } | null>(null);
-  const portDragRef = useRef<{ fromElementId: string; x: number; y: number } | null>(null);
+  // 输入/输出端点拖线 (per WBS §23.35 + 多端口低代码流: 记录源节点/端口/方向与 SVG 视图坐标)
+  type PortDragState = {
+    fromElementId: string;
+    fromPortId: string;
+    fromSide: "input" | "output";
+    svgX: number;
+    svgY: number;
+  };
+  const [portDrag, setPortDrag] = useState<PortDragState | null>(null);
+  const portDragRef = useRef<PortDragState | null>(null);
   const [hoveredElementId, setHoveredElementId] = useState<string | null>(null);
+  const [hoveredPortKey, setHoveredPortKey] = useState<string | null>(null);
   const dragState = useRef<{ type: "pan" | "element" | null; startX: number; startY: number; elX: number; elY: number; elId: string | null; expectedVersion: number }>({
     type: null, startX: 0, startY: 0, elX: 0, elY: 0, elId: null, expectedVersion: 0,
   });
@@ -347,10 +357,76 @@ export function CanvasView(props: CanvasViewProps) {
     (c) => c.resourceKey === canvasResourceKey && c.status === "unread",
   ).length;
 
+  // 容器尺寸变化 (窗口缩放 / 节点库或检查器展开收起) 时重算 HTML 编辑浮层投影
+  useEffect(() => {
+    const svg = svgRef.current;
+    const bump = () => setContainerResizeTick((v) => v + 1);
+    window.addEventListener("resize", bump);
+    let observer: ResizeObserver | null = null;
+    if (svg && typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(bump);
+      observer.observe(svg);
+    }
+    return () => {
+      window.removeEventListener("resize", bump);
+      observer?.disconnect();
+    };
+  }, []);
+
+  const canInlineEdit = !readOnly && (Boolean(onUpdateElementContent) || isLocalStoreMode);
+
+  const openInlineEdit = useCallback((id: string, initialText: string) => {
+    editClosedRef.current = false;
+    setEditingId(id);
+    setEditingText(initialText);
+  }, []);
+
+  const commitInlineEdit = useCallback(() => {
+    if (!editingId || editClosedRef.current) return;
+    editClosedRef.current = true;
+    const el = elements.find((x) => x.id === editingId);
+    if (el && !readOnly) {
+      if (onUpdateElementContent) {
+        onUpdateElementContent(editingId, { text: editingText });
+      } else if (isLocalStoreMode) {
+        useStore.getState().replaceCanvasElementContent?.(editingId, { text: editingText });
+      }
+    }
+    setEditingId(null);
+  }, [editingId, editingText, elements, isLocalStoreMode, onUpdateElementContent, readOnly]);
+
+  // 主 SVG 的 rect (坐标换算统一从这里取)
+  const svgRect = useCallback((): RectLike | null => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    return svg.getBoundingClientRect();
+  }, []);
+
+  /** 客户端像素 → SVG viewBox 坐标 (port 拖线预览与连线共用同一 SVG 空间; 0x0 退化 rect 时安全回落) */
+  const svgCoordFromClient = useCallback((e: { clientX: number; clientY: number }): { x: number; y: number } | null => {
+    const rect = svgRect();
+    if (!rect) return null;
+    if (rect.width <= 0 || rect.height <= 0) {
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    }
+    return clientToSvg(e, rect, CANVAS_VIEWBOX);
+  }, [svgRect]);
+
   // =====================================================================
-  // 输入/输出端点 (per WBS §23.35)
+  // 输入/输出端点 (per WBS §23.35 + N23.1 多端口低代码流)
   // =====================================================================
-  /** 端点世界坐标: input=左侧中点, output=右侧中点 (多端点时纵向均分, 预留 index) */
+  const getElementPorts = useCallback((el: CanvasElementView) => {
+    if (el.kind === "automation_node") {
+      const meta = getFlowNodeMeta(el.content.flow_kind);
+      return { inputs: meta.inputs, outputs: meta.outputs };
+    }
+    return {
+      inputs: [{ id: "input", label: "In", color: "var(--cel-cyan, var(--color-primary))" }],
+      outputs: [{ id: "output", label: "Out", color: "var(--cel-cyan, var(--color-primary))" }],
+    };
+  }, []);
+
+  /** 端点世界坐标: input=左侧, output=右侧 (多端点纵向均分) */
   const portWorldPos = useCallback((el: CanvasElementView, side: "input" | "output", index = 0, count = 1) => {
     const yFraction = count <= 1 ? 0.5 : (index + 1) / (count + 1);
     return {
@@ -359,55 +435,164 @@ export function CanvasView(props: CanvasViewProps) {
     };
   }, []);
 
-  /** 连接线端点坐标: 带 from_port/to_port 时吸附端点, 否则回落中心点 (兼容旧数据) */
-  const connectorEndpoints = useCallback((c: CanvasConnectorView, from: CanvasElementView, to: CanvasElementView) => {
-    const fx = c.from_port === "input" ? portWorldPos(from, "input").x : c.from_port === "output" ? portWorldPos(from, "output").x : from.x + from.width / 2;
-    const fy = c.from_port === "input" ? portWorldPos(from, "input").y : c.from_port === "output" ? portWorldPos(from, "output").y : from.y + from.height / 2;
-    const tx = c.to_port === "input" ? portWorldPos(to, "input").x : c.to_port === "output" ? portWorldPos(to, "output").x : to.x + to.width / 2;
-    const ty = c.to_port === "input" ? portWorldPos(to, "input").y : c.to_port === "output" ? portWorldPos(to, "output").y : to.y + to.height / 2;
-    return { fx, fy, tx, ty };
-  }, [portWorldPos]);
+  /** 按节点与端口 ID 解析精确世界坐标 (拖线起点 / 连线端点 / 端口渲染共用单一真源) */
+  const resolvePortWorldPos = useCallback((el: CanvasElementView, side: "input" | "output", portId?: string) => {
+    const { inputs, outputs } = getElementPorts(el);
+    const list = side === "input" ? inputs : outputs;
+    if (list.length === 0) {
+      return portWorldPos(el, side);
+    }
+    const idx = portId ? list.findIndex((p) => p.id === portId) : 0;
+    return portWorldPos(el, side, idx >= 0 ? idx : 0, list.length);
+  }, [getElementPorts, portWorldPos]);
 
-  /** 端点拖线开始 (输出端点 mousedown) */
-  const startPortDrag = useCallback((fromElementId: string, e: React.MouseEvent) => {
-    if (readOnly) return;
+  /** 连接线端点坐标: 按 from_port/to_port 精确吸附对应多端口位置, 无端口字段回落中心点 (兼容旧数据) */
+  const connectorEndpoints = useCallback((c: CanvasConnectorView, from: CanvasElementView, to: CanvasElementView) => {
+    const fromPorts = getElementPorts(from);
+    const toPorts = getElementPorts(to);
+
+    let fromPt: { x: number; y: number };
+    if (c.from_port) {
+      const outIdx = fromPorts.outputs.findIndex((p) => p.id === c.from_port);
+      const inIdx = fromPorts.inputs.findIndex((p) => p.id === c.from_port);
+      if (outIdx >= 0) fromPt = portWorldPos(from, "output", outIdx, fromPorts.outputs.length);
+      else if (inIdx >= 0) fromPt = portWorldPos(from, "input", inIdx, fromPorts.inputs.length);
+      else if (c.from_port === "input") fromPt = portWorldPos(from, "input");
+      else fromPt = portWorldPos(from, "output");
+    } else {
+      fromPt = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+    }
+
+    let toPt: { x: number; y: number };
+    if (c.to_port) {
+      const inIdx = toPorts.inputs.findIndex((p) => p.id === c.to_port);
+      const outIdx = toPorts.outputs.findIndex((p) => p.id === c.to_port);
+      if (inIdx >= 0) toPt = portWorldPos(to, "input", inIdx, toPorts.inputs.length);
+      else if (outIdx >= 0) toPt = portWorldPos(to, "output", outIdx, toPorts.outputs.length);
+      else if (c.to_port === "output") toPt = portWorldPos(to, "output");
+      else toPt = portWorldPos(to, "input");
+    } else {
+      toPt = { x: to.x + to.width / 2, y: to.y + to.height / 2 };
+    }
+
+    return { fx: fromPt.x, fy: fromPt.y, tx: toPt.x, ty: toPt.y };
+  }, [getElementPorts, portWorldPos]);
+
+  /** 端点拖线开始 (支持从输出端正向拖线，也支持从输入端反向拖线) */
+  const startPortDrag = useCallback((
+    fromElementId: string,
+    fromPortId: string,
+    fromSide: "input" | "output",
+    e: React.MouseEvent,
+  ) => {
+    if (readOnly || tool === "pan" || spacePanning) return;
     e.stopPropagation();
     e.preventDefault();
-    const svgPt = svgPointFromClient(e);
+    const svgPt = svgCoordFromClient(e);
     if (!svgPt) return;
-    const state = { fromElementId, x: svgPt.x, y: svgPt.y };
+    const state: PortDragState = {
+      fromElementId,
+      fromPortId,
+      fromSide,
+      svgX: svgPt.x,
+      svgY: svgPt.y,
+    };
     portDragRef.current = state;
     setPortDrag(state);
-  }, [readOnly]);
+  }, [readOnly, spacePanning, svgCoordFromClient, tool]);
 
-  /** 端点拖线结束 (输入端点 mouseup) → 创建连接 */
-  const finishPortDrag = useCallback((toElementId: string, e: React.MouseEvent) => {
+  /** 端点拖线结束 (落到兼容端口时创建连接，并保留精确 from_port / to_port 且去重) */
+  const finishPortDrag = useCallback((
+    targetElementId: string,
+    targetPortId: string,
+    targetSide: "input" | "output",
+    e: React.MouseEvent,
+  ) => {
     const drag = portDragRef.current;
     portDragRef.current = null;
     setPortDrag(null);
-    if (readOnly || disableLocalConnectorWrite || !drag || drag.fromElementId === toElementId) return;
+    setHoveredPortKey(null);
+    if (!drag) return;
     e.stopPropagation();
     e.preventDefault();
+    if (readOnly || disableLocalConnectorWrite || drag.fromElementId === targetElementId || drag.fromSide === targetSide) {
+      return;
+    }
+
+    const fromElementId = drag.fromSide === "output" ? drag.fromElementId : targetElementId;
+    const fromPort = drag.fromSide === "output" ? drag.fromPortId : targetPortId;
+    const toElementId = drag.fromSide === "output" ? targetElementId : drag.fromElementId;
+    const toPort = drag.fromSide === "output" ? targetPortId : drag.fromPortId;
+
+    const duplicate = connectors.some(
+      (c) =>
+        c.from_element_id === fromElementId &&
+        c.to_element_id === toElementId &&
+        (c.from_port ?? "output") === fromPort &&
+        (c.to_port ?? "input") === toPort,
+    );
+    if (duplicate) return;
+
+    const sourceEl = elements.find((el) => el.id === fromElementId);
+    const sourcePortSpec = sourceEl
+      ? getElementPorts(sourceEl).outputs.find((p) => p.id === fromPort)
+      : undefined;
+
     addCanvasConnector({
       id: `cn-${globalThis.crypto.randomUUID()}`,
       canvas_id: canvas.id,
       kind: "dependency",
-      from_element_id: drag.fromElementId,
+      from_element_id: fromElementId,
       to_element_id: toElementId,
-      from_port: "output",
-      to_port: "input",
+      from_port: fromPort,
+      to_port: toPort,
       routing: "curved",
       arrow_start: false,
       arrow_end: true,
-      color: "var(--cel-cyan, var(--color-primary))",
+      color: sourcePortSpec?.color ?? "var(--cel-cyan, var(--color-primary))",
       width: 2,
     });
-  }, [addCanvasConnector, canvas.id, disableLocalConnectorWrite, readOnly]);
+  }, [addCanvasConnector, canvas.id, connectors, disableLocalConnectorWrite, elements, getElementPorts, readOnly]);
+
+  /** 拖线释放到目标节点主体时自动吸附最近的兼容端口 (降低精确命中圆点门槛) */
+  const finishPortDragOnElement = useCallback((el: CanvasElementView, e: React.MouseEvent) => {
+    const drag = portDragRef.current;
+    if (!drag || drag.fromElementId === el.id) return;
+    const targetSide: "input" | "output" = drag.fromSide === "output" ? "input" : "output";
+    const { inputs, outputs } = getElementPorts(el);
+    const candidates = targetSide === "input" ? inputs : outputs;
+    if (candidates.length === 0) {
+      portDragRef.current = null;
+      setPortDrag(null);
+      setHoveredPortKey(null);
+      e.stopPropagation();
+      return;
+    }
+    const rect = svgRect();
+    const worldPt =
+      rect && rect.width > 0 && rect.height > 0
+        ? clientToWorld(e, rect, CANVAS_VIEWBOX, viewport)
+        : null;
+    let chosen = candidates[0];
+    if (worldPt && candidates.length > 1) {
+      let bestDist = Infinity;
+      candidates.forEach((port, idx) => {
+        const pos = portWorldPos(el, targetSide, idx, candidates.length);
+        const dist = Math.abs(pos.y - worldPt.y);
+        if (dist < bestDist) {
+          bestDist = dist;
+          chosen = port;
+        }
+      });
+    }
+    finishPortDrag(el.id, chosen.id, targetSide, e);
+  }, [finishPortDrag, getElementPorts, portWorldPos, svgRect, viewport]);
 
   /** 取消拖线 (SVG 空白处 mouseup) */
   const cancelPortDrag = useCallback(() => {
     portDragRef.current = null;
     setPortDrag(null);
+    setHoveredPortKey(null);
   }, []);
 
   useEffect(() => {
@@ -416,13 +601,6 @@ export function CanvasView(props: CanvasViewProps) {
 
   // 世界坐标 → SVG user 坐标 (渲染用; 单一真源 worldToSvg)
   const worldToScreen = useCallback((wx: number, wy: number) => worldToSvg(wx, wy, viewport), [viewport]);
-
-  // 主 SVG 的 rect (坐标换算统一从这里取)
-  const svgRect = useCallback((): RectLike | null => {
-    const svg = svgRef.current;
-    if (!svg) return null;
-    return svg.getBoundingClientRect();
-  }, []);
 
   const updateViewport = useCallback((nextViewport: CanvasViewport) => {
     setViewport(nextViewport);
@@ -472,10 +650,14 @@ export function CanvasView(props: CanvasViewProps) {
       const d = clientDeltaToWorld(e.clientX - ds.startX, e.clientY - ds.startY, rect, CANVAS_VIEWBOX, viewport);
       updateViewport({ ...viewport, x: ds.elX - d.x, y: ds.elY - d.y });
     } else if (portDragRef.current) {
-      // 端口拖线预览跟随鼠标 (per WBS §23.35)
-      const svgPt = svgPointFromClient(e);
+      // 端口拖线预览跟随鼠标 (使用 SVG viewBox 坐标, 与起点 worldToScreen 同坐标系)
+      const svgPt = svgCoordFromClient(e);
       if (!svgPt) return;
-      const state = { fromElementId: portDragRef.current.fromElementId, x: svgPt.x, y: svgPt.y };
+      const state: PortDragState = {
+        ...portDragRef.current,
+        svgX: svgPt.x,
+        svgY: svgPt.y,
+      };
       portDragRef.current = state;
       setPortDrag(state);
     } else if (ds.type === "element" && ds.elId && (!readOnly || onElementPositionChange)) {
@@ -565,8 +747,19 @@ export function CanvasView(props: CanvasViewProps) {
   };
 
   const onElementMouseDown = (e: React.MouseEvent, el: CanvasElementView) => {
+    if (tool === "pan" || spacePanning) return;
+    // 创建类工具 (文字/便签/图形/画笔/直线/注释) 下不抢占元素拖拽，让事件落到画布在点击处精准创建
+    if (
+      tool === "text" ||
+      tool === "sticky" ||
+      tool === "shape" ||
+      tool === "brush" ||
+      tool === "line" ||
+      tool === "comment"
+    ) {
+      return;
+    }
     e.stopPropagation();
-    if (tool === "pan") return;
     // 橡皮擦: 划过/点击元素即删除 (per WBS-BACKEND-SUPPORT-001 W3.1, Miro eraser 语义)
     if (tool === "eraser" && !readOnly) {
       if (onCreateElement === undefined) pushUndoSnapshot();
@@ -696,18 +889,15 @@ export function CanvasView(props: CanvasViewProps) {
 
   const onElementDoubleClick = (el: CanvasElementView) => {
     // 双击编辑 text/sticky/shape/automation_node (per WBS-BACKEND-SUPPORT-001 W3.4)
-    const canInlineEdit = Boolean(onUpdateElementContent) || isLocalStoreMode;
     if (
       canInlineEdit &&
       (el.kind === "text" ||
         el.kind === "sticky_note" ||
         el.kind === "shape" ||
         (el.kind === "automation_node" && !el.content.automation_id)) &&
-      !readOnly &&
       !el.locked
     ) {
-      setEditingId(el.id);
-      setEditingText(el.content.text ?? "");
+      openInlineEdit(el.id, el.content.text ?? "");
       return;
     }
     const workItemId = el.entity_ref
@@ -776,22 +966,54 @@ export function CanvasView(props: CanvasViewProps) {
     height: number,
     content: CanvasElement["content"] = {},
   ) => {
-    if (readOnly || !onCreateElement || createPending) return;
+    if (readOnly || (!onCreateElement && !isLocalStoreMode) || createPending) return;
     pushUndoSnapshot();
     setCreateError(null);
     setCreatePending(true);
+    // 文字左对齐: 水平直接锚定点击处 world.x, 垂直对齐首行中心 (避免 -width/2 导致文字左跳 100px 错位)
+    const x = kind === "text" ? Math.round(world.x) : Math.round(world.x - width / 2);
+    const y = kind === "text" ? Math.round(world.y - 12) : Math.round(world.y - height / 2);
     try {
-      const result = await onCreateElement({
-        kind,
-        x: Math.round(world.x - width / 2),
-        y: Math.round(world.y - height / 2),
-        width,
-        height,
-        z_index: elements.length + 1,
-        content,
-      });
-      // 切回 select tool, 选中新建元素 (按 id 反馈)
-      if (result?.id) setSelected([result.id]);
+      let createdId: string | undefined;
+      if (onCreateElement) {
+        const result = await onCreateElement({
+          kind,
+          x,
+          y,
+          width,
+          height,
+          z_index: elements.length + 1,
+          content,
+        });
+        createdId = result?.id;
+      } else {
+        const now = new Date().toISOString();
+        createdId = `el-${globalThis.crypto.randomUUID()}`;
+        addCanvasElement({
+          id: createdId,
+          canvas_id: canvas.id,
+          kind,
+          x,
+          y,
+          width,
+          height,
+          rotation: 0,
+          z_index: elements.length + 1,
+          content,
+          locked: false,
+          hidden: false,
+          created_by: "usr-001",
+          created_at: now,
+          updated_at: now,
+        });
+      }
+      // 切回 select tool, 选中新建元素; 文字元素立即进入行内编辑
+      if (createdId) {
+        setSelected([createdId]);
+        if (kind === "text" && canInlineEdit) {
+          openInlineEdit(createdId, content.text ?? "");
+        }
+      }
       setTool("select");
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "Failed to create element");
@@ -962,8 +1184,7 @@ export function CanvasView(props: CanvasViewProps) {
         label: L.edit,
         disabled: readOnly || !editable || el.locked,
         onSelect: () => {
-          setEditingId(el.id);
-          setEditingText(el.content.text ?? "");
+          openInlineEdit(el.id, el.content.text ?? "");
         },
       },
       { id: "duplicate", label: L.duplicate, disabled: readOnly || el.locked, onSelect: () => duplicateElement(el) },
@@ -990,19 +1211,19 @@ export function CanvasView(props: CanvasViewProps) {
       {
         id: "new-sticky",
         label: L.newSticky,
-        disabled: readOnly || !onCreateElement,
+        disabled: readOnly || (!onCreateElement && !isLocalStoreMode),
         onSelect: () => void createElementAtWorld(world, "sticky_note", 180, 100, { color: STICKY_PALETTE[0], text: "" }),
       },
       {
         id: "new-text",
         label: L.newText,
-        disabled: readOnly || !onCreateElement,
+        disabled: readOnly || (!onCreateElement && !isLocalStoreMode),
         onSelect: () => void createElementAtWorld(world, "text", 200, 60, { text: "" }),
       },
       {
         id: "new-shape",
         label: L.newShape,
-        disabled: readOnly || !onCreateElement,
+        disabled: readOnly || (!onCreateElement && !isLocalStoreMode),
         onSelect: () => void createElementAtWorld(world, "shape", 120, 120, { shape_kind: shapeKind }),
       },
       { id: "sep-view", label: "", separator: true },
@@ -1037,62 +1258,150 @@ export function CanvasView(props: CanvasViewProps) {
   // =====================================================================
   const renderPortHandles = (el: CanvasElementView, w: number, h: number) => {
     const connected = connectors.some((c) => c.from_element_id === el.id || c.to_element_id === el.id);
-    const visible = selected.includes(el.id) || hoveredElementId === el.id || connected;
-    const portR = 5 / viewport.zoom;
+    const isFlowNode = el.kind === "automation_node";
+    const isDropCandidate = Boolean(portDrag && portDrag.fromElementId !== el.id);
+    const isDragSource = Boolean(portDrag && portDrag.fromElementId === el.id);
+    const visible =
+      isFlowNode ||
+      selected.includes(el.id) ||
+      hoveredElementId === el.id ||
+      connected ||
+      isDropCandidate ||
+      isDragSource;
 
-    const flowMeta = el.kind === "automation_node" ? getFlowNodeMeta(el.content.flow_kind) : null;
-    const inputPorts = flowMeta
-      ? flowMeta.inputs
-      : [{ id: "input", label: "In", color: "var(--cel-cyan, var(--color-primary))" }];
-    const outputPorts = flowMeta
-      ? flowMeta.outputs
-      : [{ id: "output", label: "Out", color: "var(--cel-cyan, var(--color-primary))" }];
+    const portR = Math.max(4.5, Math.min(8, 5.5 * viewport.zoom));
+    const hitR = Math.max(12, 11 * viewport.zoom);
+    const { inputs: inputPorts, outputs: outputPorts } = getElementPorts(el);
+    const showInputLabels = isFlowNode && (inputPorts.length > 1 || hoveredElementId === el.id || isDropCandidate);
+    const showOutputLabels = isFlowNode && (outputPorts.length > 1 || hoveredElementId === el.id || isDropCandidate);
 
     return (
       <g
         data-testid={`canvas-ports-${el.id}`}
         style={{ opacity: visible ? 1 : 0, pointerEvents: visible ? "auto" : "none" }}
-        onMouseEnter={() => setHoveredElementId(el.id)}
-        onMouseLeave={() => setHoveredElementId((current) => (current === el.id ? null : current))}
       >
         {inputPorts.map((port, idx) => {
           const cy = inputPorts.length <= 1 ? h / 2 : (h * (idx + 1)) / (inputPorts.length + 1);
           const testId = idx === 0 ? `canvas-port-${el.id}-input` : `canvas-port-${el.id}-${port.id}`;
+          const portKey = `${el.id}:in:${port.id}`;
+          const isValidTarget = Boolean(portDrag && portDrag.fromElementId !== el.id && portDrag.fromSide === "output");
+          const isPortHovered = hoveredPortKey === portKey;
+          const r = isValidTarget || isPortHovered ? portR + 1.5 : portR;
           return (
-            <circle
+            <g
               key={`in-${port.id}`}
-              data-testid={testId}
-              cx={0}
-              cy={cy}
-              r={portR}
-              fill="var(--cel-surface-card, var(--color-surface-2))"
-              stroke={port.color}
-              strokeWidth={1.5}
-              style={{ cursor: "crosshair" }}
-              onMouseUp={(e) => finishPortDrag(el.id, e)}
+              onMouseEnter={() => setHoveredPortKey(portKey)}
+              onMouseLeave={() => setHoveredPortKey((cur) => (cur === portKey ? null : cur))}
             >
-              <title>{port.label}</title>
-            </circle>
+              {/* 加大透明命中热区，便于高速拖拽精准吸附 */}
+              <circle
+                cx={0}
+                cy={cy}
+                r={hitR}
+                fill="transparent"
+                style={{ cursor: "crosshair" }}
+                onMouseDown={(e) => startPortDrag(el.id, port.id, "input", e)}
+                onMouseUp={(e) => finishPortDrag(el.id, port.id, "input", e)}
+              />
+              {isValidTarget && (
+                <circle
+                  cx={0}
+                  cy={cy}
+                  r={r + 3.5}
+                  fill={port.color}
+                  fillOpacity={isPortHovered ? 0.32 : 0.16}
+                  pointerEvents="none"
+                />
+              )}
+              <circle
+                data-testid={testId}
+                cx={0}
+                cy={cy}
+                r={r}
+                fill={isPortHovered ? port.color : "var(--cel-surface-card, var(--color-surface-2))"}
+                stroke={port.color}
+                strokeWidth={isValidTarget ? 2 : 1.5}
+                style={{ cursor: "crosshair" }}
+                onMouseDown={(e) => startPortDrag(el.id, port.id, "input", e)}
+                onMouseUp={(e) => finishPortDrag(el.id, port.id, "input", e)}
+              >
+                <title>{port.label}</title>
+              </circle>
+              {showInputLabels && (
+                <text
+                  x={r + 4}
+                  y={cy + 3}
+                  fontSize={Math.max(7.5, Math.min(10, 8.5 * viewport.zoom))}
+                  fill="var(--cel-text-secondary, color-mix(in srgb, var(--color-text) 72%, transparent))"
+                  fontFamily="ui-monospace, monospace"
+                  pointerEvents="none"
+                >
+                  {port.label}
+                </text>
+              )}
+            </g>
           );
         })}
         {outputPorts.map((port, idx) => {
           const cy = outputPorts.length <= 1 ? h / 2 : (h * (idx + 1)) / (outputPorts.length + 1);
           const testId = idx === 0 ? `canvas-port-${el.id}-output` : `canvas-port-${el.id}-${port.id}`;
+          const portKey = `${el.id}:out:${port.id}`;
+          const isValidTarget = Boolean(portDrag && portDrag.fromElementId !== el.id && portDrag.fromSide === "input");
+          const isPortHovered = hoveredPortKey === portKey;
+          const r = isValidTarget || isPortHovered ? portR + 1.5 : portR;
           return (
-            <circle
+            <g
               key={`out-${port.id}`}
-              data-testid={testId}
-              cx={w}
-              cy={cy}
-              r={portR}
-              fill="var(--cel-surface-card, var(--color-surface-2))"
-              stroke={port.color}
-              strokeWidth={1.5}
-              style={{ cursor: "crosshair" }}
-              onMouseDown={(e) => startPortDrag(el.id, e)}
+              onMouseEnter={() => setHoveredPortKey(portKey)}
+              onMouseLeave={() => setHoveredPortKey((cur) => (cur === portKey ? null : cur))}
             >
-              <title>{port.label}</title>
-            </circle>
+              <circle
+                cx={w}
+                cy={cy}
+                r={hitR}
+                fill="transparent"
+                style={{ cursor: "crosshair" }}
+                onMouseDown={(e) => startPortDrag(el.id, port.id, "output", e)}
+                onMouseUp={(e) => finishPortDrag(el.id, port.id, "output", e)}
+              />
+              {isValidTarget && (
+                <circle
+                  cx={w}
+                  cy={cy}
+                  r={r + 3.5}
+                  fill={port.color}
+                  fillOpacity={isPortHovered ? 0.32 : 0.16}
+                  pointerEvents="none"
+                />
+              )}
+              <circle
+                data-testid={testId}
+                cx={w}
+                cy={cy}
+                r={r}
+                fill={isPortHovered ? port.color : "var(--cel-surface-card, var(--color-surface-2))"}
+                stroke={port.color}
+                strokeWidth={isValidTarget ? 2 : 1.5}
+                style={{ cursor: "crosshair" }}
+                onMouseDown={(e) => startPortDrag(el.id, port.id, "output", e)}
+                onMouseUp={(e) => finishPortDrag(el.id, port.id, "output", e)}
+              >
+                <title>{port.label}</title>
+              </circle>
+              {showOutputLabels && (
+                <text
+                  x={w - r - 4}
+                  y={cy + 3}
+                  textAnchor="end"
+                  fontSize={Math.max(7.5, Math.min(10, 8.5 * viewport.zoom))}
+                  fill="var(--cel-text-secondary, color-mix(in srgb, var(--color-text) 72%, transparent))"
+                  fontFamily="ui-monospace, monospace"
+                  pointerEvents="none"
+                >
+                  {port.label}
+                </text>
+              )}
+            </g>
           );
         })}
       </g>
@@ -1112,23 +1421,24 @@ export function CanvasView(props: CanvasViewProps) {
     switch (el.kind) {
       case "path": {
         // 自由画笔 (per 2026-10-01 OOB 恢复丢失的画笔功能)
-        // path_data 用 SVG d 属性, 坐标相对 element x/y origin
-        // stroke width 也按 viewport.zoom 缩放 (避免远处看不清/近处不锐利)
+        // path_data 存世界坐标偏移, 内层按 viewport.zoom 缩放确保任意倍率下零错位
         const pathData = el.content.path_data;
         if (!pathData) return null;
-        const bw = (el.content.brush_size ?? 4) * viewport.zoom;
+        const bw = el.content.brush_size ?? 4;
         const bc = el.content.brush_color ?? "var(--cel-text-primary, var(--color-text))";
         return (
-          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)}>
+          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }}>
             <rect width={w} height={h} fill="transparent" />
-            <path
-              d={pathData}
-              stroke={bc}
-              strokeWidth={bw}
-              fill="none"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
+            <g transform={`scale(${viewport.zoom})`}>
+              <path
+                d={pathData}
+                stroke={bc}
+                strokeWidth={bw}
+                fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
             {(isHighlighted || isSelected) && (
               <rect width={w} height={h} fill="none" stroke={stroke} strokeWidth={1} strokeDasharray="4 4" />
             )}
@@ -1138,25 +1448,55 @@ export function CanvasView(props: CanvasViewProps) {
       case "sticky_note": {
         const color = el.content.color || STICKY_PALETTE[0];
         return (
-          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)}>
+          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }}>
             <rect width={w} height={h} fill={color} stroke={stroke} strokeWidth={strokeWidth} rx={6} />
-            <foreignObject x={6} y={6} width={Math.max(0, w - 12)} height={Math.max(0, h - 12)}>
-              <div style={{ fontSize: 11 * viewport.zoom, color: "#111827", lineHeight: 1.35, fontFamily: "system-ui", wordBreak: "break-word", overflow: "hidden" }}>
-                {el.content.text || "双击输入便签内容"}
-              </div>
-            </foreignObject>
+            {editingId !== el.id && (
+              <foreignObject x={6 * viewport.zoom} y={6 * viewport.zoom} width={Math.max(0, w - 12 * viewport.zoom)} height={Math.max(0, h - 12 * viewport.zoom)}>
+                <div style={{ fontSize: 11 * viewport.zoom, color: "#111827", lineHeight: 1.35, fontFamily: "system-ui, sans-serif", whiteSpace: "pre-wrap", wordBreak: "break-word", overflow: "hidden" }}>
+                  {el.content.text || "双击输入便签内容"}
+                </div>
+              </foreignObject>
+            )}
             {renderPortHandles(el, w, h)}
           </g>
         );
       }
       case "text": {
+        const hasText = Boolean(el.content.text && el.content.text.length > 0);
         return (
-          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }} onMouseDown={(e) => onElementMouseDown(e, el)}>
-            <foreignObject width={w} height={h}>
-              <div style={{ fontSize: 12 * viewport.zoom, color: "var(--cel-text-primary, var(--color-text))", lineHeight: 1.4, fontFamily: "system-ui" }}>
-                {el.content.text || "双击输入文字"}
-              </div>
-            </foreignObject>
+          <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }}>
+            <rect
+              width={w}
+              height={h}
+              fill="transparent"
+              stroke={isSelected || isHighlighted ? stroke : (!hasText ? "var(--cel-ink, var(--color-border))" : "transparent")}
+              strokeWidth={isSelected || isHighlighted ? 1.5 : 1}
+              strokeDasharray={!hasText && !isSelected ? "4 3" : undefined}
+              rx={4}
+            />
+            {editingId !== el.id && (
+              <foreignObject width={w} height={h}>
+                <div
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    boxSizing: "border-box",
+                    padding: `${4 * viewport.zoom}px ${6 * viewport.zoom}px`,
+                    fontSize: 14 * viewport.zoom,
+                    color: hasText
+                      ? "var(--cel-text-primary, var(--color-text))"
+                      : "var(--cel-text-mute, color-mix(in srgb, var(--color-text) 55%, transparent))",
+                    lineHeight: 1.4,
+                    fontFamily: "system-ui, sans-serif",
+                    whiteSpace: "pre-wrap",
+                    wordBreak: "break-word",
+                    overflow: "hidden",
+                  }}
+                >
+                  {el.content.text || "双击输入文字"}
+                </div>
+              </foreignObject>
+            )}
             {renderPortHandles(el, w, h)}
           </g>
         );
@@ -1366,11 +1706,13 @@ export function CanvasView(props: CanvasViewProps) {
             <text x={19 * viewport.zoom} y={headerH * 0.68} fontSize={9 * viewport.zoom} fill={headerColor} fontFamily="ui-monospace, monospace" fontWeight={700}>
               {subtitle.length > 22 ? `${subtitle.slice(0, 21)}…` : subtitle}
             </text>
-            <foreignObject x={10} y={headerH + 4} width={Math.max(0, w - 20)} height={Math.max(0, h - headerH - 8)}>
-              <div style={{ fontSize: 11 * viewport.zoom, color: "var(--cel-text-primary, var(--color-text))", lineHeight: 1.3, fontFamily: "system-ui", overflow: "hidden", fontWeight: 500 }}>
-                {title}
-              </div>
-            </foreignObject>
+            {editingId !== el.id && (
+              <foreignObject x={10} y={headerH + 4} width={Math.max(0, w - 20)} height={Math.max(0, h - headerH - 8)}>
+                <div style={{ fontSize: 11 * viewport.zoom, color: "var(--cel-text-primary, var(--color-text))", lineHeight: 1.3, fontFamily: "system-ui, sans-serif", overflow: "hidden", fontWeight: 500 }}>
+                  {title}
+                </div>
+              </foreignObject>
+            )}
             {renderPortHandles(el, w, h)}
           </g>
         );
@@ -1411,9 +1753,9 @@ export function CanvasView(props: CanvasViewProps) {
         return (
           <g key={el.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ cursor: "pointer" }}>
             {renderShape()}
-            {el.content.text && (
+            {el.content.text && editingId !== el.id && (
               <foreignObject x={10} y={8} width={Math.max(0, w - 20)} height={Math.max(0, h - 16)}>
-                <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", fontSize: 12 * viewport.zoom, fontWeight: 600, color: "var(--cel-text-primary, var(--color-text))", lineHeight: 1.3, fontFamily: "system-ui", overflow: "hidden" }}>
+                <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", fontSize: 12 * viewport.zoom, fontWeight: 600, color: "var(--cel-text-primary, var(--color-text))", lineHeight: 1.3, fontFamily: "system-ui, sans-serif", overflow: "hidden" }}>
                   {el.content.text}
                 </div>
               </foreignObject>
@@ -1465,7 +1807,7 @@ export function CanvasView(props: CanvasViewProps) {
     const w = frame.width * viewport.zoom;
     const h = frame.height * viewport.zoom;
     return (
-      <g key={frame.id} transform={`translate(${pos.x}, ${pos.y})`}>
+      <g key={frame.id} transform={`translate(${pos.x}, ${pos.y})`} style={{ pointerEvents: "none" }}>
         <rect width={w} height={h} fill="color-mix(in srgb, var(--cel-surface-stage, var(--color-surface)) 10%, transparent)" stroke="var(--cel-ink, var(--color-border))" strokeWidth={1} strokeDasharray="4 4" rx={6} />
         <text x={10} y={16 * viewport.zoom} fontSize={11 * viewport.zoom} fill="var(--cel-text-secondary, color-mix(in srgb, var(--color-text) 70%, transparent))" fontFamily="system-ui">
           {frame.title}
@@ -1762,46 +2104,57 @@ export function CanvasView(props: CanvasViewProps) {
         )}
       </div>
 
-      {/* 双击编辑浮层 (per WBS-BACKEND-SUPPORT-001 W3.4): text/sticky 双击 → textarea */}
+      {/* 双击 / 新建文字行内编辑浮层 (单一真源 worldRectToContainerCss, 彻底消除 letterbox/缩放错位) */}
       {editingId && (() => {
         const editingEl = elements.find((el) => el.id === editingId);
         if (!editingEl) return null;
-        const screen = worldToScreen(editingEl.x, editingEl.y);
+        const rect = svgRect() ?? { left: 0, top: 0, width: 0, height: 0 };
+        const cssBox = worldRectToContainerCss(editingEl, rect, CANVAS_VIEWBOX, viewport);
+        const baseFontSize =
+          editingEl.kind === "text" ? 14 : editingEl.kind === "shape" ? 12 : 11;
+        const padX = 6;
+        const padY = editingEl.kind === "text" ? 4 : 6;
+        const lineHeight = editingEl.kind === "text" ? 1.4 : 1.35;
         return (
           <div
             data-testid="canvas-edit-overlay"
             className="absolute z-30"
             style={{
-              left: screen.x,
-              top: screen.y,
-              width: editingEl.width * viewport.zoom,
-              height: editingEl.height * viewport.zoom,
+              left: cssBox.left,
+              top: cssBox.top,
+              width: Math.max(40, cssBox.width),
+              height: Math.max(24, cssBox.height),
             }}
           >
             <textarea
               autoFocus
               value={editingText}
               onChange={(e) => setEditingText(e.target.value)}
+              onBlur={commitInlineEdit}
               onKeyDown={(e) => {
-                if (e.key === "Escape") { setEditingId(null); return; }
-                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                  const el = elements.find((x) => x.id === editingId);
-                  if (el && !readOnly) {
-                    if (onUpdateElementContent) {
-                      onUpdateElementContent(editingId, { text: editingText });
-                    } else if (onCreateElement === undefined) {
-                      useStore.getState().replaceCanvasElementContent?.(editingId, { text: editingText });
-                    }
-                  }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  editClosedRef.current = true;
                   setEditingId(null);
+                  return;
+                }
+                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                  e.preventDefault();
+                  commitInlineEdit();
                 }
               }}
               data-testid="canvas-edit-textarea"
-              className="w-full h-full resize-none rounded border-2 border-accent bg-bg-card text-ink text-sm p-1.5 focus:outline-none shadow-soft select-text"
-              style={{ fontSize: 14 * viewport.zoom, lineHeight: 1.3 }}
+              placeholder={editingEl.kind === "text" ? "输入文字…" : "输入内容…"}
+              className="w-full h-full box-border resize-none rounded border border-accent bg-bg-card/95 text-ink focus:outline-none shadow-soft select-text"
+              style={{
+                fontSize: (baseFontSize * viewport.zoom) / cssBox.scale,
+                lineHeight,
+                fontFamily: "system-ui, sans-serif",
+                padding: `${(padY * viewport.zoom) / cssBox.scale}px ${(padX * viewport.zoom) / cssBox.scale}px`,
+              }}
             />
-            <p className="absolute -bottom-5 left-0 text-[9px] font-mono text-ink-mute bg-bg-card/90 px-1 rounded">
-              Ctrl+Enter 保存 · Esc 取消
+            <p className="pointer-events-none absolute -bottom-5 left-0 whitespace-nowrap text-[9px] font-mono text-ink-mute bg-bg-card/90 px-1 rounded">
+              点击空白 / Ctrl+Enter 保存 · Esc 取消
             </p>
           </div>
         );
@@ -1812,10 +2165,24 @@ export function CanvasView(props: CanvasViewProps) {
         ref={svgRef}
         data-testid="canvas-svg"
         viewBox={`${CANVAS_VIEWBOX.x} ${CANVAS_VIEWBOX.y} ${CANVAS_VIEWBOX.width} ${CANVAS_VIEWBOX.height}`}
-        className="w-full h-full"
-        style={{ cursor: tool === "pan" || spacePanning ? "grab" : "default", backgroundColor: "var(--cel-surface-stage, var(--color-surface))", backgroundImage: "radial-gradient(circle, var(--cel-ink, var(--color-border)) 1px, transparent 1px)", backgroundSize: "20px 20px" }}
+        className="block w-full h-full"
+        style={{
+          cursor:
+            tool === "pan" || spacePanning
+              ? "grab"
+              : portDrag
+                ? "crosshair"
+                : tool === "text"
+                  ? "text"
+                  : tool === "sticky" || tool === "shape" || tool === "brush" || tool === "line" || tool === "comment"
+                    ? "crosshair"
+                    : "default",
+          backgroundColor: "var(--cel-surface-stage, var(--color-surface))",
+          backgroundImage: "radial-gradient(circle, var(--cel-ink, var(--color-border)) 1px, transparent 1px)",
+          backgroundSize: "20px 20px",
+        }}
         onMouseDown={onMouseDown}
-            onMouseMove={onMouseMove}
+        onMouseMove={onMouseMove}
         onMouseUp={onMouseUp}
         onMouseLeave={onMouseUp}
         onWheel={onWheel}
@@ -1825,11 +2192,8 @@ export function CanvasView(props: CanvasViewProps) {
           openBlankMenu(e);
         }}
         onClick={(e) => {
-          // 新增元素工具 (sticky / text / shape) 在 SVG 空白区点击触发
-          // - 仅 write mode (非 readOnly + 有 onCreateElement)
-          // - 仅 target=SVG 本身 (避免在元素上误触)
-          if (readOnly || !onCreateElement) return;
-          if ((e.target as Element).tagName?.toLowerCase() !== "svg") return;
+          // 新增元素工具 (sticky / text / shape) 在画布任意处点击精准创建
+          if (readOnly || (!onCreateElement && !isLocalStoreMode)) return;
           if (tool === "sticky") {
             void createElementAt(e, "sticky_note", 180, 100, { color: STICKY_PALETTE[0], text: "" });
           } else if (tool === "text") {
@@ -1859,19 +2223,24 @@ export function CanvasView(props: CanvasViewProps) {
         {/* Connector(在 element 下面) */}
         {connectors.map(renderConnector)}
 
-        {/* 端口拖线预览 (per WBS §23.35: 输出端点拖出到输入端点) */}
+        {/* 端口拖线预览 (与 renderConnector 同处 SVG viewBox 坐标系, 精确锚定实际拖拽端口) */}
         {portDrag && (() => {
           const from = displayElements.find((e) => e.id === portDrag.fromElementId);
           if (!from) return null;
-          const fromPos = worldToScreen(from.x + from.width, from.y + from.height / 2);
+          const fromWorld = resolvePortWorldPos(from, portDrag.fromSide, portDrag.fromPortId);
+          const fromPos = worldToScreen(fromWorld.x, fromWorld.y);
           const fx = fromPos.x;
           const fy = fromPos.y;
-          const cx1 = fx + Math.max(40, (portDrag.x - fx) * 0.4);
-          const cx2 = portDrag.x - Math.max(40, (portDrag.x - fx) * 0.4);
+          const tx = portDrag.svgX;
+          const ty = portDrag.svgY;
+          const dir = portDrag.fromSide === "output" ? 1 : -1;
+          const bend = Math.max(40, Math.abs(tx - fx) * 0.4);
+          const cx1 = fx + dir * bend;
+          const cx2 = tx - dir * bend;
           return (
             <path
               data-testid="canvas-port-drag-preview"
-              d={`M ${fx} ${fy} C ${cx1} ${fy}, ${cx2} ${portDrag.y}, ${portDrag.x} ${portDrag.y}`}
+              d={`M ${fx} ${fy} C ${cx1} ${fy}, ${cx2} ${ty}, ${tx} ${ty}`}
               stroke="var(--cel-cyan, var(--color-primary))"
               strokeWidth={2}
               strokeDasharray="6 4"
@@ -1888,15 +2257,24 @@ export function CanvasView(props: CanvasViewProps) {
           const y = drawingPath.minY - PAD;
           const d = "M " + drawingPath.points.map((p) => `${(p.x - x).toFixed(1)} ${(p.y - y).toFixed(1)}`).join(" L ");
           return (
-            <g transform={`translate(${worldToScreen(x, y).x}, ${worldToScreen(x, y).y})`} data-testid="canvas-drawing-path" pointerEvents="none">
-              <path d={d} stroke={brushColor} strokeWidth={brushSize * viewport.zoom} fill="none" strokeLinecap="round" strokeLinejoin="round" opacity={0.85} />
+            <g transform={`translate(${worldToScreen(x, y).x}, ${worldToScreen(x, y).y}) scale(${viewport.zoom})`} data-testid="canvas-drawing-path" pointerEvents="none">
+              <path d={d} stroke={brushColor} strokeWidth={brushSize} fill="none" strokeLinecap="round" strokeLinejoin="round" opacity={0.85} />
             </g>
           );
         })()}
 
         {/* Element */}
         {displayElements.map((el) => (
-          <g key={`wrapper-${el.id}`} data-testid={`canvas-element-${el.id}`} onMouseDown={(e) => onElementMouseDown(e, el)} onDoubleClick={() => onElementDoubleClick(el)} onContextMenu={(e) => openElementMenu(e, el)}>
+          <g
+            key={`wrapper-${el.id}`}
+            data-testid={`canvas-element-${el.id}`}
+            onMouseDown={(e) => onElementMouseDown(e, el)}
+            onMouseUp={(e) => finishPortDragOnElement(el, e)}
+            onMouseEnter={() => setHoveredElementId(el.id)}
+            onMouseLeave={() => setHoveredElementId((current) => (current === el.id ? null : current))}
+            onDoubleClick={() => onElementDoubleClick(el)}
+            onContextMenu={(e) => openElementMenu(e, el)}
+          >
             {renderElement(el)}
           </g>
         ))}

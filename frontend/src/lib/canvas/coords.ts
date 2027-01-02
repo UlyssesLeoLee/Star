@@ -7,12 +7,16 @@ MERGE (svgToWorld:Symbol {id:"frontend/src/lib/canvas/coords.ts::svgToWorld",kin
 MERGE (worldToSvg:Symbol {id:"frontend/src/lib/canvas/coords.ts::worldToSvg",kind:"function"})
 MERGE (clientToWorld:Symbol {id:"frontend/src/lib/canvas/coords.ts::clientToWorld",kind:"function"})
 MERGE (clientDeltaToWorld:Symbol {id:"frontend/src/lib/canvas/coords.ts::clientDeltaToWorld",kind:"function"})
+MERGE (svgToContainerOffset:Symbol {id:"frontend/src/lib/canvas/coords.ts::svgToContainerOffset",kind:"function"})
+MERGE (worldRectToContainerCss:Symbol {id:"frontend/src/lib/canvas/coords.ts::worldRectToContainerCss",kind:"function"})
 MERGE (self)-[:DEFINES]->(letterboxTransform)
 MERGE (self)-[:DEFINES]->(clientToSvg)
 MERGE (self)-[:DEFINES]->(svgToWorld)
 MERGE (self)-[:DEFINES]->(worldToSvg)
 MERGE (self)-[:DEFINES]->(clientToWorld)
 MERGE (self)-[:DEFINES]->(clientDeltaToWorld)
+MERGE (self)-[:DEFINES]->(svgToContainerOffset)
+MERGE (self)-[:DEFINES]->(worldRectToContainerCss)
 @endcypher
 */
 
@@ -218,5 +222,50 @@ export function clientDeltaToWorld(
   return {
     x: (dx * s) / zoom,
     y: (dy * s) / zoom,
+  };
+}
+
+/**
+ * SVG user 坐标 → 容器相对 CSS 像素偏移 (clientToSvg 的精确逆函数)。
+ * 用于将覆盖在 `<svg viewBox=...>` 上方的 HTML 浮层 (如行内文字编辑器) 与 SVG 图形精确对齐，
+ * 消除宽屏/窄屏/侧栏展开时的 meet letterbox 错位。
+ */
+export function svgToContainerOffset(
+  svg: { x: number; y: number },
+  rect: RectLike,
+  viewBox: ViewBoxLike,
+  preserveAspectRatio: PreserveAspectRatio = "xMidYMid meet",
+): { x: number; y: number; scale: number } {
+  if (rect.width <= 0 || rect.height <= 0) {
+    return { x: svg.x - viewBox.x, y: svg.y - viewBox.y, scale: 1 };
+  }
+  const { s, ox, oy } = letterboxTransform(rect, viewBox, preserveAspectRatio);
+  return {
+    x: (svg.x - viewBox.x) / s + ox,
+    y: (svg.y - viewBox.y) / s + oy,
+    scale: s,
+  };
+}
+
+/**
+ * 世界坐标矩形 → 容器相对 CSS 像素盒 (HTML 浮层与 SVG 渲染元素的单一真源对齐公式)。
+ * 返回的 `scale` 为 1 CSS px 对应的 SVG user 单位数 (即 SVG 字号 / padding 需除以 `scale` 得到 CSS 像素)。
+ */
+export function worldRectToContainerCss(
+  box: { x: number; y: number; width: number; height: number },
+  rect: RectLike,
+  viewBox: ViewBoxLike,
+  viewport: ViewportLike,
+  preserveAspectRatio: PreserveAspectRatio = "xMidYMid meet",
+): { left: number; top: number; width: number; height: number; scale: number } {
+  const svgPos = worldToSvg(box.x, box.y, viewport);
+  const offset = svgToContainerOffset(svgPos, rect, viewBox, preserveAspectRatio);
+  const zoom = viewport.zoom > 0 ? viewport.zoom : 1;
+  return {
+    left: offset.x,
+    top: offset.y,
+    width: (box.width * zoom) / offset.scale,
+    height: (box.height * zoom) / offset.scale,
+    scale: offset.scale,
   };
 }

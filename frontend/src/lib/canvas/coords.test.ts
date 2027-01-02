@@ -21,7 +21,9 @@ import {
   clientToSvg,
   clientToWorld,
   letterboxTransform,
+  svgToContainerOffset,
   svgToWorld,
+  worldRectToContainerCss,
   worldToSvg,
 } from "./coords";
 
@@ -137,5 +139,40 @@ describe("lib/canvas/coords — 坐标换算单一真源", () => {
     const back = worldToSvg(w.x, w.y, viewport);
     expect(back.x).toBeCloseTo(300, 10);
     expect(back.y).toBeCloseTo(200, 10);
+  });
+
+  it("svgToContainerOffset 与 clientToSvg 互为精确逆运算 (含宽屏/高屏 letterbox)", () => {
+    const rects = [
+      { left: 100, top: 60, width: 1440, height: 700 }, // 宽屏水平留白
+      { left: 260, top: 80, width: 760, height: 700 },  // 侧栏展开后垂直留白
+    ];
+    for (const rect of rects) {
+      const client = { clientX: rect.left + 420, clientY: rect.top + 310 };
+      const svgPt = clientToSvg(client, rect, VIEWBOX);
+      const cssOffset = svgToContainerOffset(svgPt, rect, VIEWBOX);
+      expect(cssOffset.x).toBeCloseTo(client.clientX - rect.left, 10);
+      expect(cssOffset.y).toBeCloseTo(client.clientY - rect.top, 10);
+    }
+  });
+
+  it("worldRectToContainerCss 在 letterbox + zoom 下输出精确 CSS 像素盒且退化输入不 NaN", () => {
+    const rect = { left: 100, top: 60, width: 1440, height: 700 };
+    const viewport = { x: 50, y: 30, zoom: 1.25 };
+    const css = worldRectToContainerCss({ x: 300, y: 200, width: 200, height: 60 }, rect, VIEWBOX, viewport);
+    const { s, ox, oy } = letterboxTransform(rect, VIEWBOX);
+    expect(css.left).toBeCloseTo(((300 - 50) * 1.25) / s + ox, 10);
+    expect(css.top).toBeCloseTo(((200 - 30) * 1.25) / s + oy, 10);
+    expect(css.width).toBeCloseTo((200 * 1.25) / s, 10);
+    expect(css.height).toBeCloseTo((60 * 1.25) / s, 10);
+    // 退化 rect (0x0, 如未 mock 的 jsdom) 回落 scale=1 不出 NaN
+    const fallback = worldRectToContainerCss(
+      { x: 10, y: 20, width: 200, height: 60 },
+      { left: 0, top: 0, width: 0, height: 0 },
+      VIEWBOX,
+      { x: 0, y: 0, zoom: 1 },
+    );
+    expect(Number.isFinite(fallback.left)).toBe(true);
+    expect(fallback.width).toBe(200);
+    expect(fallback.scale).toBe(1);
   });
 });
