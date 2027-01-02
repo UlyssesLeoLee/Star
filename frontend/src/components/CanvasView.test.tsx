@@ -146,7 +146,7 @@ describe("CanvasView 输入/输出端点 (per WBS §23.35)", () => {
     expect(d.includes("300 50")).toBe(true);
   });
 
-  it("G. 输出端点 mousedown 开始拖线 → 显示预览虚线; 输入端点 mouseup 创建连接", () => {
+  it("G. 悬停节点暴露可交互输出端口 → 拖线点亮目标输入端口并显示预览虚线 → 释放创建连接", () => {
     renderWithI18n(
       <CanvasView
         canvas={baseCanvas}
@@ -155,12 +155,19 @@ describe("CanvasView 输入/输出端点 (per WBS §23.35)", () => {
         onCreateElement={() => undefined}
       />,
     );
-    // 端口在未选中时 pointerEvents=none, jsdom fireEvent 仍可直接调用 handler
+    // 真实浏览器门禁: 必须先悬停源节点使端口可见且 pointerEvents=auto，禁止绕过 CSS 命中测试
+    fireEvent.mouseEnter(screen.getByTestId("canvas-element-n1"));
+    expect(screen.getByTestId("canvas-ports-n1").style.opacity).toBe("1");
+    expect(screen.getByTestId("canvas-ports-n1").style.pointerEvents).toBe("auto");
+
     fireEvent.mouseDown(screen.getByTestId("canvas-port-n1-output"), { clientX: 160, clientY: 50 });
-    // 拖线预览出现
+    // 拖线预览出现，同时目标节点 n2 的端口立即可见且可交互命中
     expect(screen.getByTestId("canvas-port-drag-preview")).toBeTruthy();
+    expect(screen.getByTestId("canvas-ports-n2").style.opacity).toBe("1");
+    expect(screen.getByTestId("canvas-ports-n2").style.pointerEvents).toBe("auto");
+
     // 释放到 n2 输入端点 → 创建 connection (from_port=output, to_port=input)
-    fireEvent.mouseUp(screen.getByTestId("canvas-port-n2-input"), { clientX: 300, clientY:50 });
+    fireEvent.mouseUp(screen.getByTestId("canvas-port-n2-input"), { clientX: 300, clientY: 50 });
     const created = useStore.getState().canvasConnectors.find(
       (c) => c.from_element_id === "n1" && c.to_element_id === "n2",
     );

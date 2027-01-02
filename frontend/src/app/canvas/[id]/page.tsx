@@ -498,9 +498,9 @@ export default function CanvasDetailPage({ params }: { params: Promise<{ id: str
       content: CanvasElement["content"];
     }) => {
       if (isReadOnly) return;
-      const offset = visibleElements.length * 22;
+      const offset = visibleElements.length * 28;
       const x = Math.round(sharedViewport.x + 120 + (offset % 360));
-      const y = Math.round(sharedViewport.y + 110 + (offset % 240));
+      const y = Math.round(sharedViewport.y + 220 + (offset % 220));
       const z_index = rawElements.length + 1;
 
       if (source.mode === "group") {

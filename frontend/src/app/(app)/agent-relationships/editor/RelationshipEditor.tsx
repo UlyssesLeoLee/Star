@@ -23,6 +23,7 @@ import { useARGStore } from "@/lib/arg/store";
 import type { Agent, Uuid } from "@/lib/arg/types";
 import { EdgeTypeSelector } from "./EdgeTypeSelector";
 import type { RelationshipType } from "@/lib/arg/types";
+import { clientToSvg } from "@/lib/canvas/coords";
 
 export interface RelationshipEditorProps {
   /** Optional initial agents (overrides store). */
@@ -114,16 +115,18 @@ export function RelationshipEditor({
     [agents, size.width, size.height],
   );
 
-  // --- mouse handlers (SVG coordinate space) ---
+  // --- mouse handlers (SVG coordinate space via coords.ts single source of truth) ---
   const getSvgCoords = useCallback(
     (clientX: number, clientY: number): { x: number; y: number } | null => {
       const svg = svgRef.current;
       if (!svg) return null;
       const rect = svg.getBoundingClientRect();
-      return {
-        x: ((clientX - rect.left) / rect.width) * size.width,
-        y: ((clientY - rect.top) / rect.height) * size.height,
-      };
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      return clientToSvg(
+        { clientX, clientY },
+        rect,
+        { x: 0, y: 0, width: size.width, height: size.height },
+      );
     },
     [size.width, size.height],
   );

@@ -47,6 +47,12 @@ import {
   X, ChevronDown, ChevronRight, ExternalLink, ListTodo,
 } from "lucide-react";
 import { useTranslation } from "@/lib/i18n";
+import {
+  CANVAS_VIEWBOX,
+  clientDeltaToWorld,
+  clientToWorld,
+  zoomViewportAtClient,
+} from "@/lib/canvas/coords";
 
 interface AgentCanvasViewProps {
   canvas: AgentCanvas;
@@ -213,16 +219,19 @@ export function AgentCanvasView({
 
 
   /**
-   * 屏幕坐标 → 世界坐标 (考虑 viewport.zoom + viewport.x/y)
-   * per 2026-10-01 OOB 自由画笔/创建功能 — 跟独立 CanvasView 公式一致
+   * 屏幕坐标 → 世界坐标 (单一真源 clientToWorld, 含 viewBox 比例 + meet letterbox 偏移)
    */
   const svgPointFromClient = (e: React.MouseEvent | MouseEvent): { x: number; y: number } | null => {
     if (!svgRef.current) return null;
     const rect = svgRef.current.getBoundingClientRect();
-    return {
-      x: (e.clientX - rect.left) / viewport.zoom + viewport.x,
-      y: (e.clientY - rect.top) / viewport.zoom + viewport.y,
-    };
+    if (rect.width <= 0 || rect.height <= 0) {
+      const zoom = viewport.zoom > 0 ? viewport.zoom : 1;
+      return {
+        x: (e.clientX - rect.left) / zoom + viewport.x,
+        y: (e.clientY - rect.top) / zoom + viewport.y,
+      };
+    }
+    return clientToWorld(e, rect, CANVAS_VIEWBOX, viewport);
   };
 
   /**
@@ -242,19 +251,27 @@ export function AgentCanvasView({
     if (!world) return;
     setAnnotationError(null);
     setAnnotationPending(true);
+    const x = kind === "text" ? Math.round(world.x) : Math.round(world.x - width / 2);
+    const y = kind === "text" ? Math.round(world.y - 12) : Math.round(world.y - height / 2);
+    const localId = `ann-local-${Math.random().toString(36).slice(2, 10)}`;
     try {
       const id = await onCreateAnnotation({
-        id: `ann-local-${Math.random().toString(36).slice(2, 10)}`,
+        id: localId,
         kind,
-        x: Math.round(world.x - width / 2),
-        y: Math.round(world.y - height / 2),
+        x,
+        y,
         width,
         height,
         created_at: new Date().toISOString(),
         created_by: "usr-001",
         content,
       } as AgentCanvasAnnotation);
-      if (id) setSelectedAnnotationId(id);
+      const resolvedId = id || localId;
+      setSelectedAnnotationId(resolvedId);
+      if (kind === "text" && onUpdateAnnotation) {
+        setEditingId(resolvedId);
+        setEditText((content as { text?: string }).text ?? "");
+      }
       setTool("select");
     } catch (err) {
       setAnnotationError(err instanceof Error ? err.message : "Failed to create annotation");
@@ -346,14 +363,20 @@ export function AgentCanvasView({
   const onMouseMove = (e: React.MouseEvent) => {
     const ds = dragState.current;
     if (ds.type === "pan") {
-      const dx = (e.clientX - ds.startX) / viewport.zoom;
-      const dy = (e.clientY - ds.startY) / viewport.zoom;
-      setViewport({ ...viewport, x: ds.elX - dx, y: ds.elY - dy });
+      const rect = svgRef.current?.getBoundingClientRect();
+      const d =
+        rect && rect.width > 0 && rect.height > 0
+          ? clientDeltaToWorld(e.clientX - ds.startX, e.clientY - ds.startY, rect, CANVAS_VIEWBOX, viewport)
+          : { x: (e.clientX - ds.startX) / (viewport.zoom || 1), y: (e.clientY - ds.startY) / (viewport.zoom || 1) };
+      setViewport({ ...viewport, x: ds.elX - d.x, y: ds.elY - d.y });
     } else if (ds.type === "annotation" && ds.annId && dragAnnPreview) {
-      // 拖拽 annotation — 实时更新 preview (per 任务 #3)
-      const dx = (e.clientX - ds.startX) / viewport.zoom;
-      const dy = (e.clientY - ds.startY) / viewport.zoom;
-      setDragAnnPreview({ id: ds.annId, x: ds.elX + dx, y: ds.elY + dy });
+      // 拖拽 annotation — 实时更新 preview (per 任务 #3, 单一真源 clientDeltaToWorld)
+      const rect = svgRef.current?.getBoundingClientRect();
+      const d =
+        rect && rect.width > 0 && rect.height > 0
+          ? clientDeltaToWorld(e.clientX - ds.startX, e.clientY - ds.startY, rect, CANVAS_VIEWBOX, viewport)
+          : { x: (e.clientX - ds.startX) / (viewport.zoom || 1), y: (e.clientY - ds.startY) / (viewport.zoom || 1) };
+      setDragAnnPreview({ id: ds.annId, x: ds.elX + d.x, y: ds.elY + d.y });
     } else if (marquee) {
       // marquee 框选 (per 任务 #4)
       const wp = svgPointFromClient(e);
@@ -417,11 +440,11 @@ export function AgentCanvasView({
     const newZoom = Math.max(0.1, Math.min(4, viewport.zoom * delta));
     if (svgRef.current) {
       const rect = svgRef.current.getBoundingClientRect();
-      const sx = e.clientX - rect.left;
-      const sy = e.clientY - rect.top;
-      const wx = sx / viewport.zoom + viewport.x;
-      const wy = sy / viewport.zoom + viewport.y;
-      setViewport({ x: wx - sx / newZoom, y: wy - sy / newZoom, zoom: newZoom });
+      if (rect.width > 0 && rect.height > 0) {
+        setViewport(zoomViewportAtClient(e, rect, CANVAS_VIEWBOX, viewport, newZoom));
+      } else {
+        setViewport({ ...viewport, zoom: newZoom });
+      }
     }
   };
 
@@ -812,18 +835,19 @@ export function AgentCanvasView({
       }
       case "path": {
         const c = a.content;
-        const bw = c.brush_size * viewport.zoom;
         return (
           <g key={a.id} data-testid={baseTestId} transform={`translate(${sx}, ${sy})`} style={{ cursor: baseCursor }} onClick={onAnnotationClick}>
             <rect width={w} height={h} fill="transparent" />
-            <path
-              d={c.path_data}
-              stroke={c.brush_color}
-              strokeWidth={bw}
-              fill="none"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
+            <g transform={`scale(${viewport.zoom})`}>
+              <path
+                d={c.path_data}
+                stroke={c.brush_color}
+                strokeWidth={c.brush_size}
+                fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
             {(isSelected || isConnectSource) && (
               <rect width={w} height={h} fill="none" stroke={outline} strokeWidth={1} strokeDasharray="4 4" />
             )}
@@ -896,10 +920,10 @@ export function AgentCanvasView({
 
   return (
     <div data-testid="agent-canvas-container" className="relative w-full h-full bg-[#080c14] overflow-hidden select-none">
-      {/* 画布工具栏 */}
+      {/* 画布工具栏 (使用 inset-x-2 mx-auto w-fit 享满容器宽度，窄容器紧凑折行不遮挡画布) */}
       <div
         data-testid="agent-canvas-toolbar"
-        className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 bg-[var(--cel-surface-card, var(--color-surface-2))] border-2 border-black p-1 shadow-soft"
+        className="absolute top-2 inset-x-2 mx-auto w-fit max-w-[calc(100%-1rem)] z-20 flex flex-wrap items-center justify-center gap-1 bg-[var(--cel-surface-card, var(--color-surface-2))] border-2 border-black p-1 shadow-soft"
       >
         <button
           onClick={() => setTool("select")}
@@ -1062,10 +1086,17 @@ export function AgentCanvasView({
       <svg
         ref={svgRef}
         data-testid="agent-canvas-svg"
-        viewBox="0 0 1200 800"
-        className="w-full h-full"
+        viewBox={`${CANVAS_VIEWBOX.x} ${CANVAS_VIEWBOX.y} ${CANVAS_VIEWBOX.width} ${CANVAS_VIEWBOX.height}`}
+        className="block w-full h-full"
         style={{
-          cursor: tool === "pan" ? "grab" : "default",
+          cursor:
+            tool === "pan"
+              ? "grab"
+              : tool === "text"
+                ? "text"
+                : tool === "sticky" || tool === "shape" || tool === "brush" || tool === "connector"
+                  ? "crosshair"
+                  : "default",
           backgroundColor: "#070a10",
         }}
         onMouseDown={onMouseDown}
@@ -1110,8 +1141,14 @@ export function AgentCanvasView({
           </pattern>
         </defs>
 
-        {/* Canvas background grid */}
-        <rect width="100%" height="100%" fill="url(#canvas-grid-pattern)" />
+        {/* Canvas background grid (pointerEvents="none" 避免吞掉空白区点击与框选事件) */}
+        <rect
+          data-testid="agent-canvas-bg-grid"
+          width="100%"
+          height="100%"
+          fill="url(#canvas-grid-pattern)"
+          pointerEvents="none"
+        />
 
         {/* Context labels stay subtle and do not cover user content. */}
         <g opacity="0.2" className="pointer-events-none select-none">
@@ -1164,8 +1201,8 @@ export function AgentCanvasView({
           const sy = (y - viewport.y) * viewport.zoom;
           const d = "M " + drawingPath.points.map((p) => `${(p.x - x).toFixed(1)} ${(p.y - y).toFixed(1)}`).join(" L ");
           return (
-            <g transform={`translate(${sx}, ${sy})`} data-testid="agent-canvas-drawing-path" pointerEvents="none">
-              <path d={d} stroke={brushColor} strokeWidth={brushSize * viewport.zoom} fill="none" strokeLinecap="round" strokeLinejoin="round" opacity={0.85} />
+            <g transform={`translate(${sx}, ${sy}) scale(${viewport.zoom})`} data-testid="agent-canvas-drawing-path" pointerEvents="none">
+              <path d={d} stroke={brushColor} strokeWidth={brushSize} fill="none" strokeLinecap="round" strokeLinejoin="round" opacity={0.85} />
             </g>
           );
         })()}

@@ -1906,8 +1906,8 @@ export function CanvasView(props: CanvasViewProps) {
 
   return (
     <div data-testid="canvas-container" className="relative w-full h-full bg-bg overflow-hidden select-none">
-      {/* Toolbar (窄画布/双侧栏同时展开时自动折行居中，永不裁切遮挡按钮) */}
-      <div data-testid="canvas-toolbar" className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex max-w-[calc(100%-1rem)] flex-wrap items-center justify-center gap-1 bg-bg-card/95 border border-line rounded-md p-1 shadow-soft">
+      {/* Toolbar (使用 inset-x-2 mx-auto w-fit 享满容器宽度，窄画布/三栏全开下紧凑折行不遮挡画布区) */}
+      <div data-testid="canvas-toolbar" className="absolute top-2 inset-x-2 mx-auto w-fit max-w-[calc(100%-1rem)] z-20 flex flex-wrap items-center justify-center gap-1 bg-bg-card/95 border border-line rounded-md p-1 shadow-soft">
         <button onClick={() => setTool("select")} className={`btn p-1.5 ${tool === "select" ? "border-accent text-accent" : ""}`} title={t.ariaLabels.canvasSelect}>
           <MousePointer2 size={14} />
         </button>

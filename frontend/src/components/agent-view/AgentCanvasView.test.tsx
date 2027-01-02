@@ -27,8 +27,9 @@ MERGE (self)-[:TESTS]->(agentCanvasView)
 // =====================================================================
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AgentCanvasView } from "./AgentCanvasView";
+import { CANVAS_VIEWBOX, clientToWorld } from "@/lib/canvas/coords";
 import { useStore } from "@/lib/store";
 import { I18nProvider } from "@/lib/i18n";
 
@@ -423,5 +424,59 @@ describe("AgentCanvasView 注释层 (per 2026-10-01 OOB 恢复无限画布画笔
     // Control status directly from the inline card
     fireEvent.click(screen.getByTestId("agent-canvas-task-done-test-wi-001"));
     expect(useStore.getState().workItems[0].status).toBe("done");
+  });
+
+  it("M. 非 1:1 letterbox + zoom 场景下背景网格不拦截点击，文字创建严格走 clientToWorld 且左对齐锚定光标", async () => {
+    const viewport = { x: 50, y: 30, zoom: 1.5 };
+    const rect = { left: 80, top: 40, width: 1440, height: 700 };
+    const canvas2: AgentCanvasType = {
+      agentId: "ag-001",
+      nodes: [
+        { id: "n-agent-ag-001", kind: "agent", x: 0, y: 0, width: 220, height: 110, ref: { kind: "agent", agentId: "ag-001" } },
+      ],
+      connectors: [],
+      viewport,
+      derivedAt: "2027-01-01T00:00:00Z",
+    };
+    const created: Array<{ x: number; y: number; kind: string }> = [];
+
+    renderWithI18n(
+      <AgentCanvasView
+        canvas={canvas2}
+        agent={baseAgent}
+        worktree={null}
+        readOnly={false}
+        onCreateAnnotation={async (body) => {
+          created.push({ x: body.x, y: body.y, kind: body.kind });
+          return body.id;
+        }}
+      />,
+    );
+
+    // Background grid must never swallow pointer hits in a real browser
+    expect(screen.getByTestId("agent-canvas-bg-grid").getAttribute("pointer-events")).toBe("none");
+
+    const svg = screen.getByTestId("agent-canvas-svg");
+    vi.spyOn(svg, "getBoundingClientRect").mockReturnValue({
+      x: rect.left,
+      y: rect.top,
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+      right: rect.left + rect.width,
+      bottom: rect.top + rect.height,
+      toJSON: () => rect,
+    } as DOMRect);
+
+    fireEvent.click(screen.getByTestId("agent-canvas-tool-text"));
+    const clickPt = { clientX: 720, clientY: 360 };
+    fireEvent.click(svg, clickPt);
+
+    await waitFor(() => expect(created).toHaveLength(1));
+    const expectedWorld = clientToWorld(clickPt, rect, CANVAS_VIEWBOX, viewport);
+    expect(created[0].kind).toBe("text");
+    expect(Math.abs(created[0].x - Math.round(expectedWorld.x))).toBeLessThanOrEqual(1);
+    expect(Math.abs(created[0].y - Math.round(expectedWorld.y - 12))).toBeLessThanOrEqual(1);
   });
 });
