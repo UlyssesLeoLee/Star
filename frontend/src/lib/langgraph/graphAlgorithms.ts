@@ -133,7 +133,7 @@ export function planParallelSupersteps(graph: LangGraphDefinition): SuperstepExe
     adj.set(id, []);
   }
   for (const e of graph.edges) {
-    if (!nodeIds.has(e.source) || !nodeIds.has(e.target) || e.source === e.target) continue;
+    if (!nodeIds.has(e.source) || !nodeIds.has(e.target)) continue;
     adj.get(e.source)!.push(e.target);
     inDegree.set(e.target, (inDegree.get(e.target) ?? 0) + 1);
   }

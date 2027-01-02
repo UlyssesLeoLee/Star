@@ -3,32 +3,57 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>A2A Office Desktop — Writer · Calc · Deck · A2A</title>
+    <title>A2A Office Desktop v1.1.0 — Writer · Calc · Deck · A2A</title>
     <style>
-      :root { color-scheme: dark; --bg: #090d16; --panel: #111827; --line: #233044; --ink: #e5edf8; --mute: #8fa3bf; --accent: #22d3ee; }
+      :root { color-scheme: dark; --bg: #090d16; --panel: #111827; --card: #0e1627; --line: #233044; --ink: #e5edf8; --mute: #8fa3bf; --accent: #22d3ee; --ok: #34d399; --warn: #fbbf24; --err: #fb7185; }
       * { box-sizing: border-box; }
-      body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; height: 100vh; }
-      header { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
-      .tabs { display: flex; gap: 8px; }
-      button { cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: #172033; color: var(--ink); padding: 6px 12px; font-size: 12px; }
+      body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+      header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+      .tabs, .toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+      button, select { cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: #172033; color: var(--ink); padding: 6px 11px; font-size: 12px; }
+      button:hover { border-color: var(--accent); }
       button.active, button.primary { border-color: var(--accent); background: rgba(34, 211, 238, 0.16); color: #cffafe; }
-      main { flex: 1; overflow: auto; padding: 16px; }
-      .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; height: 100%; }
-      textarea, input { width: 100%; border-radius: 8px; border: 1px solid var(--line); background: #0c1322; color: var(--ink); padding: 10px; font-family: Consolas, monospace; font-size: 13px; }
-      .preview { border: 1px solid var(--line); border-radius: 8px; padding: 14px; background: #0c1322; overflow: auto; }
+      button.success { border-color: var(--ok); background: rgba(52, 211, 153, 0.16); color: #a7f3d0; }
+      button.danger { border-color: var(--err); background: rgba(251, 113, 133, 0.12); color: #fecdd3; }
+      .shell { flex: 1; display: grid; grid-template-columns: 240px 1fr; min-height: 0; }
+      aside { border-right: 1px solid var(--line); background: var(--panel); padding: 12px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+      main { flex: 1; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+      .doc-list { display: flex; flex-direction: column; gap: 6px; }
+      .doc-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); font-size: 12px; cursor: pointer; text-align: left; }
+      .doc-item.selected { border-color: var(--accent); background: rgba(34, 211, 238, 0.14); }
+      .doc-kind { font-size: 10px; font-family: Consolas, monospace; color: var(--accent); text-transform: uppercase; }
+      .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; flex: 1; min-height: 0; }
+      textarea, input[type="text"], input[type="url"] { width: 100%; border-radius: 8px; border: 1px solid var(--line); background: #0c1322; color: var(--ink); padding: 8px 10px; font-family: Consolas, monospace; font-size: 13px; }
+      .preview { border: 1px solid var(--line); border-radius: 8px; padding: 14px; background: #0c1322; overflow: auto; line-height: 1.6; }
+      .preview h1 { margin-top: 0; font-size: 20px; color: #f8fafc; }
+      .preview h2 { font-size: 16px; color: #bae6fd; }
+      .preview code { background: #1e293b; padding: 1px 5px; border-radius: 4px; color: #67e8f9; }
+      .preview pre { background: #020617; padding: 10px; border-radius: 6px; overflow: auto; }
+      .todo-item.done { color: var(--ok); }
+      .formula-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); }
+      .formula-ref { font-family: Consolas, monospace; font-weight: 700; color: var(--accent); min-width: 36px; }
+      .sheet-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
       table { width: 100%; border-collapse: collapse; font-size: 12px; }
-      th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; }
-      th { background: #172033; color: var(--mute); }
-      td input { border: none; padding: 2px 4px; background: transparent; }
-      .hidden { display: none; }
+      th, td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
+      th { background: #172033; color: var(--mute); font-family: Consolas, monospace; text-align: center; }
+      td.cell { cursor: cell; min-width: 96px; font-family: Consolas, monospace; background: #0c1322; }
+      td.cell.selected { outline: 2px solid var(--accent); outline-offset: -2px; background: rgba(34, 211, 238, 0.12); }
+      td.cell.error { color: var(--err); font-weight: 700; }
+      .hidden { display: none !important; }
       .badge { font-size: 11px; color: #67e8f9; background: rgba(34, 211, 238, 0.12); padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(34, 211, 238, 0.35); }
+      .status-bar { display: flex; justify-content: space-between; align-items: center; padding: 6px 16px; border-top: 1px solid var(--line); background: var(--panel); font-size: 11px; color: var(--mute); }
+      .slide-stage { min-height: 280px; display: flex; flex-direction: column; gap: 10px; }
+      .slide-present { background: linear-gradient(135deg, #0b1328 0%, #0f172a 100%); border: 1px solid var(--accent); padding: 28px; border-radius: 12px; }
+      .slide-present h2 { font-size: 26px; margin-top: 0; color: #67e8f9; }
+      .slide-present li { font-size: 16px; margin: 10px 0; }
     </style>
   </head>
   <body>
     <header>
-      <div style="display:flex;align-items:center;gap:12px;">
+      <div style="display:flex;align-items:center;gap:10px;">
         <strong>A2A Office Desktop</strong>
-        <span class="badge">A2A Server: http://127.0.0.1:19420</span>
+        <span class="badge">v1.1.0 · A2A 127.0.0.1:19420</span>
+        <span id="sync-status" class="badge" style="color:#a7f3d0;border-color:rgba(52,211,153,0.4);">工作区已持久化</span>
       </div>
       <div class="tabs">
         <button id="tab-writer" class="active">Writer 文档</button>
@@ -38,56 +63,102 @@
       </div>
     </header>
 
-    <main>
-      <section id="view-writer" class="grid-2">
-        <div style="display:flex;flex-direction:column;gap:8px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:12px;color:var(--mute);">Markdown 编辑器</span>
-            <button id="btn-save-md" class="primary">导出 .md</button>
-          </div>
-          <textarea id="writer-input" style="flex:1;resize:none;"># A2A 办公软件桌面版
-
-> 原生 Electron 桌面端 · 兼容 STAR A2A 协议与 WorkBuddy (hy-4.1-flash)
-
-## 核心模块
-- Writer：Markdown 编辑、实时预览与本地导出
-- Calc：公式引擎 (=SUM / =AVG / =ROUND / =IF) 与 CSV 导出
-- Deck：多页幻灯片与演示模式
-- A2A：内置 127.0.0.1:19420 Agent Card 与协同任务服务</textarea>
+    <div class="shell">
+      <aside>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:11px;color:var(--mute);font-weight:600;">本地工作区文档</span>
+          <span id="doc-count" style="font-size:11px;color:var(--accent);">0</span>
         </div>
-        <div style="display:flex;flex-direction:column;gap:8px;">
-          <span style="font-size:12px;color:var(--mute);">实时预览</span>
-          <div id="writer-preview" class="preview" style="flex:1;"></div>
+        <div class="toolbar">
+          <button id="new-writer">+ 文档</button>
+          <button id="new-calc">+ 表格</button>
+          <button id="new-deck">+ 演示</button>
         </div>
-      </section>
+        <div id="doc-list" class="doc-list"></div>
+      </aside>
 
-      <section id="view-calc" class="hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <span style="font-size:12px;color:var(--mute);">支持 =SUM(B2:B4), =AVG(...), =ROUND(..., 2), =IF(...)</span>
-          <button id="btn-export-csv" class="primary">导出 CSV</button>
-        </div>
-        <table id="calc-table"></table>
-      </section>
-
-      <section id="view-deck" class="hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <span id="deck-counter" style="font-size:12px;color:var(--mute);">Slide 1 / 2</span>
-          <div style="display:flex;gap:8px;">
-            <button id="deck-prev">上一页</button>
-            <button id="deck-next">下一页</button>
+      <main>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <input id="active-doc-title" type="text" placeholder="文档标题" style="max-width:460px;font-weight:700;" />
+          <div class="toolbar">
+            <button id="btn-save-workspace" class="success">保存到工作区</button>
+            <button id="btn-delete-doc" class="danger">删除文档</button>
           </div>
         </div>
-        <div class="preview" id="deck-stage" style="min-height:260px;"></div>
-      </section>
 
-      <section id="view-a2a" class="hidden">
-        <div style="display:flex;gap:8px;margin-bottom:12px;">
-          <input id="a2a-prompt" placeholder="输入 A2A 协同任务指令，例如：生成 A2A 办公软件桌面版发布说明" />
-          <button id="a2a-run" class="primary" style="white-space:nowrap;">触发 A2A 协同</button>
-        </div>
-        <pre id="a2a-log" class="preview" style="min-height:240px;white-space:pre-wrap;"></pre>
-      </section>
-    </main>
+        <section id="view-writer" class="grid-2">
+          <div style="display:flex;flex-direction:column;gap:8px;min-height:0;">
+            <div class="toolbar" style="justify-content:space-between;">
+              <div class="toolbar">
+                <button data-md="\n# 标题\n">H1</button>
+                <button data-md="\n## 小节\n">H2</button>
+                <button data-md="**重点**">加粗</button>
+                <button data-md="\n- [ ] 待办事项\n">待办</button>
+                <button data-md="\n```ts\n// code\n```\n">代码</button>
+              </div>
+              <div class="toolbar">
+                <button id="btn-save-md" class="primary">导出 .md</button>
+                <button id="btn-save-html">导出 .html</button>
+              </div>
+            </div>
+            <textarea id="writer-input" style="flex:1;resize:none;"></textarea>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;min-height:0;">
+            <span style="font-size:12px;color:var(--mute);">实时渲染预览</span>
+            <div id="writer-preview" class="preview" style="flex:1;"></div>
+          </div>
+        </section>
+
+        <section id="view-calc" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="formula-bar">
+            <span id="calc-selected-ref" class="formula-ref">B6</span>
+            <span style="color:var(--mute);font-family:Consolas,monospace;">fx</span>
+            <input id="calc-formula-input" type="text" placeholder="输入数值或公式，例如 =SUM(B2:B5)、=ROUND(AVG(B2:B5), 2)、=IF(D6>3000,&quot;达标&quot;,&quot;待补&quot;)" />
+            <button id="btn-export-csv" class="primary" style="white-space:nowrap;">导出 CSV</button>
+          </div>
+          <div class="sheet-wrap">
+            <table id="calc-table"></table>
+          </div>
+        </section>
+
+        <section id="view-deck" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="toolbar" style="justify-content:space-between;">
+            <div class="toolbar">
+              <button id="deck-add" class="primary">+ 新建幻灯片</button>
+              <button id="deck-remove" class="danger">删除当前页</button>
+              <button id="deck-present" class="success">开始放映</button>
+              <button id="deck-export">导出 JSON</button>
+            </div>
+            <div class="toolbar">
+              <button id="deck-prev">上一页</button>
+              <span id="deck-counter" style="font-size:12px;color:var(--mute);">Slide 1 / 1</span>
+              <button id="deck-next">下一页</button>
+            </div>
+          </div>
+          <div id="deck-stage" class="slide-stage"></div>
+        </section>
+
+        <section id="view-a2a" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="toolbar">
+            <select id="a2a-skill">
+              <option value="office_writer">office_writer · 文档起草</option>
+              <option value="office_calc">office_calc · 公式表格建模</option>
+              <option value="office_deck">office_deck · 演示文稿生成</option>
+              <option value="a2a_handoff_to_star">a2a_handoff_to_star · 交接至 STAR 看板</option>
+            </select>
+            <input id="a2a-prompt" type="text" style="flex:1;" placeholder="输入 A2A 协同任务指令，例如：生成 A2A 办公软件验收报告" />
+            <button id="a2a-run" class="primary" style="white-space:nowrap;">触发 A2A 协同并导入工作区</button>
+            <button id="a2a-refresh-card" style="white-space:nowrap;">查看 Agent Card</button>
+          </div>
+          <pre id="a2a-log" class="preview" style="flex:1;min-height:280px;white-space:pre-wrap;font-size:12px;"></pre>
+        </section>
+      </main>
+    </div>
+
+    <div class="status-bar">
+      <span id="status-msg">就绪 · 可通过 STAR Web /office 或 http://127.0.0.1:19420 实时双向互通</span>
+      <span id="doc-version">v1</span>
+    </div>
 
     <script src="./officeCore.js"></script>
     <script src="./renderer.js"></script>

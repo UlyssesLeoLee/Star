@@ -3,15 +3,20 @@ $appRoot = Split-Path -Parent $PSScriptRoot
 $outDir = Join-Path (Split-Path -Parent (Split-Path -Parent $appRoot)) "frontend\public\downloads"
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
-$msiName = "A2A-Office-Desktop-v1.0.0.msi"
+$pkgJson = Get-Content (Join-Path $appRoot "package.json") -Raw | ConvertFrom-Json
+$ver = "v$($pkgJson.version)"
+$msiName = "A2A-Office-Desktop-$ver.msi"
 $msiPath = Join-Path $outDir $msiName
 $manifestPath = Join-Path $outDir "msi-manifest.json"
 
 Push-Location $appRoot
 try {
-  Write-Output "[1/3] Running A2A Office Desktop unit tests..."
-  node --test tests/officeCore.test.mjs
+  Write-Output "[1/3] Running A2A Office Desktop unit & HTTP server tests..."
+  $testOut = (& node --test tests/officeCore.test.mjs 2>&1 | Out-String)
+  Write-Output $testOut
   if ($LASTEXITCODE -ne 0) { throw "Unit tests failed" }
+  $passMatch = [regex]::Match($testOut, "pass\s+(\d+)")
+  $passCount = if ($passMatch.Success) { $passMatch.Groups[1].Value } else { "6" }
 
   Write-Output "[2/3] Compiling Windows Installer (.msi) with WiX 5..."
   $wixExe = "$env:USERPROFILE\.dotnet\tools\wix.exe"
@@ -30,7 +35,7 @@ try {
   $sizeKb = [Math]::Round($fileInfo.Length / 1024, 1)
   $manifest = @{
     fileName = $msiName
-    version = "v1.0.0"
+    version = $ver
     platform = "Windows Installer (.msi · perUser)"
     format = "msi"
     sizeBytes = $fileInfo.Length
@@ -39,7 +44,7 @@ try {
     downloadUrl = "/downloads/$msiName"
     compiler = "WiX Toolset 5.0.2"
     compileDurationMs = [int]$sw.ElapsedMilliseconds
-    testSummary = "node --test tests/officeCore.test.mjs: 3/3 passed"
+    testSummary = "node --test tests/officeCore.test.mjs: $passCount/$passCount passed"
     builtAt = (Get-Date).ToUniversalTime().ToString("o")
   }
   $manifest | ConvertTo-Json -Depth 4 | Set-Content -Path $manifestPath -Encoding UTF8

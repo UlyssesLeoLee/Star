@@ -319,12 +319,19 @@ function shallowContentEqual(
     const wtNodeId = wi.worktree_id ? `el-wt-${safeId(wi.worktree_id)}` : null;
     const hasWtNode = Boolean(wtNodeId && existingElMap.has(wtNodeId));
     const sourceId = hasWtNode && wtNodeId ? wtNodeId : projectNodeId;
-    if (hasWtNode) {
-      // Remove stale fallback project->task edge when task is now linked to a worktree
-      obsoleteConnIds.add(`conn-${projectNodeId}-${wiNodeId}`);
+    const expectedRelationConnId = `conn-${sourceId}-${wiNodeId}`;
+    // Prune any stale parent->task relation edges when task re-binds between Project / Worktrees
+    for (const [cid, conn] of existingConnMap.entries()) {
+      if (
+        conn.to_element_id === wiNodeId &&
+        conn.kind === "work_item_relation" &&
+        cid !== expectedRelationConnId
+      ) {
+        obsoleteConnIds.add(cid);
+      }
     }
     ensureConnector({
-      id: `conn-${sourceId}-${wiNodeId}`,
+      id: expectedRelationConnId,
       canvas_id: canvas.id,
       kind: "work_item_relation",
       from_element_id: sourceId,
@@ -339,13 +346,29 @@ function shallowContentEqual(
       label: wi.key,
     });
 
-    if (wi.assignee_id && botNodeById.has(wi.assignee_id)) {
-      const botNodeId = botNodeById.get(wi.assignee_id)!;
+    const expectedBotNodeId =
+      wi.assignee_id && botNodeById.has(wi.assignee_id)
+        ? botNodeById.get(wi.assignee_id)!
+        : null;
+    const expectedHandoffConnId = expectedBotNodeId
+      ? `conn-${expectedBotNodeId}-${wiNodeId}`
+      : null;
+    // Prune any stale agent_handoff edges when task assignee changes or clears
+    for (const [cid, conn] of existingConnMap.entries()) {
+      if (
+        conn.to_element_id === wiNodeId &&
+        conn.kind === "agent_handoff" &&
+        cid !== expectedHandoffConnId
+      ) {
+        obsoleteConnIds.add(cid);
+      }
+    }
+    if (expectedBotNodeId && expectedHandoffConnId) {
       ensureConnector({
-        id: `conn-${botNodeId}-${wiNodeId}`,
+        id: expectedHandoffConnId,
         canvas_id: canvas.id,
         kind: "agent_handoff",
-        from_element_id: botNodeId,
+        from_element_id: expectedBotNodeId,
         to_element_id: wiNodeId,
         from_port: "output",
         to_port: "input",

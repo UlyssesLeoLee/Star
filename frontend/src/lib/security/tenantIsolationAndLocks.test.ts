@@ -112,6 +112,7 @@ describe("Multi-Tenant Auth, Storage Isolation & Concurrency Locks", () => {
         resourceType: "office_doc",
         resourceId: "doc-1",
         actorId: "alice",
+        nowMs: now + 6_500,
       }),
     ).toBe(true);
 

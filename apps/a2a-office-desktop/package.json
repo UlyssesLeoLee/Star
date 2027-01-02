@@ -1,10 +1,11 @@
 {
   "name": "a2a-office-desktop",
-  "version": "1.0.0",
-  "description": "STAR A2A Office Desktop App (Writer, Calc, Deck + A2A Protocol Server & WorkBuddy hy4.1 flash bridge)",
+  "version": "1.1.0",
+  "description": "STAR A2A Office Desktop App v1.1.0 (Writer, Calc, Deck + Zero-Dep A2A Protocol Server & STAR Bidirectional Sync)",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "serve": "node desktop-host.js",
     "test": "node --test tests/officeCore.test.mjs",
     "build:msi": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-msi.ps1"
   },

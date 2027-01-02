@@ -12,6 +12,7 @@ import {
   GitBranch,
   Globe,
   Layers,
+  Monitor,
   Package,
   Play,
   RefreshCw,
@@ -26,6 +27,11 @@ import {
   type DeliveryArtifactRecord,
   type DeployEnvironment,
 } from "@/lib/delivery/deliveryStore";
+import {
+  executeComputerUseAction,
+  probeLocalSystemOps,
+  type LocalSystemOpsStatus,
+} from "@/lib/agent/computerUse";
 
 type DeliveryFilter = "all" | "compiled" | "live" | "attention";
 
@@ -41,13 +47,25 @@ export default function DeliveryPage() {
   const runCompileCheck = useDeliveryStore((s) => s.runCompileCheck);
   const runDeployRelease = useDeliveryStore((s) => s.runDeployRelease);
   const compileAndPackageMsi = useDeliveryStore((s) => s.compileAndPackageMsi);
+  const installAndLaunchMsi = useDeliveryStore((s) => s.installAndLaunchMsi);
   const [packagingMsi, setPackagingMsi] = useState(false);
+  const [installingApp, setInstallingApp] = useState(false);
+  const [localOps, setLocalOps] = useState<LocalSystemOpsStatus | null>(null);
 
   const [filter, setFilter] = useState<DeliveryFilter>("all");
   const [projectScope, setProjectScope] = useState<string>(() => selectedProjectId || "all");
   const [deployEnv, setDeployEnv] = useState<DeployEnvironment>("production");
   const [customDeployUrl, setCustomDeployUrl] = useState<string>("");
   const [notice, setNotice] = useState<string | null>(null);
+
+  const refreshLocalOps = async () => {
+    const status = await probeLocalSystemOps();
+    setLocalOps(status);
+  };
+
+  useEffect(() => {
+    void refreshLocalOps();
+  }, []);
 
   useEffect(() => {
     if (workItems.length > 0) {
@@ -132,15 +150,56 @@ export default function DeliveryPage() {
     setPackagingMsi(true);
     try {
       const res = await compileAndPackageMsi(id);
+      await refreshLocalOps();
       if (res?.compileStatus === "success" && res.packageArtifact) {
         setNotice(
-          `MSI 编译与校验通过：${res.packageArtifact.fileName} (${res.packageArtifact.sizeLabel})，可直接下载安装`,
+          `MSI 编译与校验通过：${res.packageArtifact.fileName} (${res.packageArtifact.sizeLabel})，可直接下载或通过系统操作安装运行`,
         );
       } else if (res) {
         setNotice(res.compileSummary);
       }
     } finally {
       setPackagingMsi(false);
+    }
+  };
+
+  const handleInstallAndLaunch = async (id: string) => {
+    if (installingApp) return;
+    setInstallingApp(true);
+    try {
+      const res = await installAndLaunchMsi(id);
+      await refreshLocalOps();
+      if (res.ok) {
+        setNotice(
+          `已通过 STAR 系统操作安装至 ${res.installDir} 并启动 A2A Office Desktop (${res.desktopEndpoint}，VMIO 检出 ${res.windowCount ?? 0} 个运行窗口)`,
+        );
+      } else {
+        setNotice(`系统操作安装/启动失败：${res.error ?? "请确认在本地 STAR 实例运行"}`);
+      }
+    } finally {
+      setInstallingApp(false);
+    }
+  };
+
+  const handleVerifyViaVmio = async () => {
+    const res = await executeComputerUseAction({
+      tool: "vmio_list_windows",
+      arguments: { filter: "A2A Office", visible_only: true },
+      mode: "window",
+      approvedByHuman: true,
+      workerId: "delivery-verifier",
+    });
+    if (res.ok) {
+      const wins = Array.isArray(res.data)
+        ? (res.data as Array<{ hwnd?: number; title?: string }>)
+        : [];
+      setNotice(
+        wins.length > 0
+          ? `VMIO 实测检出运行中桌面窗口：${wins.map((w) => `${w.title} (hwnd=${w.hwnd})`).join(" | ")}`
+          : "VMIO 在线，但当前未发现标题包含 A2A Office 的可见窗口，请先点击「系统操作安装并运行」",
+      );
+    } else {
+      setNotice(`VMIO 核验失败：${res.error ?? "未连接到本地 VMIO 服务"}`);
     }
   };
 
@@ -191,6 +250,46 @@ export default function DeliveryPage() {
           </button>
         </div>
       </div>
+
+      {localOps && (
+        <div
+          data-testid="delivery-local-ops-bar"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 text-xs text-cyan-100"
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1 font-semibold">
+              <Monitor className="h-3.5 w-3.5 text-cyan-300" />
+              STAR 本地系统操作桥：
+            </span>
+            <span>
+              VMIO ({localOps.vmio.endpoint}):{" "}
+              <strong className={localOps.vmio.available ? "text-emerald-300" : "text-amber-300"}>
+                {localOps.vmio.available ? `在线 v${localOps.vmio.version}` : "离线"}
+              </strong>
+            </span>
+            <span>
+              桌面端安装:{" "}
+              <strong className={localOps.desktopApp.installed ? "text-emerald-300" : "text-slate-300"}>
+                {localOps.desktopApp.installed ? "已安装" : "未安装"}
+              </strong>
+            </span>
+            <span>
+              A2A 桌面服务 (19420):{" "}
+              <strong className={localOps.desktopApp.running ? "text-emerald-300" : "text-slate-300"}>
+                {localOps.desktopApp.running ? "运行中" : "未启动"}
+              </strong>
+            </span>
+          </div>
+          <button
+            type="button"
+            data-testid="delivery-vmio-verify-btn"
+            onClick={() => void handleVerifyViaVmio()}
+            className="rounded border border-cyan-400/50 bg-slate-900/70 px-2.5 py-1 text-[11px] font-medium text-cyan-200 hover:bg-slate-800"
+          >
+            VMIO 窗口核验
+          </button>
+        </div>
+      )}
 
       {notice && (
         <div
@@ -442,7 +541,7 @@ export default function DeliveryPage() {
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     disabled={packagingMsi}
@@ -453,14 +552,24 @@ export default function DeliveryPage() {
                     <Package className="h-3.5 w-3.5" />
                     {packagingMsi ? "编译校验 MSI 中…" : "编译并打包 MSI"}
                   </button>
+                  <button
+                    type="button"
+                    disabled={installingApp}
+                    data-testid="delivery-install-launch-btn"
+                    onClick={() => void handleInstallAndLaunch(selectedRecord.id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/50 bg-cyan-500/20 px-2.5 py-1.5 text-xs font-semibold text-cyan-100 hover:bg-cyan-500/30 disabled:opacity-50"
+                  >
+                    <Monitor className="h-3.5 w-3.5" />
+                    {installingApp ? "系统操作安装启动中…" : "系统操作安装并运行"}
+                  </button>
                   <a
                     href={
                       selectedRecord.packageArtifact?.downloadUrl ??
-                      "/downloads/A2A-Office-Desktop-v1.0.0.msi"
+                      "/downloads/A2A-Office-Desktop-v1.1.0.msi"
                     }
                     download={
                       selectedRecord.packageArtifact?.fileName ??
-                      "A2A-Office-Desktop-v1.0.0.msi"
+                      "A2A-Office-Desktop-v1.1.0.msi"
                     }
                     data-testid="delivery-download-package-btn"
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"

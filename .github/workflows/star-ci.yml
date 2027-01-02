@@ -32,7 +32,9 @@ jobs:
       - name: Security, Auth, Concurrency & Core Unit Tests
         run: >-
           npx vitest run
+          src/lib/__tests__/crossModuleCollaboration.math.test.ts
           src/lib/architectureAndAlgorithms.test.ts
+          src/lib/agent/mathematicalInvariants.test.ts
           src/lib/agent/harnessEvals.test.ts
           src/components/agent/__tests__/HarnessMetricsPanel.test.tsx
           src/components/canvas/UnifiedCanvasBar.test.tsx
@@ -44,6 +46,8 @@ jobs:
           src/lib/auth.test.ts
           src/lib/delivery/deliveryStore.test.ts
           src/lib/office/officeAndA2a.test.ts
+          src/lib/office/desktopBridgeAndSystemOps.test.ts
+          src/lib/agent/computerUse.test.ts
           src/lib/group/gitBindingStore.test.ts
           src/lib/agent-view/annotationApi.test.ts
           --maxWorkers=1

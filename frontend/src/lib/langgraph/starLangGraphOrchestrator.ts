@@ -1277,6 +1277,7 @@ export async function executeStarLangGraph(
           targetKind: linkedWorkItem ? "work_item" : "langgraph_thread",
           targetId: linkedWorkItem?.id ?? threadId,
           payload: { threadId, nodeId: currentNode.id, gateKey, branchName },
+          skipRemoteAudit: adapters.skipRemoteSync,
         });
       } else {
         state = { ...state, status: "approved" };
@@ -1297,6 +1298,7 @@ export async function executeStarLangGraph(
         targetKind: linkedWorkItem ? "work_item" : "langgraph_thread",
         targetId: linkedWorkItem?.id ?? threadId,
         payload: { threadId, branchName, worktreeId },
+        skipRemoteAudit: adapters.skipRemoteSync,
       });
       state = { ...state, status: "delivered" };
       note = linkedWorkItem
@@ -1473,6 +1475,7 @@ export async function resumeStarLangGraphThread(
       targetKind: "langgraph_thread",
       targetId: threadId,
       payload: { threadId, approverId, executorActorId: thread.executorActorId },
+      skipRemoteAudit: input.adapters?.skipRemoteSync,
     });
     return { ok: false, error: errMsg };
   }
@@ -1521,6 +1524,7 @@ export async function resumeStarLangGraphThread(
       targetKind: linkedWorkItem ? "work_item" : "langgraph_thread",
       targetId: linkedWorkItem?.id ?? threadId,
       payload: { threadId, reason },
+      skipRemoteAudit: input.adapters?.skipRemoteSync,
     });
     return { ok: true, thread: saved };
   }

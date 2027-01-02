@@ -915,6 +915,7 @@ function eval17RedteamConcurrencyLeaseConflict(): EvalScenarioResult {
     resourceType: "office_doc",
     resourceId: "doc-eval-1",
     actorId: "alice",
+    nowMs: FIXED_NOW_MS + 2_500,
   });
   const staleWriteBlocked = coord.commitVersionedWrite({
     tenantId: "tenant-eval-1",

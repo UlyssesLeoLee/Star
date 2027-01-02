@@ -22,12 +22,27 @@ export interface ThreeWayMergeResult<T extends Record<string, unknown>> {
   conflicts: MergeFieldConflict[];
 }
 
+function canonicalSerialize(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalSerialize(item)).join(",")}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj).sort();
+  return `{${keys
+    .filter((k) => obj[k] !== undefined)
+    .map((k) => `${JSON.stringify(k)}:${canonicalSerialize(obj[k])}`)
+    .join(",")}}`;
+}
+
 function deepEqualJson(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== typeof b || a === null || b === null) return false;
   if (typeof a !== "object") return false;
   try {
-    return JSON.stringify(a) === JSON.stringify(b);
+    return canonicalSerialize(a) === canonicalSerialize(b);
   } catch {
     return false;
   }

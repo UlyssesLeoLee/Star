@@ -2,7 +2,7 @@
   <Package
     Name="A2A Office Desktop"
     Manufacturer="STAR Engineering"
-    Version="1.0.0.0"
+    Version="1.1.0.0"
     UpgradeCode="8A64A2A0-4B12-4F5A-9C31-A2A0FF1CE001"
     Scope="perUser">
     <MajorUpgrade DowngradeErrorMessage="A newer version of A2A Office Desktop is already installed." />
@@ -36,6 +36,9 @@
       <Component Id="CmpReadme" Guid="8A64A2A0-4B12-4F5A-9C31-A2A0FF1CE105">
         <File Source="README.md" KeyPath="yes" />
       </Component>
+      <Component Id="CmpDesktopHostJs" Guid="8A64A2A0-4B12-4F5A-9C31-A2A0FF1CE106">
+        <File Source="desktop-host.js" KeyPath="yes" />
+      </Component>
     </ComponentGroup>
 
     <ComponentGroup Id="SrcFiles" Directory="SRC_DIR">
@@ -55,7 +58,7 @@
         <Shortcut
           Id="AppStartMenuShortcut"
           Name="A2A Office Desktop"
-          Description="STAR A2A Office Desktop (Writer, Calc, Deck + A2A Server)"
+          Description="STAR A2A Office Desktop v1.1.0 (Writer, Calc, Deck + A2A Server)"
           Target="[INSTALLFOLDER]start-a2a-office.bat"
           WorkingDirectory="INSTALLFOLDER" />
         <RemoveFolder Id="RemoveAppProgramMenuDir" On="uninstall" />

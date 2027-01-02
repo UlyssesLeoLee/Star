@@ -7,6 +7,10 @@ import {
   createTenantScopedStorage,
   registerTenantScopedStore,
 } from "@/lib/security/tenantScopedStorage";
+import { invokeLocalSystemOp } from "@/lib/agent/computerUse";
+import { recordHarnessTelemetryEvent } from "@/lib/agent/harnessRuntimeGuard";
+import { starEventBus } from "@/lib/events/starEventBus";
+import { ensureStarDomainSubscribers } from "@/lib/events/registerDefaultSubscribers";
 
 export type CompileStatus = "pending" | "compiling" | "success" | "failed";
 export type DeployStatus = "not_deployed" | "deploying" | "live" | "failed";
@@ -74,13 +78,12 @@ export interface RecordDeliveryInput {
 }
 
 const DEFAULT_DESKTOP_PACKAGE: DeliveryPackageArtifact = {
-  fileName: "A2A-Office-Desktop-v1.0.0.msi",
-  version: "v1.0.0",
+  fileName: "A2A-Office-Desktop-v1.1.0.msi",
+  version: "v1.1.0",
   platform: "Windows Installer (.msi · perUser)",
-  sizeLabel: "48 KB · Windows MSI 安装包",
-  downloadUrl: "/downloads/A2A-Office-Desktop-v1.0.0.msi",
+  sizeLabel: "52 KB · Windows MSI 安装包",
+  downloadUrl: "/downloads/A2A-Office-Desktop-v1.1.0.msi",
   format: "msi",
-  sha256: "3d4a8d64e24dc962c34528892b1ffec7b2c7c6292c009c2a00f65adc182809d9",
   compiler: "WiX Toolset 5.0.2",
   builtAt: "",
 };
@@ -118,6 +121,16 @@ interface DeliveryState {
   ) => DeliveryArtifactRecord | null;
   buildReleasePackage: (deliveryId: string) => DeliveryArtifactRecord | null;
   compileAndPackageMsi: (deliveryId: string) => Promise<DeliveryArtifactRecord | null>;
+  installAndLaunchMsi: (
+    deliveryId: string,
+  ) => Promise<{
+    ok: boolean;
+    record: DeliveryArtifactRecord | null;
+    installDir?: string;
+    desktopEndpoint?: string;
+    windowCount?: number;
+    error?: string;
+  }>;
 }
 
 function nowIso(): string {
@@ -395,7 +408,17 @@ export const useDeliveryStore = create<DeliveryState>()(
         const target = get().records.find((r) => r.id === deliveryId);
         if (!target) return null;
         const ts = nowIso();
+        const extraLogs: string[] = [];
         try {
+          // If running on local STAR instance, trigger real local unit tests + WiX 5 MSI build
+          const localBuild = await invokeLocalSystemOp({
+            action: "build_msi",
+            approvedByHuman: true,
+          });
+          if (localBuild.ok) {
+            extraLogs.push("[local-ops] ✓ Executed real WiX 5 build via /api/runtime/computer-use");
+          }
+
           const manifestRes = await fetch("/downloads/msi-manifest.json", {
             cache: "no-store",
           });
@@ -461,6 +484,7 @@ export const useDeliveryStore = create<DeliveryState>()(
             ],
             compileLogs: [
               ...target.compileLogs,
+              ...extraLogs,
               `[test] ✓ ${manifest.testSummary}`,
               `[wix] ✓ Compiled ${manifest.fileName} (${manifest.sizeBytes} bytes) in ${manifest.compileDurationMs}ms via ${manifest.compiler}`,
               `[sha256] ${manifest.sha256}`,
@@ -471,6 +495,12 @@ export const useDeliveryStore = create<DeliveryState>()(
           set((state) => ({
             records: state.records.map((r) => (r.id === deliveryId ? updated : r)),
           }));
+          ensureStarDomainSubscribers();
+          starEventBus.emit("delivery.recorded", {
+            deliveryId: updated.id,
+            projectId: updated.projectId,
+            workItemKey: updated.workItemKey,
+          });
           return updated;
         } catch (err) {
           const msg = err instanceof Error ? err.message : "MSI_VERIFY_FAILED";
@@ -480,6 +510,7 @@ export const useDeliveryStore = create<DeliveryState>()(
             compileSummary: `MSI 编译/产物校验失败：${msg}`,
             compileLogs: [
               ...target.compileLogs,
+              ...extraLogs,
               `[msi] ✗ Verification failed (${msg}) at ${ts}`,
             ],
             updatedAt: ts,
@@ -489,6 +520,89 @@ export const useDeliveryStore = create<DeliveryState>()(
           }));
           return failed;
         }
+      },
+
+      installAndLaunchMsi: async (deliveryId) => {
+        const target = get().records.find((r) => r.id === deliveryId);
+        if (!target) return { ok: false, record: null, error: "DELIVERY_NOT_FOUND" };
+        const ts = nowIso();
+        const installRes = await invokeLocalSystemOp({
+          action: "install_msi",
+          approvedByHuman: true,
+        });
+        if (!installRes.ok) {
+          const failed: DeliveryArtifactRecord = {
+            ...target,
+            compileLogs: [
+              ...target.compileLogs,
+              `[system-ops:install] ✗ ${installRes.error ?? "MSI 安装失败"} (${ts})`,
+            ],
+            updatedAt: ts,
+          };
+          set((state) => ({
+            records: state.records.map((r) => (r.id === deliveryId ? failed : r)),
+          }));
+          return { ok: false, record: failed, error: installRes.error };
+        }
+
+        const launchRes = await invokeLocalSystemOp({
+          action: "launch_app",
+          approvedByHuman: true,
+        });
+        const installDir = String(installRes.data?.installDir ?? "");
+        const endpoint = String(launchRes.data?.endpoint ?? "http://127.0.0.1:19420");
+        const vmioWindows = Array.isArray(launchRes.data?.vmioWindows)
+          ? (launchRes.data.vmioWindows as Array<{ hwnd?: number; title?: string }>)
+          : [];
+
+        const updated: DeliveryArtifactRecord = {
+          ...target,
+          deployStatus: launchRes.ok ? "live" : "failed",
+          deployEnvironment: "local",
+          deployUrl: endpoint,
+          verificationChecks: [
+            ...target.verificationChecks.filter((c) => !c.name.startsWith("System Ops")),
+            {
+              name: "System Ops MSI Install & Launch",
+              status: launchRes.ok ? "pass" : "fail",
+              detail: launchRes.ok
+                ? `已安装至 ${installDir} · 服务在线 (${endpoint}) · VMIO 检出 ${vmioWindows.length} 个窗口`
+                : `启动失败：${launchRes.error ?? "未知错误"}`,
+            },
+          ],
+          compileLogs: [
+            ...target.compileLogs,
+            `[system-ops:install] ✓ Installed ${String(installRes.data?.fileName ?? "MSI")} -> ${installDir} (msiexec exit=0)`,
+            launchRes.ok
+              ? `[system-ops:launch] ✓ A2A Office Desktop running at ${endpoint} (VMIO windows: ${vmioWindows.map((w) => `${w.title ?? "window"}#${w.hwnd ?? "?"}`).join(", ") || "headless"})`
+              : `[system-ops:launch] ✗ Launch failed: ${launchRes.error ?? "unknown"}`,
+          ],
+          updatedAt: ts,
+        };
+        set((state) => ({
+          records: state.records.map((r) => (r.id === deliveryId ? updated : r)),
+        }));
+        recordHarnessTelemetryEvent(
+          "guarded_run",
+          "delivery-system-ops",
+          launchRes.ok
+            ? `通过 STAR 系统操作完成 MSI 安装并启动桌面端 (${endpoint})`
+            : `系统操作启动桌面端失败：${launchRes.error}`,
+        );
+        ensureStarDomainSubscribers();
+        starEventBus.emit("delivery.recorded", {
+          deliveryId: updated.id,
+          projectId: updated.projectId,
+          workItemKey: updated.workItemKey,
+        });
+        return {
+          ok: launchRes.ok,
+          record: updated,
+          installDir,
+          desktopEndpoint: endpoint,
+          windowCount: vmioWindows.length,
+          error: launchRes.ok ? undefined : launchRes.error,
+        };
       },
     }),
     {

@@ -212,9 +212,12 @@ export class TenantConcurrencyCoordinator {
     resourceType: string;
     resourceId: string;
     actorId: string;
+    nowMs?: number;
   }): boolean {
+    const nowMs = params.nowMs ?? Date.now();
+    this.evictExpiredTops(nowMs, 8);
     const key = this.makeKey(params.tenantId, params.resourceType, params.resourceId);
-    const existing = this.leases.get(key);
+    const existing = this.getActiveLease(key, nowMs);
     if (!existing || existing.holderActorId !== params.actorId) return false;
     this.leases.delete(key);
     return true;

@@ -118,9 +118,94 @@ export function evaluateComputerUseAction(
 
 export const VMIO_DIRECT_DEFAULT_URL = "http://127.0.0.1:8765";
 
+function isLocalBrowserHost(): boolean {
+  if (typeof window === "undefined") return false;
+  const host = window.location?.hostname?.toLowerCase() ?? "";
+  return host === "localhost" || host === "127.0.0.1" || host === "::1";
+}
+
+export interface LocalSystemOpsStatus {
+  ok: boolean;
+  localRuntime: boolean;
+  vmio: {
+    reachable: boolean;
+    available: boolean;
+    endpoint: string;
+    version: string | null;
+    engine: string | null;
+    allowlistedToolCount: number;
+    supportedModes: VmioDeliveryMode[];
+  };
+  desktopApp: {
+    installed: boolean;
+    installDir: string;
+    startBatPath: string;
+    running: boolean;
+    endpoint: string;
+    health: Record<string, unknown> | null;
+  };
+  manifest: Record<string, unknown> | null;
+}
+
+export async function probeLocalSystemOps(): Promise<LocalSystemOpsStatus | null> {
+  if (!isLocalBrowserHost()) return null;
+  try {
+    const res = await fetch("/api/runtime/computer-use", {
+      method: "GET",
+      cache: "no-store",
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as LocalSystemOpsStatus | null;
+    return data?.ok ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function invokeLocalSystemOp(params: {
+  action: "build_msi" | "install_msi" | "launch_app" | "vmio_call";
+  approvedByHuman?: boolean;
+  tool?: string;
+  arguments?: Record<string, unknown>;
+  workerId?: string;
+  timeoutMs?: number;
+}): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }> {
+  if (!isLocalBrowserHost()) {
+    return {
+      ok: false,
+      error: "当前运行在云端浏览器，本地系统操作需在本地 STAR 实例 (http://127.0.0.1:3000) 或本地 Runtime 桥接下执行",
+    };
+  }
+  try {
+    const res = await fetch("/api/runtime/computer-use", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+      signal: AbortSignal.timeout(params.timeoutMs ?? 95_000),
+    });
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        data: data ?? undefined,
+        error: String(data?.message ?? data?.error ?? `系统操作失败 (HTTP ${res.status})`),
+      };
+    }
+    return { ok: true, data };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "调用本地系统操作桥失败",
+    };
+  }
+}
+
 /**
- * Probes real local Computer Use (VMIO) availability from `star-api-rest`,
- * with direct fallback to F:\MMK VMIO Rust HTTP server (`http://127.0.0.1:8765/health`).
+ * Probes real local Computer Use (VMIO) availability:
+ *  1. Same-origin Next.js local bridge (`/api/runtime/computer-use`, avoids browser CORS to 8765)
+ *  2. Local Rust Runtime (`http://127.0.0.1:8081/api/v1/runtime/computer-use/status`)
+ *  3. Direct F:\MMK VMIO HTTP (`http://127.0.0.1:8765/health`)
  */
 export async function probeComputerUseStatus(
   endpointUrl = "http://127.0.0.1:8081",
@@ -128,6 +213,16 @@ export async function probeComputerUseStatus(
 ): Promise<ComputerUseStatusResult> {
   const baseUrl = endpointUrl.trim().replace(/\/+$/, "");
   const probeDirectVmio = async (): Promise<ComputerUseStatusResult | null> => {
+    const localOps = await probeLocalSystemOps();
+    if (localOps?.vmio?.available) {
+      return {
+        reachable: true,
+        available: true,
+        binaryPath: `${localOps.vmio.endpoint} (同源桥接 · VMIO v${localOps.vmio.version ?? "1.0.0"})`,
+        supportedModes: localOps.vmio.supportedModes,
+        allowlistedToolCount: localOps.vmio.allowlistedToolCount,
+      };
+    }
     const direct = vmioDirectUrl.trim().replace(/\/+$/, "");
     try {
       const directRes = await fetch(`${direct}/health`, {
@@ -285,6 +380,20 @@ export async function executeComputerUseAction(params: {
     }
     if (!READ_ONLY_VMIO_TOOLS.has(normalizedTool) && !params.approvedByHuman) {
       return { ok: false, error: "变更类桌面操作需要人工批准 (approvedByHuman=true)", code: "DENIED" };
+    }
+    // Prefer same-origin local Next.js VMIO bridge on localhost (avoids browser CORS to 127.0.0.1:8765)
+    if (isLocalBrowserHost()) {
+      const viaBridge = await invokeLocalSystemOp({
+        action: "vmio_call",
+        tool: normalizedTool,
+        arguments: toolArguments,
+        approvedByHuman: Boolean(params.approvedByHuman),
+        workerId: params.workerId,
+        timeoutMs: params.timeoutMs ?? 30_000,
+      });
+      if (viaBridge.ok) {
+        return { ok: true, data: viaBridge.data?.result ?? viaBridge.data };
+      }
     }
     // Fallback to direct F:\MMK VMIO HTTP service (/call)
     const direct = (params.vmioDirectUrl ?? VMIO_DIRECT_DEFAULT_URL)

@@ -9,9 +9,11 @@ import {
   FileSpreadsheet,
   FileText,
   FolderPlus,
+  Monitor,
   Play,
   Plus,
   Presentation,
+  RefreshCw,
   Send,
   Sparkles,
   Trash2,
@@ -23,7 +25,8 @@ import { getSession } from "@/lib/auth";
 import { useStore } from "@/lib/store";
 import { useNavStore } from "@/lib/nav/navStore";
 import { bindWorkItemToBranch } from "@/lib/agent/versionProjectBridge";
-import { syncProjectToCanvas } from "@/lib/canvas/syncProjectCanvas";
+import { starEventBus } from "@/lib/events/starEventBus";
+import { ensureStarDomainSubscribers } from "@/lib/events/registerDefaultSubscribers";
 import { useDeliveryStore } from "@/lib/delivery/deliveryStore";
 import {
   CALC_COLS,
@@ -35,6 +38,13 @@ import {
   type OfficeDocKind,
   type OfficeSlide,
 } from "@/lib/office/officeEngine";
+import {
+  dispatchDesktopA2aTask,
+  probeDesktopOffice,
+  pullDocumentsFromDesktop,
+  pushDocumentToDesktop,
+  type DesktopOfficeHealth,
+} from "@/lib/office/desktopOfficeBridge";
 import {
   executeLocalA2aOfficeSkill,
   type A2aTaskRecord,
@@ -86,6 +96,73 @@ export default function OfficePage() {
   const [a2aPrompt, setA2aPrompt] = useState("");
   const [a2aSending, setA2aSending] = useState(false);
   const [a2aTasks, setA2aTasks] = useState<A2aTaskRecord[]>([]);
+  const [desktopHealth, setDesktopHealth] = useState<DesktopOfficeHealth | null>(null);
+  const [syncingDesktop, setSyncingDesktop] = useState(false);
+
+  const refreshDesktopBridge = async () => {
+    const h = await probeDesktopOffice();
+    setDesktopHealth(h);
+  };
+
+  useEffect(() => {
+    void refreshDesktopBridge();
+  }, []);
+
+  const handlePushToDesktop = async () => {
+    if (!activeDoc || syncingDesktop) return;
+    setSyncingDesktop(true);
+    try {
+      const res = await pushDocumentToDesktop(activeDoc);
+      await refreshDesktopBridge();
+      if (res.ok) {
+        toast.success(`已将「${activeDoc.title}」同步推送至 A2A Office Desktop (v${res.version})`);
+      } else {
+        toast.error(`推送桌面端失败：${res.error}`);
+      }
+    } finally {
+      setSyncingDesktop(false);
+    }
+  };
+
+  const handlePullFromDesktop = async () => {
+    if (syncingDesktop) return;
+    setSyncingDesktop(true);
+    try {
+      const res = await pullDocumentsFromDesktop({ projectId: activeProjectId || undefined });
+      await refreshDesktopBridge();
+      if (res.ok) {
+        toast.success(`已从桌面端拉取：新增 ${res.importedCount} 份、更新 ${res.updatedCount} 份`);
+      } else {
+        toast.error(`拉取桌面端失败：${res.error}`);
+      }
+    } finally {
+      setSyncingDesktop(false);
+    }
+  };
+
+  const handleDispatchToDesktopAgent = async () => {
+    const prompt = a2aPrompt.trim() || `桌面端协同：${activeDoc?.title ?? "A2A 办公文档"}`;
+    if (a2aSending) return;
+    setA2aSending(true);
+    try {
+      const res = await dispatchDesktopA2aTask({
+        skillId: a2aSkill,
+        prompt,
+        fromAgentId: a2aFrom,
+        toAgentId: "a2a-office-desktop",
+        projectId: activeProjectId || undefined,
+      });
+      await refreshDesktopBridge();
+      if (res.ok) {
+        setA2aPrompt("");
+        toast.success(`本地桌面端 Agent 已执行并双向同步产物${res.doc ? `「${res.doc.title}」` : ""}`);
+      } else {
+        toast.error(`桌面端 Agent 调用失败：${res.error}`);
+      }
+    } finally {
+      setA2aSending(false);
+    }
+  };
 
   useEffect(() => {
     setActiveSlideIdx(0);
@@ -130,9 +207,8 @@ export default function OfficePage() {
     });
     updateDocument(activeDoc.id, { linkedWorkItemId: wiId, projectId: targetProject.id });
     bindWorkItemToBranch({ workItemId: wiId });
-    syncProjectToCanvas(targetProject.id);
     const createdItem = useStore.getState().workItems.find((w) => w.id === wiId);
-    useDeliveryStore.getState().recordDelivery({
+    const dlv = useDeliveryStore.getState().recordDelivery({
       projectId: targetProject.id,
       workItemId: wiId,
       workItemKey: createdItem?.key ?? wiId,
@@ -142,7 +218,25 @@ export default function OfficePage() {
       deployEnvironment: "preview",
       officeOutputSummary: `Office ${activeDoc.kind.toUpperCase()} 产物已生成并同步`,
     });
-    toast.success(`已同步为任务卡并绑定分支、更新无限画布与交付中心`);
+    ensureStarDomainSubscribers();
+    if (createdItem) {
+      starEventBus.emit("workItem.created", {
+        workItem: createdItem,
+        projectId: targetProject.id,
+      });
+    }
+    starEventBus.emit("officeDoc.updated", {
+      docId: activeDoc.id,
+      title: activeDoc.title,
+      projectId: targetProject.id,
+      version: (activeDoc.version ?? 1) + 1,
+    });
+    starEventBus.emit("delivery.recorded", {
+      deliveryId: dlv.id,
+      projectId: targetProject.id,
+      workItemKey: dlv.workItemKey,
+    });
+    toast.success(`已同步为任务卡并绑定分支、通过事件总线联动无限画布与交付中心`);
   };
 
   const dispatchA2aSkill = async (params: {
@@ -314,6 +408,38 @@ export default function OfficePage() {
         icon={<FileText className="text-accent" size={20} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <span
+              data-testid="office-desktop-bridge-badge"
+              className={clsx(
+                "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-mono",
+                desktopHealth?.online
+                  ? "border-ok/40 bg-ok/10 text-ok"
+                  : "border-line bg-bg-soft text-ink-mute",
+              )}
+            >
+              <Monitor size={11} />
+              {desktopHealth?.online
+                ? `桌面端在线 v${desktopHealth.version ?? "1.1.0"} (${desktopHealth.docCount ?? 0} 份)`
+                : "桌面端未启动 (19420)"}
+            </span>
+            <button
+              type="button"
+              disabled={!desktopHealth?.online || !activeDoc || syncingDesktop}
+              data-testid="office-push-desktop-btn"
+              onClick={() => void handlePushToDesktop()}
+              className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2 py-1.5 text-[11px] text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-40 cursor-pointer"
+            >
+              推送到桌面端
+            </button>
+            <button
+              type="button"
+              disabled={!desktopHealth?.online || syncingDesktop}
+              data-testid="office-pull-desktop-btn"
+              onClick={() => void handlePullFromDesktop()}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 py-1.5 text-[11px] text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-40 cursor-pointer"
+            >
+              <RefreshCw size={11} /> 从桌面端拉取
+            </button>
             <button
               type="button"
               data-testid="office-new-writer"
@@ -814,6 +940,17 @@ export default function OfficePage() {
             >
               <Sparkles size={12} /> A2A 全套协同（文档+表格+演示）
             </button>
+            {desktopHealth?.online && (
+              <button
+                type="button"
+                disabled={a2aSending}
+                onClick={() => void handleDispatchToDesktopAgent()}
+                data-testid="a2a-desktop-dispatch-btn"
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-ok/50 bg-ok/10 px-3 py-1.5 text-[11px] font-semibold text-ok hover:bg-ok/20 disabled:opacity-50 cursor-pointer"
+              >
+                <Monitor size={12} /> 直连桌面端 Agent (19420) 执行并同步
+              </button>
+            )}
           </div>
 
           <div className="border-t border-line pt-2 space-y-1.5">
