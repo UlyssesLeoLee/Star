@@ -515,10 +515,36 @@ export default function OfficePage() {
     }
   };
 
+  const themeCssVars: React.CSSProperties | undefined =
+    officeTheme === "light"
+      ? ({
+          "--color-text": "#0f172a",
+          "--color-text-dim": "#334155",
+          "--color-text-muted": "#475569",
+          "--color-surface": "#f8fafc",
+          "--color-surface-2": "#ffffff",
+          "--color-border": "#cbd5e1",
+          "--cel-text-primary": "#0f172a",
+          "--cel-text-secondary": "#475569",
+        } as React.CSSProperties)
+      : officeTheme === "paper"
+        ? ({
+            "--color-text": "#2c2418",
+            "--color-text-dim": "#4a3d2a",
+            "--color-text-muted": "#6e5c42",
+            "--color-surface": "#f9f3e6",
+            "--color-surface-2": "#fffdf7",
+            "--color-border": "#d6c7a9",
+            "--cel-text-primary": "#2c2418",
+            "--cel-text-secondary": "#6e5c42",
+          } as React.CSSProperties)
+        : undefined;
+
   return (
     <div
       data-testid="office-page"
       data-office-theme={officeTheme}
+      style={themeCssVars}
       className={clsx("max-w-7xl mx-auto p-4 md:p-6 space-y-4 transition-colors", themeCfg.shell)}
     >
       <PageHeader

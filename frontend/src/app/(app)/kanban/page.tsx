@@ -77,6 +77,7 @@ import {
   releaseResourceLease,
 } from "@/lib/security/leaseClient";
 import { useNavStore } from "@/lib/nav/navStore";
+import { ProjectSwitcher } from "@/components/nav/ProjectSwitcher";
 import {
   triggerAgentOnStageMove,
   useStageTriggerStore,
@@ -590,8 +591,23 @@ export default function KanbanPage() {
   // ---- 四级工作区树上下文 (per 2026-11-21 用户发令: Project → Lane → Worktree → Branch,
   //      选定后所有横向导航按该树形路径过滤) ----
   const selectedLaneId = useNavStore((s) => s.selectedLaneId);
+  const setLaneContext = useNavStore((s) => s.setLaneContext);
   const lanes = useStore((s) => s.lanes);
   const worktrees = useStore((s) => s.worktrees);
+  const projectLanes = useMemo(
+    () => (projectId ? lanes.filter((l) => l.project_id === projectId) : lanes),
+    [lanes, projectId],
+  );
+  const projectWorktrees = useMemo(
+    () =>
+      worktrees.filter((w) => {
+        if (projectId && w.project_id !== projectId) return false;
+        if (selectedLaneId && w.lane_id && w.lane_id !== selectedLaneId) return false;
+        return true;
+      }),
+    [worktrees, projectId, selectedLaneId],
+  );
+  const [openBreadcrumbMenu, setOpenBreadcrumbMenu] = useState<"lane" | "worktree" | null>(null);
   const selectedLane = lanes.find((l) => l.id === selectedLaneId) ?? null;
   const selectedWorktree =
     worktrees.find((w) => w.id === selectedWorktreeId) ?? null;
@@ -807,34 +823,123 @@ export default function KanbanPage() {
             </button>
           </div>
         )}
-        {/* 面包屑: Project → LANE → Worktree → Branch (per 2026-11-21: 真实 navStore 选择, 非静态 mock) */}
+        {/* 面包屑: Project → LANE → Worktree → Branch (真实可交互下拉选择器) */}
         <nav
           data-testid="kanban-breadcrumb"
           className="flex items-center gap-1.5 text-xs text-ink-dim flex-wrap"
         >
-          <button
-            type="button"
-            className="flex items-center gap-1 hover:text-ink"
-          >
-            <span className="font-medium">{project?.name ?? "未选择项目"}</span>{" "}
-            <ChevronDown size={12} />
-          </button>
+          <ProjectSwitcher compact testId="kanban-project-switcher" />
           <span className="text-ink-mute">▸</span>
-          <button
-            type="button"
-            className="flex items-center gap-1 hover:text-ink"
-          >
-            {selectedLane ? `LANE · ${selectedLane.name}` : "LANE · 全部"}{" "}
-            <ChevronDown size={12} />
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              data-testid="kanban-lane-switcher-trigger"
+              onClick={() =>
+                setOpenBreadcrumbMenu((prev) => (prev === "lane" ? null : "lane"))
+              }
+              className="flex items-center gap-1 rounded-md border border-line/70 bg-bg-card px-2 py-1 hover:border-accent hover:text-ink transition-colors cursor-pointer"
+            >
+              {selectedLane ? `LANE · ${selectedLane.name}` : "LANE · 全部"}{" "}
+              <ChevronDown size={12} />
+            </button>
+            {openBreadcrumbMenu === "lane" && (
+              <div
+                data-testid="kanban-lane-switcher-menu"
+                className="absolute left-0 z-40 mt-1 w-52 rounded-lg border border-line bg-bg-card p-1 shadow-xl space-y-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLaneContext("", "", "");
+                    setOpenBreadcrumbMenu(null);
+                  }}
+                  className={clsx(
+                    "w-full rounded px-2 py-1.5 text-left text-xs cursor-pointer",
+                    !selectedLaneId
+                      ? "bg-accent/15 text-accent font-semibold"
+                      : "text-ink-dim hover:bg-bg-soft hover:text-ink",
+                  )}
+                >
+                  LANE · 全部
+                </button>
+                {projectLanes.map((lane) => (
+                  <button
+                    key={lane.id}
+                    type="button"
+                    onClick={() => {
+                      setLaneContext(lane.id, "", "");
+                      setOpenBreadcrumbMenu(null);
+                    }}
+                    className={clsx(
+                      "w-full rounded px-2 py-1.5 text-left text-xs truncate cursor-pointer",
+                      selectedLaneId === lane.id
+                        ? "bg-accent/15 text-accent font-semibold"
+                        : "text-ink hover:bg-bg-soft",
+                    )}
+                  >
+                    {lane.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <span className="text-ink-mute">▸</span>
-          <button
-            type="button"
-            className="flex items-center gap-1 hover:text-ink"
-          >
-            {selectedWorktree?.name ?? "Worktree · 全部"}{" "}
-            <ChevronDown size={12} />
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              data-testid="kanban-worktree-switcher-trigger"
+              onClick={() =>
+                setOpenBreadcrumbMenu((prev) => (prev === "worktree" ? null : "worktree"))
+              }
+              className="flex items-center gap-1 rounded-md border border-line/70 bg-bg-card px-2 py-1 hover:border-accent hover:text-ink transition-colors cursor-pointer"
+            >
+              {selectedWorktree?.name ?? "Worktree · 全部"}{" "}
+              <ChevronDown size={12} />
+            </button>
+            {openBreadcrumbMenu === "worktree" && (
+              <div
+                data-testid="kanban-worktree-switcher-menu"
+                className="absolute left-0 z-40 mt-1 w-60 rounded-lg border border-line bg-bg-card p-1 shadow-xl space-y-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLaneContext(selectedLaneId, "", "");
+                    setOpenBreadcrumbMenu(null);
+                  }}
+                  className={clsx(
+                    "w-full rounded px-2 py-1.5 text-left text-xs cursor-pointer",
+                    !selectedWorktreeId
+                      ? "bg-accent/15 text-accent font-semibold"
+                      : "text-ink-dim hover:bg-bg-soft hover:text-ink",
+                  )}
+                >
+                  Worktree · 全部
+                </button>
+                {projectWorktrees.map((wt) => (
+                  <button
+                    key={wt.id}
+                    type="button"
+                    onClick={() => {
+                      setLaneContext(wt.lane_id ?? selectedLaneId, wt.id, wt.branch);
+                      setOpenBreadcrumbMenu(null);
+                    }}
+                    className={clsx(
+                      "flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-xs cursor-pointer",
+                      selectedWorktreeId === wt.id
+                        ? "bg-accent/15 text-accent font-semibold"
+                        : "text-ink hover:bg-bg-soft",
+                    )}
+                  >
+                    <span className="truncate">{wt.name}</span>
+                    <span className="shrink-0 font-mono text-[10px] text-ink-mute">
+                      {wt.branch}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           {selectedBranch && (
             <span className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-line bg-bg-card font-mono">
               <GitBranch size={11} /> {selectedBranch}

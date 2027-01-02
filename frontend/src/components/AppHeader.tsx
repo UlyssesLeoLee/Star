@@ -25,6 +25,7 @@ import { useCommandBarStore } from "@/lib/commandBarStore";
 import { useCollaborationCoordinator } from "@/lib/exclusion/collaborationCoordinator";
 import { UserMenu } from "@/components/UserMenu";
 import { GoogleTenantSwitcher } from "@/components/auth/GoogleTenantSwitcher";
+import { ProjectSwitcher } from "@/components/nav/ProjectSwitcher";
 import { ThemeSwitcher } from "@/components/theme/ThemeSwitcher";
 import { useNavStore } from "@/lib/nav/navStore";
 import { MODULE_MAP, getCategoryStyles, type ModuleDefinition } from "@/lib/nav/registry";
@@ -307,8 +308,9 @@ export function AppHeader() {
             )}
           </nav>
 
-          {/* === Right: App Matrix, Theme Toggle, ⌘K, bell, status, avatar === */}
+          {/* === Right: Project Switcher, Tenant Switcher, Theme Toggle, ⌘K, bell, status, avatar === */}
           <div className="ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0 [perspective:800px]">
+            <ProjectSwitcher />
             <GoogleTenantSwitcher />
             <ThemeSwitcher />
 
