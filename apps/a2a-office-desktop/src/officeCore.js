@@ -465,18 +465,55 @@ function normalizeWorkspaceDoc(raw) {
   };
 }
 
+const ALLOWED_THEMES = new Set(["cyber", "light", "paper", "contrast"]);
+
+function normalizeThemeId(raw) {
+  const id = String(raw || "cyber").trim().toLowerCase();
+  return ALLOWED_THEMES.has(id) ? id : "cyber";
+}
+
+function extractMarkdownOutline(markdown) {
+  const lines = String(markdown || "").split(/\r?\n/);
+  const headings = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = /^(#{1,3})\s+(.+)$/.exec(lines[i].trim());
+    if (m) {
+      headings.push({
+        level: m[1].length,
+        text: m[2].trim(),
+        line: i + 1,
+        slug: `h-${i + 1}`,
+      });
+    }
+  }
+  return headings;
+}
+
+function computeWriterStats(markdown) {
+  const text = String(markdown || "");
+  const chars = text.length;
+  const nonSpaceChars = text.replace(/\s+/g, "").length;
+  const cjkCount = (text.match(/[\u4e00-\u9fff]/g) || []).length;
+  const latinWords = (text.replace(/[\u4e00-\u9fff]/g, " ").match(/[A-Za-z0-9_'-]+/g) || []).length;
+  const wordCount = cjkCount + latinWords;
+  const readingMinutes = Math.max(1, Math.ceil(wordCount / 300));
+  const lines = text ? text.split(/\r?\n/).length : 0;
+  return { chars, nonSpaceChars, wordCount, readingMinutes, lines };
+}
+
 const DESKTOP_AGENT_CARD = {
   name: "A2A Office Desktop Agent",
   description:
-    "Desktop Office Suite (Writer, Calc, Deck) with native A2A protocol server, persistent workspace, and bidirectional STAR bridge.",
+    "Desktop Office Suite v1.2.0 (Writer, Calc, Deck + 4 Themes + TOC/Grid-Nav/Presenter) with native A2A protocol server and bidirectional STAR bridge.",
   url: "http://127.0.0.1:19420/api/a2a/tasks",
-  version: "1.1.0",
+  version: "1.2.0",
   protocolVersion: "0.2.1",
   capabilities: {
     streaming: false,
     pushNotifications: false,
     stateTransitionHistory: true,
     workspaceSync: true,
+    themeSync: true,
   },
   skills: [
     { id: "office_writer", name: "Desktop Writer 文档生成" },
@@ -604,6 +641,9 @@ if (typeof module !== "undefined" && module.exports) {
     exportSheetToCsv,
     createDefaultWorkspaceDocs,
     normalizeWorkspaceDoc,
+    normalizeThemeId,
+    extractMarkdownOutline,
+    computeWriterStats,
     DESKTOP_AGENT_CARD,
     executeDesktopA2aTask,
   };
@@ -617,6 +657,9 @@ if (typeof module !== "undefined" && module.exports) {
     exportSheetToCsv,
     createDefaultWorkspaceDocs,
     normalizeWorkspaceDoc,
+    normalizeThemeId,
+    extractMarkdownOutline,
+    computeWriterStats,
     DESKTOP_AGENT_CARD,
     executeDesktopA2aTask,
   };

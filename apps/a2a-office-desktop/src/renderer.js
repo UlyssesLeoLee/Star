@@ -12,29 +12,70 @@
     docs: core.createDefaultWorkspaceDocs(),
     activeDocId: null,
     activeTab: "writer",
+    theme: localStorage.getItem("a2a.office.theme") || "cyber",
+    deckStyle: localStorage.getItem("a2a.office.deckStyle") || "midnight",
+    writerMode: "split", // split | edit | preview
     selectedCell: "B6",
     slideIdx: 0,
     presenting: false,
+    lastGeneratedDocId: null,
+    saveTimer: null,
   };
 
   const views = ["writer", "calc", "deck", "a2a"];
   const statusMsg = document.getElementById("status-msg");
   const syncStatus = document.getElementById("sync-status");
+  const autosaveBadge = document.getElementById("autosave-badge");
   const docVersionEl = document.getElementById("doc-version");
   const docCountEl = document.getElementById("doc-count");
   const docListEl = document.getElementById("doc-list");
   const titleInput = document.getElementById("active-doc-title");
+  const writerLayout = document.getElementById("writer-layout");
+  const writerToc = document.getElementById("writer-toc");
+  const writerStats = document.getElementById("writer-stats");
   const writerInput = document.getElementById("writer-input");
   const writerPreview = document.getElementById("writer-preview");
   const calcTable = document.getElementById("calc-table");
   const calcRefEl = document.getElementById("calc-selected-ref");
   const calcFormulaInput = document.getElementById("calc-formula-input");
+  const deckThumbs = document.getElementById("deck-thumbs");
   const deckStage = document.getElementById("deck-stage");
   const deckCounter = document.getElementById("deck-counter");
+  const deckStyleSelect = document.getElementById("deck-style-select");
   const a2aLog = document.getElementById("a2a-log");
+  const a2aOpenLastBtn = document.getElementById("a2a-open-last");
 
   function setStatus(msg) {
     statusMsg.textContent = `${new Date().toLocaleTimeString()} · ${msg}`;
+  }
+
+  function updateFooterMeta() {
+    const doc = getActiveDoc();
+    docVersionEl.textContent = `v${doc?.version || 1} · 主题: ${state.theme}`;
+  }
+
+  // A2AO-1: Multi-theme engine with localStorage + Host /api/workspace/prefs sync
+  function applyTheme(themeId, persist = true) {
+    const clean = core.normalizeThemeId ? core.normalizeThemeId(themeId) : themeId;
+    state.theme = clean;
+    document.documentElement.setAttribute("data-theme", clean);
+    try {
+      localStorage.setItem("a2a.office.theme", clean);
+    } catch {
+      // ignore storage errors
+    }
+    document.querySelectorAll("[data-theme-set]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.themeSet === clean);
+    });
+    updateFooterMeta();
+    if (persist) {
+      void fetch(`${API_BASE}/api/workspace/prefs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ theme: clean, deckStyle: state.deckStyle }),
+      }).catch(() => {});
+      setStatus(`已切换主题：${clean}`);
+    }
   }
 
   function getActiveDoc() {
@@ -54,6 +95,14 @@
     }
   }
 
+  function scheduleAutoSave(doc) {
+    autosaveBadge.textContent = "待保存…";
+    if (state.saveTimer) clearTimeout(state.saveTimer);
+    state.saveTimer = setTimeout(() => {
+      void saveDocToHost(doc);
+    }, 550);
+  }
+
   async function saveDocToHost(doc) {
     if (!doc) return;
     try {
@@ -64,24 +113,34 @@
       });
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data.docs)) {
-          state.docs = data.docs;
-        }
+        if (Array.isArray(data.docs)) state.docs = data.docs;
         syncStatus.textContent = "已同步本地工作区";
+        autosaveBadge.textContent = "已自动保存";
         renderDocList();
-        const fresh = getActiveDoc();
-        if (fresh) docVersionEl.textContent = `v${fresh.version || 1}`;
+        updateFooterMeta();
       }
     } catch {
       syncStatus.textContent = "离线内存模式";
+      autosaveBadge.textContent = "本地缓存";
     }
   }
 
   async function loadWorkspaceFromHost() {
     try {
-      const res = await fetch(`${API_BASE}/api/workspace/docs`);
-      if (res.ok) {
-        const data = await res.json();
+      const [docsRes, prefsRes] = await Promise.all([
+        fetch(`${API_BASE}/api/workspace/docs`),
+        fetch(`${API_BASE}/api/workspace/prefs`).catch(() => null),
+      ]);
+      if (prefsRes && prefsRes.ok) {
+        const pd = await prefsRes.json();
+        if (pd?.prefs?.theme) applyTheme(pd.prefs.theme, false);
+        if (pd?.prefs?.deckStyle) {
+          state.deckStyle = pd.prefs.deckStyle;
+          deckStyleSelect.value = state.deckStyle;
+        }
+      }
+      if (docsRes.ok) {
+        const data = await docsRes.json();
         if (Array.isArray(data.docs) && data.docs.length > 0) {
           state.docs = data.docs;
           if (!state.docs.some((d) => d.id === state.activeDocId)) {
@@ -117,7 +176,7 @@
         return;
       }
     } catch {
-      // Fall back to browser download
+      // fall back
     }
     const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -148,9 +207,65 @@
     }
   }
 
+  // A2AO-3: Writer with live TOC + stats + split/edit/preview modes
+  function setWriterMode(mode) {
+    state.writerMode = mode;
+    writerLayout.className = `writer-layout${mode === "edit" ? " mode-edit" : mode === "preview" ? " mode-preview" : ""}`;
+    writerInput.classList.toggle("hidden", mode === "preview");
+    writerPreview.classList.toggle("hidden", mode === "edit");
+    document.getElementById("writer-mode-split").classList.toggle("active", mode === "split");
+    document.getElementById("writer-mode-edit").classList.toggle("active", mode === "edit");
+    document.getElementById("writer-mode-preview").classList.toggle("active", mode === "preview");
+  }
+
   function renderWriter(doc) {
-    writerInput.value = doc.content || "";
-    writerPreview.innerHTML = core.renderWriterMarkdownHtml(doc.content || "");
+    const content = doc.content || "";
+    writerInput.value = content;
+    writerPreview.innerHTML = core.renderWriterMarkdownHtml(content);
+
+    const stats = core.computeWriterStats(content);
+    writerStats.textContent = `${stats.wordCount} 词 · ${stats.chars} 字符 · 预计 ${stats.readingMinutes} 分钟`;
+
+    const outline = core.extractMarkdownOutline(content);
+    writerToc.innerHTML = "";
+    if (outline.length === 0) {
+      writerToc.innerHTML = '<span style="font-size:11px;color:var(--mute);">输入 # 标题生成大纲</span>';
+    } else {
+      for (const h of outline) {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = `toc-item lvl-${h.level}`;
+        item.textContent = h.text;
+        item.title = `第 ${h.line} 行：${h.text}`;
+        item.addEventListener("click", () => {
+          const lines = writerInput.value.split("\n");
+          let pos = 0;
+          for (let i = 0; i < Math.min(h.line - 1, lines.length); i += 1) {
+            pos += lines[i].length + 1;
+          }
+          writerInput.focus();
+          writerInput.setSelectionRange(pos, pos);
+          const headingEls = writerPreview.querySelectorAll("h1,h2,h3");
+          for (const el of headingEls) {
+            if (el.textContent?.trim() === h.text) {
+              el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+              break;
+            }
+          }
+        });
+        writerToc.appendChild(item);
+      }
+    }
+  }
+
+  // A2AO-4: Calc with Grid Keyboard Nav, Formula Indicator, & Double-Click Inline Edit
+  function parseRef(ref) {
+    const m = /^([A-H])(\d+)$/.exec(ref);
+    if (!m) return { c: 0, r: 0 };
+    return {
+      c: core.CALC_COLS.indexOf(m[1]),
+      r: core.CALC_ROWS.indexOf(Number(m[2])),
+    };
   }
 
   function renderCalc(doc) {
@@ -162,39 +277,117 @@
     const body = core.CALC_ROWS.map((r) => {
       const tds = core.CALC_COLS.map((c) => {
         const ref = `${c}${r}`;
+        const raw = String(cells[ref] ?? "");
         const val = core.evaluateSheetCell(cells, ref);
         const isSel = ref === state.selectedCell;
+        const isFormula = raw.trim().startsWith("=");
         const isErr = String(val).startsWith("#");
-        return `<td class="cell${isSel ? " selected" : ""}${isErr ? " error" : ""}" data-ref="${ref}">${core.escapeHtml(val)}</td>`;
+        return `<td class="cell${isSel ? " selected" : ""}${isFormula ? " is-formula" : ""}${isErr ? " error" : ""}" data-ref="${ref}" title="${core.escapeHtml(raw || ref)}">${core.escapeHtml(val)}</td>`;
       }).join("");
       return `<tr><th>${r}</th>${tds}</tr>`;
     }).join("");
     calcTable.innerHTML = header + body;
+
     calcTable.querySelectorAll("td[data-ref]").forEach((td) => {
       td.addEventListener("click", () => {
         state.selectedCell = td.dataset.ref;
         renderCalc(doc);
-        calcFormulaInput.focus();
+        calcTable.focus();
+      });
+      td.addEventListener("dblclick", () => {
+        const ref = td.dataset.ref;
+        state.selectedCell = ref;
+        const inlineInput = document.createElement("input");
+        inlineInput.type = "text";
+        inlineInput.value = doc.cells[ref] ?? "";
+        inlineInput.style.padding = "2px 4px";
+        inlineInput.style.fontSize = "12px";
+        td.innerHTML = "";
+        td.appendChild(inlineInput);
+        inlineInput.focus();
+        inlineInput.select();
+        const commit = () => {
+          doc.cells[ref] = inlineInput.value;
+          renderCalc(doc);
+          scheduleAutoSave(doc);
+          setStatus(`已更新单元格 ${ref} = ${inlineInput.value}`);
+        };
+        inlineInput.addEventListener("blur", commit);
+        inlineInput.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            inlineInput.blur();
+          } else if (ev.key === "Escape") {
+            renderCalc(doc);
+          }
+        });
       });
     });
   }
 
+  calcTable.addEventListener("keydown", (e) => {
+    const doc = getActiveDoc();
+    if (!doc || doc.kind !== "calc") return;
+    if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+    const { c, r } = parseRef(state.selectedCell);
+    let nc = c;
+    let nr = r;
+    if (e.key === "ArrowRight" || e.key === "Tab") {
+      e.preventDefault();
+      nc = Math.min(core.CALC_COLS.length - 1, c + 1);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      nc = Math.max(0, c - 1);
+    } else if (e.key === "ArrowDown" || e.key === "Enter") {
+      e.preventDefault();
+      nr = Math.min(core.CALC_ROWS.length - 1, r + 1);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      nr = Math.max(0, r - 1);
+    } else {
+      return;
+    }
+    state.selectedCell = `${core.CALC_COLS[nc]}${core.CALC_ROWS[nr]}`;
+    renderCalc(doc);
+  });
+
+  // A2AO-5: Deck with Thumbnails, 3 Templates & F5 Immersive Presenter
   function renderDeck(doc) {
-    const slides = Array.isArray(doc.slides) && doc.slides.length > 0
-      ? doc.slides
-      : [{ id: "sl-init", title: doc.title, bullets: ["点击编辑幻灯片要点"], notes: "" }];
+    const slides =
+      Array.isArray(doc.slides) && doc.slides.length > 0
+        ? doc.slides
+        : [{ id: "sl-init", title: doc.title, bullets: ["点击编辑幻灯片要点"], notes: "" }];
     doc.slides = slides;
     state.slideIdx = Math.max(0, Math.min(state.slideIdx, slides.length - 1));
     const current = slides[state.slideIdx];
     deckCounter.textContent = `Slide ${state.slideIdx + 1} / ${slides.length}`;
-    document.getElementById("deck-present").textContent = state.presenting ? "退出放映" : "开始放映";
+    document.getElementById("deck-present").textContent = state.presenting ? "退出放映 (Esc)" : "全屏放映 (F5)";
 
+    deckThumbs.innerHTML = "";
+    slides.forEach((sl, idx) => {
+      const thumb = document.createElement("button");
+      thumb.type = "button";
+      thumb.className = `deck-thumb${idx === state.slideIdx ? " active" : ""}`;
+      thumb.innerHTML = `<span style="font-size:10px;color:var(--accent);font-family:Consolas,monospace;">#${idx + 1}</span><strong style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${core.escapeHtml(sl.title)}</strong><span style="font-size:10px;color:var(--mute);">${sl.bullets.length} 条要点</span>`;
+      thumb.addEventListener("click", () => {
+        state.slideIdx = idx;
+        renderDeck(doc);
+      });
+      deckThumbs.appendChild(thumb);
+    });
+
+    const pct = Math.round(((state.slideIdx + 1) / slides.length) * 100);
     if (state.presenting) {
       deckStage.innerHTML = `
-        <div class="slide-present">
-          <h2>${core.escapeHtml(current.title)}</h2>
-          <ul>${current.bullets.map((b) => `<li>${core.escapeHtml(b)}</li>`).join("")}</ul>
-          ${current.notes ? `<p style="margin-top:24px;font-size:12px;color:var(--mute);">备注：${core.escapeHtml(current.notes)}</p>` : ""}
+        <div class="slide-present tpl-${state.deckStyle}">
+          <div>
+            <h2>${core.escapeHtml(current.title)}</h2>
+            <ul>${current.bullets.map((b) => `<li>${core.escapeHtml(b)}</li>`).join("")}</ul>
+          </div>
+          <div>
+            ${current.notes ? `<p style="font-size:12px;opacity:0.75;">讲者备注：${core.escapeHtml(current.notes)}</p>` : ""}
+            <div class="progress-track"><div class="progress-fill" style="width:${pct}%;"></div></div>
+          </div>
         </div>`;
       return;
     }
@@ -211,12 +404,15 @@
 
     document.getElementById("deck-slide-title").addEventListener("input", (e) => {
       current.title = e.target.value;
+      scheduleAutoSave(doc);
     });
     document.getElementById("deck-slide-bullets").addEventListener("input", (e) => {
       current.bullets = e.target.value.split("\n");
+      scheduleAutoSave(doc);
     });
     document.getElementById("deck-slide-notes").addEventListener("input", (e) => {
       current.notes = e.target.value;
+      scheduleAutoSave(doc);
     });
   }
 
@@ -225,11 +421,16 @@
     const doc = getActiveDoc();
     if (!doc) return;
     titleInput.value = doc.title || "";
-    docVersionEl.textContent = `v${doc.version || 1}`;
+    updateFooterMeta();
     if (doc.kind === "writer") renderWriter(doc);
     else if (doc.kind === "calc") renderCalc(doc);
     else if (doc.kind === "deck") renderDeck(doc);
   }
+
+  // Theme pills
+  document.querySelectorAll("[data-theme-set]").forEach((btn) => {
+    btn.addEventListener("click", () => applyTheme(btn.dataset.themeSet, true));
+  });
 
   // Tab bindings
   for (const v of views) {
@@ -245,14 +446,57 @@
     });
   }
 
-  // Create new docs
+  // Global keyboard shortcuts (Ctrl+S save, Ctrl+B bold in Writer, F5/Esc/Arrows in Deck)
+  window.addEventListener("keydown", (e) => {
+    const doc = getActiveDoc();
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      if (doc) {
+        void saveDocToHost(doc);
+        setStatus(`已保存「${doc.title}」(Ctrl+S)`);
+      }
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && doc?.kind === "writer" && document.activeElement === writerInput) {
+      e.preventDefault();
+      const s = writerInput.selectionStart;
+      const end = writerInput.selectionEnd;
+      const sel = writerInput.value.slice(s, end) || "加粗文本";
+      writerInput.setRangeText(`**${sel}**`, s, end, "select");
+      doc.content = writerInput.value;
+      renderWriter(doc);
+      scheduleAutoSave(doc);
+      return;
+    }
+    if (e.key === "F5" && state.activeTab === "deck" && doc?.kind === "deck") {
+      e.preventDefault();
+      state.presenting = !state.presenting;
+      renderDeck(doc);
+      return;
+    }
+    if (state.presenting && doc?.kind === "deck") {
+      if (e.key === "Escape") {
+        state.presenting = false;
+        renderDeck(doc);
+      } else if (e.key === "ArrowRight" || e.key === " ") {
+        e.preventDefault();
+        state.slideIdx = Math.min(doc.slides.length - 1, state.slideIdx + 1);
+        renderDeck(doc);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        state.slideIdx = Math.max(0, state.slideIdx - 1);
+        renderDeck(doc);
+      }
+    }
+  });
+
   function createDoc(kind) {
     const label = kind === "calc" ? "新建表格" : kind === "deck" ? "新建演示" : "新建文档";
     const doc = core.normalizeWorkspaceDoc({
       id: `doc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
       kind,
       title: `${label} ${state.docs.length + 1}`,
-      content: kind === "writer" ? `# ${label}\n\n- [ ] 待完善内容` : "",
+      content: kind === "writer" ? `# ${label}\n\n## 目标\n- [ ] 待完善内容` : "",
       cells: kind === "calc" ? { A1: "项目", B1: "数值", A2: "示例", B2: "100", A3: "合计", B3: "=SUM(B2:B2)" } : {},
       slides: kind === "deck" ? [{ id: "sl-1", title: label, bullets: ["核心要点 1"], notes: "" }] : [],
       version: 1,
@@ -274,6 +518,7 @@
     if (!doc) return;
     doc.title = titleInput.value;
     renderDocList();
+    scheduleAutoSave(doc);
   });
 
   document.getElementById("btn-save-workspace").addEventListener("click", () => {
@@ -297,13 +542,17 @@
     setStatus(`已删除「${doc.title}」`);
   });
 
-  // Writer bindings
+  // Writer controls
   writerInput.addEventListener("input", () => {
     const doc = getActiveDoc();
     if (!doc || doc.kind !== "writer") return;
     doc.content = writerInput.value;
-    writerPreview.innerHTML = core.renderWriterMarkdownHtml(doc.content);
+    renderWriter(doc);
+    scheduleAutoSave(doc);
   });
+  document.getElementById("writer-mode-split").addEventListener("click", () => setWriterMode("split"));
+  document.getElementById("writer-mode-edit").addEventListener("click", () => setWriterMode("edit"));
+  document.getElementById("writer-mode-preview").addEventListener("click", () => setWriterMode("preview"));
 
   document.querySelectorAll("button[data-md]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -312,7 +561,7 @@
       const snippet = btn.dataset.md.replace(/\\n/g, "\n");
       doc.content = `${doc.content}${snippet}`;
       renderWriter(doc);
-      void saveDocToHost(doc);
+      scheduleAutoSave(doc);
     });
   });
 
@@ -328,21 +577,47 @@
     }
   });
 
-  // Calc bindings
+  // Calc controls
   calcFormulaInput.addEventListener("change", () => {
     const doc = getActiveDoc();
     if (!doc || doc.kind !== "calc") return;
     doc.cells[state.selectedCell] = calcFormulaInput.value;
     renderCalc(doc);
-    void saveDocToHost(doc);
+    scheduleAutoSave(doc);
     setStatus(`已更新单元格 ${state.selectedCell} = ${calcFormulaInput.value}`);
+  });
+  document.querySelectorAll("button[data-fn]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const doc = getActiveDoc();
+      if (!doc || doc.kind !== "calc") return;
+      doc.cells[state.selectedCell] = btn.dataset.fn;
+      renderCalc(doc);
+      scheduleAutoSave(doc);
+      setStatus(`已在 ${state.selectedCell} 插入公式 ${btn.dataset.fn}`);
+    });
   });
   document.getElementById("btn-export-csv").addEventListener("click", () => {
     const doc = getActiveDoc();
     if (doc) void exportFile(`${doc.title}.csv`, core.exportSheetToCsv(doc.cells));
   });
 
-  // Deck bindings
+  // Deck controls
+  deckStyleSelect.value = state.deckStyle;
+  deckStyleSelect.addEventListener("change", () => {
+    state.deckStyle = deckStyleSelect.value;
+    try {
+      localStorage.setItem("a2a.office.deckStyle", state.deckStyle);
+    } catch {
+      // ignore
+    }
+    void fetch(`${API_BASE}/api/workspace/prefs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ theme: state.theme, deckStyle: state.deckStyle }),
+    }).catch(() => {});
+    const doc = getActiveDoc();
+    if (doc?.kind === "deck") renderDeck(doc);
+  });
   document.getElementById("deck-add").addEventListener("click", () => {
     const doc = getActiveDoc();
     if (!doc || doc.kind !== "deck") return;
@@ -354,7 +629,7 @@
     });
     state.slideIdx = doc.slides.length - 1;
     renderDeck(doc);
-    void saveDocToHost(doc);
+    scheduleAutoSave(doc);
   });
   document.getElementById("deck-remove").addEventListener("click", () => {
     const doc = getActiveDoc();
@@ -362,7 +637,7 @@
     doc.slides.splice(state.slideIdx, 1);
     state.slideIdx = Math.max(0, state.slideIdx - 1);
     renderDeck(doc);
-    void saveDocToHost(doc);
+    scheduleAutoSave(doc);
   });
   document.getElementById("deck-present").addEventListener("click", () => {
     const doc = getActiveDoc();
@@ -387,7 +662,16 @@
     if (doc) void exportFile(`${doc.title}.deck.json`, JSON.stringify(doc.slides, null, 2));
   });
 
-  // A2A bindings
+  // A2AO-6: A2A scenario templates & one-click open generated artifact
+  document.querySelectorAll("button[data-a2a-tpl]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const [skillId, prompt] = btn.dataset.a2aTpl.split("|");
+      document.getElementById("a2a-skill").value = skillId;
+      document.getElementById("a2a-prompt").value = prompt;
+      setStatus(`已载入场景模板 (${skillId})`);
+    });
+  });
+
   document.getElementById("a2a-run").addEventListener("click", async () => {
     const skillId = document.getElementById("a2a-skill").value;
     const prompt = document.getElementById("a2a-prompt").value.trim() || "A2A 办公软件协同产物";
@@ -410,7 +694,10 @@
       a2aLog.textContent = JSON.stringify(data, null, 2);
       if (Array.isArray(data.docs)) {
         state.docs = data.docs;
-        if (data.doc?.id) state.activeDocId = data.doc.id;
+        if (data.doc?.id) {
+          state.lastGeneratedDocId = data.doc.id;
+          a2aOpenLastBtn.classList.remove("hidden");
+        }
         renderDocList();
         setStatus(`A2A 协同 (${skillId}) 完成并已自动导入工作区`);
       }
@@ -418,6 +705,15 @@
       const task = core.executeDesktopA2aTask({ skillId, prompt });
       a2aLog.textContent = JSON.stringify({ ok: true, offline: true, task, error: String(err) }, null, 2);
     }
+  });
+
+  a2aOpenLastBtn.addEventListener("click", () => {
+    if (!state.lastGeneratedDocId) return;
+    const doc = state.docs.find((d) => d.id === state.lastGeneratedDocId);
+    if (!doc) return;
+    state.activeDocId = doc.id;
+    switchTab(doc.kind);
+    renderAll();
   });
 
   document.getElementById("a2a-refresh-card").addEventListener("click", async () => {
@@ -430,5 +726,7 @@
     }
   });
 
+  applyTheme(state.theme, false);
+  setWriterMode("split");
   void loadWorkspaceFromHost();
 })();

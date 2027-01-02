@@ -78,11 +78,11 @@ export interface RecordDeliveryInput {
 }
 
 const DEFAULT_DESKTOP_PACKAGE: DeliveryPackageArtifact = {
-  fileName: "A2A-Office-Desktop-v1.1.0.msi",
-  version: "v1.1.0",
+  fileName: "A2A-Office-Desktop-v1.2.0.msi",
+  version: "v1.2.0",
   platform: "Windows Installer (.msi · perUser)",
-  sizeLabel: "52 KB · Windows MSI 安装包",
-  downloadUrl: "/downloads/A2A-Office-Desktop-v1.1.0.msi",
+  sizeLabel: "62 KB · Windows MSI 安装包",
+  downloadUrl: "/downloads/A2A-Office-Desktop-v1.2.0.msi",
   format: "msi",
   compiler: "WiX Toolset 5.0.2",
   builtAt: "",

@@ -22,6 +22,27 @@ export interface DesktopOfficeHealth {
   agentCardName?: string;
 }
 
+export type OfficeThemeId = "cyber" | "light" | "paper" | "contrast";
+export type DeckTemplateStyle = "midnight" | "business" | "warm";
+
+export async function syncThemeToDesktop(
+  prefs: { theme: OfficeThemeId; deckStyle?: DeckTemplateStyle },
+  baseUrl = DESKTOP_OFFICE_DEFAULT_URL,
+): Promise<{ ok: boolean; error?: string }> {
+  const endpoint = baseUrl.trim().replace(/\/+$/, "");
+  try {
+    const res = await fetch(`${endpoint}/api/workspace/prefs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(prefs),
+      signal: AbortSignal.timeout(2500),
+    });
+    return { ok: res.ok };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "offline" };
+  }
+}
+
 export async function probeDesktopOffice(
   baseUrl = DESKTOP_OFFICE_DEFAULT_URL,
 ): Promise<DesktopOfficeHealth> {

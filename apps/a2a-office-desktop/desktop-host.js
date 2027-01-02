@@ -13,6 +13,7 @@ const {
   DESKTOP_AGENT_CARD,
   createDefaultWorkspaceDocs,
   executeDesktopA2aTask,
+  normalizeThemeId,
   normalizeWorkspaceDoc,
 } = require("./src/officeCore");
 
@@ -52,6 +53,10 @@ function loadWorkspace() {
           return {
             docs,
             tasks: Array.isArray(parsed.tasks) ? parsed.tasks.slice(0, MAX_A2A_TASKS) : [],
+            prefs: {
+              theme: normalizeThemeId(parsed.prefs?.theme),
+              deckStyle: typeof parsed.prefs?.deckStyle === "string" ? parsed.prefs.deckStyle : "midnight",
+            },
           };
         }
       }
@@ -59,7 +64,11 @@ function loadWorkspace() {
   } catch {
     // Fall back to default seeded docs
   }
-  return { docs: createDefaultWorkspaceDocs(), tasks: [] };
+  return {
+    docs: createDefaultWorkspaceDocs(),
+    tasks: [],
+    prefs: { theme: "cyber", deckStyle: "midnight" },
+  };
 }
 
 function saveWorkspace(state) {
@@ -70,10 +79,11 @@ function saveWorkspace(state) {
       tmp,
       JSON.stringify(
         {
-          version: "1.1.0",
+          version: "1.2.0",
           updatedAt: new Date().toISOString(),
           docs: state.docs,
           tasks: state.tasks.slice(0, MAX_A2A_TASKS),
+          prefs: state.prefs || { theme: "cyber", deckStyle: "midnight" },
         },
         null,
         2,
@@ -167,12 +177,13 @@ function createA2aDesktopServer(opts = {}) {
       sendJson(res, 200, {
         ok: true,
         service: "a2a-office-desktop",
-        version: "1.1.0",
+        version: "1.2.0",
         port: activePort,
         startedAt,
         workspaceFile: WORKSPACE_FILE,
         docCount: state.docs.length,
         taskCount: state.tasks.length,
+        theme: normalizeThemeId(state.prefs?.theme),
       });
       return;
     }
@@ -211,6 +222,34 @@ function createA2aDesktopServer(opts = {}) {
       origin !== `http://localhost:${activePort}`
     ) {
       sendJson(res, 403, { ok: false, error: "ORIGIN_NOT_ALLOWED" });
+      return;
+    }
+
+    // Workspace Preferences (Theme & Deck Style bidirectional sync with STAR Web /office)
+    if (req.method === "GET" && pathname === "/api/workspace/prefs") {
+      sendJson(res, 200, {
+        ok: true,
+        prefs: state.prefs || { theme: "cyber", deckStyle: "midnight" },
+      });
+      return;
+    }
+
+    if ((req.method === "POST" || req.method === "PUT") && pathname === "/api/workspace/prefs") {
+      try {
+        const body = await readJsonBody(req);
+        const cur = state.prefs || { theme: "cyber", deckStyle: "midnight" };
+        state.prefs = {
+          theme: body.theme !== undefined ? normalizeThemeId(body.theme) : cur.theme,
+          deckStyle:
+            typeof body.deckStyle === "string" && ["midnight", "business", "warm"].includes(body.deckStyle)
+              ? body.deckStyle
+              : cur.deckStyle,
+        };
+        persistNow();
+        sendJson(res, 200, { ok: true, prefs: state.prefs });
+      } catch (err) {
+        sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+      }
       return;
     }
 

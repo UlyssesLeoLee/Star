@@ -565,11 +565,11 @@ export default function DeliveryPage() {
                   <a
                     href={
                       selectedRecord.packageArtifact?.downloadUrl ??
-                      "/downloads/A2A-Office-Desktop-v1.1.0.msi"
+                      "/downloads/A2A-Office-Desktop-v1.2.0.msi"
                     }
                     download={
                       selectedRecord.packageArtifact?.fileName ??
-                      "A2A-Office-Desktop-v1.1.0.msi"
+                      "A2A-Office-Desktop-v1.2.0.msi"
                     }
                     data-testid="delivery-download-package-btn"
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"

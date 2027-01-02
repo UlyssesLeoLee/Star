@@ -50,7 +50,13 @@ test("Default workspace seeds Writer, Calc, and Deck docs and normalizes arbitra
 
 test("Desktop A2A agent card & task execution produce valid artifacts for all 4 skills", () => {
   assert.equal(core.DESKTOP_AGENT_CARD.name, "A2A Office Desktop Agent");
-  assert.equal(core.DESKTOP_AGENT_CARD.version, "1.1.0");
+  assert.equal(core.DESKTOP_AGENT_CARD.version, "1.2.0");
+  assert.equal(core.normalizeThemeId("paper"), "paper");
+  assert.equal(core.normalizeThemeId("invalid-theme"), "cyber");
+  const outline = core.extractMarkdownOutline("# H1\nText\n## H2\n### H3");
+  assert.equal(outline.length, 3);
+  const stats = core.computeWriterStats("# 标题\nHello world 你好世界");
+  assert.ok(stats.wordCount >= 6);
   for (const skillId of ["office_writer", "office_calc", "office_deck", "a2a_handoff_to_star"]) {
     const task = core.executeDesktopA2aTask({ skillId, prompt: `Test ${skillId}` });
     assert.equal(task.status, "completed");
@@ -77,7 +83,18 @@ test("Desktop Host HTTP server exposes /health, Agent Card, Workspace Docs CRUD,
     assert.equal(healthRes.headers.get("access-control-allow-private-network"), "true");
     const health = await healthRes.json();
     assert.equal(health.ok, true);
-    assert.equal(health.version, "1.1.0");
+    assert.equal(health.version, "1.2.0");
+
+    // Bidirectional Theme & Deck style preference sync (/api/workspace/prefs)
+    const prefPost = await fetch(`${base}/api/workspace/prefs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://star-ca.vercel.app" },
+      body: JSON.stringify({ theme: "paper", deckStyle: "warm" }),
+    });
+    assert.equal(prefPost.status, 200);
+    const prefData = await prefPost.json();
+    assert.equal(prefData.prefs.theme, "paper");
+    assert.equal(prefData.prefs.deckStyle, "warm");
 
     // Push a document from STAR Web into Desktop workspace
     const pushRes = await fetch(`${base}/api/workspace/docs`, {

@@ -2,7 +2,7 @@
   <Package
     Name="A2A Office Desktop"
     Manufacturer="STAR Engineering"
-    Version="1.1.0.0"
+    Version="1.2.0.0"
     UpgradeCode="8A64A2A0-4B12-4F5A-9C31-A2A0FF1CE001"
     Scope="perUser">
     <MajorUpgrade DowngradeErrorMessage="A newer version of A2A Office Desktop is already installed." />

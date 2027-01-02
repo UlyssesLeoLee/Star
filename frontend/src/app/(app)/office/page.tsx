@@ -43,12 +43,71 @@ import {
   probeDesktopOffice,
   pullDocumentsFromDesktop,
   pushDocumentToDesktop,
+  syncThemeToDesktop,
+  type DeckTemplateStyle,
   type DesktopOfficeHealth,
+  type OfficeThemeId,
 } from "@/lib/office/desktopOfficeBridge";
 import {
   executeLocalA2aOfficeSkill,
   type A2aTaskRecord,
 } from "@/lib/a2a/a2aProtocol";
+
+const OFFICE_THEME_STYLES: Record<
+  OfficeThemeId,
+  {
+    label: string;
+    shell: string;
+    card: string;
+    soft: string;
+    text: string;
+    mute: string;
+    border: string;
+  }
+> = {
+  cyber: {
+    label: "深空赛博",
+    shell: "bg-transparent",
+    card: "bg-bg-card border-line text-ink",
+    soft: "bg-bg-soft/50 border-line text-ink",
+    text: "text-ink",
+    mute: "text-ink-mute",
+    border: "border-line",
+  },
+  light: {
+    label: "极简浅昼",
+    shell: "bg-[#f4f7fb] rounded-2xl text-[#0f172a]",
+    card: "bg-white border-[#d6e0ec] text-[#0f172a] shadow-sm",
+    soft: "bg-[#f8fafc] border-[#d6e0ec] text-[#0f172a]",
+    text: "text-[#0f172a]",
+    mute: "text-[#52647c]",
+    border: "border-[#d6e0ec]",
+  },
+  paper: {
+    label: "护眼柔纸",
+    shell: "bg-[#f7f1e3] rounded-2xl text-[#2c2418]",
+    card: "bg-[#fffdf7] border-[#dfd3bc] text-[#2c2418] shadow-sm",
+    soft: "bg-[#f9f3e6] border-[#dfd3bc] text-[#2c2418]",
+    text: "text-[#2c2418]",
+    mute: "text-[#766750]",
+    border: "border-[#dfd3bc]",
+  },
+  contrast: {
+    label: "高对比",
+    shell: "bg-black rounded-2xl text-white",
+    card: "bg-[#0a0a0a] border-[#facc15] text-white",
+    soft: "bg-black border-[#facc15] text-white",
+    text: "text-white",
+    mute: "text-[#fde047]",
+    border: "border-[#facc15]",
+  },
+};
+
+const A2A_QUICK_SCENARIOS = [
+  { label: "需求规格", skillId: "office_writer" as const, prompt: "编写 A2A 办公软件 UI/UX 与多主题优化验收规格书" },
+  { label: "研发预算", skillId: "office_calc" as const, prompt: "核算 A2A Office v1.2.0 主题与交互升级工时与预算" },
+  { label: "汇报 PPT", skillId: "office_deck" as const, prompt: "汇报 STAR 平台与 A2A Office 双向数据互通成果" },
+];
 
 export default function OfficePage() {
   const documents = useOfficeStore((s) => s.documents);
@@ -69,19 +128,75 @@ export default function OfficePage() {
   );
 
   const [selectedCell, setSelectedCell] = useState<string>("B5");
-  const [writerPreview, setWriterPreview] = useState(true);
+  const [writerMode, setWriterMode] = useState<"split" | "edit" | "preview">("split");
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
   const [presenting, setPresenting] = useState(false);
+  const [officeTheme, setOfficeTheme] = useState<OfficeThemeId>(() => {
+    if (typeof window === "undefined") return "cyber";
+    const saved = window.localStorage.getItem("star.office.theme");
+    return saved === "light" || saved === "paper" || saved === "contrast" ? saved : "cyber";
+  });
+  const [deckStyle, setDeckStyle] = useState<DeckTemplateStyle>("midnight");
+  const themeCfg = OFFICE_THEME_STYLES[officeTheme];
+
+  const handleSelectTheme = (nextTheme: OfficeThemeId) => {
+    setOfficeTheme(nextTheme);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("star.office.theme", nextTheme);
+      } catch {
+        // ignore
+      }
+    }
+    void syncThemeToDesktop({ theme: nextTheme, deckStyle });
+    toast.success(`已切换 A2A Office 主题：${OFFICE_THEME_STYLES[nextTheme].label}`);
+  };
+
+  const writerOutline = useMemo(() => {
+    if (!activeDoc || activeDoc.kind !== "writer") return [];
+    const lines = activeDoc.content.split(/\r?\n/);
+    const out: Array<{ level: number; text: string; line: number }> = [];
+    lines.forEach((raw, idx) => {
+      const m = /^(#{1,3})\s+(.+)$/.exec(raw.trim());
+      if (m) out.push({ level: m[1].length, text: m[2].trim(), line: idx + 1 });
+    });
+    return out;
+  }, [activeDoc]);
+
+  const writerStats = useMemo(() => {
+    const txt = activeDoc?.content ?? "";
+    const cjk = (txt.match(/[\u4e00-\u9fff]/g) ?? []).length;
+    const latin = (txt.replace(/[\u4e00-\u9fff]/g, " ").match(/[A-Za-z0-9_'-]+/g) ?? []).length;
+    const words = cjk + latin;
+    return {
+      chars: txt.length,
+      words,
+      lines: txt ? txt.split("\n").length : 0,
+      readMin: Math.max(1, Math.ceil(words / 300)),
+    };
+  }, [activeDoc?.content]);
 
   useEffect(() => {
-    if (!presenting || !activeDoc || activeDoc.kind !== "deck") return;
+    if (!activeDoc) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "ArrowRight" || e.key === " ") {
-        setActiveSlideIdx((i) => Math.min(activeDoc.slides.length - 1, i + 1));
-      } else if (e.key === "ArrowLeft") {
-        setActiveSlideIdx((i) => Math.max(0, i - 1));
-      } else if (e.key === "Escape") {
-        setPresenting(false);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        toast.success(`已保存「${activeDoc.title}」(Ctrl+S)`);
+        return;
+      }
+      if (activeDoc.kind === "deck" && e.key === "F5") {
+        e.preventDefault();
+        setPresenting((v) => !v);
+        return;
+      }
+      if (presenting && activeDoc.kind === "deck") {
+        if (e.key === "ArrowRight" || e.key === " ") {
+          setActiveSlideIdx((i) => Math.min(activeDoc.slides.length - 1, i + 1));
+        } else if (e.key === "ArrowLeft") {
+          setActiveSlideIdx((i) => Math.max(0, i - 1));
+        } else if (e.key === "Escape") {
+          setPresenting(false);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -401,13 +516,41 @@ export default function OfficePage() {
   };
 
   return (
-    <div data-testid="office-page" className="max-w-7xl mx-auto p-4 md:p-6 space-y-4">
+    <div
+      data-testid="office-page"
+      data-office-theme={officeTheme}
+      className={clsx("max-w-7xl mx-auto p-4 md:p-6 space-y-4 transition-colors", themeCfg.shell)}
+    >
       <PageHeader
         title="STAR A2A Office 套件"
-        subtitle="文档 (Writer) · 公式表格 (Calc) · 演示放映 (Deck) · Agent-to-Agent 协同协议"
+        subtitle="文档 (Writer) · 公式表格 (Calc) · 演示放映 (Deck) · 多主题皮肤 & A2A 双向互通"
         icon={<FileText className="text-accent" size={20} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {/* A2AO-1: Multi-Theme Switcher synced with Desktop v1.2.0 */}
+            <div
+              role="group"
+              aria-label="Office 主题切换"
+              data-testid="office-theme-switcher"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-line bg-bg-soft p-0.5"
+            >
+              {(["cyber", "light", "paper", "contrast"] as OfficeThemeId[]).map((tid) => (
+                <button
+                  key={tid}
+                  type="button"
+                  data-testid={`office-theme-${tid}`}
+                  onClick={() => handleSelectTheme(tid)}
+                  className={clsx(
+                    "rounded-md px-2 py-1 text-[10px] font-semibold transition cursor-pointer",
+                    officeTheme === tid
+                      ? "bg-accent text-[#0b1222]"
+                      : "text-ink-mute hover:text-ink",
+                  )}
+                >
+                  {OFFICE_THEME_STYLES[tid].label}
+                </button>
+              ))}
+            </div>
             <span
               data-testid="office-desktop-bridge-badge"
               className={clsx(
@@ -470,7 +613,7 @@ export default function OfficePage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* 左侧文档列表 */}
-        <aside className="lg:col-span-3 bg-bg-card rounded-xl border border-line p-3 space-y-2">
+        <aside className={clsx("lg:col-span-3 rounded-xl border p-3 space-y-2 transition-colors", themeCfg.card)}>
           <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-ink-mute">
             <span>文档工作区 ({documents.length})</span>
             <a
@@ -527,7 +670,7 @@ export default function OfficePage() {
         </aside>
 
         {/* 中间主编辑区 */}
-        <section className="lg:col-span-6 bg-bg-card rounded-xl border border-line p-4 space-y-3 min-h-[520px]">
+        <section className={clsx("lg:col-span-6 rounded-xl border p-4 space-y-3 min-h-[540px] transition-colors", themeCfg.card)}>
           {!activeDoc ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-16 space-y-2">
               <Sparkles size={24} className="text-accent" />
@@ -608,13 +751,21 @@ export default function OfficePage() {
                       ))}
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setWriterPreview((v) => !v)}
-                        className="rounded border border-line px-2 py-0.5 text-[10px] text-accent hover:border-accent cursor-pointer"
-                      >
-                        {writerPreview ? "仅编辑" : "分栏预览"}
-                      </button>
+                      {(["split", "edit", "preview"] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setWriterMode(m)}
+                          className={clsx(
+                            "rounded border px-2 py-0.5 text-[10px] cursor-pointer",
+                            writerMode === m
+                              ? "border-accent bg-accent/15 text-accent font-semibold"
+                              : "border-line text-ink-dim hover:text-ink",
+                          )}
+                        >
+                          {m === "split" ? "分栏" : m === "edit" ? "仅编辑" : "纯预览"}
+                        </button>
+                      ))}
                       <button
                         type="button"
                         onClick={() =>
@@ -630,44 +781,88 @@ export default function OfficePage() {
                       </button>
                     </div>
                   </div>
-                  <div className={clsx("grid gap-3", writerPreview ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1")}>
-                    <textarea
-                      value={activeDoc.content}
-                      onChange={(e) => updateDocument(activeDoc.id, { content: e.target.value })}
-                      rows={16}
-                      data-testid="office-writer-editor"
-                      className="w-full rounded-lg border border-line bg-bg-soft/40 p-3 font-mono text-xs text-ink focus:border-accent focus:outline-none"
-                    />
-                    {writerPreview && (
+                  {writerOutline.length > 0 && (
+                    <div
+                      data-testid="office-writer-toc"
+                      className={clsx("flex flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px]", themeCfg.soft)}
+                    >
+                      <span className={clsx("font-mono font-semibold", themeCfg.mute)}>大纲 TOC:</span>
+                      {writerOutline.map((h) => (
+                        <span
+                          key={`${h.line}-${h.text}`}
+                          className="rounded bg-accent/10 px-1.5 py-0.5 text-accent"
+                        >
+                          {"#".repeat(h.level)} {h.text}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className={clsx("grid gap-3", writerMode === "split" ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1")}>
+                    {writerMode !== "preview" && (
+                      <textarea
+                        value={activeDoc.content}
+                        onChange={(e) => updateDocument(activeDoc.id, { content: e.target.value })}
+                        rows={16}
+                        data-testid="office-writer-editor"
+                        className={clsx(
+                          "w-full rounded-lg border p-3 font-mono text-xs leading-relaxed focus:border-accent focus:outline-none",
+                          themeCfg.soft,
+                        )}
+                      />
+                    )}
+                    {writerMode !== "edit" && (
                       <div
                         data-testid="office-writer-preview"
-                        className="rounded-lg border border-line bg-bg-soft/20 p-3 text-xs text-ink space-y-1.5 overflow-y-auto max-h-[340px] [&_h1]:text-base [&_h1]:font-bold [&_h2]:text-sm [&_h2]:font-semibold [&_code]:font-mono [&_code]:bg-bg-soft [&_code]:px-1"
+                        className={clsx(
+                          "rounded-lg border p-3 text-xs space-y-1.5 overflow-y-auto max-h-[360px] [&_h1]:text-base [&_h1]:font-bold [&_h2]:text-sm [&_h2]:font-semibold [&_code]:font-mono [&_code]:px-1",
+                          themeCfg.soft,
+                        )}
                         dangerouslySetInnerHTML={{
                           __html: renderWriterMarkdownHtml(activeDoc.content),
                         }}
                       />
                     )}
                   </div>
-                  <div className="flex items-center justify-between text-[10px] font-mono text-ink-mute">
-                    <span>字符数: {activeDoc.content.length}</span>
-                    <span>行数: {activeDoc.content.split("\n").length}</span>
+                  <div className={clsx("flex items-center justify-between text-[10px] font-mono", themeCfg.mute)}>
+                    <span>词数: {writerStats.words} · 字符: {writerStats.chars} · 预计阅读 {writerStats.readMin} 分钟</span>
+                    <span>行数: {writerStats.lines} · 快捷键 Ctrl+S 保存</span>
                   </div>
                 </div>
               )}
 
               {activeDoc.kind === "calc" && (
                 <div className="space-y-2">
-                  <div className="flex items-center gap-2 rounded-lg border border-line bg-bg-soft/60 px-2.5 py-1.5">
+                  <div className={clsx("flex items-center gap-2 rounded-lg border px-2.5 py-1.5", themeCfg.soft)}>
                     <span className="font-mono text-xs font-bold text-accent w-8">{selectedCell}</span>
-                    <span className="text-[11px] font-mono text-ink-mute">fx</span>
+                    <span className="text-[11px] font-mono text-accent">fx</span>
                     <input
                       type="text"
                       value={activeDoc.cells[selectedCell] ?? ""}
                       onChange={(e) => setSheetCell(activeDoc.id, selectedCell, e.target.value)}
                       placeholder="输入数值或公式，如 =SUM(B2:B4)"
                       data-testid="office-calc-formula-bar"
-                      className="flex-1 bg-transparent font-mono text-xs text-ink focus:outline-none"
+                      className="flex-1 bg-transparent font-mono text-xs focus:outline-none"
                     />
+                  </div>
+                  {/* A2AO-4: Quick formula insert strip */}
+                  <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                    <span className={themeCfg.mute}>快捷函数：</span>
+                    {[
+                      { label: "SUM", fn: "=SUM(B2:B4)" },
+                      { label: "AVG", fn: "=ROUND(AVG(B2:B4), 2)" },
+                      { label: "MAX", fn: "=MAX(B2:B4)" },
+                      { label: "MIN", fn: "=MIN(B2:B4)" },
+                      { label: "IF", fn: '=IF(B5>10,"达标","待补")' },
+                    ].map((f) => (
+                      <button
+                        key={f.label}
+                        type="button"
+                        onClick={() => setSheetCell(activeDoc.id, selectedCell, f.fn)}
+                        className="rounded border border-line bg-bg-soft/60 px-2 py-0.5 font-mono text-accent hover:border-accent cursor-pointer"
+                      >
+                        {f.label}
+                      </button>
+                    ))}
                   </div>
                   <div className="overflow-x-auto rounded-lg border border-line">
                     <table className="w-full border-collapse text-xs">
@@ -723,8 +918,8 @@ export default function OfficePage() {
 
               {activeDoc.kind === "deck" && (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -738,17 +933,31 @@ export default function OfficePage() {
                           });
                           setActiveSlideIdx(activeDoc.slides.length);
                         }}
-                        className="rounded border border-line px-2 py-1 text-[10px] text-ink hover:border-accent cursor-pointer"
+                        className="rounded border border-line px-2 py-1 text-[10px] hover:border-accent cursor-pointer"
                       >
                         + 添加幻灯片
                       </button>
+                      <select
+                        value={deckStyle}
+                        onChange={(e) => {
+                          const nextStyle = e.target.value as DeckTemplateStyle;
+                          setDeckStyle(nextStyle);
+                          void syncThemeToDesktop({ theme: officeTheme, deckStyle: nextStyle });
+                        }}
+                        aria-label="幻灯片配色模板"
+                        className="rounded border border-line bg-bg-soft px-2 py-1 text-[10px] text-ink"
+                      >
+                        <option value="midnight">极夜蓝</option>
+                        <option value="business">商务白</option>
+                        <option value="warm">暖纸金</option>
+                      </select>
                       <button
                         type="button"
                         data-testid="office-deck-present"
                         onClick={() => setPresenting((v) => !v)}
                         className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/10 px-2 py-1 text-[10px] font-semibold text-accent cursor-pointer"
                       >
-                        <Play size={10} /> {presenting ? "退出放映" : "开始放映"}
+                        <Play size={10} /> {presenting ? "退出放映 (Esc)" : "沉浸放映 (F5)"}
                       </button>
                       {activeDoc.slides.length > 1 && (
                         <button
@@ -790,18 +999,61 @@ export default function OfficePage() {
                     </div>
                   </div>
 
+                  {/* A2AO-5: Deck thumbnail strip + styled stage + progress bar */}
+                  {activeDoc.slides.length > 0 && (
+                    <div className="flex gap-1.5 overflow-x-auto pb-1">
+                      {activeDoc.slides.map((sl, idx) => (
+                        <button
+                          key={sl.id}
+                          type="button"
+                          onClick={() => setActiveSlideIdx(idx)}
+                          className={clsx(
+                            "shrink-0 w-32 rounded-lg border px-2 py-1.5 text-left text-[10px] transition cursor-pointer",
+                            idx === activeSlideIdx
+                              ? "border-accent bg-accent/15 font-semibold"
+                              : "border-line/70 opacity-75 hover:opacity-100",
+                          )}
+                        >
+                          <div className="font-mono text-accent">#{idx + 1}</div>
+                          <div className="truncate">{sl.title}</div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   {activeDoc.slides[activeSlideIdx] && (
-                    <div className="rounded-xl border border-line bg-bg-soft/50 p-5 space-y-3 min-h-[260px]">
+                    <div
+                      className={clsx(
+                        "rounded-xl border p-5 space-y-3 min-h-[260px] transition-colors",
+                        presenting
+                          ? deckStyle === "business"
+                            ? "bg-gradient-to-br from-white to-[#e8f2ff] text-[#0f172a] border-[#0284c7]"
+                            : deckStyle === "warm"
+                              ? "bg-gradient-to-br from-[#fcf8ee] to-[#f4e6cb] text-[#2c2418] border-[#b45309]"
+                              : "bg-gradient-to-br from-[#0b1328] to-[#111f3f] text-white border-accent"
+                          : themeCfg.soft,
+                      )}
+                    >
                       {presenting ? (
                         <div className="space-y-4 py-4">
-                          <h2 className="text-xl font-bold text-ink">
+                          <h2 className="text-xl font-bold">
                             {activeDoc.slides[activeSlideIdx].title}
                           </h2>
-                          <ul className="list-disc pl-5 space-y-2 text-sm text-ink-dim">
+                          <ul className="list-disc pl-5 space-y-2 text-sm">
                             {activeDoc.slides[activeSlideIdx].bullets.map((b, idx) => (
                               <li key={idx}>{b}</li>
                             ))}
                           </ul>
+                          <div className="pt-4">
+                            <div className="h-1.5 w-full rounded-full bg-slate-500/25 overflow-hidden">
+                              <div
+                                className="h-full bg-accent transition-all"
+                                style={{
+                                  width: `${Math.round(((activeSlideIdx + 1) / activeDoc.slides.length) * 100)}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
                         </div>
                       ) : (
                         <>
@@ -853,10 +1105,27 @@ export default function OfficePage() {
         </section>
 
         {/* 右侧 A2A 协同面板 */}
-        <aside className="lg:col-span-3 bg-bg-card rounded-xl border border-line p-3.5 space-y-3">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+        <aside className={clsx("lg:col-span-3 rounded-xl border p-3.5 space-y-3 transition-colors", themeCfg.card)}>
+          <div className="flex items-center gap-1.5 text-xs font-semibold">
             <Bot size={14} className="text-accent" />
             <span>A2A Agent 协同编排</span>
+          </div>
+
+          {/* A2AO-6: Quick Scenario Templates */}
+          <div className="flex flex-wrap gap-1">
+            {A2A_QUICK_SCENARIOS.map((tpl) => (
+              <button
+                key={tpl.label}
+                type="button"
+                onClick={() => {
+                  setA2aSkill(tpl.skillId);
+                  setA2aPrompt(tpl.prompt);
+                }}
+                className="rounded border border-line bg-bg-soft/60 px-2 py-0.5 text-[10px] text-accent hover:border-accent cursor-pointer"
+              >
+                {tpl.label}
+              </button>
+            ))}
           </div>
 
           <div className="space-y-2 text-[11px]">
