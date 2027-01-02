@@ -1,0 +1,88 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "system-requirements",
+  "class": "Work",
+  "requirement_ids": [
+    "FR-BENCH-005",
+    "ST-02"
+  ],
+  "oracle": "starql_filter",
+  "tolerance": 1e-06,
+  "description": "Ctrl/Cmd+K 仅弹出单一 command-bar-panel（与 Ctrl+Shift+K 零碰撞），支持实时 Zustand store + STAR-QL 查询",
+  "target_specs": [
+    "frontend/e2e/system-requirements-acceptance.spec.ts",
+    "frontend/src/lib/search/globalSearch.test.ts",
+    "frontend/src/components/CommandBar.test.tsx"
+  ],
+  "input": {
+    "query": "status:todo priority:high",
+    "work_items": [
+      {
+        "id": "wi-1",
+        "title": "ST要件验证核心任务",
+        "status": "todo",
+        "priority": "high"
+      },
+      {
+        "id": "wi-2",
+        "title": "已完成任务",
+        "status": "done",
+        "priority": "high"
+      },
+      {
+        "id": "wi-3",
+        "title": "低优先级待办",
+        "status": "todo",
+        "priority": "low"
+      }
+    ]
+  },
+  "expected": {
+    "matched_ids": [
+      "wi-1"
+    ],
+    "open_modal_count": 1,
+    "global_command_palette_count": 0
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/e2e/system-requirements-acceptance.spec.ts"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:system-requirements:v1--st--cmdk-search--QUERY--unified-single-modal-starql",
+    "aci_version": "0.1.0-draft",
+    "layer": "st",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "global_search",
+      "domain": "system-requirements",
+      "operation": "cmdk_starql_live_query",
+      "http_method": "UI_QUERY"
+    },
+    "expect": {
+      "type": "list_length_equals",
+      "value": 1,
+      "description": "Ctrl/Cmd+K 仅弹出单一 command-bar-panel（与 Ctrl+Shift+K 零碰撞），支持实时 Zustand store + STAR-QL 查询"
+    },
+    "actual": {
+      "type": "list_length_equals",
+      "value": 1,
+      "description": "ST-02 与 globalSearch.test.ts (21/21) 实测单弹窗 + STAR-QL 精准命中 wi-1"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "ST-02 与 globalSearch.test.ts (21/21) 实测单弹窗 + STAR-QL 精准命中 wi-1",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "positive"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

@@ -198,6 +198,12 @@ echo "  mock_data/db-wtm 锚点 引用次数: $anchor_found"
 if [ "$anchor_found" -lt 1 ]; then
     echo "  [WARN] 无 scripts 引用 mock_data/db-wtm, 跨层锚点弱"
 fi
+if [ -f "$SCRIPTS_DIR/regression-test-requirements.sh" ] && [ -f "$MOCK_ROOT/tests/run-frontend-gates.sh" ]; then
+    echo "  [OK] 全要件/画布/结合/安全回归脚本与前端门禁入口已归档"
+else
+    echo "  [FAIL] regression-test-requirements.sh 或 tests/run-frontend-gates.sh 缺失"
+    exit 1
+fi
 # mock_data 总 fixture 数 (Python batch helper, 比 find | wc 快 3x)
 FIXTURE_TOTAL=$("$PYTHON_CMD" "$LIB_WIN" count-by-pattern "$MOCK_DATA_WIN" ".*\.json$" 2>/dev/null | grep "^TOTAL=" | cut -d= -f2)
 FIXTURE_TOTAL=${FIXTURE_TOTAL:-0}
@@ -225,6 +231,11 @@ subdirs = [
     "agent-runtime/l0-dispatcher", "agent-runtime/l1-ecs", "agent-runtime/l2-pools",
     "mcp", "streamable-http",
     "db-wtm/work", "db-wtm/transaction", "db-wtm/master",
+    "math",
+    "requirements-e2e/canvas-interaction",
+    "requirements-e2e/cross-module-integration",
+    "requirements-e2e/system-requirements",
+    "requirements-e2e/security-multitenant",
     "uat/scenarios", "five-domain",
 ]
 total_all = 0

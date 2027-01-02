@@ -1,0 +1,74 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "canvas-interaction",
+  "class": "Work",
+  "requirement_ids": [
+    "FR-BENCH-001",
+    "FR-BENCH-002",
+    "ST-01"
+  ],
+  "oracle": "exact_match",
+  "tolerance": 1e-06,
+  "description": "流程模式真实鼠标从 ifelse.false 端口拖拽至 merge.in-2 端口建立连线，且端口 pointerEvents=auto、opacity=1",
+  "target_specs": [
+    "frontend/e2e/canvas-interaction-gate.spec.ts",
+    "frontend/src/lib/canvas/canvasQualityGuards.test.ts"
+  ],
+  "input": {
+    "source_node_kind": "flow-ifelse",
+    "source_port": "false",
+    "target_node_kind": "flow-merge",
+    "target_port": "in-2",
+    "gesture": "mouse.down -> mouse.move(steps=8) -> mouse.up"
+  },
+  "expected": {
+    "connector_delta": 1,
+    "source_port": "false",
+    "target_port": "in-2",
+    "port_pointer_events": "auto",
+    "port_opacity": 1,
+    "background_rect_pointer_events": "none"
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/e2e/canvas-interaction-gate.spec.ts"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:canvas-interaction:v1--canvas--flow-ports--DRAG--multi-port-wiring",
+    "aci_version": "0.1.0-draft",
+    "layer": "e2e",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "canvas",
+      "domain": "canvas-interaction",
+      "operation": "flow_port_drag_wire",
+      "http_method": "UI_GESTURE"
+    },
+    "expect": {
+      "type": "workflow_completes",
+      "value": true,
+      "description": "流程模式真实鼠标从 ifelse.false 端口拖拽至 merge.in-2 端口建立连线，且端口 pointerEvents=auto、opacity=1"
+    },
+    "actual": {
+      "type": "workflow_completes",
+      "value": true,
+      "description": "canvas-interaction-gate 与 ST-01 在真实 Chromium 中拖拽 false -> in-2 连线数 +1，无隐形遮挡层死锁"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "canvas-interaction-gate 与 ST-01 在真实 Chromium 中拖拽 false -> in-2 连线数 +1，无隐形遮挡层死锁",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "positive",
+      "edge"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

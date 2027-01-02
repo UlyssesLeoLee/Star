@@ -1,0 +1,75 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "system-requirements",
+  "class": "Transaction",
+  "requirement_ids": [
+    "FR-BENCH-017",
+    "FR-BENCH-018",
+    "ST-05"
+  ],
+  "oracle": "office_calc_sum",
+  "tolerance": 1e-06,
+  "description": "/office 4 主题切换、Calc =SUM(A1:A2) 求值 120+80=200、Writer 一键同步至任务卡与 /delivery 交付中心",
+  "target_specs": [
+    "frontend/e2e/system-requirements-acceptance.spec.ts",
+    "frontend/src/lib/office/officeAndA2a.test.ts",
+    "frontend/src/lib/delivery/deliveryStore.test.ts"
+  ],
+  "input": {
+    "formula": "=SUM(A1:A2)",
+    "cells": [
+      120,
+      80
+    ],
+    "themes_tested": [
+      "paper",
+      "cyber"
+    ]
+  },
+  "expected": {
+    "result": 200,
+    "delivery_contains_doc": true,
+    "page_errors": 0
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/e2e/system-requirements-acceptance.spec.ts"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:system-requirements:v1--st--office-delivery--WORKFLOW--4theme-calc-sum-writer-sync",
+    "aci_version": "0.1.0-draft",
+    "layer": "st",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "office_delivery",
+      "domain": "system-requirements",
+      "operation": "office_calc_sum_and_delivery_sync",
+      "http_method": "WORKFLOW"
+    },
+    "expect": {
+      "type": "field_equals",
+      "value": 200,
+      "description": "/office 4 主题切换、Calc =SUM(A1:A2) 求值 120+80=200、Writer 一键同步至任务卡与 /delivery 交付中心"
+    },
+    "actual": {
+      "type": "field_equals",
+      "value": 200,
+      "description": "ST-05 实测 Calc 单元格 A3 求值 200，且 /delivery 展示同步的 Writer 报告"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "ST-05 实测 Calc 单元格 A3 求值 200，且 /delivery 展示同步的 Writer 报告",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "positive"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

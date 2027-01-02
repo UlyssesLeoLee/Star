@@ -55,6 +55,7 @@ ut_scripts=(
     "regression-test-five-domain-v2.sh"
     "regression-test-openclaw.sh"
     "regression-test-math.sh"
+    "regression-test-requirements.sh"
 )
 
 ut_pass=0
@@ -129,14 +130,27 @@ echo ""
 echo "==== §ST 总结: $st_pass PASS / $st_fail FAIL ==="
 echo ""
 
-# ===== §ET: End-to-End Test 层 — Sandbox Worktree Isolation (Playwright) =====
-echo "===== §ET (End-to-End Test) 层 — tests/run-e2e.sh ====="
+# ===== §ET: End-to-End Test 层 — Sandbox Worktree Isolation + Consolidated Frontend Gates =====
+echo "===== §ET (End-to-End Test) 层 — tests/run-e2e.sh & tests/run-frontend-gates.sh ====="
 echo ""
 
 et_pass=0
 et_fail=0
 et_results=()
-if [ -f "$REPO_ROOT/tools/star-flash-mock/tests/run-e2e.sh" ]; then
+if [ "${STAR_MOCK_RUN_FRONTEND_GATES:-0}" = "1" ] && [ -f "$REPO_ROOT/tools/star-flash-mock/tests/run-frontend-gates.sh" ]; then
+    if bash "$REPO_ROOT/tools/star-flash-mock/tests/run-frontend-gates.sh" 2>&1 | tail -25; then
+        et_results+=("[PASS] tests/run-frontend-gates.sh (mock-oracle + vitest + 3 chromium gates)")
+        et_pass=$((et_pass + 1))
+    else
+        et_results+=("[FAIL] tests/run-frontend-gates.sh (mock-oracle + vitest + 3 chromium gates)")
+        et_fail=$((et_fail + 1))
+    fi
+fi
+
+if [ "${STAR_MOCK_SKIP_LIVE_ET:-0}" = "1" ]; then
+    echo "  [SKIP] tests/run-e2e.sh skipped (STAR_MOCK_SKIP_LIVE_ET=1; offline mock/CI mode)"
+    et_results+=("[SKIP] tests/run-e2e.sh (STAR_MOCK_SKIP_LIVE_ET=1)")
+elif [ -f "$REPO_ROOT/tools/star-flash-mock/tests/run-e2e.sh" ]; then
     if bash "$REPO_ROOT/tools/star-flash-mock/tests/run-e2e.sh" 2>&1 | tail -20; then
         et_results+=("[PASS] tests/run-e2e.sh (sandbox-worktree-isolation)")
         et_pass=$((et_pass + 1))
@@ -173,13 +187,13 @@ report_file="$REPORT_DIR/regression-report-all-$(date -u +'%Y-%m-%d').md"
     echo ""
     echo "| 层 | 范围 | PASS | FAIL | 总 |"
     echo "|---|---|---|---|---|"
-    echo "| §UT (Unit Test) | tools/star-flash-mock/scripts/ 12 scripts | $ut_pass | $ut_fail | ${#ut_scripts[@]} |"
+    echo "| §UT (Unit Test) | tools/star-flash-mock/scripts/ ${#ut_scripts[@]} scripts | $ut_pass | $ut_fail | ${#ut_scripts[@]} |"
     echo "| §IT (Integration Test) | mock_data/uat/regression/ 1 runner (35 场景) | $it_pass | $it_fail | 1 |"
     echo "| §ST (System Test) | scripts/regression-test-system.sh 7 段 | $st_pass | $st_fail | 1 |"
-    echo "| §ET (End-to-End Test) | tests/run-e2e.sh (sandbox-worktree-isolation) | $et_pass | $et_fail | 1 |"
-    echo "| **总计** | — | **$((ut_pass + it_pass + st_pass + et_pass))** | **$((ut_fail + it_fail + st_fail + et_fail))** | **$((12 + 1 + 1 + 1))** |"
+    echo "| §ET (End-to-End Test) | tests/run-e2e.sh (+ tests/run-frontend-gates.sh) | $et_pass | $et_fail | 1 |"
+    echo "| **总计** | — | **$((ut_pass + it_pass + st_pass + et_pass))** | **$((ut_fail + it_fail + st_fail + et_fail))** | **$((${#ut_scripts[@]} + 1 + 1 + 1))** |"
     echo ""
-    echo "## 2. §UT (Unit Test) 12 scripts 详细"
+    echo "## 2. §UT (Unit Test) ${#ut_scripts[@]} scripts 详细"
     echo ""
     echo "| # | Script | 状态 |"
     echo "|---|---|---|"
@@ -209,7 +223,7 @@ report_file="$REPORT_DIR/regression-report-all-$(date -u +'%Y-%m-%d').md"
     echo ""
     echo "## 6. mock_data fixture 统计"
     echo ""
-    for d in openclaw langgraph/tmo langgraph/sa-10 langgraph/sa-01..09 agent-runtime/l0-dispatcher agent-runtime/l1-ecs agent-runtime/l2-pools mcp streamable-http db-wtm/work db-wtm/transaction db-wtm/master five-domain uat/scenarios; do
+    for d in openclaw langgraph/tmo langgraph/sa-10 langgraph/sa-01..09 agent-runtime/l0-dispatcher agent-runtime/l1-ecs agent-runtime/l2-pools mcp streamable-http db-wtm/work db-wtm/transaction db-wtm/master five-domain math requirements-e2e/canvas-interaction requirements-e2e/cross-module-integration requirements-e2e/system-requirements requirements-e2e/security-multitenant uat/scenarios; do
         cnt=$(find "$REPO_ROOT/tools/star-flash-mock/mock_data/$d" -name "*.json" 2>/dev/null | wc -l)
         if [ "$cnt" -gt 0 ]; then
             echo "- \`$d/\`: $cnt 份 fixture"

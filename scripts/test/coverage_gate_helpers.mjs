@@ -6,6 +6,9 @@ export const DEFAULT_COVERAGE_THRESHOLD = 95;
 
 export const CORE_REGRESSION_E2E_SPECS = [
   "e2e/geometric-invariants-e2e.spec.ts",
+  "e2e/canvas-interaction-gate.spec.ts",
+  "e2e/cross-module-collaboration-gate.spec.ts",
+  "e2e/system-requirements-acceptance.spec.ts",
   "e2e/harness-security-e2e.spec.ts",
   "e2e/live-prod-contract.spec.ts",
   "e2e/uat-business-acceptance.spec.ts",

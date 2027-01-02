@@ -1,0 +1,72 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "system-requirements",
+  "class": "Work",
+  "requirement_ids": [
+    "FR-BENCH-013",
+    "FR-BENCH-015",
+    "FR-BENCH-016",
+    "ST-04"
+  ],
+  "oracle": "exact_match",
+  "tolerance": 1e-06,
+  "description": "/git 仓库拓扑视图与 /local-runtime 本地运行时/Kill Switch 页面正常挂载，桌面桥接与安全边界完整",
+  "target_specs": [
+    "frontend/e2e/system-requirements-acceptance.spec.ts",
+    "frontend/src/lib/office/desktopBridgeAndSystemOps.test.ts",
+    "frontend/src/lib/agent/computerUse.test.ts"
+  ],
+  "input": {
+    "routes": [
+      "/git",
+      "/local-runtime"
+    ]
+  },
+  "expected": {
+    "git_page_visible": true,
+    "local_runtime_visible": true,
+    "page_errors": 0
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/e2e/system-requirements-acceptance.spec.ts"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:system-requirements:v1--st--git-runtime--WORKFLOW--repo-panel-and-kill-switch",
+    "aci_version": "0.1.0-draft",
+    "layer": "st",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "git_runtime",
+      "domain": "system-requirements",
+      "operation": "git_and_local_runtime_render",
+      "http_method": "GET"
+    },
+    "expect": {
+      "type": "workflow_completes",
+      "value": true,
+      "description": "/git 仓库拓扑视图与 /local-runtime 本地运行时/Kill Switch 页面正常挂载，桌面桥接与安全边界完整"
+    },
+    "actual": {
+      "type": "workflow_completes",
+      "value": true,
+      "description": "ST-04 与 desktopBridgeAndSystemOps/computerUse 测试均全部通过"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "ST-04 与 desktopBridgeAndSystemOps/computerUse 测试均全部通过",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "smoke",
+      "positive"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

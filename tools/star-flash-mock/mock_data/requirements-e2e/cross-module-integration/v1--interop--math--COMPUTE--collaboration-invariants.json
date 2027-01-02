@@ -1,0 +1,80 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "cross-module-integration",
+  "class": "Work",
+  "requirement_ids": [
+    "FR-BENCH-010",
+    "FR-BENCH-012"
+  ],
+  "oracle": "interop_math_cosine",
+  "tolerance": 1e-06,
+  "description": "跨模块协作数学不变量：向量检索余弦相似度对称且落于 [0,1] 区间，DAG 拓扑序无环",
+  "target_specs": [
+    "frontend/src/lib/__tests__/crossModuleCollaboration.math.test.ts",
+    "frontend/src/lib/search/vectorRagEngine.test.ts"
+  ],
+  "input": {
+    "vec_a": [
+      0.6,
+      0.8,
+      0.0,
+      0.0
+    ],
+    "vec_b": [
+      0.8,
+      0.6,
+      0.0,
+      0.0
+    ]
+  },
+  "expected": {
+    "cosine_ab": 0.96,
+    "cosine_ba": 0.96,
+    "in_unit_interval": true
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/src/lib/__tests__/crossModuleCollaboration.math.test.ts"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:cross-module-integration:v1--interop--math--COMPUTE--collaboration-invariants",
+    "aci_version": "0.1.0-draft",
+    "layer": "ut",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "math_interop",
+      "domain": "cross-module-integration",
+      "operation": "rag_cosine_and_dag_invariant",
+      "http_method": "COMPUTE"
+    },
+    "expect": {
+      "type": "field_in_range",
+      "value": [
+        0.0,
+        1.0
+      ],
+      "description": "跨模块协作数学不变量：向量检索余弦相似度对称且落于 [0,1] 区间，DAG 拓扑序无环"
+    },
+    "actual": {
+      "type": "field_in_range",
+      "value": 0.96,
+      "description": "cos(a,b)=cos(b,a)=0.96 严格满足对称性与 [0,1] 边界"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "cos(a,b)=cos(b,a)=0.96 严格满足对称性与 [0,1] 边界",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "boundary",
+      "positive"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

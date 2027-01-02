@@ -1,0 +1,69 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "security-multitenant",
+  "class": "Work",
+  "requirement_ids": [
+    "NFR-SEC",
+    "ST-06"
+  ],
+  "oracle": "exact_match",
+  "tolerance": 1e-06,
+  "description": "不同租户 (st-t1 vs st-t2) 使用相同 resourceId 申请租约互不阻塞、各自返回 200",
+  "target_specs": [
+    "frontend/e2e/system-requirements-acceptance.spec.ts",
+    "frontend/src/lib/security/tenantIsolationAndLocks.test.ts"
+  ],
+  "input": {
+    "tenant_a": "st-t1",
+    "tenant_b": "st-t2",
+    "shared_resource_id": "st-lease-same-id"
+  },
+  "expected": {
+    "tenant_a_status": 200,
+    "tenant_b_status": 200,
+    "cross_tenant_leak": false
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/e2e/system-requirements-acceptance.spec.ts"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:security-multitenant:v1--sec--leases-isolation--POST--cross-tenant-isolated-200",
+    "aci_version": "0.1.0-draft",
+    "layer": "st",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "concurrency_leases",
+      "domain": "security-multitenant",
+      "operation": "cross_tenant_lease_isolation",
+      "http_method": "POST"
+    },
+    "expect": {
+      "type": "response_status_2xx",
+      "value": 200,
+      "description": "不同租户 (st-t1 vs st-t2) 使用相同 resourceId 申请租约互不阻塞、各自返回 200"
+    },
+    "actual": {
+      "type": "response_status_2xx",
+      "value": 200,
+      "description": "ST-06 实测跨租户租约命名空间完全隔离，无跨租户锁竞争或信息泄露"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "ST-06 实测跨租户租约命名空间完全隔离，无跨租户锁竞争或信息泄露",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "concurrency",
+      "rbac",
+      "positive"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

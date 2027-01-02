@@ -10,11 +10,21 @@ on:
     branches: [main, dev]
     paths:
       - "tools/star-flash-mock/**"
+      - "scripts/test/coverage_gate_helpers.mjs"
+      - "frontend/src/lib/regression/fixtureProject.ts"
+      - "frontend/e2e/canvas-interaction-gate.spec.ts"
+      - "frontend/e2e/cross-module-collaboration-gate.spec.ts"
+      - "frontend/e2e/system-requirements-acceptance.spec.ts"
       - ".github/workflows/star-flash-mock-regression.yml"
   push:
     branches: [main, dev]
     paths:
       - "tools/star-flash-mock/**"
+      - "scripts/test/coverage_gate_helpers.mjs"
+      - "frontend/src/lib/regression/fixtureProject.ts"
+      - "frontend/e2e/canvas-interaction-gate.spec.ts"
+      - "frontend/e2e/cross-module-collaboration-gate.spec.ts"
+      - "frontend/e2e/system-requirements-acceptance.spec.ts"
       - ".github/workflows/star-flash-mock-regression.yml"
   workflow_dispatch:
 
@@ -30,9 +40,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Run star-flash-mock regression (run-all.sh v1.1)
+      - name: Run star-flash-mock regression (run-all.sh v1.3, 13 UT + IT + ST)
         # 守门 #1+#24: 失败即停 (set -e + exit 1 from run-all.sh on FAIL)
-        # Ubuntu bash 兼容 run-all.sh (无需 cygpath, 路径原生 posix)
+        # Ubuntu bash 兼容 run-all.sh (无需 cygpath, 路径原生 posix); 离线 CI 跳过需本地 Podman/3001 的 live ET
+        env:
+          STAR_MOCK_SKIP_LIVE_ET: "1"
         run: |
           set -euo pipefail
           bash tools/star-flash-mock/scripts/run-all.sh

@@ -1,0 +1,93 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "canvas-interaction",
+  "class": "Work",
+  "requirement_ids": [
+    "FR-BENCH-001",
+    "FR-BENCH-002"
+  ],
+  "oracle": "canvas_letterbox_overlay",
+  "tolerance": 1e-06,
+  "description": "非 1:1 SVG letterbox 容器下内联文字编辑浮层通过 worldRectToContainerCss 对齐，像素偏差 <= 2px",
+  "target_specs": [
+    "frontend/e2e/canvas-interaction-gate.spec.ts",
+    "frontend/src/lib/canvas/coords.ts"
+  ],
+  "input": {
+    "rect": {
+      "left": 240.0,
+      "top": 64.0,
+      "width": 1280.0,
+      "height": 720.0
+    },
+    "viewBox": {
+      "x": 0.0,
+      "y": 0.0,
+      "width": 1000.0,
+      "height": 700.0
+    },
+    "viewport": {
+      "x": 40.0,
+      "y": 25.0,
+      "zoom": 1.25
+    },
+    "world_rect": {
+      "x": 180.0,
+      "y": 145.0,
+      "width": 220.0,
+      "height": 42.0
+    }
+  },
+  "expected": {
+    "css_rect": {
+      "left": 305.71428571428567,
+      "top": 154.28571428571428,
+      "width": 282.85714285714283,
+      "height": 54.0
+    },
+    "max_allowed_delta_px": 2.0,
+    "observed_live_delta_px": 0.0019
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/e2e/canvas-interaction-gate.spec.ts"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:canvas-interaction:v1--canvas--inline-text--COMPUTE--letterbox-overlay-alignment",
+    "aci_version": "0.1.0-draft",
+    "layer": "e2e",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "canvas",
+      "domain": "canvas-interaction",
+      "operation": "inline_text_overlay_align",
+      "http_method": "COMPUTE"
+    },
+    "expect": {
+      "type": "metric_within_threshold",
+      "value": 2.0,
+      "description": "非 1:1 SVG letterbox 容器下内联文字编辑浮层通过 worldRectToContainerCss 对齐，像素偏差 <= 2px"
+    },
+    "actual": {
+      "type": "metric_within_threshold",
+      "value": 0.0019,
+      "description": "实测非 1:1 letterbox 视口下 inline text 编辑框与提交后 SVG 文本对齐误差 0.0019px (远小于 2px 阈值)"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "实测非 1:1 letterbox 视口下 inline text 编辑框与提交后 SVG 文本对齐误差 0.0019px (远小于 2px 阈值)",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "boundary",
+      "positive"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

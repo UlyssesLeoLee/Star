@@ -1,0 +1,69 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "security-multitenant",
+  "class": "Transaction",
+  "requirement_ids": [
+    "NFR-SEC",
+    "ST-06"
+  ],
+  "oracle": "exact_match",
+  "tolerance": 1e-06,
+  "description": "篡改签名的伪造 JWT 携带 Authorization Bearer 访问受保护端点被 100% 拒绝 (401/403)",
+  "target_specs": [
+    "frontend/e2e/system-requirements-acceptance.spec.ts",
+    "frontend/src/lib/security/commercialSecurity.test.ts"
+  ],
+  "input": {
+    "jwt_signature_valid": false,
+    "endpoint_count": 7
+  },
+  "expected": {
+    "all_rejected": true,
+    "allowed_status_codes": [
+      401,
+      403
+    ]
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/e2e/system-requirements-acceptance.spec.ts"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:security-multitenant:v1--sec--jwt-forgery--GET--tampered-signature-rejected",
+    "aci_version": "0.1.0-draft",
+    "layer": "st",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "security",
+      "domain": "security-multitenant",
+      "operation": "forged_jwt_rejection",
+      "http_method": "GET"
+    },
+    "expect": {
+      "type": "response_status_4xx_5xx",
+      "value": 401,
+      "description": "篡改签名的伪造 JWT 携带 Authorization Bearer 访问受保护端点被 100% 拒绝 (401/403)"
+    },
+    "actual": {
+      "type": "response_status_4xx_5xx",
+      "value": 401,
+      "description": "ST-06 实网携带篡改签名 JWT 请求 7 个 GET 端点均被 fail-closed 拦截"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "ST-06 实网携带篡改签名 JWT 请求 7 个 GET 端点均被 fail-closed 拦截",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "auth",
+      "negative"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

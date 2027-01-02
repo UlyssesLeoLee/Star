@@ -1,0 +1,80 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "security-multitenant",
+  "class": "Transaction",
+  "requirement_ids": [
+    "NFR-SEC",
+    "ST-06"
+  ],
+  "oracle": "exact_match",
+  "tolerance": 1e-06,
+  "description": "8 个受保护核心 API 在无认证凭据时 100% fail-closed 返回 401/403",
+  "target_specs": [
+    "frontend/e2e/system-requirements-acceptance.spec.ts",
+    "frontend/src/lib/security/commercialSecurity.test.ts"
+  ],
+  "input": {
+    "protected_endpoints": [
+      "GET /api/inbox",
+      "GET /api/analytics",
+      "GET /api/ops",
+      "GET /api/agent/approvals",
+      "GET /api/user/settings",
+      "GET /api/security/audit",
+      "GET /api/concurrency/leases",
+      "POST /api/agent/chat"
+    ],
+    "auth_header": null
+  },
+  "expected": {
+    "all_denied": true,
+    "allowed_status_codes": [
+      401,
+      403
+    ],
+    "endpoint_count": 8
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/e2e/system-requirements-acceptance.spec.ts"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:security-multitenant:v1--sec--api-fail-closed--GET--8-protected-apis-401-no-auth",
+    "aci_version": "0.1.0-draft",
+    "layer": "st",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "security",
+      "domain": "security-multitenant",
+      "operation": "unauthenticated_fail_closed",
+      "http_method": "GET"
+    },
+    "expect": {
+      "type": "response_status_4xx_5xx",
+      "value": 401,
+      "description": "8 个受保护核心 API 在无认证凭据时 100% fail-closed 返回 401/403"
+    },
+    "actual": {
+      "type": "response_status_4xx_5xx",
+      "value": 401,
+      "description": "ST-06 实网 HTTP 验证全部 8 个受保护端点无鉴权请求均返回 401/403"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "ST-06 实网 HTTP 验证全部 8 个受保护端点无鉴权请求均返回 401/403",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "auth",
+      "rbac",
+      "negative"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

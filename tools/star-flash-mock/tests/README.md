@@ -13,8 +13,24 @@
 | 文件 | 说明 |
 |------|------|
 | `sandbox-worktree-isolation.spec.ts` | Playwright E2E 回归脚本（6 个守门） |
+| `run-frontend-gates.sh` | 汇总前端全链路回归一键入口（Mock Oracle + V-Model Helper + 22 套 Vitest + 3 套真实 Chromium 门禁：`canvas-gate` / `integration-gate` / `st:requirements`） |
 | `playwright.config.ts` | Playwright 配置（chromium，baseURL localhost:3001） |
 | `README.md` | 本文档 |
+
+### 方法 3：运行汇总后的前端全链路回归门禁（推荐用于日常/发版回归）
+
+```bash
+# Linux / macOS / WSL
+cd D:/Star
+bash tools/star-flash-mock/tests/run-frontend-gates.sh            # Mock Oracle + Vitest + 3 套真实 Chromium 门禁
+bash tools/star-flash-mock/tests/run-frontend-gates.sh --e2e-only # 仅运行 3 套真实 Chromium 门禁 (UAT_MOCK=1)
+```
+
+```powershell
+# Windows PowerShell (推荐)
+pwsh -NoProfile -File tools/star-flash-mock/scripts/run-frontend-gates.ps1          # 全量回归
+pwsh -NoProfile -File tools/star-flash-mock/scripts/run-frontend-gates.ps1 -E2eOnly # 仅 3 套真实 Chromium 门禁
+```
 
 ## 运行方式
 

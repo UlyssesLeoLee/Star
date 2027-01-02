@@ -1,0 +1,71 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "system-requirements",
+  "class": "Transaction",
+  "requirement_ids": [
+    "FR-BENCH-009",
+    "FR-BENCH-011",
+    "FR-BENCH-012",
+    "ST-03"
+  ],
+  "oracle": "exact_match",
+  "tolerance": 1e-06,
+  "description": "/agents 多 Agent 蜂群指挥台与 /inbox 分类审批面板完整渲染且零运行时异常",
+  "target_specs": [
+    "frontend/e2e/system-requirements-acceptance.spec.ts",
+    "frontend/src/lib/agent/executionContract.test.ts"
+  ],
+  "input": {
+    "routes": [
+      "/agents",
+      "/inbox"
+    ]
+  },
+  "expected": {
+    "agents_page_visible": true,
+    "inbox_categories_visible": true,
+    "page_errors": 0
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/e2e/system-requirements-acceptance.spec.ts"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:system-requirements:v1--st--agents-inbox--WORKFLOW--swarm-cockpit-and-approvals",
+    "aci_version": "0.1.0-draft",
+    "layer": "st",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "agents_inbox",
+      "domain": "system-requirements",
+      "operation": "agents_cockpit_and_inbox_render",
+      "http_method": "GET"
+    },
+    "expect": {
+      "type": "workflow_completes",
+      "value": true,
+      "description": "/agents 多 Agent 蜂群指挥台与 /inbox 分类审批面板完整渲染且零运行时异常"
+    },
+    "actual": {
+      "type": "workflow_completes",
+      "value": true,
+      "description": "ST-03 在真实 Chromium 验证 /agents 与 /inbox 均正常渲染"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "ST-03 在真实 Chromium 验证 /agents 与 /inbox 均正常渲染",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "smoke",
+      "positive"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

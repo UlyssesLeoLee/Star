@@ -25,8 +25,19 @@ D:\Star\tools\star-flash-mock\
 │   ├── regression-test-db-wtm-100.sh      # 6b. DB W/T/M 100% 表覆蓋 (P5 升版: 100 表 + 9 段走查 + 派生守門 10 条)
 │   ├── regression-test-five-domain.sh     # 7. 5 域业务 (player/economy/match/social/admin)
 │   ├── regression-test-openclaw.sh        # 8. OpenClaw v1 既有 fixture
-│   └── run-all.sh                         # 9. 一键跑全部
+│   ├── regression-test-math.sh            # 9. 数学不变量 6 族 30 fixture
+│   ├── regression-test-requirements.sh    # 10. 全要件/画布/结合/安全综合回归 (4 族 20 fixture + 独立 oracle + spec 锚点)
+│   ├── _generate_requirements_fixtures.py # 10b. 全要件回归夹具生成器 (含 .aci.json 契约)
+│   └── run-all.sh                         # 11. 一键跑全部
+├── tests/                                 # 浏览器与插件端到端回归入口
+│   ├── run-e2e.sh                         # 沙箱 Worktree 隔离 E2E
+│   └── run-frontend-gates.sh              # 前端全链路回归门禁 (Mock Oracle + 22 Vitest + 3 真实 Chromium 门禁)
 ├── mock_data/                             # 测试数据
+│   ├── requirements-e2e/                  # 全要件/画布/结合/安全回归夹具 (4 族 × 5 = 20 份，含 ACI 断言)
+│   │   ├── canvas-interaction/            #   无限画布多端口/letterbox/coords/工具栏/reload (5 份)
+│   │   ├── cross-module-integration/      #   ProjectSwitcher/EventBus/LangGraph+RAG/Git-Worktree/数学 (5 份)
+│   │   ├── system-requirements/           #   Cmd+K STAR-QL/Office+Delivery/Agents+Inbox/Git+Runtime/窄屏三语 (5 份)
+│   │   └── security-multitenant/          #   8 API 401/伪造 JWT/租约 409/跨租户 200/CAS+安全头 (5 份)
 │   ├── openclaw/                          # OpenClaw v1 端点 (20 份, 9/1 迁移自 docs/reports/wiremock-openclaw/)
 │   ├── langgraph/                         # Star-LG LangGraph 統合架构
 │   │   ├── tmo/                           #   TMO 7 节点 (M-N1..M-N7) - 21 份

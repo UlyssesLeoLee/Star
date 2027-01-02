@@ -1,0 +1,70 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "security-multitenant",
+  "class": "Work",
+  "requirement_ids": [
+    "NFR-SEC",
+    "ST-06"
+  ],
+  "oracle": "exact_match",
+  "tolerance": 1e-06,
+  "description": "同租户下 Actor A1 持有资源租约期间，Actor A2 抢占同一资源返回 409 Conflict",
+  "target_specs": [
+    "frontend/e2e/system-requirements-acceptance.spec.ts",
+    "frontend/src/lib/security/tenantIsolationAndLocks.test.ts"
+  ],
+  "input": {
+    "tenant_id": "st-t1",
+    "holder": "st-a1",
+    "contender": "st-a2",
+    "resource_type": "canvas_node"
+  },
+  "expected": {
+    "holder_status": 200,
+    "contender_status": 409,
+    "exclusive": true
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/e2e/system-requirements-acceptance.spec.ts"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:security-multitenant:v1--sec--leases-exclusivity--POST--same-tenant-second-actor-409",
+    "aci_version": "0.1.0-draft",
+    "layer": "st",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "concurrency_leases",
+      "domain": "security-multitenant",
+      "operation": "same_tenant_lease_conflict",
+      "http_method": "POST"
+    },
+    "expect": {
+      "type": "response_status_4xx_5xx",
+      "value": 409,
+      "description": "同租户下 Actor A1 持有资源租约期间，Actor A2 抢占同一资源返回 409 Conflict"
+    },
+    "actual": {
+      "type": "response_status_4xx_5xx",
+      "value": 409,
+      "description": "ST-06 与 tenantIsolationAndLocks 实测同租户并发写租约严格互斥返回 409"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "ST-06 与 tenantIsolationAndLocks 实测同租户并发写租约严格互斥返回 409",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "concurrency",
+      "race",
+      "negative"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

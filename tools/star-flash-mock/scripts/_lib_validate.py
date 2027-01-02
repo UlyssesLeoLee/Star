@@ -407,6 +407,165 @@ def cmd_validate_math(args: argparse.Namespace) -> int:
     return 0 if not failures else 1
 
 
+# ---- 全要件 / 画布 / 结合 / 安全 fixture 验证 (consolidated regression gate) ----
+
+ACI_REQUIRED_FIELDS = (
+    "assertion_id",
+    "aci_version",
+    "layer",
+    "scope",
+    "expect",
+    "actual",
+    "status",
+    "severity",
+    "reasoning",
+    "captured_at",
+)
+
+
+def _req_world_rect_to_css(world_rect: dict, rect: dict, vb: dict, vp: dict) -> dict:
+    lb = _m_letterbox(rect, vb)
+    zoom = vp["zoom"] if vp["zoom"] > 0 else 1.0
+    sx = (world_rect["x"] - vp["x"]) * zoom
+    sy = (world_rect["y"] - vp["y"]) * zoom
+    sw = world_rect["width"] * zoom
+    sh = world_rect["height"] * zoom
+    return {
+        "left": (sx - vb["x"]) / lb["s"] + lb["ox"],
+        "top": (sy - vb["y"]) / lb["s"] + lb["oy"],
+        "width": sw / lb["s"],
+        "height": sh / lb["s"],
+    }
+
+
+def _req_verify_oracle(data: dict) -> str | None:
+    oracle = data.get("oracle")
+    inp = data.get("input", {})
+    exp = data.get("expected", {})
+    tol = float(data.get("tolerance", 1e-6))
+
+    if oracle == "exact_match":
+        return None
+    if oracle == "canvas_letterbox_overlay":
+        calc = _req_world_rect_to_css(inp["world_rect"], inp["rect"], inp["viewBox"], inp["viewport"])
+        if not _m_close(exp.get("css_rect"), calc, tol):
+            return f"css_rect mismatch: fixture={exp.get('css_rect')} oracle={calc}"
+        if float(exp.get("observed_live_delta_px", 999)) > float(exp.get("max_allowed_delta_px", 2.0)):
+            return "observed_live_delta_px exceeds max_allowed_delta_px"
+        return None
+    if oracle == "canvas_coords_roundtrip":
+        world = _m_client_to_world(inp["client"], inp["rect"], inp["viewBox"], inp["viewport"])
+        back = _m_world_to_client(world, inp["rect"], inp["viewBox"], inp["viewport"])
+        err = math.hypot(back["clientX"] - inp["client"]["clientX"], back["clientY"] - inp["client"]["clientY"])
+        if not _m_close(exp.get("world"), world, tol):
+            return f"world mismatch: fixture={exp.get('world')} oracle={world}"
+        if err > tol:
+            return f"roundtrip_error {err} > tol {tol}"
+        return None
+    if oracle == "interop_math_cosine":
+        va, vb = inp["vec_a"], inp["vec_b"]
+        dot = sum(x * y for x, y in zip(va, vb))
+        na = math.sqrt(sum(x * x for x in va))
+        nb = math.sqrt(sum(y * y for y in vb))
+        cos_v = dot / (na * nb) if (na > 0 and nb > 0) else 0.0
+        if not _m_close(exp.get("cosine_ab"), cos_v, tol) or not _m_close(exp.get("cosine_ba"), cos_v, tol):
+            return f"cosine mismatch: fixture={exp.get('cosine_ab')} oracle={cos_v}"
+        if not (0.0 <= cos_v <= 1.0):
+            return f"cosine out of [0,1]: {cos_v}"
+        return None
+    if oracle == "starql_filter":
+        tokens = [t.strip() for t in str(inp.get("query", "")).split() if ":" in t]
+        matched = []
+        for item in inp.get("work_items", []):
+            ok = True
+            for tok in tokens:
+                k, v = tok.split(":", 1)
+                if str(item.get(k, "")).lower() != v.lower():
+                    ok = False
+                    break
+            if ok:
+                matched.append(item["id"])
+        if matched != exp.get("matched_ids"):
+            return f"starql matched_ids mismatch: fixture={exp.get('matched_ids')} oracle={matched}"
+        return None
+    if oracle == "office_calc_sum":
+        total_sum = sum(inp.get("cells", []))
+        if not _m_close(exp.get("result"), total_sum, tol):
+            return f"calc sum mismatch: fixture={exp.get('result')} oracle={total_sum}"
+        return None
+    if oracle == "leases_cas_monotonic":
+        v1 = int(inp["initial_version"])
+        next_v = v1 + 1 if int(inp["commit_expected_version"]) == v1 else v1
+        replay_status = 200 if int(inp["replay_expected_version"]) == next_v else 409
+        if exp.get("next_version") != next_v or exp.get("stale_replay_status") != replay_status:
+            return f"CAS oracle mismatch: expected next={next_v}/replay={replay_status}"
+        return None
+    return f"unknown requirements oracle: {oracle}"
+
+
+def cmd_validate_requirements(args: argparse.Namespace) -> int:
+    """验证 requirements-e2e fixture: JSON 结构 + ACI 契约 + 独立 oracle + 目标 spec 文件实存。"""
+    root = Path(args.dir)
+    repo_root = Path(args.repo_root) if args.repo_root else None
+    total = 0
+    failures: list[str] = []
+    required = (
+        "fixture_version",
+        "module",
+        "family",
+        "class",
+        "requirement_ids",
+        "oracle",
+        "target_specs",
+        "input",
+        "expected",
+        "fixture_assertion",
+        "aci_assertion",
+    )
+    for fp in iter_json_files(root):
+        total += 1
+        try:
+            data = json.loads(fp.read_text(encoding="utf-8"))
+        except Exception as e:
+            failures.append(f"{fp.name}: JSON parse error: {e}")
+            continue
+        missing = [k for k in required if k not in data]
+        if missing:
+            failures.append(f"{fp.name}: missing fields {missing}")
+            continue
+        if data.get("module") != "requirements-e2e":
+            failures.append(f"{fp.name}: module != requirements-e2e")
+            continue
+        if data.get("class") not in ("Work", "Transaction", "Master"):
+            failures.append(f"{fp.name}: invalid W/T/M class {data.get('class')!r}")
+            continue
+        aci = data.get("aci_assertion")
+        if not isinstance(aci, dict):
+            failures.append(f"{fp.name}: aci_assertion is not a dict")
+            continue
+        aci_missing = [k for k in ACI_REQUIRED_FIELDS if k not in aci]
+        if aci_missing:
+            failures.append(f"{fp.name}: aci_assertion missing {aci_missing}")
+            continue
+        specs = data.get("target_specs")
+        if not isinstance(specs, list) or not specs:
+            failures.append(f"{fp.name}: target_specs must be non-empty list")
+            continue
+        if repo_root is not None:
+            for spec_rel in specs:
+                spec_path = repo_root / spec_rel
+                if not spec_path.exists():
+                    failures.append(f"{fp.name}: dangling target_spec {spec_rel}")
+        oracle_err = _req_verify_oracle(data)
+        if oracle_err:
+            failures.append(f"{fp.name}: {oracle_err}")
+    print(f"TOTAL={total}")
+    print(f"FAILURES={len(failures)}")
+    for line in failures[:20]:
+        print(f"REQ_FAIL={line}", file=sys.stderr)
+    return 0 if not failures else 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Star Mock Project fixture validator")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -436,6 +595,11 @@ def main() -> int:
     p6 = sub.add_parser("validate-math", help="recompute math invariants and compare expected (2026-11-21)")
     p6.add_argument("dir")
     p6.set_defaults(func=cmd_validate_math)
+
+    p7 = sub.add_parser("validate-requirements", help="validate consolidated requirements-e2e fixtures, ACI schema, oracles, and spec paths")
+    p7.add_argument("dir")
+    p7.add_argument("--repo-root", default=None)
+    p7.set_defaults(func=cmd_validate_requirements)
 
     args = parser.parse_args()
     return args.func(args)

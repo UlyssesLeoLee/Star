@@ -1,0 +1,88 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "system-requirements",
+  "class": "Master",
+  "requirement_ids": [
+    "NFR-LAYOUT",
+    "NFR-I18N",
+    "ST-07"
+  ],
+  "oracle": "exact_match",
+  "tolerance": 1e-06,
+  "description": "1280x800 视口下 8 个核心路由零 pageerror、零横向溢出 (<=1px)、三语 navModules.{office,delivery} 零缺失告警",
+  "target_specs": [
+    "frontend/e2e/system-requirements-acceptance.spec.ts",
+    "frontend/src/lib/i18n/zh-CN.ts",
+    "frontend/src/lib/i18n/en.ts",
+    "frontend/src/lib/i18n/ja.ts"
+  ],
+  "input": {
+    "viewport": {
+      "width": 1280,
+      "height": 800
+    },
+    "routes": [
+      "/kanban",
+      "/canvas",
+      "/office",
+      "/delivery",
+      "/git",
+      "/agents",
+      "/inbox",
+      "/settings?tab=providers"
+    ],
+    "locales": [
+      "zh-CN",
+      "en",
+      "ja"
+    ]
+  },
+  "expected": {
+    "routes_checked": 8,
+    "max_horizontal_overflow_px": 1,
+    "missing_i18n_warnings": 0,
+    "page_errors": 0
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/e2e/system-requirements-acceptance.spec.ts"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:system-requirements:v1--st--layout-i18n--RENDER--8routes-1280x800-zero-overflow-trilingual",
+    "aci_version": "0.1.0-draft",
+    "layer": "st",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "layout_i18n",
+      "domain": "system-requirements",
+      "operation": "narrow_viewport_and_trilingual_audit",
+      "http_method": "GET"
+    },
+    "expect": {
+      "type": "metric_within_threshold",
+      "value": 1,
+      "description": "1280x800 视口下 8 个核心路由零 pageerror、零横向溢出 (<=1px)、三语 navModules.{office,delivery} 零缺失告警"
+    },
+    "actual": {
+      "type": "metric_within_threshold",
+      "value": 0,
+      "description": "ST-07 实测 8 路由全部满足 <=1px 溢出且缺失 i18n 告警为 0"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "ST-07 实测 8 路由全部满足 <=1px 溢出且缺失 i18n 告警为 0",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "boundary",
+      "positive"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

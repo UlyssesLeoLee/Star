@@ -1,0 +1,68 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "cross-module-integration",
+  "class": "Transaction",
+  "requirement_ids": [
+    "FR-BENCH-013",
+    "FR-BENCH-014",
+    "IT-07"
+  ],
+  "oracle": "exact_match",
+  "tolerance": 1e-06,
+  "description": "Git 仓库绑定与 Worktree 重绑定后自动更新画布拓扑并清理悬空陈旧连线，无幽灵边残留",
+  "target_specs": [
+    "frontend/src/lib/__tests__/starCrossModuleIntegration.test.tsx",
+    "frontend/src/lib/runtime/githubBridge.test.ts"
+  ],
+  "input": {
+    "initial_connectors": 3,
+    "rebound_worktree": "wt-next",
+    "stale_edges": 1
+  },
+  "expected": {
+    "stale_connectors_pruned": 1,
+    "dangling_endpoints": 0,
+    "topology_consistent": true
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/src/lib/__tests__/starCrossModuleIntegration.test.tsx"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:cross-module-integration:v1--interop--git-worktree--REBIND--topology-prune-stale-connectors",
+    "aci_version": "0.1.0-draft",
+    "layer": "it",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "git_worktree",
+      "domain": "cross-module-integration",
+      "operation": "worktree_rebind_prune",
+      "http_method": "PUT"
+    },
+    "expect": {
+      "type": "no_resource_leak",
+      "value": true,
+      "description": "Git 仓库绑定与 Worktree 重绑定后自动更新画布拓扑并清理悬空陈旧连线，无幽灵边残留"
+    },
+    "actual": {
+      "type": "no_resource_leak",
+      "value": true,
+      "description": "IT-07 验证 Worktree 重绑定后悬空连线清零且拓扑边完整闭合"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "IT-07 验证 Worktree 重绑定后悬空连线清零且拓扑边完整闭合",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "positive"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

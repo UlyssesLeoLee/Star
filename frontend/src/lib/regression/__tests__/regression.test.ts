@@ -65,6 +65,9 @@ describe("Isolated Regression Project Domain & Fixture Ledger", () => {
       "UAT-ANO-06",
       "UAT-ANO-07",
       "FEISHU-20029",
+      "CANVAS-ANO-01",
+      "INTEROP-ANO-01",
+      "CMDK-ANO-01",
     ]) {
       expect(anomalyCodes).toContain(expectedCode);
     }

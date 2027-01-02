@@ -1,0 +1,69 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "cross-module-integration",
+  "class": "Transaction",
+  "requirement_ids": [
+    "FR-BENCH-007",
+    "FR-BENCH-009",
+    "IT-03"
+  ],
+  "oracle": "exact_match",
+  "tolerance": 1e-06,
+  "description": "看板新建与流转任务卡通过 starEventBus 同步至无限画布、交付记录、阶段自动触发器与 Vector RAG 索引",
+  "target_specs": [
+    "frontend/src/lib/__tests__/starCrossModuleIntegration.test.tsx",
+    "frontend/e2e/cross-module-collaboration-gate.spec.ts"
+  ],
+  "input": {
+    "event": "work_item.moved",
+    "from_status": "todo",
+    "to_status": "in_progress"
+  },
+  "expected": {
+    "canvas_synced": true,
+    "delivery_synced": true,
+    "stage_trigger_fired": true,
+    "rag_indexed": true
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/src/lib/__tests__/starCrossModuleIntegration.test.tsx"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:cross-module-integration:v1--interop--event-bus--PROPAGATE--kanban-to-canvas-delivery-rag",
+    "aci_version": "0.1.0-draft",
+    "layer": "it",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "event_bus",
+      "domain": "cross-module-integration",
+      "operation": "kanban_event_fanout",
+      "http_method": "EVENT_EMIT"
+    },
+    "expect": {
+      "type": "event_emitted",
+      "value": true,
+      "description": "看板新建与流转任务卡通过 starEventBus 同步至无限画布、交付记录、阶段自动触发器与 Vector RAG 索引"
+    },
+    "actual": {
+      "type": "event_emitted",
+      "value": true,
+      "description": "IT-03 结合测试与浏览器联调门禁均验证事件总线 4 下游消费者全量响应"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "IT-03 结合测试与浏览器联调门禁均验证事件总线 4 下游消费者全量响应",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "positive"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

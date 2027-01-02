@@ -1,0 +1,70 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "canvas-interaction",
+  "class": "Work",
+  "requirement_ids": [
+    "FR-BENCH-001",
+    "NFR-LAYOUT"
+  ],
+  "oracle": "exact_match",
+  "tolerance": 1e-06,
+  "description": "1280x800 窄视口且双侧面板展开时，悬浮工具栏使用 inset-x-2 mx-auto w-fit max-w- flex-wrap 零裁切",
+  "target_specs": [
+    "frontend/src/lib/canvas/canvasQualityGuards.test.ts",
+    "frontend/e2e/canvas-interaction-gate.spec.ts"
+  ],
+  "input": {
+    "viewport": {
+      "width": 1280,
+      "height": 800
+    },
+    "side_panels_open": 2
+  },
+  "expected": {
+    "has_max_w_class": true,
+    "has_flex_wrap": true,
+    "horizontal_overflow_px": 0
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/src/lib/canvas/canvasQualityGuards.test.ts"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:canvas-interaction:v1--canvas--toolbar--LAYOUT--narrow-viewport-wrap",
+    "aci_version": "0.1.0-draft",
+    "layer": "st",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "canvas",
+      "domain": "canvas-interaction",
+      "operation": "toolbar_narrow_viewport_wrap",
+      "http_method": "UI_LAYOUT"
+    },
+    "expect": {
+      "type": "metric_within_threshold",
+      "value": 1,
+      "description": "1280x800 窄视口且双侧面板展开时，悬浮工具栏使用 inset-x-2 mx-auto w-fit max-w- flex-wrap 零裁切"
+    },
+    "actual": {
+      "type": "metric_within_threshold",
+      "value": 0,
+      "description": "G4 静态源码守门与 1280x800 真实视口均验证悬浮工具栏零裁切"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "G4 静态源码守门与 1280x800 真实视口均验证悬浮工具栏零裁切",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "boundary",
+      "positive"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

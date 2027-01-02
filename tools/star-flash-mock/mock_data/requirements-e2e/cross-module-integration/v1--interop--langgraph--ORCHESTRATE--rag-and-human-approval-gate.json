@@ -1,0 +1,69 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "cross-module-integration",
+  "class": "Transaction",
+  "requirement_ids": [
+    "FR-BENCH-010",
+    "FR-BENCH-011",
+    "IT-04"
+  ],
+  "oracle": "exact_match",
+  "tolerance": 1e-06,
+  "description": "LangGraph 编排串联契约编译、Worktree 准备、RAG 向量检索、Agent 执行、门禁路由与不可自批人工审批闸门",
+  "target_specs": [
+    "frontend/src/lib/langgraph/starLangGraphOrchestrator.test.ts",
+    "frontend/src/lib/search/vectorRagEngine.test.ts"
+  ],
+  "input": {
+    "node_count": 9,
+    "governance_profile": "professional",
+    "rag_dimension": 128
+  },
+  "expected": {
+    "rag_node_present": true,
+    "human_gate_interrupt": true,
+    "no_self_approval": true
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/src/lib/langgraph/starLangGraphOrchestrator.test.ts"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:cross-module-integration:v1--interop--langgraph--ORCHESTRATE--rag-and-human-approval-gate",
+    "aci_version": "0.1.0-draft",
+    "layer": "it",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "langgraph",
+      "domain": "cross-module-integration",
+      "operation": "stategraph_rag_human_gate",
+      "http_method": "WORKFLOW"
+    },
+    "expect": {
+      "type": "workflow_completes",
+      "value": true,
+      "description": "LangGraph 编排串联契约编译、Worktree 准备、RAG 向量检索、Agent 执行、门禁路由与不可自批人工审批闸门"
+    },
+    "actual": {
+      "type": "workflow_completes",
+      "value": true,
+      "description": "starLangGraphOrchestrator 与 vectorRagEngine 测试 100% 校验 RAG 检索与人工审批闸门"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "starLangGraphOrchestrator 与 vectorRagEngine 测试 100% 校验 RAG 检索与人工审批闸门",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "auth",
+      "positive"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "cross-module-integration",
+  "class": "Master",
+  "requirement_ids": [
+    "FR-BENCH-006",
+    "IT-01",
+    "IT-02"
+  ],
+  "oracle": "exact_match",
+  "tolerance": 1e-06,
+  "description": "全局 ProjectSwitcher 切换项目后，/canvas/[id] 自动跟随目标项目画布，/delivery 无刷新响应过滤范围",
+  "target_specs": [
+    "frontend/src/lib/__tests__/starCrossModuleIntegration.test.tsx",
+    "frontend/e2e/cross-module-collaboration-gate.spec.ts"
+  ],
+  "input": {
+    "from_project": "PRJ-A",
+    "to_project": "PRJ-B",
+    "routes": [
+      "/canvas/[id]",
+      "/delivery"
+    ]
+  },
+  "expected": {
+    "canvas_route_followed": true,
+    "delivery_scope_reactive": true,
+    "requires_full_reload": false
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/src/lib/__tests__/starCrossModuleIntegration.test.tsx"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:cross-module-integration:v1--interop--project-switcher--ROUTE--canvas-follow-and-delivery-scope",
+    "aci_version": "0.1.0-draft",
+    "layer": "it",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "navigation",
+      "domain": "cross-module-integration",
+      "operation": "project_switcher_reactive_sync",
+      "http_method": "UI_ROUTE"
+    },
+    "expect": {
+      "type": "workflow_completes",
+      "value": true,
+      "description": "全局 ProjectSwitcher 切换项目后，/canvas/[id] 自动跟随目标项目画布，/delivery 无刷新响应过滤范围"
+    },
+    "actual": {
+      "type": "workflow_completes",
+      "value": true,
+      "description": "IT-01/IT-02 与 cross-module-collaboration-gate 实测双路由切换零断链"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "IT-01/IT-02 与 cross-module-collaboration-gate 实测双路由切换零断链",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "positive"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}

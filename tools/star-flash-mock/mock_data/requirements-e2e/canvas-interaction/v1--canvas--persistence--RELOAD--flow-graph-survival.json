@@ -1,0 +1,67 @@
+{
+  "fixture_version": "v1",
+  "module": "requirements-e2e",
+  "family": "canvas-interaction",
+  "class": "Master",
+  "requirement_ids": [
+    "FR-BENCH-003",
+    "ST-01"
+  ],
+  "oracle": "exact_match",
+  "tolerance": 1e-06,
+  "description": "Zustand partialize 持久化至多 500 个画布元素与连线，整页 reload 后流程节点与连线完整留存",
+  "target_specs": [
+    "frontend/e2e/system-requirements-acceptance.spec.ts",
+    "frontend/src/lib/store.ts"
+  ],
+  "input": {
+    "max_persisted_elements": 500,
+    "added_nodes": 2,
+    "added_connectors": 1
+  },
+  "expected": {
+    "nodes_survived_reload": 2,
+    "connectors_survived_reload": 1,
+    "page_errors": 0
+  },
+  "fixture_assertion": {
+    "guard_check_pass": true,
+    "verified_in_suite": "frontend/e2e/system-requirements-acceptance.spec.ts"
+  },
+  "aci_assertion": {
+    "assertion_id": "star-flash-mock:requirements-e2e:canvas-interaction:v1--canvas--persistence--RELOAD--flow-graph-survival",
+    "aci_version": "0.1.0-draft",
+    "layer": "st",
+    "scope": {
+      "project": "star-flash-mock",
+      "module": "canvas",
+      "domain": "canvas-interaction",
+      "operation": "reload_persistence",
+      "http_method": "STORAGE_RELOAD"
+    },
+    "expect": {
+      "type": "workflow_completes",
+      "value": true,
+      "description": "Zustand partialize 持久化至多 500 个画布元素与连线，整页 reload 后流程节点与连线完整留存"
+    },
+    "actual": {
+      "type": "workflow_completes",
+      "value": true,
+      "description": "ST-01 实测 page.reload() 后新建的 2 个流程节点与 1 条连线均完整恢复"
+    },
+    "status": "PASS",
+    "severity": "info",
+    "reasoning": "ST-01 实测 page.reload() 后新建的 2 个流程节点与 1 条连线均完整恢复",
+    "captured_at": "2027-01-02T14:00:00Z",
+    "tags": [
+      "regression",
+      "positive"
+    ]
+  },
+  "守门": [
+    "#5 无 secret",
+    "#11 缺标比错标",
+    "#13 W/T/M 分类",
+    "#19 Python 化累积规"
+  ]
+}
